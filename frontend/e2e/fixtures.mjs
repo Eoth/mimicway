@@ -3,8 +3,8 @@
 // come from the suite itself: an init script watches the page, and once it has been still for a moment, the screen it
 // shows (the view, `data-view` of <main>, the forms, the states marked `data-a11y-state` and the dialogs open) is
 // copied: its markup, with the values of its fields and without its scripts. While the test runs, the fixture only
-// reads the page; axe-core, which scrolls to measure contrasts, never runs beside the test. When the test ends, each copy is judged in a page of its own in both
-// themes, and the last screen, live, in the other language too. Each screen is judged once per run in each theme and
+// reads the page; axe-core, which scrolls to measure contrasts, never runs beside the test. When the test ends, each
+// copy is judged in a page of its own in both themes, and the last screen, live, in the other language too. Each screen is judged once per run in each theme and
 // language; a violation fails the test that showed it, unless `a11y-exceptions.json` lists it until a date not yet
 // passed.
 //

@@ -1,12 +1,13 @@
 import { test, expect } from './fixtures.mjs';
-import { sidewaysScrolls, outsideTheWindow } from './sideways.js';
+import { sidewaysScrolls, notWhollyShown } from './sideways.js';
 
 const ROOT = 'http://localhost:7342';
 const API = `${ROOT}/api`;
 
-// Every screen fits its window, from a desktop to a 320 px screen (WCAG 1.4.10), in both themes, with a request log
-// that holds a path of 300 characters: nothing scrolls sideways, neither the page nor a box inside it (a long value is
-// cut or wrapped in its cell, whole in its details), and the details button of each logged request stays in view.
+// Every screen fits its window, from a desktop to a 320 px screen (WCAG 1.4.10), in both themes and both languages,
+// with a request log that holds a path of 300 characters: nothing scrolls sideways, neither the page nor a box inside
+// it (a long value is cut or wrapped on its line, whole in its details), and the button each screen names (details,
+// close, "Configure") stays wholly shown, neither past the window's scroll bar nor cut by a box.
 
 // Scroll bars take room at narrow widths: this file keeps them, which a launch option does for a whole file only.
 test.use({ launchOptions: { ignoreDefaultArgs: ['--hide-scrollbars'] } });
@@ -66,7 +67,7 @@ async function answerFeatureRoutes(page) {
   await page.route('**/api/tcp/services', json([]));
 }
 
-const configure = (page) => page.getByRole('button', { name: /Configure the service narrow-svc/ }).click();
+const configure = (page) => page.getByTestId('service-card-configure-button-narrow-svc').click();
 
 // Each screen, reached from the service list. Returns the selector of what must stay wholly in view, if any.
 const screens = {
@@ -93,6 +94,13 @@ const screens = {
     await expect(page.getByTestId('request-log-row-0')).toContainText(LONG_ID.slice(0, 8));
     return '[data-testid^="request-log-detail-button-"]';
   },
+  'the details of a request of 300 characters': async (page) => {
+    await page.getByTestId('app-nav-logs-button').click();
+    await page.getByTestId('request-log-filter-search').fill(LONG_ID);
+    await page.getByTestId('request-log-detail-button-0').click();
+    await expect(page.getByTestId('request-log-detail-modal')).toContainText(LONG_ID.slice(0, 8));
+    return '[data-testid="request-log-detail-modal-close-button"]';
+  },
   'the Kafka messages': async (page) => {
     await page.getByTestId('app-nav-messaging-button').click();
     await expect(page.getByTestId('messaging-log-row-0')).toContainText(LONG_TOPIC.slice(0, 12));
@@ -106,7 +114,7 @@ const screens = {
   },
   'the groups': async (page) => {
     await page.getByTestId('app-nav-groups-button').click();
-    await expect(page.getByRole('heading', { name: 'Service groups' })).toBeVisible();
+    await expect(page.getByTestId('group-manager-new-group-button')).toBeVisible();
     return null;
   },
   'the backups': async (page) => {
@@ -144,12 +152,23 @@ test.describe('Every screen fits its window, down to 320 px', () => {
     expect((await request.get(`${ROOT}${LONG_PATH}`)).status()).toBe(200);
   });
 
-  for (const theme of ['light', 'dark']) {
+  for (const [language, theme] of [
+    ['en', 'light'],
+    ['en', 'dark'],
+    ['fr', 'light'],
+    ['fr', 'dark'],
+  ]) {
     for (const width of WIDTHS) {
-      test(`${width} px, ${theme} theme`, async ({ page }) => {
+      test(`${width} px, ${language}, ${theme} theme`, async ({ page }) => {
         test.setTimeout(90_000);
         await page.setViewportSize({ width, height: 800 });
-        await page.addInitScript((t) => localStorage.setItem('mimicway-theme', t), theme);
+        await page.addInitScript(
+          ([l, t]) => {
+            localStorage.setItem('mimicway-locale', l);
+            localStorage.setItem('mimicway-theme', t);
+          },
+          [language, theme],
+        );
         await answerFeatureRoutes(page);
         const problems = [];
         for (const [name, reach] of Object.entries(screens)) {
@@ -159,7 +178,7 @@ test.describe('Every screen fits its window, down to 320 px', () => {
           const inView = await reach(page);
           for (const p of await sidewaysScrolls(page)) problems.push(`${name}: ${p}`);
           if (inView) {
-            for (const p of await outsideTheWindow(page, inView)) problems.push(`${name}: out of view, ${p}`);
+            for (const p of await notWhollyShown(page, inView)) problems.push(`${name}: not wholly shown, ${p}`);
           }
         }
         expect(problems).toEqual([]);
