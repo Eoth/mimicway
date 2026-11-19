@@ -61,6 +61,9 @@ test.describe('Compact list of services', () => {
     expect(bottom - top, 'from the group header to the fifteenth service').toBeLessThanOrEqual(800);
     expect(bottom, 'the fifteenth service ends within the 800 px of the window').toBeLessThanOrEqual(800);
     await expect(page.getByTestId(`url-health-badge-test-button-${NAMES[0]}`)).toHaveCount(0);
+    // The mock switch keeps its visible label on the line (WCAG 2.5.3: a voice says what it reads).
+    const label = page.getByTestId(`service-card-${NAMES[0]}`).getByText(`Mock ${NAMES[0]}`, { exact: true });
+    expect((await label.boundingBox()).width, 'the label of the switch is shown').toBeGreaterThan(40);
 
     // A disclosure: the name announced, unfolded with Enter, folded with Space, the focus kept on its button.
     const fold = page.getByRole('button', { name: NAMES[2], exact: true });

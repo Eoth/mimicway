@@ -126,4 +126,31 @@ describe('Log filters', () => {
     expect(again.getByTestId('messaging-log-filter-search').value).toBe('orders');
     expect(storage()).toBe(before);
   });
+
+  it('names each value of a line for screen readers, as the column headers did', async () => {
+    getLogs.mockResolvedValue([call('orders', '/orders/1')]);
+    const requests = render(RequestLog);
+    await waitFor(() => expect(requests.getByText('/orders/1')).toBeInTheDocument());
+    const names = (row) => [...row.querySelectorAll('.sr-only')].map((e) => e.textContent.trim());
+    expect(names(requests.getByTestId('request-log-row-0'))).toEqual([
+      'Date/time',
+      'Service',
+      'Method',
+      'Path',
+      'Mode',
+      'Rule / target',
+      'Status',
+    ]);
+    requests.unmount();
+
+    getMessagingLogs.mockResolvedValue([message('orders.in')]);
+    const messages = render(MessagingLog);
+    await waitFor(() => expect(messages.getByText('orders.in')).toBeInTheDocument());
+    expect(names(messages.getByTestId('messaging-log-row-0'))).toEqual([
+      'Date/time',
+      'Topic',
+      'Service / rule',
+      'Size',
+    ]);
+  });
 });

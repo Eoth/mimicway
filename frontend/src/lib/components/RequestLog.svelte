@@ -206,12 +206,18 @@
     <ul class="log-list" aria-label={t('Latest requests')}>
       {#each filteredLogs() as log, idx}
         <li class="log-entry" data-testid="request-log-row-{idx}">
+          <!-- Each value is named for screen readers, as a column header named it. -->
+          <span class="sr-only">{t('Date/time')}</span>
           <span class="entry-time">{formatDateTimePrecise(log.timestamp)}</span>
+          <span class="sr-only">{t('Service')}</span>
           <strong class="entry-service cut" title={serviceLabel(log.group_name, log.service_name)}
             >{serviceLabel(log.group_name, log.service_name)}</strong
           >
+          <span class="sr-only">{t('Method')}</span>
           <span class="entry-method"><span class="method-badge" data-method={log.method}>{log.method}</span></span>
+          <span class="sr-only">{t('Path')}</span>
           <code class="entry-path cut" title={log.path}>{log.path}</code>
+          <span class="sr-only">{t('Mode')}</span>
           <span class="entry-mode"><span class="badge {modeBadge(log.mode)}">{log.mode}</span></span>
           <span class="entry-detail cut" translate="no" title={log.rule_matched || log.target_url || '-'}
             ><span class="sr-only">{t('Rule / target')}</span>

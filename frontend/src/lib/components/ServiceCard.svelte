@@ -1,7 +1,9 @@
 <script>
   // One service of the list. Detailed, a full card: address, target, availability, rules, actions. Compact, one line:
-  // the name on a button that unfolds the card (a disclosure), the state, the mock switch and "Configure". A folded
-  // card holds no availability badge, so that nothing is asked of its target; the check stays a click on the badge.
+  // the name on a button that unfolds the card (a disclosure), the state, the mock switch with its label and
+  // "Configure". A folded card holds no availability badge, so that nothing is asked of its target. Unfolding checks
+  // nothing either: the check is a click on the badge in both views, a decision kept from the detailed card, where no
+  // check ever starts by itself; folding forgets its last result, as leaving the list does.
   import ToggleSwitch from './ToggleSwitch.svelte';
   import StatusBadge from './StatusBadge.svelte';
   import UrlHealthBadge from './UrlHealthBadge.svelte';
@@ -165,19 +167,14 @@
     min-width: 0;
   }
 
+  /* At narrow widths "Configure" goes under the switch rather than past the card. */
+  .card-controls {
+    flex-wrap: wrap;
+  }
+
   /* Compact: one line per service, so that a group of fifteen holds in one screen. */
   .service-card.compact {
     padding: var(--space-0-5) var(--space-3);
-  }
-
-  /* The line already names its service: the switch's label stays for screen readers only. */
-  .service-card.compact :global(.toggle-label) {
-    position: absolute;
-    width: 1px;
-    height: 1px;
-    overflow: hidden;
-    clip: rect(0, 0, 0, 0);
-    white-space: nowrap;
   }
 
   .service-card.compact .card-header {

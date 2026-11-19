@@ -845,5 +845,6 @@
   "Cut: the address and headers were longer than observation keeps (16 KiB outside the body); what is shown is their beginning.": "Coupé : l'adresse et les en-têtes dépassaient ce que garde l'observation (16 Kio hors du corps) ; seul leur début est montré.",
   "Compact view": "Vue compacte",
   "One line per service, which unfolds into its card": "Une ligne par service, à déplier pour voir sa fiche",
-  "{0} ({1})": "{0} ({1})"
+  "{0} ({1})": "{0} ({1})",
+  "Size": "Taille"
 }

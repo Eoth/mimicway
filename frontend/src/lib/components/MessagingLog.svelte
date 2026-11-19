@@ -202,10 +202,13 @@
     <ul class="log-list" aria-label={t('Latest Kafka messages')}>
       {#each filteredLogs() as log, idx}
         <li class="log-entry" data-testid="messaging-log-row-{idx}">
+          <!-- Each value is named for screen readers, as a column header named it; the badges name themselves. -->
+          <span class="sr-only">{t('Date/time')}</span>
           <span class="entry-time">{formatDateTimePrecise(log.timestamp)}</span>
           <span class="entry-direction"
             ><span class="badge {directionBadge(log.direction)}">{directionLabel(log.direction)}</span></span
           >
+          <span class="sr-only">{t('Topic')}</span>
           <code class="entry-topic cut" title={log.topic}>{log.topic}</code>
           <span class="entry-detail cut" title={log.rule_matched ? `${log.service_name} / ${log.rule_matched}` : '-'}
             ><span class="sr-only">{t('Service / rule')}</span>
@@ -219,6 +222,7 @@
               <span class="badge badge-testing">{t('Truncated')}</span>
             {/if}
           </span>
+          <span class="sr-only">{t('Size')}</span>
           <span class="entry-size">{t('{0} B', log.body_size_bytes)}</span>
           <button
             type="button"
