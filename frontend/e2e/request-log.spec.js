@@ -89,7 +89,7 @@ test.describe('Request log', () => {
     await page.getByTestId('app-title-button').click();
     await expect(page.getByTestId('app-nav-logs-button')).toBeVisible();
     await page.getByTestId('app-nav-logs-button').click();
-    await expect(service).toHaveValue('orders-api');
+    await expect(service.locator('option:checked')).toHaveText('orders-api');
     await expect(search).toHaveValue('/orders/43');
     await expect(page.getByTestId('request-log-clear-filters-button')).toContainText('2');
     await expect(rows.first()).toBeVisible();

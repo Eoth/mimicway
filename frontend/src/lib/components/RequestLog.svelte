@@ -27,16 +27,28 @@
     refresh();
   });
 
-  // A service kept in the filter stays offered after its calls left the log, so that the filter can be seen and
-  // changed.
-  let serviceNames = $derived(
-    [...new Set([...logs.map((l) => l.service_name), ...(filters.service ? [filters.service] : [])])].sort(),
-  );
+  // A service is named by its group and its name: two groups may hold services of the same name. The filter keeps
+  // the pair as a key; a service kept in the filter stays offered after its calls left the log, so that the filter can
+  // be seen and changed.
+  function serviceKey(group, name) {
+    return JSON.stringify([group ?? null, name]);
+  }
+  function serviceLabel(group, name) {
+    return group ? t('{0} ({1})', name, group) : name;
+  }
+  let serviceOptions = $derived.by(() => {
+    const byKey = new Map();
+    for (const l of logs) byKey.set(serviceKey(l.group_name, l.service_name), [l.group_name ?? null, l.service_name]);
+    if (filters.service && !byKey.has(filters.service)) byKey.set(filters.service, JSON.parse(filters.service));
+    return [...byKey]
+      .map(([key, [group, name]]) => ({ key, label: serviceLabel(group, name) }))
+      .sort((a, b) => a.label.localeCompare(b.label));
+  });
 
   let filteredLogs = $derived(() => {
     const now = Date.now();
     return logs.filter((l) => {
-      if (filters.service && l.service_name !== filters.service) return false;
+      if (filters.service && serviceKey(l.group_name, l.service_name) !== filters.service) return false;
       if (filters.mode && l.mode !== filters.mode) return false;
 
       if (filters.status) {
@@ -102,7 +114,7 @@
   </div>
 
   <div class="filters-bar">
-    {#if serviceNames.length > 1 || filters.service}
+    {#if serviceOptions.length > 1 || filters.service}
       <select
         class="filter-select"
         bind:value={filters.service}
@@ -110,8 +122,8 @@
         data-testid="request-log-filter-service"
       >
         <option value="">{t('All services')}</option>
-        {#each serviceNames as sn}
-          <option value={sn}>{sn}</option>
+        {#each serviceOptions as option (option.key)}
+          <option value={option.key}>{option.label}</option>
         {/each}
       </select>
     {/if}
@@ -195,7 +207,9 @@
       {#each filteredLogs() as log, idx}
         <li class="log-entry" data-testid="request-log-row-{idx}">
           <span class="entry-time">{formatDateTimePrecise(log.timestamp)}</span>
-          <strong class="entry-service cut" title={log.service_name}>{log.service_name}</strong>
+          <strong class="entry-service cut" title={serviceLabel(log.group_name, log.service_name)}
+            >{serviceLabel(log.group_name, log.service_name)}</strong
+          >
           <span class="entry-method"><span class="method-badge" data-method={log.method}>{log.method}</span></span>
           <code class="entry-path cut" title={log.path}>{log.path}</code>
           <span class="entry-mode"><span class="badge {modeBadge(log.mode)}">{log.mode}</span></span>
@@ -251,7 +265,7 @@
         </div>
         <div class="detail-row">
           <dt>{t('Service')}</dt>
-          <dd>{detailLog.service_name}</dd>
+          <dd>{serviceLabel(detailLog.group_name, detailLog.service_name)}</dd>
         </div>
         <div class="detail-row">
           <dt>{t('Method')}</dt>

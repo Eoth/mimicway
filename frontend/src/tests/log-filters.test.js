@@ -7,9 +7,10 @@ import { resetLogFilters } from '../lib/log-filters.svelte.js';
 
 vi.mock('../lib/api.js');
 
-const call = (service_name, path) => ({
+const call = (service_name, path, group_name = null) => ({
   timestamp: Date.now(),
   service_name,
+  group_name,
   method: 'GET',
   path,
   mode: 'mock',
@@ -30,6 +31,17 @@ const message = (topic) => ({
   body_size_bytes: 2,
 });
 
+// Chooses the service shown under `label` in the log's service filter.
+function selectService(screen, label) {
+  const select = screen.getByTestId('request-log-filter-service');
+  select.value = [...select.options].find((o) => o.textContent.trim() === label).value;
+}
+
+const selectedService = (screen) => {
+  const select = screen.getByTestId('request-log-filter-service');
+  return select.options[select.selectedIndex].textContent.trim();
+};
+
 const storage = () => JSON.stringify([{ ...localStorage }, { ...sessionStorage }]);
 
 // The filters of both logs outlive their screen while the page stays open (leaving a log unmounts it), and are never
@@ -48,7 +60,7 @@ describe('Log filters', () => {
     const search = first.getByTestId('request-log-filter-search');
     search.value = 'customer-1234';
     await fireEvent.input(search);
-    first.getByTestId('request-log-filter-service').value = 'orders';
+    selectService(first, 'orders');
     await fireEvent.change(first.getByTestId('request-log-filter-service'));
     await waitFor(() => expect(first.queryByText('/billing/invoices/7')).toBeNull());
     first.unmount();
@@ -57,7 +69,7 @@ describe('Log filters', () => {
     await waitFor(() => expect(again.getByText('/orders/customer-1234')).toBeInTheDocument());
     expect(again.queryByText('/billing/invoices/7')).toBeNull();
     expect(again.getByTestId('request-log-filter-search').value).toBe('customer-1234');
-    expect(again.getByTestId('request-log-filter-service').value).toBe('orders');
+    expect(selectedService(again)).toBe('orders');
     expect(again.getByTestId('request-log-clear-filters-button').textContent).toContain('2');
     expect(storage()).toBe(before);
 
@@ -69,14 +81,32 @@ describe('Log filters', () => {
     getLogs.mockResolvedValue([call('billing', '/billing/invoices/7'), call('orders', '/orders/1')]);
     const first = render(RequestLog);
     await waitFor(() => expect(first.getByText('/orders/1')).toBeInTheDocument());
-    first.getByTestId('request-log-filter-service').value = 'orders';
+    selectService(first, 'orders');
     await fireEvent.change(first.getByTestId('request-log-filter-service'));
     first.unmount();
 
     getLogs.mockResolvedValue([call('billing', '/billing/invoices/8')]);
     const again = render(RequestLog);
     await waitFor(() => expect(again.getByText('No request matches the filters.')).toBeInTheDocument());
-    expect(again.getByTestId('request-log-filter-service').value).toBe('orders');
+    expect(selectedService(again)).toBe('orders');
+  });
+
+  it('tells apart two services of the same name in two groups', async () => {
+    getLogs.mockResolvedValue([
+      call('users', '/users/in-team-a', 'team-a'),
+      call('users', '/users/in-team-b', 'team-b'),
+      call('users', '/users/ungrouped'),
+    ]);
+    const screen = render(RequestLog);
+    await waitFor(() => expect(screen.getByText('/users/in-team-a')).toBeInTheDocument());
+    const labels = [...screen.getByTestId('request-log-filter-service').options].map((o) => o.textContent.trim());
+    expect(labels).toEqual(['All services', 'users', 'users (team-a)', 'users (team-b)']);
+    selectService(screen, 'users (team-b)');
+    await fireEvent.change(screen.getByTestId('request-log-filter-service'));
+    await waitFor(() => expect(screen.queryByText('/users/in-team-a')).toBeNull());
+    expect(screen.getByText('/users/in-team-b')).toBeInTheDocument();
+    expect(screen.queryByText('/users/ungrouped')).toBeNull();
+    expect(screen.getByTestId('request-log-row-0').textContent).toContain('users (team-b)');
   });
 
   it('keeps the filters of the Kafka log when it is shown again, in memory only', async () => {

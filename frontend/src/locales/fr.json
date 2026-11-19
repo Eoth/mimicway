@@ -844,5 +844,6 @@
   "No command is offered for this call: its address or headers were cut at the size limit of observation, and a command would send another request.": "Aucune commande n'est proposée pour cet appel : son adresse ou ses en-têtes ont été coupés à la taille limite de l'observation, et une commande enverrait une autre requête.",
   "Cut: the address and headers were longer than observation keeps (16 KiB outside the body); what is shown is their beginning.": "Coupé : l'adresse et les en-têtes dépassaient ce que garde l'observation (16 Kio hors du corps) ; seul leur début est montré.",
   "Compact view": "Vue compacte",
-  "One line per service, which unfolds into its card": "Une ligne par service, à déplier pour voir sa fiche"
+  "One line per service, which unfolds into its card": "Une ligne par service, à déplier pour voir sa fiche",
+  "{0} ({1})": "{0} ({1})"
 }
