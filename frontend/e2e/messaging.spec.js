@@ -76,7 +76,7 @@ test.describe('Messaging (Kafka): the message log, fed by simulated messages', (
 
     // The message log outlives a configuration reset, and lists the newest message first: on a server that already ran
     // this suite, the row of this run is the first one with its topic.
-    const row = page.locator('tr', { hasText: 'orders.in' }).first();
+    const row = page.locator('[data-testid^="messaging-log-row-"]', { hasText: 'orders.in' }).first();
     await expect(row).toBeVisible();
     await expect(row).toContainText('kafka-svc / order-created');
     await expect(row).toContainText('Matches');
@@ -96,7 +96,7 @@ test.describe('Messaging (Kafka): the message log, fed by simulated messages', (
     await page.getByLabel('Body of the simulated message').fill('{"type":"order.cancelled"}');
     await page.getByRole('button', { name: 'Simulate' }).click();
 
-    const row = page.locator('tr', { hasText: 'orders.unmatched' }).first();
+    const row = page.locator('[data-testid^="messaging-log-row-"]', { hasText: 'orders.unmatched' }).first();
     await expect(row).toBeVisible();
     await expect(row).toContainText('Does not match');
   });
@@ -116,7 +116,7 @@ test.describe('Messaging (Kafka): the message log, fed by simulated messages', (
     await page.getByLabel('Body of the simulated message').fill(bigPayload);
     await page.getByRole('button', { name: 'Simulate' }).click();
 
-    const row = page.locator('tr', { hasText: 'orders.big' }).first();
+    const row = page.locator('[data-testid^="messaging-log-row-"]', { hasText: 'orders.big' }).first();
     await expect(row).toBeVisible();
     await expect(row).toContainText('Truncated');
 
