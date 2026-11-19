@@ -178,7 +178,7 @@ describe('what French writes its own way', () => {
     ]);
     const { container, getByText } = render(RequestLog);
     await waitFor(() => expect(getByText('svc-a')).toBeInTheDocument());
-    const shown = container.querySelector('.col-time').textContent;
+    const shown = container.querySelector('.entry-time').textContent;
     expect(shown).toBe(
       new Date(timestamp).toLocaleString('fr-FR', {
         day: '2-digit',

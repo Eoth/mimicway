@@ -52,7 +52,7 @@ A directory answers with the addresses of the services it knows, each address is
 
 | Theme | Items, in order | Taken together because |
 |---|---|---|
-| Screens that fit | U37, U40 | the log screens, their tables and the list of services, independent of the rest |
+| Screens that fit | U40 | the list of services, independent of the rest |
 | The chain and its calls | U35, U39 | the panel of observation and its list of backends, then the same steps without a click |
 
 ### U35. The services a directory names, created in one go
@@ -74,16 +74,6 @@ Size L, split: the decision and the relay that points to Mimicway, then the serv
 **What.** Observation is turned on in one of two modes. Manual is today's: nothing is created without a click. Automatic, chosen explicitly and said on the screen: as the traffic comes, Mimicway creates a proxy service in front of each address the responses name (U35's checks, `PROXY_ALLOWED_TARGETS` included), observes it in the same mode, and saves the suggested rules of each observed service as soon as they are explained, replacing the rules it wrote itself when it knows more and never a rule the user changed. While a service is observed in automatic mode, the addresses it relays that a service of Mimicway stands in front of are replaced by that service's address, so that the application comes through Mimicway for the next step while the directory is still the real one; this is the one case where a relay changes a response, written in `decisions/` before the code, with what it buffers and its bounds. Switching to mock stays a click, one for the chain: Mimicway cannot know it has seen enough. Bounds on what one observation may create (services, rules), written next to the code and shown when reached.
 
 **Done when.** One run of an application through a directory observed in automatic mode leaves, without a click, a proxy service per address, each observed, and rules for the directory and for every operation called, and one click then mocks the chain, which answers with the network cut (end-to-end test); in manual mode and for a proxy that is not observed, the relay judge still finds every response unchanged; a rule edited by the user survives the next automatic save.
-
-### U37. Log screens that fit their window and keep their filters
-
-Size S
-
-**Why.** The table of the request log is wider than its window as soon as a path or a target is long: the details button, in the last column, is out of sight, and every entry asks for a sideways scroll to reach it. A filter set on the log is lost on leaving the screen, so following one service across the log and its rules means setting the filter again each time.
-
-**What.** The tables of the request log and of the Kafka messages fit the width of their container at every width down to 320 CSS pixels (WCAG 1.4.10): long values are cut or wrapped inside their cell, whole in the details, and the details button is always in view. The other screens are checked the same way and fixed where they overflow. The filters of both logs are kept while the page stays open, in memory only (nothing written to the browser's storage, a path filter can hold an identifier), with their count shown and one button to clear them.
-
-**Done when.** An end-to-end test fills the log with a path of 300 characters and finds no horizontal overflow at 1280, 768 and 320 pixels, the details button inside the viewport, on each screen it visits; a filter set, the screen left and opened again, still filters, and is gone after a reload.
 
 ### U40. Services of a group, folded to one line
 

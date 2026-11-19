@@ -1,9 +1,20 @@
 import { test, expect } from './fixtures.mjs';
+import { sidewaysScrolls, outsideTheWindow } from './sideways.js';
 
-const API = 'http://localhost:7342/api';
+const ROOT = 'http://localhost:7342';
+const API = `${ROOT}/api`;
 
-// On a 360 px screen (a phone held upright) no main screen may scroll sideways, in either theme: long URLs break, a
-// wide table scrolls inside its own box, and fields shrink with their form.
+// Every screen fits its window, from a desktop to a 320 px screen (WCAG 1.4.10), in both themes, with a request log
+// that holds a path of 300 characters: nothing scrolls sideways, neither the page nor a box inside it (a long value is
+// cut or wrapped in its cell, whole in its details), and the details button of each logged request stays in view.
+
+// Scroll bars take room at narrow widths: this file keeps them, which a launch option does for a whole file only.
+test.use({ launchOptions: { ignoreDefaultArgs: ['--hide-scrollbars'] } });
+
+const WIDTHS = [1280, 768, 320];
+const LONG_ID = 'x'.repeat(300 - '/narrow-svc/customers//orders'.length);
+const LONG_PATH = `/narrow-svc/customers/${LONG_ID}/orders`;
+
 const rule = (name, method, action) => ({
   name,
   method,
@@ -19,33 +30,96 @@ const rule = (name, method, action) => ({
   },
 });
 
+// The Kafka and TCP screens exist on a binary built with their feature only: their routes are answered here, so that
+// the default binary shows them too. One message of the Kafka log has a topic of 300 characters.
+const LONG_TOPIC = `orders.${'y'.repeat(293)}`;
+const MESSAGES = [
+  {
+    timestamp: Date.now(),
+    direction: 'in',
+    topic: LONG_TOPIC,
+    service_name: 'narrow-svc',
+    rule_matched: 'a-rule-with-a-rather-long-name-for-a-narrow-screen',
+    matched: true,
+    body_preview: '{"type":"order.created"}',
+    body_truncated: true,
+    body_size_bytes: 123456,
+  },
+  {
+    timestamp: Date.now(),
+    direction: 'out',
+    topic: 'orders.out',
+    service_name: null,
+    rule_matched: null,
+    matched: false,
+    body_preview: '{}',
+    body_truncated: false,
+    body_size_bytes: 2,
+  },
+];
+
+async function answerFeatureRoutes(page) {
+  const json = (body) => (route) => route.fulfill({ json: body });
+  await page.route('**/api/messaging/status', json({ available: true }));
+  await page.route('**/api/messaging/logs*', json(MESSAGES));
+  await page.route('**/api/tcp/status', json([]));
+  await page.route('**/api/tcp/services', json([]));
+}
+
+const configure = (page) => page.getByRole('button', { name: /Configure the service narrow-svc/ }).click();
+
+// Each screen, reached from the service list. Returns the selector of what must stay wholly in view, if any.
 const screens = {
-  'the service list': async () => {},
+  'the service list': async () => null,
   'a service page': async (page) => {
-    await page.getByRole('button', { name: /Configure the service narrow-svc/ }).click();
+    await configure(page);
     await expect(page.getByTestId('rule-list-item-narrow-get')).toBeVisible();
+    return null;
   },
   'the rule form': async (page) => {
-    await page.getByRole('button', { name: /Configure the service narrow-svc/ }).click();
+    await configure(page);
     await page.getByTestId('rule-list-edit-button-narrow-get').click();
     await expect(page.getByTestId('rule-form-name-input')).toBeVisible();
+    return null;
+  },
+  'the form of a new service': async (page) => {
+    await page.getByTestId('app-add-service-button').click();
+    await expect(page.locator('main form')).toBeVisible();
+    return null;
   },
   'the request log': async (page) => {
     await page.getByTestId('app-nav-logs-button').click();
-    await expect(page.locator('table.log-table')).toBeVisible();
+    await page.getByTestId('request-log-filter-search').fill(LONG_ID);
+    await expect(page.getByTestId('request-log-row-0')).toContainText(LONG_ID.slice(0, 8));
+    return '[data-testid^="request-log-detail-button-"]';
+  },
+  'the Kafka messages': async (page) => {
+    await page.getByTestId('app-nav-messaging-button').click();
+    await expect(page.getByTestId('messaging-log-row-0')).toContainText(LONG_TOPIC.slice(0, 12));
+    return '[data-testid^="messaging-log-detail-button-"]';
+  },
+  'the TCP mock': async (page) => {
+    await page.getByTestId('app-nav-tcp-button').click();
+    await page.getByTestId('tcp-manager-add-button').click();
+    await expect(page.getByTestId('tcp-manager-form')).toBeVisible();
+    return null;
   },
   'the groups': async (page) => {
     await page.getByTestId('app-nav-groups-button').click();
     await expect(page.getByRole('heading', { name: 'Service groups' })).toBeVisible();
+    return null;
+  },
+  'the backups': async (page) => {
+    await page.getByTestId('app-nav-backups-button').click();
+    await expect(page.getByTestId('backup-manager-back-button')).toBeVisible();
+    return null;
   },
 };
 
-test.describe('Narrow screens: nothing scrolls sideways at 360 px', () => {
-  test.use({ viewport: { width: 360, height: 740 } });
-
+test.describe('Every screen fits its window, down to 320 px', () => {
   test.beforeEach(async ({ request }) => {
     await request.delete(`${API}/config/reset`);
-    await request.post(`${API}/services`, {
+    const created = await request.post(`${API}/services`, {
       data: {
         name: 'narrow-svc',
         listen_path: '/customers/{id}/orders',
@@ -54,23 +128,34 @@ test.describe('Narrow screens: nothing scrolls sideways at 360 px', () => {
         rewrite_directory_urls: false,
         group_name: null,
         wsdl_mode: 'auto',
-        rules: [rule('narrow-get', 'GET', 'mock'), rule('narrow-proxy', 'GET', 'proxy')],
+        rules: [rule('narrow-get', 'GET', 'mock'), rule('narrow-proxy', 'POST', 'proxy')],
       },
     });
-    // Traffic, so that the request log shows its table.
-    await request.get('http://localhost:7342/narrow-svc/customers/42/orders');
+    expect(created.ok()).toBe(true);
+    // Traffic, so that the request log has rows, one of them with a path of 300 characters.
+    expect((await request.get(`${ROOT}/narrow-svc/customers/42/orders`)).status()).toBe(200);
+    expect((await request.get(`${ROOT}${LONG_PATH}`)).status()).toBe(200);
   });
 
   for (const theme of ['light', 'dark']) {
-    for (const [name, reach] of Object.entries(screens)) {
-      test(`${name}, ${theme} theme`, async ({ page }) => {
+    for (const width of WIDTHS) {
+      test(`${width} px, ${theme} theme`, async ({ page }) => {
+        test.setTimeout(90_000);
+        await page.setViewportSize({ width, height: 800 });
         await page.addInitScript((t) => localStorage.setItem('mimicway-theme', t), theme);
-        await page.goto('/');
-        const group = page.locator('button[aria-expanded]').first();
-        if ((await group.getAttribute('aria-expanded')) === 'false') await group.click();
-        await reach(page);
-        const widths = await page.evaluate(() => [document.documentElement.scrollWidth, window.innerWidth]);
-        expect(widths[0], `page ${widths[0]} px wide in a ${widths[1]} px window`).toBeLessThanOrEqual(widths[1]);
+        await answerFeatureRoutes(page);
+        const problems = [];
+        for (const [name, reach] of Object.entries(screens)) {
+          await page.goto('/');
+          const group = page.locator('button[aria-expanded]').first();
+          if ((await group.getAttribute('aria-expanded')) === 'false') await group.click();
+          const inView = await reach(page);
+          for (const p of await sidewaysScrolls(page)) problems.push(`${name}: ${p}`);
+          if (inView) {
+            for (const p of await outsideTheWindow(page, inView)) problems.push(`${name}: out of view, ${p}`);
+          }
+        }
+        expect(problems).toEqual([]);
       });
     }
   }

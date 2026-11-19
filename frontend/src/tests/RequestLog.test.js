@@ -37,11 +37,11 @@ describe('RequestLog date and time', () => {
       minute: '2-digit',
       second: '2-digit',
     });
-    const cell = container.querySelector('.col-time');
+    const cell = container.querySelector('.entry-time');
     expect(cell.textContent).toBe(expected);
   });
 
-  it('shows the "Date/time" column header', async () => {
+  it('names the date and time in the details of a request', async () => {
     getLogs.mockResolvedValue([
       {
         timestamp: Date.now(),
@@ -54,7 +54,9 @@ describe('RequestLog date and time', () => {
         status: 200,
       },
     ]);
-    const { getByText } = render(RequestLog);
+    const { getByText, getByTestId } = render(RequestLog);
+    await waitFor(() => expect(getByTestId('request-log-detail-button-0')).toBeInTheDocument());
+    getByTestId('request-log-detail-button-0').click();
     await waitFor(() => expect(getByText('Date/time')).toBeInTheDocument());
   });
 });

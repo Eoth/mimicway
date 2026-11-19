@@ -12,9 +12,15 @@
 - The service, and the mode it was handled in: mocked, proxied, or no matching rule.
 - The rule that answered, when one did, and the status sent back.
 
+Each entry is one line, which wraps on a narrow screen, down to a phone held upright: a long path or target is cut on its line and shown whole in the details, and the details button stays in view.
+
 The details button opens the same information for one entry. Behind it, Mimicway also keeps the request itself (headers, query and path parameters, body) when it is available (see "Limits" below): that capture is what the [rule tester](rule-tester-and-conflicts.md) replays against a draft rule.
 
 ![Details of a log entry: method, path, mode and matching rule](screenshots/request-log-detail.png)
+
+## Filters
+
+Above the list, the entries can be narrowed by service, mode, status, period (the last minute, five minutes or hour) and a text the path holds. The button "Clear" says how many filters are set and removes them all. The filters stay set while the page is open: leaving the log, to change the rule of the service it shows for instance, and coming back keeps them. They are never written to the browser's storage, since a path can hold an identifier, and a reload of the page forgets them. The Kafka message log keeps its own filters the same way.
 
 ## A response sent as server-sent events
 

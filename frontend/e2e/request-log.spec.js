@@ -40,6 +40,11 @@ test.describe('Request log', () => {
     expect((await request.post(`${API}/services`, { data: ordersService })).ok()).toBe(true);
     expect((await request.get(`${ROOT}/orders-api/orders/42?status=paid`)).status()).toBe(200);
     expect((await request.get(`${ROOT}/orders-api/orders/43`)).status()).toBe(404);
+    // A second service in the log: the service filter is offered from two services on, and the log may hold no other
+    // on a server just started.
+    const other = { ...ordersService, name: 'stock-api', listen_path: '/stock', rules: [] };
+    expect((await request.post(`${API}/services`, { data: other })).ok()).toBe(true);
+    await request.get(`${ROOT}/stock-api/stock`);
   });
 
   test('lists the calls a service received and shows what matched them', async ({ page }) => {
@@ -67,5 +72,38 @@ test.describe('Request log', () => {
     await expect(detail).toContainText('/orders-api/orders/42');
     await expect(detail).toContainText('200');
     await docsScreenshot(page, 'request-log-detail.png', '[data-testid="request-log-detail-modal"] .modal-content');
+  });
+
+  test('keeps its filters while the page stays open, and forgets them on a reload', async ({ page }) => {
+    const service = page.getByTestId('request-log-filter-service');
+    const search = page.getByTestId('request-log-filter-search');
+    const rows = page.locator('[data-testid^="request-log-row-"]');
+    await page.goto('/');
+    await page.getByTestId('app-nav-logs-button').click();
+    await service.selectOption('orders-api');
+    await search.fill('/orders/43');
+    await expect(rows.first()).toContainText('/orders-api/orders/43');
+    for (const row of await rows.all()) await expect(row).toContainText('/orders/43');
+
+    // Away to the services, then back: the filters are still set, and still filter.
+    await page.getByTestId('app-title-button').click();
+    await expect(page.getByTestId('app-nav-logs-button')).toBeVisible();
+    await page.getByTestId('app-nav-logs-button').click();
+    await expect(service).toHaveValue('orders-api');
+    await expect(search).toHaveValue('/orders/43');
+    await expect(page.getByTestId('request-log-clear-filters-button')).toContainText('2');
+    await expect(rows.first()).toBeVisible();
+    for (const row of await rows.all()) await expect(row).toContainText('/orders/43');
+
+    // Never in the browser's storage: a path can hold an identifier.
+    const stored = await page.evaluate(() => JSON.stringify([{ ...localStorage }, { ...sessionStorage }]));
+    expect(stored).not.toContain('/orders/43');
+    expect(stored).not.toContain('orders-api');
+
+    await page.reload();
+    await page.getByTestId('app-nav-logs-button').click();
+    await expect(search).toHaveValue('');
+    await expect(page.getByTestId('request-log-clear-filters-button')).toHaveCount(0);
+    await expect(rows.filter({ hasText: '/orders-api/orders/42' }).first()).toBeVisible();
   });
 });

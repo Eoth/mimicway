@@ -1,22 +1,20 @@
 <script>
   // The log of the Kafka messages handled (the server's "messaging-kafka" feature), with the layout and accessibility
-  // of RequestLog.svelte (table, filters, detail dialog), adapted to messages: a direction (incoming, outgoing) instead
-  // of an HTTP mode, and a "truncated" badge when the body exceeded MESSAGE_LOG_MAX_BODY_SIZE on the server
-  // (src/messaging/message_log.rs). Its "Simulate a message" panel (POST /api/messaging/simulate) tries a messaging
-  // rule without a real Kafka producer; the end-to-end tests use it too (e2e/messaging.spec.js).
+  // of RequestLog.svelte (a line per message that wraps at narrow widths, filters, detail dialog), adapted to messages:
+  // a direction (incoming, outgoing) instead of an HTTP mode, and a "truncated" badge when the body exceeded
+  // MESSAGE_LOG_MAX_BODY_SIZE on the server (src/messaging/message_log.rs). Its "Simulate a message" panel
+  // (POST /api/messaging/simulate) tries a messaging rule without a real Kafka producer; the end-to-end tests use it
+  // too (e2e/messaging.spec.js). The filters live in lib/log-filters.svelte.js, kept while the page stays open.
   import { getMessagingLogs, simulateMessage } from '../api.js';
   import { formatDateTimePrecise } from '../format-date.js';
   import { t, tCount } from '../i18n.svelte.js';
+  import { messagingLogFilters as filters, activeFilterCount, clearFilters } from '../log-filters.svelte.js';
 
   let { onNotify = () => {}, onBack = () => {} } = $props();
 
   let logs = $state([]);
   let loading = $state(true);
   let detailLog = $state(null);
-
-  let filterDirection = $state('');
-  let filterMatched = $state('');
-  let filterText = $state('');
 
   let simTopic = $state('');
   let simPayload = $state('{\n  "type": "order.created"\n}');
@@ -39,21 +37,15 @@
 
   let filteredLogs = $derived(() => {
     return logs.filter((l) => {
-      if (filterDirection && l.direction !== filterDirection) return false;
-      if (filterMatched === 'matched' && !l.matched) return false;
-      if (filterMatched === 'unmatched' && l.matched) return false;
-      if (filterText && !l.topic.toLowerCase().includes(filterText.toLowerCase())) return false;
+      if (filters.direction && l.direction !== filters.direction) return false;
+      if (filters.matched === 'matched' && !l.matched) return false;
+      if (filters.matched === 'unmatched' && l.matched) return false;
+      if (filters.text && !l.topic.toLowerCase().includes(filters.text.toLowerCase())) return false;
       return true;
     });
   });
 
-  let activeFilterCount = $derived([filterDirection, filterMatched, filterText].filter(Boolean).length);
-
-  function clearFilters() {
-    filterDirection = '';
-    filterMatched = '';
-    filterText = '';
-  }
+  let activeFilters = $derived(activeFilterCount(filters));
 
   function directionBadge(direction) {
     // The reply Mimicway publishes is the imitation, drawn like a mock; a message received is information.
@@ -149,7 +141,7 @@
   <div class="filters-bar">
     <select
       class="filter-select"
-      bind:value={filterDirection}
+      bind:value={filters.direction}
       aria-label={t('Filter by direction')}
       data-testid="messaging-log-filter-direction"
     >
@@ -160,7 +152,7 @@
 
     <select
       class="filter-select"
-      bind:value={filterMatched}
+      bind:value={filters.matched}
       aria-label={t('Filter by match status')}
       data-testid="messaging-log-filter-matched"
     >
@@ -172,21 +164,21 @@
     <input
       type="text"
       class="filter-search"
-      bind:value={filterText}
+      bind:value={filters.text}
       placeholder={t('Search a topic...')}
       aria-label={t('Text search in the topic')}
       data-testid="messaging-log-filter-search"
     />
 
-    {#if activeFilterCount > 0}
+    {#if activeFilters > 0}
       <button
         type="button"
         class="btn btn-sm btn-outline btn-clear"
-        onclick={clearFilters}
+        onclick={() => clearFilters(filters)}
         title={t('Clear every filter')}
         data-testid="messaging-log-clear-filters-button"
       >
-        {t('Clear ({0})', activeFilterCount)}
+        {t('Clear ({0})', activeFilters)}
       </button>
     {/if}
   </div>
@@ -195,7 +187,7 @@
     <p class="loading">{t('Loading...')}</p>
   {:else if filteredLogs().length === 0}
     <p class="empty">
-      {#if activeFilterCount > 0}
+      {#if activeFilters > 0}
         {t('No message matches the filters.')}
       {:else}
         {t('No Kafka message processed yet.')}
@@ -203,56 +195,42 @@
     </p>
   {:else}
     <p class="result-count">
-      {activeFilterCount > 0
+      {activeFilters > 0
         ? tCount(filteredLogs().length, '{0} message (filtered)', '{0} messages (filtered)')
         : tCount(filteredLogs().length, '{0} message', '{0} messages')}
     </p>
-    <div class="table-scroll">
-      <table class="log-table" aria-label={t('Latest Kafka messages')}>
-        <thead>
-          <tr>
-            <th>{t('Date/time')}</th>
-            <th>{t('Direction')}</th>
-            <th>{t('Topic')}</th>
-            <th>{t('Service / rule')}</th>
-            <th>{t('Match')}</th>
-            <th>{t('Size')}</th>
-            <th><span class="sr-only">{t('Actions')}</span></th>
-          </tr>
-        </thead>
-        <tbody>
-          {#each filteredLogs() as log, idx}
-            <tr data-testid="messaging-log-row-{idx}">
-              <td class="col-time">{formatDateTimePrecise(log.timestamp)}</td>
-              <td><span class="badge {directionBadge(log.direction)}">{directionLabel(log.direction)}</span></td>
-              <td class="col-path"><code>{log.topic}</code></td>
-              <td class="col-detail" title={log.rule_matched ? `${log.service_name} / ${log.rule_matched}` : '-'}>
-                {log.rule_matched ? `${log.service_name} / ${log.rule_matched}` : '-'}
-              </td>
-              <td>
-                <span class="badge {log.matched ? 'badge-success' : 'badge-error'}"
-                  >{log.matched ? t('Matches') : t('Does not match')}</span
-                >
-                {#if log.body_truncated}
-                  <span class="badge badge-testing">{t('Truncated')}</span>
-                {/if}
-              </td>
-              <td class="col-size">{t('{0} B', log.body_size_bytes)}</td>
-              <td>
-                <button
-                  type="button"
-                  class="btn-detail"
-                  onclick={() => openDetail(log)}
-                  aria-label={t('Show the details of the message {0}', log.topic)}
-                  title={t('Details')}
-                  data-testid="messaging-log-detail-button-{idx}">&#8942;</button
-                >
-              </td>
-            </tr>
-          {/each}
-        </tbody>
-      </table>
-    </div>
+    <ul class="log-list" aria-label={t('Latest Kafka messages')}>
+      {#each filteredLogs() as log, idx}
+        <li class="log-entry" data-testid="messaging-log-row-{idx}">
+          <span class="entry-time">{formatDateTimePrecise(log.timestamp)}</span>
+          <span class="entry-direction"
+            ><span class="badge {directionBadge(log.direction)}">{directionLabel(log.direction)}</span></span
+          >
+          <code class="entry-topic cut" title={log.topic}>{log.topic}</code>
+          <span class="entry-detail cut" title={log.rule_matched ? `${log.service_name} / ${log.rule_matched}` : '-'}
+            ><span class="sr-only">{t('Service / rule')}</span>
+            <span>{log.rule_matched ? `${log.service_name} / ${log.rule_matched}` : '-'}</span></span
+          >
+          <span class="entry-match">
+            <span class="badge {log.matched ? 'badge-success' : 'badge-error'}"
+              >{log.matched ? t('Matches') : t('Does not match')}</span
+            >
+            {#if log.body_truncated}
+              <span class="badge badge-testing">{t('Truncated')}</span>
+            {/if}
+          </span>
+          <span class="entry-size">{t('{0} B', log.body_size_bytes)}</span>
+          <button
+            type="button"
+            class="btn-detail"
+            onclick={() => openDetail(log)}
+            aria-label={t('Show the details of the message {0}', log.topic)}
+            title={t('Details')}
+            data-testid="messaging-log-detail-button-{idx}">&#8942;</button
+          >
+        </li>
+      {/each}
+    </ul>
   {/if}
 </section>
 
@@ -441,54 +419,62 @@
     padding: var(--space-8);
   }
 
-  .log-table {
-    width: 100%;
-    border-collapse: collapse;
+  /* One line per message when it fits, aligned like columns by the fixed widths of the short values; at narrow widths
+     the line wraps, the topic keeps the room left, cut, and the details button stays in view at its end. */
+  .log-list {
+    list-style: none;
+    margin: 0;
+    padding: 0;
     font-size: var(--text-s);
+    border-top: var(--line-thick) solid var(--color-border);
   }
-  .log-table th {
-    background: var(--color-bg);
-    font-weight: var(--weight-strong);
-    text-align: left;
-    padding: var(--space-2);
-    border-bottom: var(--line-thick) solid var(--color-border);
-  }
-  .log-table td {
+  .log-entry {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    gap: var(--space-1) var(--space-2);
     padding: var(--space-1-5) var(--space-2);
     border-bottom: var(--line-thin) solid var(--color-border);
-    vertical-align: middle;
+    min-width: 0;
   }
-  .col-time {
+  .cut {
+    min-width: 0;
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+  }
+  .entry-time {
     white-space: nowrap;
     color: var(--color-text-muted);
     font-family: var(--font-code);
   }
-  .col-path {
-    max-width: 16rem;
-    overflow: hidden;
-    text-overflow: ellipsis;
-    white-space: nowrap;
+  .entry-direction {
+    flex: 0 0 9rem;
   }
-  .col-path code {
+  .entry-topic {
+    flex: 1 1 6rem;
     background: none;
     padding: 0;
     font-size: var(--text-s);
   }
-  .col-detail {
-    max-width: 14rem;
-    overflow: hidden;
-    text-overflow: ellipsis;
-    white-space: nowrap;
-    font-size: var(--text-s);
+  .entry-detail {
+    flex: 0 1 12rem;
     color: var(--color-text-muted);
   }
-  .col-size {
+  .entry-match {
+    display: flex;
+    flex-wrap: wrap;
+    gap: var(--space-1);
+  }
+  .entry-size {
     white-space: nowrap;
     font-family: var(--font-code);
     color: var(--color-text-muted);
   }
 
   .btn-detail {
+    flex-shrink: 0;
+    margin-left: auto;
     background: none;
     border: var(--line-thin) solid var(--color-control);
     border-radius: var(--radius-m);

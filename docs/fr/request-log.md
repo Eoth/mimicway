@@ -12,9 +12,15 @@
 - Le service, et le mode dans lequel elle a été traitée : simulée, relayée, ou sans règle correspondante.
 - La règle qui a répondu, s'il y en a une, et le statut renvoyé.
 
+Chaque entrée tient sur une ligne, qui passe à la ligne sur un écran étroit, jusqu'à un téléphone tenu droit : un chemin ou une cible trop longs sont coupés sur leur ligne et montrés en entier dans le détail, et le bouton de détail reste visible.
+
 Le bouton de détail ouvre ces mêmes informations pour une entrée. En coulisse, Mimicway conserve aussi la requête elle-même (en-têtes, paramètres de requête et de chemin, corps) quand elle est disponible (voir « Limites » plus bas) : c'est cette capture que le [testeur de règle](rule-tester-and-conflicts.md) rejoue contre un brouillon de règle.
 
 ![Détail d'une entrée du journal : méthode, chemin, mode et règle correspondante](screenshots/request-log-detail.png)
+
+## Filtres
+
+Au-dessus de la liste, les entrées se restreignent par service, mode, statut, période (la dernière minute, les cinq dernières minutes ou la dernière heure) et par un texte que contient le chemin. Le bouton « Effacer » dit combien de filtres sont posés et les retire tous. Les filtres restent posés tant que la page est ouverte : quitter le journal, par exemple pour changer la règle du service qu'il montre, puis y revenir les garde. Ils ne sont jamais écrits dans le stockage du navigateur, puisqu'un chemin peut contenir un identifiant, et un rechargement de la page les oublie. Le journal des messages Kafka garde ses propres filtres de la même façon.
 
 ## Une réponse envoyée en server-sent events
 

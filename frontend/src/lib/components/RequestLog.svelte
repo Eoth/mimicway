@@ -1,17 +1,16 @@
 <script>
+  // The request log: the latest calls the server handled (src/server/request_log.rs), most recent first, filtered on
+  // the page, and one call's details in a dialog. Each call is a line that wraps at narrow widths, laid out like the
+  // observed calls (ObservedCalls.svelte): long values cut, whole in the details, and the details button always in
+  // view, down to 320 CSS pixels. The filters live in lib/log-filters.svelte.js, kept while the page stays open.
   import { getLogs } from '../api.js';
   import { formatDateTimePrecise } from '../format-date.js';
   import { t, tCount } from '../i18n.svelte.js';
+  import { requestLogFilters as filters, activeFilterCount, clearFilters } from '../log-filters.svelte.js';
 
   let logs = $state([]);
   let loading = $state(true);
   let detailLog = $state(null);
-
-  let filterService = $state('');
-  let filterMode = $state('');
-  let filterStatus = $state('');
-  let filterText = $state('');
-  let filterTime = $state('');
 
   async function refresh() {
     loading = true;
@@ -28,46 +27,40 @@
     refresh();
   });
 
-  let serviceNames = $derived([...new Set(logs.map((l) => l.service_name))].sort());
+  // A service kept in the filter stays offered after its calls left the log, so that the filter can be seen and
+  // changed.
+  let serviceNames = $derived(
+    [...new Set([...logs.map((l) => l.service_name), ...(filters.service ? [filters.service] : [])])].sort(),
+  );
 
   let filteredLogs = $derived(() => {
     const now = Date.now();
     return logs.filter((l) => {
-      if (filterService && l.service_name !== filterService) return false;
-      if (filterMode && l.mode !== filterMode) return false;
+      if (filters.service && l.service_name !== filters.service) return false;
+      if (filters.mode && l.mode !== filters.mode) return false;
 
-      if (filterStatus) {
+      if (filters.status) {
         const s = l.status;
-        if (filterStatus === '2xx' && (s < 200 || s >= 300)) return false;
-        if (filterStatus === '3xx' && (s < 300 || s >= 400)) return false;
-        if (filterStatus === '4xx' && (s < 400 || s >= 500)) return false;
-        if (filterStatus === '5xx' && s < 500) return false;
+        if (filters.status === '2xx' && (s < 200 || s >= 300)) return false;
+        if (filters.status === '3xx' && (s < 300 || s >= 400)) return false;
+        if (filters.status === '4xx' && (s < 400 || s >= 500)) return false;
+        if (filters.status === '5xx' && s < 500) return false;
       }
 
-      if (filterText && !l.path.toLowerCase().includes(filterText.toLowerCase())) return false;
+      if (filters.text && !l.path.toLowerCase().includes(filters.text.toLowerCase())) return false;
 
-      if (filterTime) {
+      if (filters.time) {
         const age = now - l.timestamp;
-        if (filterTime === '1m' && age > 60_000) return false;
-        if (filterTime === '5m' && age > 300_000) return false;
-        if (filterTime === '1h' && age > 3_600_000) return false;
+        if (filters.time === '1m' && age > 60_000) return false;
+        if (filters.time === '5m' && age > 300_000) return false;
+        if (filters.time === '1h' && age > 3_600_000) return false;
       }
 
       return true;
     });
   });
 
-  let activeFilterCount = $derived(
-    [filterService, filterMode, filterStatus, filterText, filterTime].filter(Boolean).length,
-  );
-
-  function clearFilters() {
-    filterService = '';
-    filterMode = '';
-    filterStatus = '';
-    filterText = '';
-    filterTime = '';
-  }
+  let activeFilters = $derived(activeFilterCount(filters));
 
   function modeBadge(mode) {
     if (mode === 'mock') return 'badge-mock';
@@ -109,10 +102,10 @@
   </div>
 
   <div class="filters-bar">
-    {#if serviceNames.length > 1}
+    {#if serviceNames.length > 1 || filters.service}
       <select
         class="filter-select"
-        bind:value={filterService}
+        bind:value={filters.service}
         aria-label={t('Filter by service')}
         data-testid="request-log-filter-service"
       >
@@ -125,7 +118,7 @@
 
     <select
       class="filter-select"
-      bind:value={filterMode}
+      bind:value={filters.mode}
       aria-label={t('Filter by mode')}
       data-testid="request-log-filter-mode"
     >
@@ -137,7 +130,7 @@
 
     <select
       class="filter-select"
-      bind:value={filterStatus}
+      bind:value={filters.status}
       aria-label={t('Filter by HTTP status')}
       data-testid="request-log-filter-status"
     >
@@ -150,7 +143,7 @@
 
     <select
       class="filter-select"
-      bind:value={filterTime}
+      bind:value={filters.time}
       aria-label={t('Filter by period')}
       data-testid="request-log-filter-time"
     >
@@ -163,21 +156,21 @@
     <input
       type="text"
       class="filter-search"
-      bind:value={filterText}
+      bind:value={filters.text}
       placeholder={t('Search a path...')}
       aria-label={t('Text search in the path')}
       data-testid="request-log-filter-search"
     />
 
-    {#if activeFilterCount > 0}
+    {#if activeFilters > 0}
       <button
         type="button"
         class="btn btn-sm btn-outline btn-clear"
-        onclick={clearFilters}
+        onclick={() => clearFilters(filters)}
         title={t('Clear every filter')}
         data-testid="request-log-clear-filters-button"
       >
-        {t('Clear ({0})', activeFilterCount)}
+        {t('Clear ({0})', activeFilters)}
       </button>
     {/if}
   </div>
@@ -186,7 +179,7 @@
     <p class="loading">{t('Loading...')}</p>
   {:else if filteredLogs().length === 0}
     <p class="empty">
-      {#if activeFilterCount > 0}
+      {#if activeFilters > 0}
         {t('No request matches the filters.')}
       {:else}
         {t('No request intercepted yet.')}
@@ -194,57 +187,36 @@
     </p>
   {:else}
     <p class="result-count">
-      {activeFilterCount > 0
+      {activeFilters > 0
         ? tCount(filteredLogs().length, '{0} request (filtered)', '{0} requests (filtered)')
         : tCount(filteredLogs().length, '{0} request', '{0} requests')}
     </p>
-    <div class="table-scroll">
-      <table class="log-table" aria-label={t('Latest requests')}>
-        <thead>
-          <tr>
-            <th>{t('Date/time')}</th>
-            <th>{t('Service')}</th>
-            <th>{t('Method')}</th>
-            <th>{t('Path')}</th>
-            <th>{t('Mode')}</th>
-            <th>{t('Rule / target')}</th>
-            <th>{t('Status')}</th>
-            <th><span class="sr-only">{t('Actions')}</span></th>
-          </tr>
-        </thead>
-        <tbody>
-          {#each filteredLogs() as log, idx}
-            <tr data-testid="request-log-row-{idx}">
-              <td class="col-time">{formatDateTimePrecise(log.timestamp)}</td>
-              <td><strong>{log.service_name}</strong></td>
-              <td><span class="method-badge" data-method={log.method}>{log.method}</span></td>
-              <td class="col-path"><code class="truncate" title={log.path}>{log.path}</code></td>
-              <td><span class="badge {modeBadge(log.mode)}">{log.mode}</span></td>
-              <td class="col-detail" translate="no"
-                ><span class="truncate" title={log.rule_matched || log.target_url || '-'}
-                  >{log.rule_matched || log.target_url || '-'}</span
-                ></td
-              >
-              <td
-                ><span class="status" class:status-ok={log.status < 400} class:status-err={log.status >= 400}
-                  >{log.status}</span
-                ></td
-              >
-              <td>
-                <button
-                  type="button"
-                  class="btn-detail"
-                  onclick={() => openDetail(log)}
-                  aria-label={t('Show the details of the request {0}', log.path)}
-                  title={t('Details')}
-                  data-testid="request-log-detail-button-{idx}">&#8942;</button
-                >
-              </td>
-            </tr>
-          {/each}
-        </tbody>
-      </table>
-    </div>
+    <ul class="log-list" aria-label={t('Latest requests')}>
+      {#each filteredLogs() as log, idx}
+        <li class="log-entry" data-testid="request-log-row-{idx}">
+          <span class="entry-time">{formatDateTimePrecise(log.timestamp)}</span>
+          <strong class="entry-service cut" title={log.service_name}>{log.service_name}</strong>
+          <span class="entry-method"><span class="method-badge" data-method={log.method}>{log.method}</span></span>
+          <code class="entry-path cut" title={log.path}>{log.path}</code>
+          <span class="entry-mode"><span class="badge {modeBadge(log.mode)}">{log.mode}</span></span>
+          <span class="entry-detail cut" translate="no" title={log.rule_matched || log.target_url || '-'}
+            ><span class="sr-only">{t('Rule / target')}</span>
+            <span>{log.rule_matched || log.target_url || '-'}</span></span
+          >
+          <span class="status" class:status-ok={log.status < 400} class:status-err={log.status >= 400}
+            ><span class="sr-only">{t('Status')}</span> <span>{log.status}</span></span
+          >
+          <button
+            type="button"
+            class="btn-detail"
+            onclick={() => openDetail(log)}
+            aria-label={t('Show the details of the request {0}', log.path)}
+            title={t('Details')}
+            data-testid="request-log-detail-button-{idx}">&#8942;</button
+          >
+        </li>
+      {/each}
+    </ul>
   {/if}
 </section>
 
@@ -428,51 +400,56 @@
     padding: var(--space-8);
   }
 
-  .log-table {
-    width: 100%;
-    border-collapse: collapse;
+  /* One line per call when it fits, aligned like columns by the fixed widths of the short values; at narrow widths the
+     line wraps, the path keeps the room left, cut, and the details button stays in view at its end. */
+  .log-list {
+    list-style: none;
+    margin: 0;
+    padding: 0;
     font-size: var(--text-s);
+    border-top: var(--line-thick) solid var(--color-border);
   }
-  .log-table th {
-    background: var(--color-bg);
-    font-weight: var(--weight-strong);
-    text-align: left;
-    padding: var(--space-2);
-    border-bottom: var(--line-thick) solid var(--color-border);
-  }
-  .log-table td {
+  .log-entry {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    gap: var(--space-1) var(--space-2);
     padding: var(--space-1-5) var(--space-2);
     border-bottom: var(--line-thin) solid var(--color-border);
-    vertical-align: middle;
+    min-width: 0;
   }
-  .col-time {
-    white-space: nowrap;
-    color: var(--color-text-muted);
-    font-family: var(--font-code);
-  }
-  /* A table cell ignores max-width in automatic table layout, so long paths and target URLs widened the table past
-     its container; the truncation sits on an inner block instead. */
-  .truncate {
-    display: block;
+  .cut {
+    min-width: 0;
     overflow: hidden;
     text-overflow: ellipsis;
     white-space: nowrap;
   }
-  .col-path .truncate {
-    max-width: 20rem;
+  .entry-time {
+    white-space: nowrap;
+    color: var(--color-text-muted);
+    font-family: var(--font-code);
   }
-  .col-path code {
+  .entry-service {
+    flex: 0 1 8rem;
+  }
+  .entry-method {
+    flex: 0 0 4rem;
+  }
+  .entry-path {
+    flex: 1 1 6rem;
     background: none;
     padding: 0;
     font-size: var(--text-s);
   }
-  .col-detail {
-    font-size: var(--text-s);
-    color: var(--color-text-muted);
-    cursor: default;
+  .entry-mode {
+    flex: 0 0 4rem;
   }
-  .col-detail .truncate {
-    max-width: 12rem;
+  .entry-detail {
+    flex: 0 1 10rem;
+    color: var(--color-text-muted);
+  }
+  .log-entry .status {
+    flex: 0 0 3ch;
   }
 
   .status {
@@ -487,6 +464,8 @@
   }
 
   .btn-detail {
+    flex-shrink: 0;
+    margin-left: auto;
     background: none;
     border: var(--line-thin) solid var(--color-control);
     border-radius: var(--radius-m);

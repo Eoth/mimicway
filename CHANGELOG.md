@@ -6,6 +6,10 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/) and 
 
 ## [Unreleased]
 
+### Changed
+- The request log and the Kafka message log fit their window at every width down to 320 CSS pixels (WCAG 1.4.10): each entry is one line that wraps on a narrow screen, where a table wider than its window had to be scrolled sideways to reach the details button of each row. A long path, topic or target is cut on its line and whole in the details, and the details button stays in view. Every other screen is checked at 1280, 768 and 320 pixels, in both themes, by an end-to-end test that refuses a page or a box that scrolls sideways.
+- The filters of the request log and of the Kafka message log are kept while the page stays open: leaving a log and coming back no longer resets them. They live in memory only, never in the browser's storage (a path filter can hold an identifier), and a reload forgets them. A service kept in the filter stays in its list after its calls have left the log, so that the filter can still be seen and changed.
+
 ## [0.5.2] - 2026-11-17
 
 ### Added
