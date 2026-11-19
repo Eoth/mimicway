@@ -89,6 +89,8 @@ Passer un service en SOAP se fait entièrement dans ce formulaire : rien d'autre
 
 La liste des services a un champ de recherche qui filtre par nom, chemin, URL ou groupe, et ouvre le groupe d'un résultat qui se trouve dans un groupe replié.
 
+À côté de la recherche, **Vue compacte** montre chaque service sur une ligne : son nom, s'il est simulé, son interrupteur **Mock** et **Configurer**, de sorte qu'un groupe de quinze services tient dans un écran. Le nom est un bouton qui déplie la fiche complète du service (URL de test, cible, disponibilité, règles, duplication) et la replie, à la souris ou au clavier. Un service replié ne demande rien à sa cible : sa disponibilité se vérifie, comme dans la vue détaillée, par le bouton de sa fiche dépliée. La recherche lit ce qu'une ligne repliée ne montre pas (chemin, cible), et un service déplié le reste au retour de sa page. Le choix de la vue est gardé par le navigateur, comme le thème ; les services dépliés sont oubliés quand la page est rechargée.
+
 ## Prérequis et limites
 
 - Aucun prérequis : disponible dans toutes les installations.

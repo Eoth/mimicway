@@ -114,6 +114,13 @@ const screens = {
     await expect(page.getByTestId('backup-manager-back-button')).toBeVisible();
     return null;
   },
+  // Last: the choice of view is kept in the browser for the screens after it.
+  'the compact list of services': async (page) => {
+    await page.getByTestId('service-list-compact-button').click();
+    await page.getByTestId('service-card-fold-button-narrow-svc').click();
+    await expect(page.getByTestId('url-health-badge-test-button-narrow-svc')).toBeVisible();
+    return '[data-testid^="service-card-configure-button-"]';
+  },
 };
 
 test.describe('Every screen fits its window, down to 320 px', () => {

@@ -52,7 +52,6 @@ A directory answers with the addresses of the services it knows, each address is
 
 | Theme | Items, in order | Taken together because |
 |---|---|---|
-| Screens that fit | U40 | the list of services, independent of the rest |
 | The chain and its calls | U35, U39 | the panel of observation and its list of backends, then the same steps without a click |
 
 ### U35. The services a directory names, created in one go
@@ -74,16 +73,6 @@ Size L, split: the decision and the relay that points to Mimicway, then the serv
 **What.** Observation is turned on in one of two modes. Manual is today's: nothing is created without a click. Automatic, chosen explicitly and said on the screen: as the traffic comes, Mimicway creates a proxy service in front of each address the responses name (U35's checks, `PROXY_ALLOWED_TARGETS` included), observes it in the same mode, and saves the suggested rules of each observed service as soon as they are explained, replacing the rules it wrote itself when it knows more and never a rule the user changed. While a service is observed in automatic mode, the addresses it relays that a service of Mimicway stands in front of are replaced by that service's address, so that the application comes through Mimicway for the next step while the directory is still the real one; this is the one case where a relay changes a response, written in `decisions/` before the code, with what it buffers and its bounds. Switching to mock stays a click, one for the chain: Mimicway cannot know it has seen enough. Bounds on what one observation may create (services, rules), written next to the code and shown when reached.
 
 **Done when.** One run of an application through a directory observed in automatic mode leaves, without a click, a proxy service per address, each observed, and rules for the directory and for every operation called, and one click then mocks the chain, which answers with the network cut (end-to-end test); in manual mode and for a proxy that is not observed, the relay judge still finds every response unchanged; a rule edited by the user survives the next automatic save.
-
-### U40. Services of a group, folded to one line
-
-Size S
-
-**Why.** An open group shows every service as a full card (address, target, availability, rules, actions): a group of fifteen fills several screens, and finding one service means scrolling past the others.
-
-**What.** A choice on the list of services, compact or detailed, kept like the theme: compact shows one line per service (name, state, the mock switch, "Configure"), and a button on the line unfolds its card (a disclosure: `aria-expanded`, keyboard, name announced). A folded service asks for no availability check: it is checked when its card unfolds. Search keeps working on what is folded.
-
-**Done when.** In compact view a group of fifteen services fits in one screen at 1280×800 and each line unfolds by keyboard (end-to-end test, judged by axe in both themes); no availability request leaves for a folded service (counted in the test); the choice survives a reload.
 
 ## Release 0.6: approved at first sight
 

@@ -2,6 +2,7 @@
   import ServiceGroup from './ServiceGroup.svelte';
   import { t, tCount } from '../i18n.svelte.js';
   import { getExpandedGroupKeys, setGroupExpanded, toggleGroupExpanded } from '../group-expansion-state.svelte.js';
+  import { isCompactView, setCompactView } from '../service-view.svelte.js';
 
   let { services = [], groups = [], onToggle = () => {}, onSelect = () => {}, onClone = () => {} } = $props();
 
@@ -70,7 +71,8 @@
   }
 </script>
 
-<section aria-label={t('Service list')}>
+<!-- data-a11y-state: the compact list is a screen of its own for the accessibility judge of the end-to-end tests. -->
+<section aria-label={t('Service list')} data-a11y-state={isCompactView() ? 'compact-services' : undefined}>
   {#if services.length === 0}
     <div class="empty-state" role="status">
       <p class="empty-title">{t('No service configured')}</p>
@@ -92,6 +94,16 @@
           {tCount(filtered.length, '{0} / {1} service', '{0} / {1} services', services.length)}
         </span>
       {/if}
+      <button
+        type="button"
+        class="btn btn-sm btn-outline view-toggle"
+        aria-pressed={isCompactView()}
+        onclick={() => setCompactView(!isCompactView())}
+        title={t('One line per service, which unfolds into its card')}
+        data-testid="service-list-compact-button"
+      >
+        {t('Compact view')}
+      </button>
     </div>
 
     {#if filtered.length === 0}
@@ -107,6 +119,7 @@
             groupCode={groupCodeFor(key)}
             services={groupServices}
             expanded={effectiveExpanded.has(key)}
+            compact={isCompactView()}
             onToggleGroup={() => toggleGroupExpanded(key)}
             {onToggle}
             onSelect={handleSelect}
@@ -127,13 +140,15 @@
 
   .search-bar {
     display: flex;
+    flex-wrap: wrap;
     align-items: center;
     gap: var(--space-3);
     margin-bottom: var(--space-4);
   }
 
   .search-bar input {
-    flex: 1;
+    flex: 1 1 12rem;
+    min-width: 0;
     padding: var(--space-3) var(--space-4);
     border: var(--line-thin) solid var(--color-control);
     border-radius: var(--radius-m);
@@ -141,6 +156,16 @@
     font-family: inherit;
     background: var(--color-surface);
     color: var(--color-text);
+  }
+
+  /* Pressed: drawn like a chosen mode of the rule form, not by its color alone. */
+  .view-toggle[aria-pressed='true'] {
+    border-color: var(--color-primary);
+    background: var(--color-selected);
+  }
+
+  .view-toggle[aria-pressed='true']::before {
+    content: '✓ ' / '';
   }
 
   .search-count {

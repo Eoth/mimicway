@@ -1,15 +1,16 @@
 // Accessibility of every screen the suite reaches, judged by axe-core with the WCAG 2.1 A and AA rules. Every spec
 // takes `test` and `expect` from here, not from Playwright (scripts/e2e-fixtures.test.mjs checks it), so the screens
 // come from the suite itself: an init script watches the page, and once it has been still for a moment, the screen it
-// shows (the view, `data-view` of <main>, the forms and the dialogs open) is copied: its markup, with the values of its
-// fields and without its scripts. While the test runs, the fixture only reads the page; axe-core, which scrolls to
-// measure contrasts, never runs beside the test. When the test ends, each copy is judged in a page of its own in both
+// shows (the view, `data-view` of <main>, the forms, the states marked `data-a11y-state` and the dialogs open) is
+// copied: its markup, with the values of its fields and without its scripts. While the test runs, the fixture only
+// reads the page; axe-core, which scrolls to measure contrasts, never runs beside the test. When the test ends, each copy is judged in a page of its own in both
 // themes, and the last screen, live, in the other language too. Each screen is judged once per run in each theme and
 // language; a violation fails the test that showed it, unless `a11y-exceptions.json` lists it until a date not yet
 // passed.
 //
 // What it does not see: a screen in a language the suite never shows it in, unless it is the last screen of a test; a
-// second state of the same screen (more services, a section unfolded), judged the first time only; hover and focus
+// second state of the same screen (more services, a section unfolded), judged the first time only, unless the
+// interface names it with `data-a11y-state` (the compact list of services); hover and focus
 // styles, what is shown only while a field has the focus (the suggestions of the script editor), and what a copy
 // cannot hold (scroll positions, a dialog opened with showModal); a screen that never stays still while the test is on
 // it, other than a last screen, and a last screen that could not be switched to a language (each one is named in the
@@ -42,7 +43,11 @@ function watchScreens(stillMs) {
       .sort();
     // A form open within the view (a rule form in a service's details) is a screen of its own.
     const forms = [...new Set([...document.querySelectorAll('main form')].map((f) => f.classList[0] || 'form'))].sort();
-    return [view, ...forms, ...dialogs].join(' + ');
+    // A state of the view that shows other controls (the compact list of services) is a screen of its own too.
+    const states = [
+      ...new Set([...document.querySelectorAll('main [data-a11y-state]')].map((e) => e.dataset.a11yState)),
+    ].sort();
+    return [view, ...forms, ...states, ...dialogs].join(' + ');
   };
   let timer;
   new MutationObserver(() => {

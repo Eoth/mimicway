@@ -89,6 +89,8 @@ Turning a service into a SOAP one happens entirely in this form: nothing else ne
 
 The service list has a search field that filters by name, path, URL or group, and opens the group of a match that sits in a collapsed group.
 
+Beside the search, **Compact view** shows each service on one line: its name, whether it is mocked, its **Mock** switch and **Configure**, so that a group of fifteen services holds in one screen. The name is a button that unfolds the service's full card (test URL, target, availability, rules, duplicate) and folds it back, by mouse or keyboard. A folded service asks nothing of its target: its availability is checked, as in the detailed view, by the button of its unfolded card. The search reads what a folded line does not show (path, target), and a service unfolded stays so on the way back from its page. The choice of view is kept by the browser, like the theme; the services unfolded are forgotten when the page is reloaded.
+
 ## Requirements and limits
 
 - No requirement: available in every installation.

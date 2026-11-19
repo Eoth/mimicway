@@ -8,6 +8,7 @@
     groupCode = '',
     services = [],
     expanded = false,
+    compact = false,
     onToggleGroup = () => {},
     onToggle = () => {},
     onSelect = () => {},
@@ -38,10 +39,10 @@
       class="group-panel"
       data-testid="service-group-panel-{groupId}"
     >
-      <ul class="service-list" role="list">
+      <ul class="service-list" class:compact role="list">
         {#each services as service (service.name)}
           <li>
-            <ServiceCard {service} {groupCode} {onToggle} {onSelect} {onClone} />
+            <ServiceCard {service} {groupCode} {groupId} {compact} {onToggle} {onSelect} {onClone} />
           </li>
         {/each}
       </ul>
@@ -116,5 +117,9 @@
     display: flex;
     flex-direction: column;
     gap: var(--space-2);
+  }
+
+  .service-list.compact {
+    gap: var(--space-1);
   }
 </style>
