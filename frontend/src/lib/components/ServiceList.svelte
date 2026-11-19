@@ -165,6 +165,8 @@
   }
 
   .view-toggle[aria-pressed='true']::before {
+    /* The second line, with an empty text for screen readers, wins where it is understood. */
+    content: '✓ ';
     content: '✓ ' / '';
   }
 

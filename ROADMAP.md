@@ -830,7 +830,7 @@ Defects and debts found on the way. They are taken by bundle: the items of a bun
 | Where the relay goes | E62 | "Bounded" (0.6) |
 | Weight | E10 | "Lightest, with the proof" (0.6) |
 | Keyboard | E42, E47 | "Accessible" (0.6) |
-| Screen reader | E15, E43 | "Accessible" (0.6) |
+| Screen reader | E15, E43, E73 | "Accessible" (0.6) |
 | Forms and messages | E8, E12, E19, E21, E31, E32 | "Words anyone can read" (0.6) |
 | Proxy path and suggestions | E7, E34, E35, E36, E46, E59, E61, E64, E65, E66, E68, E70, and E48 once it is unblocked | "Recorded, without personal data" (0.7) |
 | Builders and rule engine | E2, E28, E45, and E9, E54 and E67 once decided | "Guided and explained" (0.7) |
@@ -1227,3 +1227,14 @@ Size S
 **What.** One whole pass of cargo-mutants on the file; each mutation that survives gets a test from a judge that generates its cases, or its reason in `.cargo/mutants.toml`; then the file joins `SCOPE`.
 
 **Done when.** A second pass leaves no survivor, and `SCOPE` names the file.
+
+### E73. Element identifiers shared by two services or two groups
+
+Size S
+
+**Why.** A service is named by its group and its name, but some identifiers of the list of services are built from one part only: the label of the mock switch (`toggle-label-mock-<name>`, `ToggleSwitch.svelte` called from `ServiceCard.svelte`) is the same for two services of one name in two groups, and the identifier of a group (`groupId` in `ServiceList.svelte`) turns every character outside letters, digits and `-` into `_`, so that groups `a.b` and `a_b`, or a group named `ungrouped` and the services without a group, share their panel's identifier and the panels of their services. A screen reader then reads the label or the region of another service. Seen by a fresh review of the compact view; there before it.
+
+**What.** Identifiers built from the pair (group, name), each part encoded so that two different pairs never give the same text, and a group named `ungrouped` kept apart from the services without a group.
+
+**Done when.** A unit test renders two services of one name in two groups and groups whose names differ only by a character turned into `_`, and finds every `id` of the page unique and every `aria-labelledby` and `aria-controls` pointing to its own element.
+
