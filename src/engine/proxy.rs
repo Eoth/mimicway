@@ -581,8 +581,16 @@ pub struct CapturedRequestRaw {
 }
 
 /// The backend URL a request is relayed to. One slash is taken from the start of the path, not all: a path that
-/// starts with empty segments (`//a`) reaches the backend as the caller wrote it. An empty query (`?`) is kept.
+/// starts with empty segments (`//a`) reaches the backend as the caller wrote it. An empty query (`?`) is kept. A
+/// request to the service's own address (nothing left of the path) reaches the target as written, without a slash
+/// added: a target is often the address of one endpoint (`/ws/Orders`), which may not answer at `/ws/Orders/`.
 pub(crate) fn target_url(target_base: &str, remaining_path: &str, query: Option<&str>) -> String {
+    if remaining_path.is_empty() {
+        return match query {
+            Some(q) => format!("{target_base}?{q}"),
+            None => target_base.to_string(),
+        };
+    }
     let path = remaining_path.strip_prefix('/').unwrap_or(remaining_path);
     let base = target_base.trim_end_matches('/');
     match query {
@@ -801,6 +809,23 @@ mod tests {
     fn target_url_keeps_empty_leading_segments_and_an_empty_query() {
         assert_eq!(target_url("http://svc/", "//a", None), "http://svc//a");
         assert_eq!(target_url("http://svc", "/x", Some("")), "http://svc/x?");
+    }
+
+    #[test]
+    fn target_url_adds_nothing_to_the_target_for_the_services_own_address() {
+        assert_eq!(
+            target_url("http://svc/ws/Orders", "", None),
+            "http://svc/ws/Orders"
+        );
+        assert_eq!(
+            target_url("http://svc/ws/Orders", "", Some("wsdl")),
+            "http://svc/ws/Orders?wsdl"
+        );
+        assert_eq!(target_url("http://svc/ws/", "", None), "http://svc/ws/");
+        assert_eq!(
+            target_url("http://svc/ws/Orders", "/", None),
+            "http://svc/ws/Orders/"
+        );
     }
 
     use crate::server::test_support::capture_one_raw_request;

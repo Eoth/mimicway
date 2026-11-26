@@ -99,8 +99,13 @@ fn arb_target() -> impl Strategy<Value = String> {
     let pair = (encoded(QUERY_CHARS), prop::option::of(encoded(QUERY_CHARS)))
         .prop_map(|(k, v)| v.map_or(k.clone(), |v| format!("{k}={v}")));
     let query = prop::option::of(prop::collection::vec(pair, 0..4).prop_map(|p| p.join("&")));
-    (prop::collection::vec(segment, 1..4), query).prop_map(|(segments, query)| {
-        let path = format!("/{}", segments.join("/"));
+    // No segment at all is the address of the service itself (`/relay`), relayed to its target as written.
+    (prop::collection::vec(segment, 0..4), query).prop_map(|(segments, query)| {
+        let path = if segments.is_empty() {
+            String::new()
+        } else {
+            format!("/{}", segments.join("/"))
+        };
         query.map_or(path.clone(), |q| format!("{path}?{q}"))
     })
 }
@@ -274,18 +279,20 @@ struct Observed {
 
 struct Setup {
     client: reqwest::Client,
-    backend: String,
+    /// The backend called directly: its origin, then the path the services' target carries.
+    direct: String,
     mimicway: String,
 }
 
 impl Setup {
-    /// With `listed`, the services reach the backend through the name `localhost`, the only entry of the list.
-    async fn start(listed: bool) -> Self {
+    /// With `listed`, the services reach the backend through the name `localhost`, the only entry of the list. Their
+    /// target is the backend's origin followed by `base_path` (`/ws/Orders`, an address a directory names, or nothing).
+    async fn start(listed: bool, base_path: &str) -> Self {
         let backend = serve(axum::Router::new().fallback(echo)).await;
         let target = match listed {
             true => backend.replace("127.0.0.1", "localhost"),
             false => backend.clone(),
-        };
+        } + base_path;
         let rules: Vec<_> = METHODS
             .iter()
             .map(|m| {
@@ -323,7 +330,7 @@ impl Setup {
             .unwrap();
         Self {
             client,
-            backend,
+            direct: backend + base_path,
             mimicway,
         }
     }
@@ -420,7 +427,7 @@ impl Setup {
     }
 
     async fn check(&self, case: &Case) -> Result<(), TestCaseError> {
-        let direct = self.send(&self.backend, case).await?;
+        let direct = self.send(&self.direct, case).await?;
         prop_assert_eq!(
             direct.status,
             case.status,
@@ -437,13 +444,13 @@ impl Setup {
     }
 }
 
-fn judge(listed: bool, cases: u32, seed: u64) {
+fn judge(listed: bool, base_path: &str, cases: u32, seed: u64) {
     let rt = tokio::runtime::Builder::new_multi_thread()
         .worker_threads(2)
         .enable_all()
         .build()
         .unwrap();
-    let setup = rt.block_on(Setup::start(listed));
+    let setup = rt.block_on(Setup::start(listed, base_path));
     let config = crate::test_seed::config(cases, seed);
     let result = TestRunner::new(config).run(&arb_case(), |case| rt.block_on(setup.check(&case)));
     if let Err(e) = result {
@@ -453,10 +460,10 @@ fn judge(listed: bool, cases: u32, seed: u64) {
 
 #[test]
 fn every_relay_answers_what_the_backend_answers_directly() {
-    judge(false, CASES, SEED);
+    judge(false, "/ws/Orders", CASES, SEED);
 }
 
 #[test]
 fn every_relay_answers_the_same_when_the_list_holds_its_target() {
-    judge(true, CASES_WITH_LIST, SEED ^ 1);
+    judge(true, "", CASES_WITH_LIST, SEED ^ 1);
 }
