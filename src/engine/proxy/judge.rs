@@ -427,7 +427,14 @@ impl Setup {
     }
 
     async fn check(&self, case: &Case) -> Result<(), TestCaseError> {
-        let direct = self.send(&self.direct, case).await?;
+        // The backend's address for this request: the target joined to the path by one slash, the target alone, as
+        // written, when nothing follows the service's name (`target_url`'s contract, which a target ending with a
+        // slash makes visible: `/ws/` and `/` give `/ws/`, not `/ws//`).
+        let direct = match case.target.starts_with('/') {
+            true => self.direct.trim_end_matches('/'),
+            false => self.direct.as_str(),
+        };
+        let direct = self.send(direct, case).await?;
         prop_assert_eq!(
             direct.status,
             case.status,
@@ -461,6 +468,13 @@ fn judge(listed: bool, base_path: &str, cases: u32, seed: u64) {
 #[test]
 fn every_relay_answers_what_the_backend_answers_directly() {
     judge(false, "/ws/Orders", CASES, SEED);
+}
+
+#[test]
+fn every_relay_answers_what_the_backend_answers_for_a_target_that_is_an_origin_or_ends_with_a_slash()
+ {
+    judge(false, "", CASES_WITH_LIST, SEED ^ 2);
+    judge(false, "/ws/", CASES_WITH_LIST, SEED ^ 3);
 }
 
 #[test]
