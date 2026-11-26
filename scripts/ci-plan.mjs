@@ -69,8 +69,9 @@ const RUST = [
 const MANIFESTS = [/^Cargo\.(toml|lock)$/, /^frontend\/package(-lock)?\.json$/];
 const FUZZING = [/^fuzz\//, /^\.clusterfuzzlite\//];
 // Files outside frontend/ that the UI's unit tests read: frontend/src/tests/UrlHealthBadge.test.js compares the
-// server's PING_TTL_MS with its own. ci-plan.test.mjs fails when a UI test reads another file that is not listed here.
-export const READ_BY_UI_TESTS = ['src/server/ping.rs'];
+// server's PING_TTL_MS with its own, service-name.test.js the reserved names and characters of a service name.
+// ci-plan.test.mjs fails when a UI test reads another file that is not listed here.
+export const READ_BY_UI_TESTS = ['src/server/ping.rs', 'src/server/validation.rs'];
 
 // For each job, the paths it checks. A path may belong to several jobs.
 const RULES = {

@@ -4,6 +4,7 @@
   import ToggleSwitch from './ToggleSwitch.svelte';
   import { buildServiceTestUrl } from '../service-url.js';
   import { t, tCount } from '../i18n.svelte.js';
+  import { validateServiceName } from '../service-name.js';
 
   let {
     service = null,
@@ -31,8 +32,6 @@
   );
   let groupName = $state(untrack(() => service?.group_name ?? ''));
 
-  const RESERVED_NAMES = ['api', 'auth', 'index.html', 'assets', 'favicon.ico'];
-
   const baseUrl = typeof window !== 'undefined' ? window.location.origin : '';
 
   let testUrl = $derived(() => {
@@ -41,21 +40,6 @@
   });
   let saving = $state(false);
   let error = $state('');
-
-  function validateName(n) {
-    const trimmed = n.trim();
-    if (!trimmed) return t('The service name is required.');
-    if (RESERVED_NAMES.includes(trimmed.toLowerCase())) {
-      return t('The name "{0}" is reserved by Mimicway (forbidden names: {1}).', trimmed, RESERVED_NAMES.join(', '));
-    }
-    if (trimmed.includes('/') || trimmed.includes('\\')) {
-      return t('A service name cannot contain a path separator (/ or \\).');
-    }
-    if (!/^[A-Za-z0-9_-]+$/.test(trimmed)) {
-      return t('A service name can only contain letters, digits, dashes (-) and underscores (_).');
-    }
-    return null;
-  }
 
   function validatePath(_p) {
     return null;
@@ -106,7 +90,7 @@
     pendingPurelyMockedWarning = false;
     pendingPayload = null;
 
-    const nameErr = validateName(name);
+    const nameErr = validateServiceName(name);
     if (nameErr) {
       error = nameErr;
       return;
