@@ -715,11 +715,18 @@ async fn get_linked_backends_impl(
 ) -> Result<Json<Vec<crate::server::suggestion::links::LinkedBackend>>, AppError> {
     use crate::server::suggestion::links;
     let (config, endpoints) = observed_endpoints(&state, &user, group.as_deref(), &name).await?;
+    // An ungrouped service cannot be named like a group's code either (`check_service_slot`).
+    let codes = config
+        .groups
+        .iter()
+        .filter(|_| group.is_none())
+        .map(|g| g.code.clone());
     let taken = config
         .services
         .iter()
         .filter(|s| s.group_name == group)
         .map(|s| s.name.clone())
+        .chain(codes)
         .collect();
     Ok(Json(links::linked_backends(
         &endpoints,

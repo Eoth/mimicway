@@ -260,6 +260,14 @@ impl Covers {
                 return None;
             }
             let path = rest.find(['?', '#']).map_or(rest, |end| &rest[..end]);
+            // Nothing after the target: the service's own address reaches the target as written (`target_url`), so
+            // a target that ends with a slash stands for its address with that slash only (`/ws/`, not `/ws`).
+            let written = path_and_rest
+                .find(['?', '#'])
+                .map_or(path_and_rest, |end| &path_and_rest[..end]);
+            if path.is_empty() && cover.target.path() != "/" && written != cover.target.path() {
+                return None;
+            }
             let in_mimicway = format!("{}{path}", cover.prefix);
             let routed = self.patterns.iter().find(|(pattern, _)| {
                 crate::engine::matcher::match_path(pattern, &in_mimicway).is_some()
@@ -513,7 +521,8 @@ fn address_target(address: &Address<'_>) -> Option<(String, String)> {
 }
 
 /// The backends that the observed responses of a service point to, by origin, Mimicway's own address left out. `group`
-/// is the observed service's group, where a new service would go; `taken` the names already used in that group.
+/// is the observed service's group, where a new service would go; `taken` the names a new service there cannot take
+/// (those of the group's services, and for no group the groups' codes).
 pub fn linked_backends(
     endpoints: &[(ObservationKey, Vec<ObservedExchange>)],
     covers: &Covers,
@@ -657,16 +666,18 @@ fn free_name(raw: &str, taken: &mut Names) -> String {
     }
     let mut name = base.clone();
     let next = taken.next.entry(base.clone()).or_insert(2);
-    while taken.used.contains(&name) {
+    while taken.used.contains(&name.to_ascii_lowercase()) {
         name = format!("{base}-{next}");
         *next += 1;
     }
-    taken.used.insert(name.clone());
+    taken.used.insert(name.to_ascii_lowercase());
     name
 }
 
-/// The names taken, and for each base already set apart the number to try next: names offered alike (twenty addresses
-/// that end with the same segment) cost one try each, not one per name before them.
+/// The names taken, in lower case: a name offered differs from each of them in more than its case, so that it is free
+/// whatever the case the server compares in (a group's code is compared without it). For each base already set apart,
+/// the number to try next: names offered alike (twenty addresses that end with the same segment) cost one try each, not
+/// one per name before them.
 pub(super) struct Names {
     used: BTreeSet<String>,
     next: BTreeMap<String, usize>,
@@ -675,7 +686,7 @@ pub(super) struct Names {
 impl Names {
     pub(super) fn new(taken: &BTreeSet<String>) -> Self {
         Self {
-            used: taken.clone(),
+            used: taken.iter().map(|t| t.to_ascii_lowercase()).collect(),
             next: BTreeMap::new(),
         }
     }

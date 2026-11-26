@@ -159,8 +159,13 @@ fn a_service_covers_the_addresses_under_its_target_on_a_segment_boundary() {
         Some(("orders".into(), "/v1/1?x=1".into()))
     );
     assert_eq!(
-        covered(&covers, "http://ORDERS.internal:8080/api"),
-        Some(("orders".into(), String::new()))
+        covered(&covers, "http://ORDERS.internal:8080/api/"),
+        Some(("orders".into(), "/".into()))
+    );
+    assert_eq!(
+        covered(&covers, "http://orders.internal:8080/api"),
+        None,
+        "the service's own address reaches /api/, not the address named"
     );
     assert_eq!(
         covered(&covers, "http://orders.internal:8080/apiv2/x"),
@@ -439,6 +444,65 @@ fn an_address_not_written_as_the_parser_reads_it_gets_no_service_of_its_own() {
         drafts,
         [("d", "http://h.test/d/"), ("e", "http://h.test/e")]
     );
+}
+
+#[test]
+fn an_address_without_the_final_slash_of_a_target_goes_to_the_service_that_has_its_exact_path() {
+    // `/ws/` and `/ws` are two addresses: a request to the service in front of `/ws/` reaches `/ws/`, never `/ws`.
+    let linked = linked_backends(
+        &[endpoint(
+            "/x",
+            vec![exchange(
+                r#"["http://h.test/ws/", "http://h.test/ws"]"#,
+                None,
+            )],
+        )],
+        &covers(vec![]),
+        None,
+        &BTreeSet::new(),
+    );
+    let drafts: Vec<(&str, &str)> = linked[0]
+        .address_drafts
+        .iter()
+        .map(|d| (d.name.as_str(), d.real_target_url.as_str()))
+        .collect();
+    assert_eq!(
+        drafts,
+        [("ws", "http://h.test/ws/"), ("ws-2", "http://h.test/ws")]
+    );
+    let covers = covers(vec![
+        service("ws", "", "http://h.test/ws/", None),
+        service("ws-2", "", "http://h.test/ws", None),
+    ]);
+    assert_eq!(
+        covered(&covers, "http://h.test/ws"),
+        Some(("ws-2".into(), String::new()))
+    );
+    assert_eq!(
+        covered(&covers, "http://h.test/ws/"),
+        Some(("ws".into(), "/".into()))
+    );
+    assert_eq!(
+        covered(&covers, "http://h.test/ws?x"),
+        Some(("ws-2".into(), "?x".into()))
+    );
+    assert_eq!(
+        covered(&covers, "http://h.test/ws/a"),
+        Some(("ws".into(), "/a".into()))
+    );
+    // Alone, the service in front of `/ws/` does not stand for `/ws`: its address would reach `/ws/`.
+    let alone = covers_only("ws", "http://h.test/ws/");
+    assert_eq!(covered(&alone, "http://h.test/ws"), None);
+    // A target that is an origin stands for its root whatever the slash.
+    let origin = covers_only("h", "http://h.test");
+    assert_eq!(
+        covered(&origin, "http://h.test"),
+        Some(("h".into(), String::new()))
+    );
+}
+
+fn covers_only(name: &str, target: &str) -> Covers {
+    covers(vec![service(name, "", target, None)])
 }
 
 #[test]

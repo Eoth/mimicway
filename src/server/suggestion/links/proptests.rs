@@ -34,6 +34,10 @@ impl Part {
                 format!("http://orders.internal:8080{p}"),
                 format!("http://{MIMICWAY}/team/orders{p}"),
             ),
+            // `stock`'s own address reaches `/v1/`: `/v1` alone, or with a query only, is not its to answer.
+            Part::StockV1(p) if p.is_empty() || p.starts_with('?') => {
+                same(format!("https://stock.internal/v1{p}"))
+            }
             Part::StockV1(p) => (
                 format!("https://stock.internal/v1{p}"),
                 format!("http://{MIMICWAY}/stock{p}"),
@@ -132,8 +136,10 @@ fn arb_named_address() -> impl Strategy<Value = String> {
         ]),
         prop::collection::vec(
             prop_oneof![
-                "[A-Za-z0-9_-]{1,8}",
-                prop::sample::select(vec![
+                // A segment often repeated, so that the same path comes with and without its final slash.
+                2 => Just("ws".to_string()),
+                3 => "[A-Za-z0-9_-]{1,8}",
+                1 => prop::sample::select(vec![
                     ".",
                     "..",
                     "api",
@@ -176,18 +182,14 @@ fn proxy_service(draft: &ServiceDraft) -> crate::models::Service {
     .unwrap()
 }
 
-/// Where a covered address goes once relayed: the cover's target with the rest of the address appended, as the proxy
-/// does (`intercept.rs::do_proxy`), without the query.
+/// Where a covered address goes once relayed: what the proxy itself builds from the cover's target and the rest of the
+/// address (`crate::engine::target_url`, the function `intercept.rs::do_proxy` calls), without the query.
 fn relayed_to(covers: &Covers, address: &Address<'_>) -> Option<(String, String)> {
     let (cover, rest) = covers.find(address)?;
     let path = rest.find(['?', '#']).map_or(rest, |end| &rest[..end]);
     Some((
         cover.service.name.clone(),
-        format!(
-            "{}{}{path}",
-            cover.target.origin().ascii_serialization(),
-            cover.target_path
-        ),
+        crate::engine::target_url(cover.target.as_str(), path, None),
     ))
 }
 
@@ -207,7 +209,7 @@ proptest! {
             expected.push_str(&e);
             match part {
                 Part::Orders(_) => { services.insert("orders"); }
-                Part::StockV1(_) => { services.insert("stock"); }
+                Part::StockV1(p) if !(p.is_empty() || p.starts_with('?')) => { services.insert("stock"); }
                 _ => {}
             }
         }
@@ -281,7 +283,12 @@ proptest! {
             for address in find_addresses(&body) {
                 let rest = after_authority(address.text);
                 let path = rest.find(['?', '#']).map_or(rest, |end| &rest[..end]);
-                let named = format!("{}{path}", address.url.origin().ascii_serialization());
+                // `http://h` and `http://h/` are one address: a request always has a path.
+                let named = format!(
+                    "{}{}",
+                    address.url.origin().ascii_serialization(),
+                    if path.is_empty() { "/" } else { path }
+                );
                 let relayed = relayed_to(&covers, &address);
                 let offered_for = linked
                     .iter()

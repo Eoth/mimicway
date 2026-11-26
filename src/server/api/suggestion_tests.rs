@@ -418,6 +418,65 @@ async fn the_services_offered_per_address_are_created_one_by_one_and_a_refused_o
 }
 
 #[tokio::test]
+async fn every_service_offered_in_front_of_a_backend_is_created_as_offered() {
+    // The server's own checks judge each draft: an ungrouped name cannot be a group's code, in any case.
+    let soap = backend(axum::Router::new().fallback(|| async { "ok" })).await;
+    let body = format!("<a>{soap}/soap/Billing</a><b>{soap}/soap/orders</b>");
+    let directory = backend(axum::Router::new().fallback(move || {
+        let body = body.clone();
+        async move { body }
+    }))
+    .await;
+    let data_dir = temp_data_dir("suggestions");
+    let config: MockConfig = serde_json::from_value(json!({
+        "services": [proxied("directory", "", &directory)],
+        "groups": [{ "name": "Team", "code": "billing" }],
+    }))
+    .unwrap();
+    let state = test_state(&data_dir, config, auth_disabled()).await;
+    let app = App {
+        root: serve(crate::server::build_router(state, &data_dir)).await,
+        client: reqwest::Client::new(),
+    };
+    app.observe("directory").await;
+    assert_eq!(app.call("/directory/lookup").await.0, 200);
+
+    let linked: Vec<Value> = app
+        .client
+        .get(format!(
+            "{}/api/services/directory/linked-backends",
+            app.root
+        ))
+        .send()
+        .await
+        .unwrap()
+        .json()
+        .await
+        .unwrap();
+    let drafts: Vec<&Value> = linked[0]["address_drafts"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .chain(std::iter::once(&linked[0]["draft"]))
+        .collect();
+    assert_eq!(drafts.len(), 3, "{linked:?}");
+    for draft in drafts {
+        let resp = app
+            .client
+            .post(format!("{}/api/services", app.root))
+            .json(&json!({
+                "name": draft["name"], "listen_path": "", "real_target_url": draft["real_target_url"],
+                "is_mocked": false, "group_name": draft["group_name"], "wsdl_mode": "auto", "rules": []
+            }))
+            .send()
+            .await
+            .unwrap();
+        let status = resp.status();
+        assert_eq!(status, 201, "{draft}: {}", resp.text().await.unwrap());
+    }
+}
+
+#[tokio::test]
 async fn each_operation_of_a_soap_address_keeps_its_own_calls_and_gets_its_suggestion() {
     // Four operations called four times each: sixteen calls to one address, twice what an observed endpoint keeps. Each
     // operation is an endpoint of its own, so none pushes the calls of another out.
