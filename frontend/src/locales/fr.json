@@ -120,6 +120,7 @@
   "The name \"{0}\" is reserved by Mimicway (forbidden names: {1}).": "Le nom \"{0}\" est reserve par Mimicway (noms interdits : {1}).",
   "A service name cannot contain a path separator (/ or \\).": "Le nom du service ne peut pas contenir de separateur de chemin (/ ou \\).",
   "A service name can only contain letters, digits, dashes (-) and underscores (_).": "Le nom du service ne peut contenir que des lettres, chiffres, tirets (-) et underscores (_).",
+  "A service name cannot start with \"{0}\": its address would be taken for a route of Mimicway.": "Un nom de service ne peut pas commencer par \"{0}\" : son adresse serait prise pour une route de Mimicway.",
   "The target URL is required.": "L'URL cible est requise.",
   "Edit the service {0}": "Modifier le service {0}",
   "Service name": "Nom du service",

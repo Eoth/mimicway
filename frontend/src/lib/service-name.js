@@ -7,6 +7,17 @@ export const RESERVED_NAMES = ['api', 'auth', 'index.html', 'assets', 'favicon.i
 
 export const NAME_CHARSET = /^[A-Za-z0-9_-]+$/;
 
+// The starts of Mimicway's own routes (RESERVED_PATH_PREFIXES on the server): a service is reached at `/{name}/...`,
+// so a name whose address starts like one of them, in any case, would be taken for that route.
+export const RESERVED_PATH_PREFIXES = [
+  '/api/',
+  '/api',
+  '/index.html',
+  '/assets/',
+  '/favicon.ico',
+  '/runtime-config.json',
+];
+
 /** Why `name` cannot name a service, in the user's language, or null when the browser sees nothing against it. */
 export function validateServiceName(name) {
   const trimmed = name.trim();
@@ -19,6 +30,14 @@ export function validateServiceName(name) {
   }
   if (!NAME_CHARSET.test(trimmed)) {
     return t('A service name can only contain letters, digits, dashes (-) and underscores (_).');
+  }
+  const address = `/${trimmed}/`.toLowerCase();
+  const prefix = RESERVED_PATH_PREFIXES.find((p) => address.startsWith(p));
+  if (prefix) {
+    return t(
+      'A service name cannot start with "{0}": its address would be taken for a route of Mimicway.',
+      prefix.slice(1),
+    );
   }
   return null;
 }
