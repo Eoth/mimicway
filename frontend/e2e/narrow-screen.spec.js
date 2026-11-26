@@ -152,37 +152,51 @@ test.describe('Every screen fits its window, down to 320 px', () => {
     expect((await request.get(`${ROOT}${LONG_PATH}`)).status()).toBe(200);
   });
 
+  // The interface asks for the system's font, which differs from one machine to the next: GitHub's runners give
+  // DejaVu Sans, wider than the Noto Sans of a workstation, and a French label that fits in one may not in the other.
+  // At 320 px, both languages are also laid out in DejaVu Sans, the widest of the fonts the interface may receive.
+  const cases = [];
   for (const [language, theme] of [
     ['en', 'light'],
     ['en', 'dark'],
     ['fr', 'light'],
     ['fr', 'dark'],
   ]) {
-    for (const width of WIDTHS) {
-      test(`${width} px, ${language}, ${theme} theme`, async ({ page }) => {
-        test.setTimeout(90_000);
-        await page.setViewportSize({ width, height: 800 });
-        await page.addInitScript(
-          ([l, t]) => {
-            localStorage.setItem('mimicway-locale', l);
-            localStorage.setItem('mimicway-theme', t);
-          },
-          [language, theme],
-        );
-        await answerFeatureRoutes(page);
-        const problems = [];
-        for (const [name, reach] of Object.entries(screens)) {
-          await page.goto('/');
-          const group = page.locator('button[aria-expanded]').first();
-          if ((await group.getAttribute('aria-expanded')) === 'false') await group.click();
-          const inView = await reach(page);
-          for (const p of await sidewaysScrolls(page)) problems.push(`${name}: ${p}`);
-          if (inView) {
-            for (const p of await notWhollyShown(page, inView)) problems.push(`${name}: not wholly shown, ${p}`);
-          }
+    for (const width of WIDTHS) cases.push({ language, theme, width, font: null });
+  }
+  for (const language of ['en', 'fr']) cases.push({ language, theme: 'light', width: 320, font: 'DejaVu Sans' });
+
+  for (const { language, theme, width, font } of cases) {
+    test(`${width} px, ${language}, ${theme} theme${font ? `, ${font}` : ''}`, async ({ page }) => {
+      test.setTimeout(90_000);
+      await page.setViewportSize({ width, height: 800 });
+      await page.addInitScript(
+        ([l, t]) => {
+          localStorage.setItem('mimicway-locale', l);
+          localStorage.setItem('mimicway-theme', t);
+        },
+        [language, theme],
+      );
+      if (font) {
+        await page.addInitScript((f) => {
+          const style = document.createElement('style');
+          style.textContent = `:root { --font-ui: '${f}' !important; --font-code: '${f} Mono' !important; }`;
+          document.addEventListener('DOMContentLoaded', () => document.head.append(style));
+        }, font);
+      }
+      await answerFeatureRoutes(page);
+      const problems = [];
+      for (const [name, reach] of Object.entries(screens)) {
+        await page.goto('/');
+        const group = page.locator('button[aria-expanded]').first();
+        if ((await group.getAttribute('aria-expanded')) === 'false') await group.click();
+        const inView = await reach(page);
+        for (const p of await sidewaysScrolls(page)) problems.push(`${name}: ${p}`);
+        if (inView) {
+          for (const p of await notWhollyShown(page, inView)) problems.push(`${name}: not wholly shown, ${p}`);
         }
-        expect(problems).toEqual([]);
-      });
-    }
+      }
+      expect(problems).toEqual([]);
+    });
   }
 });
