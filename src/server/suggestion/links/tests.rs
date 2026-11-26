@@ -333,7 +333,7 @@ fn backends_are_listed_by_origin_with_their_routes_and_who_serves_them() {
         ),
     ];
     let covers = covers(vec![service("ws", "", "http://ws.internal:8080", None)]);
-    let taken = BTreeSet::from(["directory".to_string(), "api-backend".to_string()]);
+    let taken = BTreeSet::from(["directory".to_string(), "backend-api".to_string()]);
     let linked = linked_backends(&endpoints, &covers, None, &taken);
 
     assert_eq!(
@@ -345,7 +345,10 @@ fn backends_are_listed_by_origin_with_their_routes_and_who_serves_them() {
     assert_eq!(linked[0].routes, ["GET /service/{name}"]);
     assert!(linked[0].served_by.is_empty());
     let draft = linked[0].draft.as_ref().unwrap();
-    assert_eq!(draft.name, "api-backend-2", "reserved, then taken");
+    assert_eq!(
+        draft.name, "backend-api-2",
+        "an internal route's start, then taken"
+    );
     assert_eq!(draft.real_target_url, "http://api.example");
 
     assert_eq!(linked[1].origin, "http://ws.internal:8080");
@@ -355,10 +358,109 @@ fn backends_are_listed_by_origin_with_their_routes_and_who_serves_them() {
 }
 
 #[test]
+fn an_origin_with_several_addresses_offers_one_service_per_address() {
+    // A directory naming three services on one host, one of them twice (a query added), one already served.
+    let body = |name: &str| {
+        format!(
+            r#"<lookup><url>http://soap.internal:8080/ws/{name}</url><url>http://soap.internal:8080/ws/{name}?wsdl</url><x>http://api.example/only</x></lookup>"#
+        )
+    };
+    let endpoints = [
+        endpoint(
+            "/service/OrderService",
+            vec![exchange(&body("OrderService"), None)],
+        ),
+        endpoint("/service/api", vec![exchange(&body("api"), None)]),
+        endpoint("/service/Stock", vec![exchange(&body("Stock"), None)]),
+        endpoint("/service/Served", vec![exchange(&body("Served"), None)]),
+    ];
+    let covers = covers(vec![service(
+        "served",
+        "",
+        "http://soap.internal:8080/ws/Served",
+        Some("Team"),
+    )]);
+    let taken = BTreeSet::from(["Stock".to_string()]);
+    let linked = linked_backends(&endpoints, &covers, Some("Team"), &taken);
+
+    assert_eq!(linked[0].origin, "http://api.example");
+    assert!(
+        linked[0].address_drafts.is_empty(),
+        "one address: the origin's service is enough"
+    );
+    let soap = &linked[1];
+    assert_eq!(soap.draft.as_ref().unwrap().name, "soap");
+    let drafts: Vec<(&str, &str)> = soap
+        .address_drafts
+        .iter()
+        .map(|d| (d.name.as_str(), d.real_target_url.as_str()))
+        .collect();
+    assert_eq!(
+        drafts,
+        [
+            ("OrderService", "http://soap.internal:8080/ws/OrderService"),
+            ("backend-api-2", "http://soap.internal:8080/ws/api"),
+            ("Stock-2", "http://soap.internal:8080/ws/Stock"),
+        ],
+        "named after the last segment, in its case; an internal route's start and taken names set apart (backend-api is api.example's)"
+    );
+    assert!(
+        soap.address_drafts
+            .iter()
+            .all(|d| d.group_name.as_deref() == Some("Team"))
+    );
+    assert!(!soap.more_addresses);
+}
+
+#[test]
+fn an_address_not_written_as_the_parser_reads_it_gets_no_service_of_its_own() {
+    let body = r#"["http://h.test/a/./b", "http://h.test/é", "http://u:p@h.test/c", "http://h.test/", "http://h.test/d/"]"#;
+    let endpoints = [endpoint("/x", vec![exchange(body, None)])];
+    let linked = linked_backends(&endpoints, &covers(vec![]), None, &BTreeSet::new());
+    let targets: Vec<&str> = linked[0]
+        .address_drafts
+        .iter()
+        .map(|d| d.real_target_url.as_str())
+        .collect();
+    assert!(targets.is_empty(), "only one address is kept: {targets:?}");
+    let two = r#"["http://h.test/d/", "http://h.test/e"]"#;
+    let linked = linked_backends(
+        &[endpoint("/x", vec![exchange(two, None)])],
+        &covers(vec![]),
+        None,
+        &BTreeSet::new(),
+    );
+    let drafts: Vec<(&str, &str)> = linked[0]
+        .address_drafts
+        .iter()
+        .map(|d| (d.name.as_str(), d.real_target_url.as_str()))
+        .collect();
+    assert_eq!(
+        drafts,
+        [("d", "http://h.test/d/"), ("e", "http://h.test/e")]
+    );
+}
+
+#[test]
+fn the_services_offered_per_address_are_bounded() {
+    let body: String = (0..MAX_ADDRESS_DRAFTS + 5)
+        .map(|i| format!("http://h.test/s{i} "))
+        .collect();
+    let linked = linked_backends(
+        &[endpoint("/x", vec![exchange(&body, None)])],
+        &covers(vec![]),
+        None,
+        &BTreeSet::new(),
+    );
+    assert_eq!(linked[0].address_drafts.len(), MAX_ADDRESS_DRAFTS);
+    assert!(linked[0].more_addresses);
+}
+
+#[test]
 fn draft_names_come_from_the_host() {
     let name = |url: &str, taken: &[&str]| {
-        let mut taken: BTreeSet<String> = taken.iter().map(|t| t.to_string()).collect();
-        draft_name(&Url::parse(url).unwrap(), &mut taken)
+        let taken: BTreeSet<String> = taken.iter().map(|t| t.to_string()).collect();
+        draft_name(&Url::parse(url).unwrap(), &mut Names::new(&taken))
     };
     assert_eq!(name("http://orders.internal:8080/x", &[]), "orders");
     assert_eq!(
@@ -367,7 +469,8 @@ fn draft_names_come_from_the_host() {
     );
     assert_eq!(name("http://10.0.0.5:81", &[]), "backend-10-0-0-5");
     assert_eq!(name("http://[::1]:81", &[]), "backend---1");
-    assert_eq!(name("http://Auth.example", &[]), "auth-backend");
+    assert_eq!(name("http://Auth.example", &[]), "backend-auth");
+    assert_eq!(name("http://apis.example", &[]), "backend-apis");
     assert_eq!(name("http://xn--bcher-kva.example", &[]), "xn--bcher-kva");
 }
 

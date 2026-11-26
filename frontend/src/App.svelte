@@ -666,6 +666,7 @@
         onDelete={handleServiceDelete}
         onNotify={showNotification}
         onCreateService={handleCreateFromSuggestions}
+        onServicesCreated={(created) => (services = [...services, ...created])}
       />
     {:else}
       <div class="list-header">

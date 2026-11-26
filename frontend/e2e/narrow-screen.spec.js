@@ -59,8 +59,31 @@ const MESSAGES = [
   },
 ];
 
+// The backends a directory named, as the observation of `narrow-proxy` would list them: one origin of three long
+// addresses, offered one service per address.
+const LONG_ORIGIN = 'http://a-rather-long-backend-name-for-a-narrow-screen.internal.example:8080';
+const draft = (name, path) => ({ name, real_target_url: `${LONG_ORIGIN}${path}`, group_name: null });
+const LINKED = [
+  {
+    origin: LONG_ORIGIN,
+    addresses: [`${LONG_ORIGIN}/soap/${'z'.repeat(80)}`],
+    routes: ['GET /service/{hash}/{name}'],
+    served_by: [],
+    draft: draft('a-rather-long-backend-name-for-a-narrow-screen', ''),
+    address_drafts: [
+      draft('OrderManagementServiceWithARatherLongName', '/soap/OrderManagementServiceWithARatherLongName'),
+      draft('Inventory', `/soap/${'z'.repeat(80)}`),
+      draft('Invoicing', '/soap/Invoicing'),
+    ],
+    more_addresses: true,
+  },
+];
+
 async function answerFeatureRoutes(page) {
   const json = (body) => (route) => route.fulfill({ json: body });
+  await page.route('**/api/observation/status', json([{ service_name: 'narrow-proxy', group_name: null }]));
+  await page.route('**/api/services/narrow-proxy/suggestions', json([]));
+  await page.route('**/api/services/narrow-proxy/linked-backends', json(LINKED));
   await page.route('**/api/messaging/status', json({ available: true }));
   await page.route('**/api/messaging/logs*', json(MESSAGES));
   await page.route('**/api/tcp/status', json([]));
@@ -122,6 +145,13 @@ const screens = {
     await expect(page.getByTestId('backup-manager-back-button')).toBeVisible();
     return null;
   },
+  'the creation of the services a directory names': async (page) => {
+    await page.getByTestId('service-card-configure-button-narrow-proxy').click();
+    await page.getByTestId('observation-refresh-suggestions-button-narrow-proxy').click();
+    await page.getByTestId('observation-create-all-toggle-narrow-proxy').click();
+    await expect(page.getByTestId('observation-create-all-name-narrow-proxy-0-a-2')).toHaveValue('Invoicing');
+    return '[data-testid^="observation-create-all-"]:is(button, input, select)';
+  },
   // Last: the choice of view is kept in the browser for the screens after it.
   'the compact list of services': async (page) => {
     await page.getByTestId('service-list-compact-button').click();
@@ -147,6 +177,19 @@ test.describe('Every screen fits its window, down to 320 px', () => {
       },
     });
     expect(created.ok()).toBe(true);
+    const proxy = await request.post(`${API}/services`, {
+      data: {
+        name: 'narrow-proxy',
+        listen_path: '',
+        real_target_url: 'http://another-rather-long-backend-name.internal.example:8080',
+        is_mocked: false,
+        rewrite_directory_urls: false,
+        group_name: null,
+        wsdl_mode: 'auto',
+        rules: [],
+      },
+    });
+    expect(proxy.ok()).toBe(true);
     // Traffic, so that the request log has rows, one of them with a path of 300 characters.
     expect((await request.get(`${ROOT}/narrow-svc/customers/42/orders`)).status()).toBe(200);
     expect((await request.get(`${ROOT}${LONG_PATH}`)).status()).toBe(200);

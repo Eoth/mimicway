@@ -17,7 +17,8 @@
   //
   // The backends named in the responses (a directory's addresses, links, redirects) come with them: the application
   // calls those directly, past Mimicway. "Create a proxy service in front of it" opens the usual service form filled
-  // (onCreateService, App.svelte), never a one-click creation; once that service exists, the server writes the
+  // (onCreateService, App.svelte); "Create the services in one go" lists one service per line, each sent like the
+  // form's and judged by the same checks (LinkedServicesCreator.svelte). Once a service exists, the server writes the
   // suggested rules with its address in Mimicway instead of the backend's.
   //
   // The calls kept, failed relays included, are read one by one below the suggestions (ObservedCalls.svelte).
@@ -30,6 +31,8 @@
   } from '../api.js';
   import { t, tCount } from '../i18n.svelte.js';
   import ObservedCalls from './ObservedCalls.svelte';
+  import LinkedServicesCreator from './LinkedServicesCreator.svelte';
+  import { toServiceDraft } from '../service-draft.js';
 
   let {
     serviceName,
@@ -37,6 +40,7 @@
     isMocked = true,
     onUseSuggestion = () => {},
     onCreateService = () => {},
+    onServicesCreated = () => {},
   } = $props();
 
   let observing = $state(false);
@@ -97,17 +101,11 @@
     }
   }
 
-  // A pure proxy in front of the backend, in the observed service's group: once saved it can be observed in turn.
-  function toServiceDraft(draft) {
-    return {
-      name: draft.name,
-      listen_path: '',
-      real_target_url: draft.real_target_url,
-      is_mocked: false,
-      group_name: draft.group_name ?? null,
-      wsdl_mode: 'auto',
-      rules: [],
-    };
+  // Services created in one go: the list of services learns them, and the suggestions, read again, send the
+  // application to them.
+  function handleCreated(created) {
+    onServicesCreated(created);
+    refreshSuggestions();
   }
 
   function serviceNames(refs) {
@@ -425,6 +423,7 @@
               </li>
             {/each}
           </ul>
+          <LinkedServicesCreator {serviceName} backends={linkedBackends} onCreated={handleCreated} />
         </div>
       {/if}
 

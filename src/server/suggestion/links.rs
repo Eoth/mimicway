@@ -20,6 +20,10 @@ use url::{Host, Url};
 const MAX_EXAMPLES: usize = 5;
 /// Origins listed for one service: the input is already bounded, this bounds the answer.
 const MAX_ORIGINS: usize = 50;
+/// Services offered per origin, one per address, when its addresses are several services of their own.
+const MAX_ADDRESS_DRAFTS: usize = 30;
+/// Longest service name taken from a segment of a path: the rest of a longer segment is left out.
+const MAX_DRAFT_NAME: usize = 64;
 /// Longest attribute name read before a quote (`xsi:noNamespaceSchemaLocation`, with room for a long prefix).
 const MAX_ATTRIBUTE_NAME: usize = 64;
 
@@ -469,6 +473,12 @@ pub struct LinkedBackend {
     pub served_by: Vec<ServiceRef>,
     /// A proxy service in front of the origin, when some of its addresses reach no service yet.
     pub draft: Option<ServiceDraft>,
+    /// One proxy service per address that reaches no service yet, its target the address without its query: offered
+    /// when there are several, since each address of one host is often a service of its own. Each draft, once saved,
+    /// is the service its address reaches. At most `MAX_ADDRESS_DRAFTS`, in the order the addresses were found.
+    pub address_drafts: Vec<ServiceDraft>,
+    /// More addresses than `address_drafts` holds reached no service.
+    pub more_addresses: bool,
 }
 
 #[derive(Default)]
@@ -477,6 +487,29 @@ struct Linked {
     routes: Vec<String>,
     served_by: BTreeSet<ServiceRef>,
     uncovered: bool,
+    /// The targets of the addresses that reach no service, each once, and whether more were left out.
+    uncovered_targets: Vec<(String, String)>,
+    more_targets: bool,
+}
+
+/// The target of a service in front of this one address, `scheme://host[:port]/path`, and the segment of its path it is
+/// named after; `None` when the address is the origin itself, carries credentials, or is not written as the URL parser
+/// reads it (`/./`, an escape in another case): the service would then not reach the address as written.
+fn address_target(address: &Address<'_>) -> Option<(String, String)> {
+    let url = &address.url;
+    if !url.username().is_empty() || url.password().is_some() {
+        return None;
+    }
+    let rest = after_authority(address.text);
+    let path = rest.find(['?', '#']).map_or(rest, |end| &rest[..end]);
+    if path != url.path() || path.trim_matches('/').is_empty() {
+        return None;
+    }
+    let segment = path.split('/').rfind(|s| !s.is_empty())?;
+    Some((
+        format!("{}{path}", url.origin().ascii_serialization()),
+        segment.to_string(),
+    ))
 }
 
 /// The backends that the observed responses of a service point to, by origin, Mimicway's own address left out. `group`
@@ -528,64 +561,124 @@ pub fn linked_backends(
                         Some((cover, _)) => {
                             linked.served_by.insert(cover.service.clone());
                         }
-                        None => linked.uncovered = true,
+                        None => {
+                            linked.uncovered = true;
+                            if let Some((target, segment)) = address_target(&address)
+                                && !linked.uncovered_targets.iter().any(|(t, _)| *t == target)
+                            {
+                                if linked.uncovered_targets.len() < MAX_ADDRESS_DRAFTS {
+                                    linked.uncovered_targets.push((target, segment));
+                                } else {
+                                    linked.more_targets = true;
+                                }
+                            }
+                        }
                     }
                 }
             }
         }
     }
 
-    let mut taken = taken.clone();
+    let mut taken = Names::new(taken);
     by_origin
         .into_iter()
-        .map(|(origin, (url, linked))| LinkedBackend {
-            draft: linked.uncovered.then(|| ServiceDraft {
+        .map(|(origin, (url, linked))| {
+            // Every name is taken from the same set, the origin's first: whichever drafts the user keeps, two of them
+            // never share a name.
+            let draft = linked.uncovered.then(|| ServiceDraft {
                 name: draft_name(&url, &mut taken),
                 real_target_url: origin.clone(),
                 group_name: group.map(str::to_string),
-            }),
-            origin,
-            addresses: linked.addresses,
-            routes: linked.routes,
-            served_by: linked.served_by.into_iter().collect(),
+            });
+            let several = linked.uncovered_targets.len() >= 2;
+            let address_drafts = if several {
+                linked
+                    .uncovered_targets
+                    .iter()
+                    .map(|(target, segment)| ServiceDraft {
+                        name: free_name(segment, &mut taken),
+                        real_target_url: target.clone(),
+                        group_name: group.map(str::to_string),
+                    })
+                    .collect()
+            } else {
+                Vec::new()
+            };
+            LinkedBackend {
+                draft,
+                address_drafts,
+                more_addresses: several && linked.more_targets,
+                origin,
+                addresses: linked.addresses,
+                routes: linked.routes,
+                served_by: linked.served_by.into_iter().collect(),
+            }
         })
         .collect()
 }
 
-/// A service name taken from a backend's host, valid for the service form (letters, digits, `-`, `_`, not reserved) and
+/// A service name taken from a backend's host, valid for the service form (`free_name`) and
 /// not yet in `taken`, to which it is added: the first label of a host name (`orders` for `orders.internal`), the
 /// address of an IP host (`backend-10-0-0-5`).
-fn draft_name(url: &Url, taken: &mut BTreeSet<String>) -> String {
+fn draft_name(url: &Url, taken: &mut Names) -> String {
     let raw = match url.host() {
         Some(Host::Domain(domain)) => domain.split('.').next().unwrap_or_default().to_string(),
         Some(Host::Ipv4(ip)) => format!("backend-{ip}"),
         Some(Host::Ipv6(ip)) => format!("backend-{ip}"),
         None => String::new(),
     };
+    free_name(&raw.to_ascii_lowercase(), taken)
+}
+
+/// A service name made of `raw` (a host's label, a segment of a path, in its own case), valid for the service form
+/// (letters, digits, `-`, `_`, neither reserved nor starting like an internal route, at most `MAX_DRAFT_NAME` characters before a number that sets it apart)
+/// and not yet in `taken`, to which it is added.
+fn free_name(raw: &str, taken: &mut Names) -> String {
     let cleaned: String = raw
         .chars()
+        .take(MAX_DRAFT_NAME)
         .map(|c| {
             if c.is_ascii_alphanumeric() || c == '_' || c == '-' {
-                c.to_ascii_lowercase()
+                c
             } else {
                 '-'
             }
         })
         .collect();
     let mut base = cleaned.trim_matches('-').to_string();
+    // A reserved name, or one whose address in Mimicway starts like an internal route (`/api…`), is refused by the
+    // service form: it is set apart by a prefix.
     if base.is_empty() {
         base = "backend".to_string();
-    } else if crate::server::validation::is_reserved_name(&base) {
-        base.push_str("-backend");
+    } else if crate::server::validation::is_reserved_name(&base)
+        || crate::server::validation::is_internal_route(&format!("/{base}/"))
+    {
+        base.insert_str(0, "backend-");
     }
     let mut name = base.clone();
-    let mut n = 2;
-    while taken.contains(&name) {
-        name = format!("{base}-{n}");
-        n += 1;
+    let next = taken.next.entry(base.clone()).or_insert(2);
+    while taken.used.contains(&name) {
+        name = format!("{base}-{next}");
+        *next += 1;
     }
-    taken.insert(name.clone());
+    taken.used.insert(name.clone());
     name
+}
+
+/// The names taken, and for each base already set apart the number to try next: names offered alike (twenty addresses
+/// that end with the same segment) cost one try each, not one per name before them.
+pub(super) struct Names {
+    used: BTreeSet<String>,
+    next: BTreeMap<String, usize>,
+}
+
+impl Names {
+    pub(super) fn new(taken: &BTreeSet<String>) -> Self {
+        Self {
+            used: taken.clone(),
+            next: BTreeMap::new(),
+        }
+    }
 }
 
 /// What the fuzz target checks on any observed traffic, with one service in front of `http://backend.test`: listing and

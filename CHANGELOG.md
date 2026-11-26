@@ -8,10 +8,20 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/) and 
 
 ### Added
 - A compact view of the list of services, chosen beside the search and kept by the browser like the theme: one line per service (its name, whether it is mocked, the mock switch, "Configure"), so that a group of fifteen services holds in one screen at 1280×800. The name is a disclosure button that unfolds the service's full card and folds it back, by mouse or keyboard. A folded card holds no availability check, which stays a click on an unfolded card; the search reads what a folded line does not show. The services unfolded are kept while the page stays open, in memory only. The detailed view, with a full card per service, stays the default.
+- The services a directory names are created in one go from the observation panel: under "Backends named in the responses", "Create the services in one go" lists one proxy service per line, its name and target editable, with a box to leave a line out and one to observe the new services at once. For an origin whose responses name several addresses (a directory giving one address per service on one host), it offers one service per address, named after the last segment of its path and aimed at that address, or one for the origin. Each line is sent like the service form and goes through its checks (name, a name already taken, `PROXY_ALLOWED_TARGETS`); a refused line says why and stops none of the others. The suggestions are then read again, and their rules send the application to the new services.
 
 ### Changed
 - The request log and the Kafka message log fit their window at every width down to 320 CSS pixels (WCAG 1.4.10): each entry is one line that wraps on a narrow screen, where a table wider than its window had to be scrolled sideways to reach the details button of each row. A long path, topic or target is cut on its line and whole in the details, and the details button stays in view. Every other screen is checked at 1280, 768 and 320 pixels, in both themes, by an end-to-end test that refuses a page or a box that scrolls sideways.
 - The filters of the request log and of the Kafka message log are kept while the page stays open: leaving a log and coming back no longer resets them. They live in memory only, never in the browser's storage (a path filter can hold an identifier), and a reload forgets them. A service kept in the filter stays in its list after its calls have left the log, so that the filter can still be seen and changed.
+
+### Fixed
+- A request to a proxy service's own address, with nothing after its name, reaches the service's target exactly as written: a slash was added at its end (`/ws/Orders` was relayed to `/ws/Orders/`), which an endpoint that answers at one address only, such as a SOAP service, could refuse. A target that ends with a slash keeps it, and a request with a slash after the service's name still sends it.
+- The name offered for a proxy service in front of a backend whose host starts with `api` (`api.example`, `apis.internal`) is accepted by the service form: it was `api-backend`, which the form refused, since a name that starts with `api` would share its address with Mimicway's own interface. It is now `backend-api`.
+- The service form refuses the reserved name `runtime-config.json` as the server does, rather than after a round trip; both lists are now one, checked against the server's by a test.
+- The buttons of the Kafka message log wrap under its title on a narrow screen: at 320 pixels, in French and with a wide system font, they pushed the page sideways.
+
+### Security
+- `url` moves to 2.5.9, past RUSTSEC-2026-0592 (a stack overflow on nested `blob:` addresses).
 
 ## [0.5.2] - 2026-11-17
 

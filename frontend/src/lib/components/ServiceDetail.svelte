@@ -17,6 +17,7 @@
     onDelete = () => {},
     onNotify = () => {},
     onCreateService = () => {},
+    onServicesCreated = () => {},
   } = $props();
 
   // The URL to call, as the service form shows it, where the rules of the service are written.
@@ -255,6 +256,7 @@
         isMocked={service.is_mocked}
         onUseSuggestion={handleUseSuggestion}
         onCreateService={(draft) => onCreateService(draft, service.name, service.group_name)}
+        {onServicesCreated}
       />
     {/if}
   </div>

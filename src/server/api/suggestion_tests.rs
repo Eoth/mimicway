@@ -10,12 +10,22 @@ struct App {
 }
 
 async fn start(services: Vec<Service>) -> App {
+    start_with(services, None).await
+}
+
+/// With `allowed_targets`, the proxy connects, and a new target is saved, only within that `PROXY_ALLOWED_TARGETS` list.
+async fn start_with(services: Vec<Service>, allowed_targets: Option<&str>) -> App {
     let data_dir = temp_data_dir("suggestions");
     let config = MockConfig {
         services,
         groups: vec![],
     };
-    let state = test_state(&data_dir, config, auth_disabled()).await;
+    let mut state = test_state(&data_dir, config, auth_disabled()).await;
+    if let Some(list) = allowed_targets {
+        state.proxy = crate::engine::ProxyClient::restricted(
+            crate::engine::AllowedTargets::parse(list).unwrap(),
+        );
+    }
     App {
         root: serve(crate::server::build_router(state, &data_dir)).await,
         client: reqwest::Client::new(),
@@ -311,6 +321,99 @@ async fn a_directory_rule_sends_the_application_to_the_service_in_front_of_the_b
     assert_eq!(
         app.call("/backend-127-0-0-1/orders/1").await,
         (200, "order 1".to_string())
+    );
+}
+
+#[tokio::test]
+async fn the_services_offered_per_address_are_created_one_by_one_and_a_refused_one_stops_none_of_the_others()
+ {
+    // A directory names three SOAP addresses on one host. The interface creates the services it offers one request per
+    // line, the request of the service form: here one line's target was changed to a host outside the list.
+    let soap = backend(
+        axum::Router::new().fallback(|uri: axum::http::Uri| async move {
+            format!("<served>{}</served>", uri.path())
+        }),
+    )
+    .await;
+    let soap = soap.replace("127.0.0.1", "localhost");
+    let body = format!(
+        "<lookup><url>{soap}/soap/OrderManagement</url><url>{soap}/soap/Inventory</url><url>{soap}/soap/Invoicing</url></lookup>"
+    );
+    let directory = backend(axum::Router::new().fallback(move || {
+        let body = body.clone();
+        async move { body }
+    }))
+    .await;
+    let app = start_with(
+        vec![proxied("directory", "", &directory)],
+        Some("localhost, 127.0.0.1"),
+    )
+    .await;
+    app.observe("directory").await;
+    assert_eq!(app.call("/directory/lookup").await.0, 200);
+
+    let linked: Vec<Value> = app
+        .client
+        .get(format!(
+            "{}/api/services/directory/linked-backends",
+            app.root
+        ))
+        .send()
+        .await
+        .unwrap()
+        .json()
+        .await
+        .unwrap();
+    let drafts = linked[0]["address_drafts"].as_array().unwrap().clone();
+    let names: Vec<&str> = drafts.iter().map(|d| d["name"].as_str().unwrap()).collect();
+    assert_eq!(names, ["OrderManagement", "Inventory", "Invoicing"]);
+
+    let mut statuses = vec![];
+    for (i, draft) in drafts.iter().enumerate() {
+        let target = match i {
+            1 => "http://10.255.255.1/soap/Inventory".to_string(),
+            _ => draft["real_target_url"].as_str().unwrap().to_string(),
+        };
+        let resp = app
+            .client
+            .post(format!("{}/api/services", app.root))
+            .json(&json!({
+                "name": draft["name"], "listen_path": "", "real_target_url": target, "is_mocked": false,
+                "group_name": draft["group_name"], "wsdl_mode": "auto", "rules": []
+            }))
+            .send()
+            .await
+            .unwrap();
+        statuses.push((resp.status().as_u16(), resp.text().await.unwrap()));
+    }
+    let codes: Vec<u16> = statuses.iter().map(|(code, _)| *code).collect();
+    assert_eq!(codes, [201, 400, 201]);
+    assert!(
+        statuses[1].1.contains(
+            "The target host 10.255.255.1 is outside the targets this server may relay to"
+        ),
+        "{}",
+        statuses[1].1
+    );
+    let services: Vec<Value> = app
+        .client
+        .get(format!("{}/api/services", app.root))
+        .send()
+        .await
+        .unwrap()
+        .json()
+        .await
+        .unwrap();
+    let mut names: Vec<&str> = services
+        .iter()
+        .map(|s| s["name"].as_str().unwrap())
+        .collect();
+    names.sort_unstable();
+    assert_eq!(names, ["Invoicing", "OrderManagement", "directory"]);
+    // A service in front of one address answers like that address, at its own address in Mimicway.
+    assert_eq!(
+        app.call("/OrderManagement").await,
+        (200, "<served>/soap/OrderManagement</served>".to_string())
     );
 }
 

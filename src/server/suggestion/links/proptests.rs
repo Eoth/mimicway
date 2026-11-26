@@ -118,6 +118,79 @@ fn literal(text: &str) -> MockResponse {
     }
 }
 
+/// Longer than the longest name taken from a segment.
+const LONG_SEGMENT: &str = "xxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxx";
+
+/// An address a directory may name: a few hosts (one written in capitals), segments that are names, reserved names,
+/// dots, escapes, letters outside ASCII, a trailing slash, a query.
+fn arb_named_address() -> impl Strategy<Value = String> {
+    (
+        prop::sample::select(vec![
+            "http://soap.internal:8080",
+            "https://Soap.Internal",
+            "http://10.0.0.5:81",
+        ]),
+        prop::collection::vec(
+            prop_oneof![
+                "[A-Za-z0-9_-]{1,8}",
+                prop::sample::select(vec![
+                    ".",
+                    "..",
+                    "api",
+                    "Auth",
+                    "%7E",
+                    "%zz",
+                    "é",
+                    "a.b",
+                    LONG_SEGMENT
+                ])
+                .prop_map(str::to_string),
+            ],
+            0..4,
+        ),
+        any::<bool>(),
+        prop::option::of("[a-z]{1,4}"),
+    )
+        .prop_map(|(origin, segments, slash, query)| {
+            let mut address = origin.to_string();
+            for segment in segments {
+                address.push('/');
+                address.push_str(&segment);
+            }
+            if slash {
+                address.push('/');
+            }
+            if let Some(q) = query {
+                address.push('?');
+                address.push_str(&q);
+            }
+            address
+        })
+}
+
+fn proxy_service(draft: &ServiceDraft) -> crate::models::Service {
+    serde_json::from_value(serde_json::json!({
+        "name": draft.name, "listen_path": "", "real_target_url": draft.real_target_url, "is_mocked": false,
+        "rewrite_directory_urls": false, "group_name": draft.group_name, "wsdl_mode": "auto", "rules": [],
+    }))
+    .unwrap()
+}
+
+/// Where a covered address goes once relayed: the cover's target with the rest of the address appended, as the proxy
+/// does (`intercept.rs::do_proxy`), without the query.
+fn relayed_to(covers: &Covers, address: &Address<'_>) -> Option<(String, String)> {
+    let (cover, rest) = covers.find(address)?;
+    let path = rest.find(['?', '#']).map_or(rest, |end| &rest[..end]);
+    Some((
+        cover.service.name.clone(),
+        format!(
+            "{}{}{path}",
+            cover.target.origin().ascii_serialization(),
+            cover.target_path
+        ),
+    ))
+}
+
 proptest! {
     #![proptest_config(crate::test_seed::config(256, 0x6c69_6e6b_7275_6c65))]
 
@@ -153,6 +226,75 @@ proptest! {
         let redirected = redirect_response(&mut response, &covers(), None);
         if redirected.is_empty() {
             prop_assert_eq!(render(&response), text);
+        }
+    }
+
+    /// Each service offered in front of a backend passes the checks of the service form, under a name of its own; once
+    /// saved, every address it was offered for is relayed by a service of Mimicway to the very address the directory
+    /// named, whether the user keeps one service per address or one for the origin.
+    #[test]
+    fn the_services_offered_for_named_addresses_are_valid_and_reach_them(
+        addresses in prop::collection::vec(arb_named_address(), 1..8),
+    ) {
+        let body = addresses.join(" ");
+        let endpoints = [(
+            ObservationKey {
+                group_name: None,
+                service_name: "directory".into(),
+                method: "GET".into(),
+                sub_path: "/lookup".into(),
+                operation: None,
+            },
+            vec![ObservedExchange::new(
+                HashMap::new(), HashMap::new(), b"", None, 200, HashMap::new(), body.as_bytes(),
+                Some("text/plain".into()),
+            )],
+        )];
+        let directory = ServiceDraft {
+            name: "directory".into(),
+            real_target_url: "http://directory.internal".into(),
+            group_name: None,
+        };
+        let base: MockConfig = serde_json::from_value(serde_json::json!({ "services": [], "groups": [] })).unwrap();
+        let taken = BTreeSet::from(["directory".to_string()]);
+        let linked = linked_backends(&endpoints, &Covers::from_config(&base), None, &taken);
+
+        let mut names = BTreeSet::from(["directory".to_string()]);
+        for draft in linked.iter().flat_map(|b| b.draft.iter().chain(&b.address_drafts)) {
+            let service = proxy_service(draft);
+            let valid = crate::server::validation::validate_service(&service);
+            prop_assert!(valid.is_ok(), "{:?}: {:?}", draft.name, valid.err().map(|e| e.message));
+            prop_assert!(names.insert(draft.name.clone()), "{} offered twice", draft.name);
+        }
+
+        for per_address in [true, false] {
+            let mut config = base.clone();
+            config.services.push(proxy_service(&directory));
+            for backend in &linked {
+                if per_address && !backend.address_drafts.is_empty() {
+                    config.services.extend(backend.address_drafts.iter().map(proxy_service));
+                } else {
+                    config.services.extend(backend.draft.iter().map(proxy_service));
+                }
+            }
+            let covers = Covers::from_config(&config);
+            for address in find_addresses(&body) {
+                let rest = after_authority(address.text);
+                let path = rest.find(['?', '#']).map_or(rest, |end| &rest[..end]);
+                let named = format!("{}{path}", address.url.origin().ascii_serialization());
+                let relayed = relayed_to(&covers, &address);
+                let offered_for = linked
+                    .iter()
+                    .flat_map(|b| &b.address_drafts)
+                    .any(|d| address_target(&address).is_some_and(|(t, _)| t == d.real_target_url));
+                if per_address && offered_for {
+                    prop_assert_eq!(relayed.map(|(_, to)| to), Some(named.clone()), "{}", address.text);
+                } else if !per_address && !address.url.username().is_empty() {
+                    prop_assert!(relayed.is_none());
+                } else if !per_address && address.url.password().is_none() {
+                    prop_assert_eq!(relayed.map(|(_, to)| to), Some(named.clone()), "{}", address.text);
+                }
+            }
         }
     }
 }

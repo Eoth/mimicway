@@ -89,6 +89,17 @@ After a refresh, the panel lists under **"Backends named in the responses"** eac
 2. Back on the observed service, **refresh the suggestions**. In the suggested rules, every address of a backend that a service of Mimicway reaches (its target is the start of the address, and its listen path accepts the rest) now points to that service in Mimicway; each rule says which services it sends the application to.
 3. Once the directory is mocked with that rule, the application it serves calls Mimicway, whose new proxy service can be observed in turn, and so on down the chain.
 
+**"Create the services in one go"** puts a service in front of every backend listed at once, rather than one form per backend. The panel shows one line per service to create, with its name and target, both editable, and a box to leave a line out:
+
+- For an origin whose responses name several addresses, a directory giving one address per service on the same host, it offers **one service per address**, named after the last segment of the address's path and aimed at that address (without its query), or **one service for the origin**, as the single creation does. Up to 30 addresses are listed per origin.
+- **"Observe them as soon as they exist"**, checked by default, turns observation on for each service created.
+- Each line is sent as the service form sends it and goes through the same checks: the name (letters, digits, `-` and `_`, the reserved names), a name already taken in the group, and `PROXY_ALLOWED_TARGETS` when it is set. A refused line says why and stops none of the others; correct it and create it again, the lines already created stay as they are.
+- Once created, the suggestions are read again: the suggested rules send the application to the new services, as in step 2.
+
+A request to a service's own address, with nothing after its name (`/OrderManagement`), reaches its target exactly as written, without a slash added: a service in front of one address answers like that address. A suggested rule that answers any name by repeating the request's value (one rule for every name of a directory) writes an address that only a service in front of the whole origin, or of the part of the path the names share, reaches: for such a rule, choose one service for the origin.
+
+![The services a directory names, one per address, ready to be created and observed](screenshots/observation-create-services-in-one-go.png)
+
 The address of Mimicway is written in the body as `{{header.x-forwarded-proto | default("http")}}://{{header.host}}`, followed by the service's path and the rest of the observed address as it was: the rule answers with the address the application used to reach Mimicway, whatever its host name and port. Headers are never templates, so a `Location` or `Link` header gets the address Mimicway was reached at while observing.
 
 A rule whose script writes a list cannot send the address it writes elsewhere: when its blocks name a backend that a service of Mimicway reaches, the suggestion is the one without the list (one rule per value, or none), whose texts are rewritten as above.

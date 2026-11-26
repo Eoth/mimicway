@@ -52,17 +52,7 @@ A directory answers with the addresses of the services it knows, each address is
 
 | Theme | Items, in order | Taken together because |
 |---|---|---|
-| The chain and its calls | U35, U39 | the panel of observation and its list of backends, then the same steps without a click |
-
-### U35. The services a directory names, created in one go
-
-Size M
-
-**Why.** Putting a service in front of each backend a directory names takes, per backend, a form to open, save and leave, then a refresh; a directory of twenty services takes twenty rounds, and each new service still has to be observed by hand. One service is offered per origin, where each address of one host is often a service of its own, mocked or not independently.
-
-**What.** "Backends named in the responses" offers, next to the single creation, one creation for all: a list with a line per service to create, its name and target editable, a box per line, and one box to observe them as soon as they exist. Each line goes through the checks of the service form (name, duplicates, `PROXY_ALLOWED_TARGETS`); a refused line says why and blocks none of the others. For an origin with several addresses, the list offers one service per address (named after the last segment of its path, target the address) or one for the origin. The suggested rules of the directory then point to the new services as they do today.
-
-**Done when.** From a directory naming three addresses on one host, one confirmation creates three observed proxy services, the directory's suggested rules send the application to them, and a call through the mocked directory then through one of them reaches the real backend (end-to-end test); a line refused by `PROXY_ALLOWED_TARGETS` leaves the two others created.
+| The chain and its calls | U39 | the panel of observation and its list of backends, the same steps without a click |
 
 ### U39. Observation that goes down the chain by itself
 
@@ -70,7 +60,9 @@ Size L, split: the decision and the relay that points to Mimicway, then the serv
 
 **Why.** Even with every suggestion right, following a chain is a round of clicks at each step: create the services a directory names, observe each, refresh, accept each rule. And the services behind a directory only see traffic once the directory is mocked, so the chain cannot be observed in one run of the application.
 
-**What.** Observation is turned on in one of two modes. Manual is today's: nothing is created without a click. Automatic, chosen explicitly and said on the screen: as the traffic comes, Mimicway creates a proxy service in front of each address the responses name (U35's checks, `PROXY_ALLOWED_TARGETS` included), observes it in the same mode, and saves the suggested rules of each observed service as soon as they are explained, replacing the rules it wrote itself when it knows more and never a rule the user changed. While a service is observed in automatic mode, the addresses it relays that a service of Mimicway stands in front of are replaced by that service's address, so that the application comes through Mimicway for the next step while the directory is still the real one; this is the one case where a relay changes a response, written in `decisions/` before the code, with what it buffers and its bounds. Switching to mock stays a click, one for the chain: Mimicway cannot know it has seen enough. Bounds on what one observation may create (services, rules), written next to the code and shown when reached.
+**What.** Observation is turned on in one of two modes. Manual is today's: nothing is created without a click. Automatic, chosen explicitly and said on the screen: as the traffic comes, Mimicway creates a proxy service in front of each address the responses name (the checks of the service form, `PROXY_ALLOWED_TARGETS` included, as the creation in one go does), observes it in the same mode, and saves the suggested rules of each observed service as soon as they are explained, replacing the rules it wrote itself when it knows more and never a rule the user changed. While a service is observed in automatic mode, the addresses it relays that a service of Mimicway stands in front of are replaced by that service's address, so that the application comes through Mimicway for the next step while the directory is still the real one; this is the one case where a relay changes a response, written in `decisions/` before the code, with what it buffers and its bounds. Switching to mock stays a click, one for the chain: Mimicway cannot know it has seen enough. Bounds on what one observation may create (services, rules), written next to the code and shown when reached.
+
+A service per address does not serve every rule: a suggested rule that answers any name by repeating the request's value (one rule for all the names of a directory) writes an address that only a service in front of the origin, or of the part of the path the names share, reaches. The decision says which services automatic mode creates for such a rule.
 
 **Done when.** One run of an application through a directory observed in automatic mode leaves, without a click, a proxy service per address, each observed, and rules for the directory and for every operation called, and one click then mocks the chain, which answers with the network cut (end-to-end test); in manual mode and for a proxy that is not observed, the relay judge still finds every response unchanged; a rule edited by the user survives the next automatic save.
 

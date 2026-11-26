@@ -107,6 +107,16 @@ pub const FAMILIES: &[Family] = &[
     },
     // Past the 64 fields read from a body: the count follows the reading of each body, not the choice of a field. The
     // limit of an observed body is raised so that 4n is not cut, which would read no field at all.
+    // Twenty addresses per origin, all ending in the same segment: each is offered a service named after it, set apart
+    // by a number. 4n stays within the 50 origins and the 30 addresses per origin listed.
+    Family {
+        name: "linked-backends",
+        n: 100,
+        growth: Growth::LinearLog,
+        about: "the backends named by n addresses of one observed response, 20 per origin, all ending in the same segment",
+        env: &[],
+        run: linked_backends,
+    },
     Family {
         name: "suggestion-bodies",
         n: 2000,
@@ -519,6 +529,37 @@ fn suggestions(n: usize) {
         .collect();
     warm_then_measure(&mut || {
         black_box(crate::server::suggestion::suggest_for_service(&endpoints));
+    });
+}
+
+fn linked_backends(n: usize) {
+    use crate::server::suggestion::links;
+    let body: String = (0..n)
+        .map(|i| format!("<url>http://h{}.test/p{i}/x</url>", i / 20))
+        .collect();
+    let endpoints = vec![(
+        ObservationKey {
+            group_name: None,
+            service_name: "svc".into(),
+            method: "GET".into(),
+            sub_path: "/lookup".into(),
+            operation: None,
+        },
+        vec![ObservedExchange::new(
+            HashMap::new(),
+            HashMap::new(),
+            b"",
+            None,
+            200,
+            HashMap::from([("content-type".to_string(), "text/xml".to_string())]),
+            body.as_bytes(),
+            Some("text/xml".into()),
+        )],
+    )];
+    let covers = links::Covers::from_config(&MockConfig::empty());
+    let taken = std::collections::BTreeSet::new();
+    warm_then_measure(&mut || {
+        black_box(links::linked_backends(&endpoints, &covers, None, &taken));
     });
 }
 

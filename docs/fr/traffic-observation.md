@@ -89,6 +89,17 @@ Après une actualisation, le panneau liste sous **« Backends cités dans les r�
 2. De retour sur le service observé, **actualisez les suggestions**. Dans les règles suggérées, chaque adresse d'un backend qu'un service de Mimicway atteint (sa cible est le début de l'adresse, et son chemin d'écoute accepte le reste) désigne désormais ce service dans Mimicway ; chaque règle dit vers quels services elle envoie l'application.
 3. Une fois l'annuaire simulé par cette règle, l'application qu'il sert appelle Mimicway, dont le nouveau service proxy peut à son tour être observé, et ainsi de suite le long de la chaîne.
 
+**« Créer les services en une fois »** place un service devant chaque backend listé d'un coup, plutôt qu'un formulaire par backend. Le panneau montre une ligne par service à créer, avec son nom et sa cible, tous deux modifiables, et une case pour écarter une ligne :
+
+- Pour une origine dont les réponses citent plusieurs adresses, un annuaire qui donne une adresse par service sur le même hôte, il propose **un service par adresse**, nommé d'après le dernier segment du chemin de l'adresse et dirigé vers cette adresse (sans sa query), ou **un service pour l'origine**, comme la création unique. Jusqu'à 30 adresses sont listées par origine.
+- **« Les observer dès leur création »**, cochée par défaut, met en observation chaque service créé.
+- Chaque ligne est envoyée comme le formulaire de service l'envoie et passe les mêmes contrôles : le nom (lettres, chiffres, `-` et `_`, les noms réservés), un nom déjà pris dans le groupe, et `PROXY_ALLOWED_TARGETS` quand elle est définie. Une ligne refusée dit pourquoi et n'arrête aucune des autres ; corrigez-la et créez-la de nouveau, les lignes déjà créées restent telles quelles.
+- Une fois les services créés, les suggestions sont relues : les règles suggérées envoient l'application vers les nouveaux services, comme à l'étape 2.
+
+Une requête à l'adresse même d'un service, sans rien après son nom (`/OrderManagement`), atteint sa cible telle qu'elle est écrite, sans barre oblique ajoutée : un service placé devant une adresse répond comme cette adresse. Une règle suggérée qui répond à tout nom en répétant la valeur de la requête (une seule règle pour tous les noms d'un annuaire) écrit une adresse que seul atteint un service placé devant toute l'origine, ou devant la partie du chemin que les noms partagent : pour une telle règle, choisissez un service pour l'origine.
+
+![Les services qu'un annuaire cite, un par adresse, prêts à être créés et observés](screenshots/observation-create-services-in-one-go.png)
+
 L'adresse de Mimicway s'écrit dans le corps `{{header.x-forwarded-proto | default("http")}}://{{header.host}}`, suivie du chemin du service et du reste de l'adresse observée, tel quel : la règle répond avec l'adresse par laquelle l'application a joint Mimicway, quels que soient son nom d'hôte et son port. Les en-têtes ne sont jamais des modèles : un en-tête `Location` ou `Link` reçoit l'adresse par laquelle Mimicway était joint pendant l'observation.
 
 Une règle dont le script écrit une liste ne peut pas envoyer ailleurs l'adresse qu'il écrit : quand ses blocs nomment un backend qu'un service de Mimicway atteint, la suggestion est celle sans la liste (une règle par valeur, ou aucune), dont les textes sont réécrits comme ci-dessus.

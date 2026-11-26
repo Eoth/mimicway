@@ -15,6 +15,7 @@ vi.mock('../lib/api.js', () => ({
   getObservationStatus: vi.fn(),
   getServiceSuggestions: vi.fn(),
   getLinkedBackends: vi.fn(),
+  createService: vi.fn(),
   getObservedCalls: vi.fn(),
   getObservedCall: vi.fn(),
 }));
