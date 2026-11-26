@@ -5,11 +5,19 @@ import http from 'node:http';
 const ROOT = 'http://localhost:7342';
 const API = `${ROOT}/api`;
 
-// A directory names three SOAP services on one host; the application asks it for an address, then calls that address.
+// A directory names four SOAP services on one host; the application asks it for an address, then calls that address.
 // The services a directory names are created in one go from the observation panel, one per address, each through the
-// checks of the service form, and observed at once. Both backends are real servers on this machine: the call through
-// the mocked directory then through one of the new services must reach the SOAP backend.
-const ADDRESSES = { restOrders: 'OrderManagement', restStock: 'Inventory', restBilling: 'Invoicing' };
+// checks of the service form, and observed at once: one confirmation creates three of them, the fourth line being
+// refused by the server. Both backends are real servers on this machine: the call through the mocked directory then
+// through one of the new services must reach the SOAP backend. A refusal by PROXY_ALLOWED_TARGETS, which this
+// server does not set, is judged through the router (src/server/api/suggestion_tests.rs).
+const ADDRESSES = {
+  restOrders: 'OrderManagement',
+  restStock: 'Inventory',
+  restBilling: 'Invoicing',
+  restLegacy: 'Legacy',
+};
+const CREATED = ['OrderManagement', 'Inventory', 'Invoicing'];
 
 function listen(handler) {
   return new Promise((resolve) => {
@@ -91,24 +99,18 @@ test.describe('The services a directory names, created in one go', () => {
         '[data-testid="observation-create-all-panel-directory"]',
       );
 
-      // A line the server refuses (a name already taken) says why, and the two others are created.
-      await line(1, 'name').fill('directory');
+      // One confirmation: a line the server refuses (a name already taken) says why, and the three others are created.
+      await line(3, 'name').fill('directory');
+      await expect(page.getByTestId('observation-create-all-submit-directory')).toHaveText('Create 4 services');
       await page.getByTestId('observation-create-all-submit-directory').click();
       await expect(page.getByTestId('observation-create-all-summary-directory')).toHaveText(
-        '2 services created. 1 line refused.',
+        '3 services created. 1 line refused.',
       );
-      await expect(line(1, 'result')).toHaveText('A service named "directory" already exists in this group.');
-      await expect(line(0, 'result')).toHaveText('Created and observed.');
-      await expect(line(2, 'result')).toHaveText('Created and observed.');
-
-      // Corrected, the refused line is created on its own.
-      await line(1, 'name').fill('Inventory');
-      await expect(page.getByTestId('observation-create-all-submit-directory')).toHaveText('Create 1 service');
-      await page.getByTestId('observation-create-all-submit-directory').click();
-      await expect(page.getByTestId('observation-create-all-summary-directory')).toHaveText('1 service created.');
+      await expect(line(3, 'result')).toHaveText('A service named "directory" already exists in this group.');
+      for (const key of [0, 1, 2]) await expect(line(key, 'result')).toHaveText('Created and observed.');
 
       // Proved outside the page: three proxy services in front of the three addresses, each observed.
-      for (const name of Object.values(ADDRESSES)) {
+      for (const name of CREATED) {
         const service = await (await request.get(`${API}/services/${name}`)).json();
         expect(service).toMatchObject({ real_target_url: `${soapOrigin}/soap/${name}`, is_mocked: false });
       }
@@ -119,7 +121,7 @@ test.describe('The services a directory names, created in one go', () => {
       await expect(page.getByTestId('observation-linked-backend-directory-0')).toContainText(
         'Served by the services Inventory, Invoicing, OrderManagement.',
       );
-      for (const [j, name] of Object.values(ADDRESSES).entries()) {
+      for (const [j, name] of CREATED.entries()) {
         await expect(page.getByTestId(`observation-suggestion-redirect-directory-0-${j}`)).toHaveText(
           `Sends the application to the service ${name} in Mimicway, instead of the backend behind it.`,
         );

@@ -402,6 +402,7 @@
   "One service for the origin": "Un service pour l'origine",
   "Only the first addresses are listed.": "Seules les premières adresses sont listées.",
   "Create a service in front of {0}": "Créer un service devant {0}",
+  "In front of {0}": "Devant {0}",
   "Observe them as soon as they exist": "Les observer dès leur création",
   "Create {0} service": "Créer {0} service",
   "Create {0} services": "Créer {0} services",

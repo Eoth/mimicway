@@ -228,6 +228,20 @@ test.describe('Every screen fits its window, down to 320 px', () => {
         }, font);
       }
       await answerFeatureRoutes(page);
+      if (font) {
+        // A font the machine lacks is replaced without a word: the text must be laid out in it, or this case judges
+        // nothing.
+        await page.goto('/');
+        const differs = await page.evaluate((f) => {
+          const context = document.createElement('canvas').getContext('2d');
+          const width = (family) => {
+            context.font = `16px ${family}`;
+            return context.measureText('Rafraichir Retour mmmm iiii').width;
+          };
+          return width(`'${f}', monospace`) !== width('monospace') && width(`'${f}', serif`) !== width('serif');
+        }, font);
+        expect(differs, `${font} is not installed`).toBe(true);
+      }
       const problems = [];
       for (const [name, reach] of Object.entries(screens)) {
         await page.goto('/');

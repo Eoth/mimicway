@@ -137,6 +137,52 @@ describe('LinkedServicesCreator', () => {
     expect(getByTestId('observation-create-all-result-dir-0-a-2')).toHaveTextContent('Created and observed.');
   });
 
+  it('takes the lines again when the backends were read again and nothing was sent', async () => {
+    const { getByTestId, queryByTestId, rerender } = open();
+    await fireEvent.click(getByTestId('observation-create-all-toggle-dir'));
+    await fireEvent.click(getByTestId('observation-create-all-toggle-dir'));
+    // Meanwhile a service in front of Stock was created elsewhere: the backends no longer offer it.
+    const [soap, served] = BACKENDS;
+    await rerender({
+      backends: [{ ...soap, address_drafts: [soap.address_drafts[0], soap.address_drafts[2]] }, served],
+    });
+    await fireEvent.click(getByTestId('observation-create-all-toggle-dir'));
+    expect(getByTestId('observation-create-all-name-dir-0-a-1')).toHaveValue('Billing');
+    expect(queryByTestId('observation-create-all-name-dir-0-a-2')).not.toBeInTheDocument();
+    expect(getByTestId('observation-create-all-submit-dir')).toHaveTextContent('Create 2 services');
+  });
+
+  it('a refused line is said on its fields, each named by its line', async () => {
+    createService.mockImplementation(async (s) => {
+      if (s.name === 'Stock') throw new Error('A service named "Stock" already exists in this group.');
+      return { ...s };
+    });
+    const { getByTestId, onCreated } = open();
+    await fireEvent.click(getByTestId('observation-create-all-toggle-dir'));
+    expect(getByTestId('observation-create-all-name-dir-0-a-1')).toHaveAccessibleDescription(
+      `In front of ${ORIGIN}/ws/Stock`,
+    );
+    await fireEvent.click(getByTestId('observation-create-all-submit-dir'));
+    await waitFor(() => expect(onCreated).toHaveBeenCalledTimes(1));
+    const name = getByTestId('observation-create-all-name-dir-0-a-1');
+    expect(name).toHaveAttribute('aria-invalid', 'true');
+    expect(name).toHaveAccessibleDescription(
+      `In front of ${ORIGIN}/ws/Stock A service named "Stock" already exists in this group.`,
+    );
+    expect(getByTestId('observation-create-all-name-dir-0-a-0')).not.toHaveAttribute('aria-invalid');
+  });
+
+  it('the choice of services and the observation are frozen while lines are created', async () => {
+    let release;
+    createService.mockImplementation((s) => new Promise((resolve) => (release = () => resolve({ ...s }))));
+    const { getByTestId } = open();
+    await fireEvent.click(getByTestId('observation-create-all-toggle-dir'));
+    await fireEvent.click(getByTestId('observation-create-all-submit-dir'));
+    expect(getByTestId('observation-create-all-mode-dir-0')).toBeDisabled();
+    expect(getByTestId('observation-create-all-observe-dir')).toBeDisabled();
+    release();
+  });
+
   it('an unchecked line is not created', async () => {
     const { getByTestId, onCreated } = open();
     await fireEvent.click(getByTestId('observation-create-all-toggle-dir'));

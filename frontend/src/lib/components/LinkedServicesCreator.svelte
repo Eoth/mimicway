@@ -24,8 +24,11 @@
   let observe = $state(true);
   let creating = $state(false);
   let summary = $state('');
-  // Whether the lines shown have gone through a creation: the next opening takes them again from the backends.
+  // Whether the lines shown are finished with (taken again from the backends at the next opening), whether a creation
+  // ran on them, and the list of backends they were taken from.
   let done = $state(true);
+  let tried = false;
+  let takenFrom = null;
 
   const offered = $derived(backends.some((b) => b.draft || b.address_drafts?.length));
 
@@ -45,10 +48,14 @@
       }));
     summary = '';
     done = false;
+    tried = false;
+    takenFrom = backends;
   }
 
+  // Lines that no creation touched are taken again when the backends were read again since: a service created
+  // meanwhile is no longer offered. Lines with a refusal to correct are kept.
   function toggle() {
-    if (!open && done) takeLines();
+    if (!open && (done || (!tried && backends !== takenFrom))) takeLines();
     open = !open;
   }
 
@@ -61,6 +68,7 @@
     const thenObserve = observe;
     const notify = onCreated;
     creating = true;
+    tried = true;
     summary = '';
     const created = [];
     const names = new Set();
@@ -145,7 +153,11 @@
           {#if o.byAddress.length >= 2 && o.forOrigin.length}
             <label class="creator-mode">
               <span>{t('Services to create')}</span>
-              <select bind:value={o.mode} data-testid="observation-create-all-mode-{serviceName}-{i}">
+              <select
+                bind:value={o.mode}
+                disabled={creating}
+                data-testid="observation-create-all-mode-{serviceName}-{i}"
+              >
                 <option value="address">{t('One service per address ({0})', o.byAddress.length)}</option>
                 <option value="origin">{t('One service for the origin')}</option>
               </select>
@@ -156,6 +168,7 @@
           {/if}
           <ul class="creator-lines">
             {#each linesOf(o) as l (l.key)}
+              {@const id = `creator-${serviceName}-${l.key}`}
               <li class="creator-line" data-testid="observation-create-all-line-{serviceName}-{l.key}">
                 <label class="creator-check">
                   <input
@@ -166,12 +179,16 @@
                   />
                   <span class="sr-only">{t('Create a service in front of {0}', l.target)}</span>
                 </label>
+                <!-- Each field says which line it is on and what became of it: the labels repeat from line to line. -->
+                <span class="sr-only" id="{id}-line">{t('In front of {0}', l.target)}</span>
                 <label class="creator-field">
                   <span>{t('Service name')}</span>
                   <input
                     type="text"
                     bind:value={l.name}
                     disabled={l.status === 'created' || creating}
+                    aria-invalid={l.status === 'refused' ? 'true' : undefined}
+                    aria-describedby={l.message ? `${id}-line ${id}-result` : `${id}-line`}
                     data-testid="observation-create-all-name-{serviceName}-{l.key}"
                   />
                 </label>
@@ -181,6 +198,8 @@
                     type="text"
                     bind:value={l.target}
                     disabled={l.status === 'created' || creating}
+                    aria-invalid={l.status === 'refused' ? 'true' : undefined}
+                    aria-describedby={l.message ? `${id}-result` : undefined}
                     data-testid="observation-create-all-target-{serviceName}-{l.key}"
                   />
                 </label>
@@ -188,6 +207,7 @@
                   <p
                     class="creator-result"
                     class:refused={l.status === 'refused'}
+                    id="{id}-result"
                     data-testid="observation-create-all-result-{serviceName}-{l.key}"
                   >
                     {l.message}
@@ -199,7 +219,12 @@
         </fieldset>
       {/each}
       <label class="creator-observe">
-        <input type="checkbox" bind:checked={observe} data-testid="observation-create-all-observe-{serviceName}" />
+        <input
+          type="checkbox"
+          bind:checked={observe}
+          disabled={creating}
+          data-testid="observation-create-all-observe-{serviceName}"
+        />
         <span>{t('Observe them as soon as they exist')}</span>
       </label>
       <div class="creator-actions">
