@@ -7,9 +7,10 @@
 // in its status, the values of each header in their order, and the body, which holds what the backend received. A
 // second run sets `PROXY_ALLOWED_TARGETS` and names the backend `localhost`, which the list holds: the list's resolver
 // and its direct connections must change nothing either. Automatic mode replaces only the addresses a service of
-// Mimicway reaches (decision 4); the backend's echo names none (its request line holds a path, its headers no scheme),
-// so automatic mode must change nothing here either, `content-length` included. Its replacements are judged by the
-// tests of `server::suggestion::links::relay`.
+// Mimicway reaches (decision 4): some requests carry an address of another host, which the echo repeats in its body
+// and in `Location`, and no service reaches any address the echo holds, so automatic mode must change nothing here
+// either, `content-length` and caching included. Its replacements are judged by the tests of
+// `server::suggestion::links::relay`.
 //
 // The only differences allowed come from `proxy.rs` and the router, never from a list of this test's own:
 // - headers that `is_hop_by_hop` names, on both sides, which HTTP lets a proxy change (RFC 9110 §7.6.1);
@@ -66,6 +67,13 @@ const HEADERS: &[&str] = &[
     "x-resp-vary",
 ];
 
+/// Addresses that no service of the judge reaches, carried by a request in `x-address` and `x-resp-location`.
+const ADDRESSES: &[&str] = &[
+    "http://elsewhere.test/ws/Orders",
+    "https://other.invalid/",
+    "http://user:pw@elsewhere.test/x?y=1",
+];
+
 type Fields = BTreeMap<String, Vec<String>>;
 
 #[derive(Debug, Clone)]
@@ -88,6 +96,7 @@ struct Case {
     body: BodyShape,
     status: u16,
     chunked_response: bool,
+    address: Option<&'static str>,
 }
 
 fn encoded(chars: &'static str) -> impl Strategy<Value = String> {
@@ -145,15 +154,17 @@ fn arb_case() -> impl Strategy<Value = Case> {
         arb_body(),
         prop::sample::select(STATUSES),
         any::<bool>(),
+        prop::option::of(prop::sample::select(ADDRESSES)),
     )
         .prop_map(
-            |(method, target, headers, body, status, chunked_response)| Case {
+            |(method, target, headers, body, status, chunked_response, address)| Case {
                 method,
                 target,
                 headers,
                 body,
                 status,
                 chunked_response,
+                address,
             },
         )
 }
@@ -358,6 +369,11 @@ impl Setup {
             .header("x-echo-status", case.status.to_string());
         if case.chunked_response {
             req = req.header("x-echo-chunked", "1");
+        }
+        if let Some(address) = case.address {
+            req = req
+                .header("x-address", address)
+                .header("x-resp-location", address);
         }
         for (name, value) in &case.headers {
             req = req.header(

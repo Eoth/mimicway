@@ -248,8 +248,9 @@ async fn do_proxy_observed(
             let (resp, rewrite) = match own {
                 Some(own) => {
                     let body = capture.as_ref().map(|raw| raw.response_body.clone());
+                    let group = service.group_name.clone();
                     let (resp, rewrite) =
-                        relay_in_automatic(state, resp, body, own, max_buffer).await;
+                        relay_in_automatic(state, resp, body, own, group, max_buffer).await;
                     (resp, Some(rewrite))
                 }
                 None => (resp, None),
@@ -315,9 +316,10 @@ async fn do_proxy_observed(
     }
 }
 
-/// The response of a relay of a service observed in automatic mode, with the addresses that a service of Mimicway
-/// reaches as written replaced by that service's address (decision 4): its address headers always, its body when the
-/// relay captured it whole (`body`). The services are those of the configuration at the moment the backend answered.
+/// The response of a relay of a service observed in automatic mode, with the addresses that a service in proxy mode of
+/// its group (`group`) reaches as written replaced by that service's address (decision 4): its address headers always,
+/// its body when the relay captured it whole (`body`). The services are those of the configuration at the moment the
+/// backend answered.
 /// The work runs on a thread for blocking work: the body may be as large as the capture's bound. Should that thread
 /// fail, the response goes as the backend sent it.
 async fn relay_in_automatic(
@@ -325,6 +327,7 @@ async fn relay_in_automatic(
     resp: Response,
     body: Option<axum::body::Bytes>,
     own: Option<crate::server::suggestion::links::relay::OwnBase>,
+    group: Option<String>,
     max_buffer: usize,
 ) -> (Response, crate::server::suggestion::links::relay::Rewrite) {
     use crate::server::suggestion::links;
@@ -332,7 +335,7 @@ async fn relay_in_automatic(
     let status = resp.status();
     let mut headers = resp.headers().clone();
     let rewritten = tokio::task::spawn_blocking(move || {
-        let covers = links::Covers::from_config(&config);
+        let covers = links::Covers::for_relay(&config, group.as_deref());
         let (new_body, rewrite) = links::relay::rewrite_response(
             status,
             &mut headers,

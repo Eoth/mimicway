@@ -80,18 +80,20 @@ fn scheme_at(bytes: &[u8], i: usize) -> Option<usize> {
 /// The absolute http(s) addresses in `text`, in order, leaving out XML namespace and schema addresses: they name a
 /// vocabulary, not a backend the application calls.
 fn find_addresses(text: &str) -> Vec<Address<'_>> {
-    scan_addresses(text, usize::MAX)
+    scan_addresses(text, usize::MAX, usize::MAX)
 }
 
-/// `find_addresses`, or `None` when `text` holds more than `max` of them: the scan stops at the first one past `max`.
-fn find_addresses_within(text: &str, max: usize) -> Option<Vec<Address<'_>>> {
-    let found = scan_addresses(text, max);
+/// `find_addresses` without the addresses longer than `max_len` bytes, which are skipped unread, or `None` when `text`
+/// holds more than `max` of them: the scan stops at the first one past `max`.
+fn find_addresses_within(text: &str, max: usize, max_len: usize) -> Option<Vec<Address<'_>>> {
+    let found = scan_addresses(text, max, max_len);
     (found.len() <= max).then_some(found)
 }
 
-/// The addresses of `text`, stopping once there are more than `max`. One pass: the last quote seen, and whether only
-/// address characters followed it, are kept along the way, so a body full of addresses costs no more than its length.
-fn scan_addresses(text: &str, max: usize) -> Vec<Address<'_>> {
+/// The addresses of `text` of at most `max_len` bytes, stopping once there are more than `max`. One pass: the last
+/// quote seen, and whether only address characters followed it, are kept along the way, so a body full of addresses
+/// costs no more than its length.
+fn scan_addresses(text: &str, max: usize, max_len: usize) -> Vec<Address<'_>> {
     let bytes = text.as_bytes();
     let mut found = Vec::new();
     // The last quote, whether nothing but address text followed it, and (once asked) whether it opens the value of a
@@ -134,6 +136,7 @@ fn scan_addresses(text: &str, max: usize) -> Vec<Address<'_>> {
             });
         if has_authority
             && !in_namespace
+            && candidate.len() <= max_len
             && let Ok(url) = Url::parse(candidate)
             && url.host_str().is_some_and(|h| !h.is_empty())
         {
@@ -211,12 +214,29 @@ struct Cover {
 /// The services of a configuration, to tell which of them a backend's address reaches.
 pub struct Covers {
     covers: Vec<Cover>,
-    /// The effective pattern of every service, in the order the interception tries them, with the index of its cover.
-    patterns: Vec<(String, Option<usize>)>,
+    /// The effective pattern of every service, decoded into segments (`matcher::pattern_segments`), in the order the
+    /// interception tries them, with the index of its cover.
+    patterns: Vec<(Vec<String>, Option<usize>)>,
 }
 
 impl Covers {
+    /// Every service with a target: what a suggested rule may send the application to, once the chain is mocked.
     pub fn from_config(config: &MockConfig) -> Self {
+        Self::of(config, |_| true)
+    }
+
+    /// The services the relay of a service observed in automatic mode may send the application to (decision 4): those
+    /// in proxy mode, which relay every call to their target, of the observed service's group, whose admin turned the
+    /// mode on. A mocked service answers by its rules, not with what the address the backend wrote answers; a service
+    /// of another group is someone else's.
+    pub fn for_relay(config: &MockConfig, group: Option<&str>) -> Self {
+        Self::of(config, |service| {
+            !service.is_mocked && service.group_name.as_deref() == group
+        })
+    }
+
+    /// The services `kept` accepts as covers; every service still takes its place in the order of the interception.
+    fn of(config: &MockConfig, kept: impl Fn(&crate::models::Service) -> bool) -> Self {
         let mut covers = Vec::new();
         let mut patterns = Vec::new();
         for service in &config.services {
@@ -238,6 +258,7 @@ impl Covers {
             let as_written = service.real_target_url.as_str();
             let cover = Url::parse(as_written)
                 .ok()
+                .filter(|_| kept(service))
                 .filter(|t| {
                     matches!(t.scheme(), "http" | "https")
                         && t.host_str().is_some()
@@ -259,7 +280,10 @@ impl Covers {
                     target_path: target.path().trim_end_matches('/').to_string(),
                     target,
                 });
-            patterns.push((pattern, cover.as_ref().map(|_| covers.len())));
+            patterns.push((
+                crate::engine::matcher::pattern_segments(&pattern),
+                cover.as_ref().map(|_| covers.len()),
+            ));
             covers.extend(cover);
         }
         Self { covers, patterns }
@@ -307,9 +331,13 @@ impl Covers {
             if crate::server::validation::is_internal_route(&in_mimicway) {
                 return None;
             }
-            let routed = self.patterns.iter().find(|(pattern, _)| {
-                crate::engine::matcher::match_path(pattern, &in_mimicway).is_some()
-            })?;
+            // Decoded once, then compared with each pattern: the work of `match_path` for every service, without
+            // decoding the address again for each.
+            let segments = crate::engine::matcher::path_segments(&in_mimicway);
+            let routed = self
+                .patterns
+                .iter()
+                .find(|(pattern, _)| crate::engine::matcher::segments_match(pattern, &segments))?;
             (routed.1 == Some(index)).then_some((cover, rest))
         })
     }

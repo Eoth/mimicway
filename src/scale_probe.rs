@@ -200,6 +200,16 @@ pub const FAMILIES: &[Family] = &[
         env: &[],
         run: relay_addresses,
     },
+    // Each address is decoded once for the routing, whatever the number of services: the count follows its length.
+    // 4n segments stay within the 2,048 bytes of an address read (`relay::MAX_RELAY_ADDRESS_LEN`).
+    Family {
+        name: "relay-address-length",
+        n: 60,
+        growth: Growth::Linear,
+        about: "a relayed response of 50 addresses of n segments each, rewritten in automatic mode, reached by the last of 50 services",
+        env: &[],
+        run: relay_address_length,
+    },
     Family {
         name: "relay-services",
         n: 100,
@@ -622,6 +632,15 @@ fn relay_addresses(n: usize) {
     let config = relay_config(20);
     let body: String = (0..n)
         .map(|i| format!("<url>http://h{}.test/ws/op{i}</url>", i % 20))
+        .collect();
+    warm_then_measure(&mut || relay_rewrite(&config, &body));
+}
+
+fn relay_address_length(n: usize) {
+    let config = relay_config(50);
+    let tail = "/a".repeat(n);
+    let body: String = (0..50)
+        .map(|i| format!("<url>http://h49.test/ws/op{i}{tail}</url>"))
         .collect();
     warm_then_measure(&mut || relay_rewrite(&config, &body));
 }

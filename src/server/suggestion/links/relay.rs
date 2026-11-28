@@ -9,13 +9,16 @@
 //! path in Mimicway, held to letters, digits, `-`, `_` and `/` (`safe_prefix`). Nothing is buffered that observation
 //! does not buffer already: the body is rewritten only when the relay captured it whole, and the rewritten body is
 //! never larger than that capture's bound.
-use super::{ADDRESS_HEADERS, Address, Cover, Covers, find_addresses, find_addresses_within};
+use super::{ADDRESS_HEADERS, Address, Cover, Covers, find_addresses_within};
 use axum::http::{HeaderMap, HeaderValue, StatusCode, header};
 use std::ops::Range;
 use url::Url;
 
 /// Addresses found in one body past which the body is relayed as it came: each one costs a search among the services.
 pub const MAX_RELAY_ADDRESSES: usize = 1_000;
+/// Longest address replaced, in bytes: a longer one is left as written, unread (its parsing and its routing cost
+/// grow with its length).
+pub const MAX_RELAY_ADDRESS_LEN: usize = 2_048;
 /// Longest authority (host and port) of Mimicway's own address that is written into a response.
 const MAX_AUTHORITY: usize = 255;
 /// The namespace of XML signatures: a body that declares it may be signed, and a replaced address would break the
@@ -31,7 +34,9 @@ pub struct OwnBase(String);
 
 impl OwnBase {
     /// From the request's headers; `None` without a `Host` that is an authority alone (no user name, path, query or
-    /// fragment) of at most `MAX_AUTHORITY` bytes once written by the URL parser.
+    /// fragment) of at most `MAX_AUTHORITY` bytes once written by the URL parser, whose host is an IP address or a name
+    /// of letters, digits, `.`, `-` and `_`: the URL parser keeps in a name characters such as `"`, `'`, `{` or `,`,
+    /// which would end a JSON string or an XML attribute where the address is written.
     pub fn of_request(headers: &HeaderMap) -> Option<Self> {
         let host = headers.get(header::HOST)?.to_str().ok()?;
         let proto = match headers
@@ -48,6 +53,13 @@ impl OwnBase {
             || url.query().is_some()
             || url.fragment().is_some()
             || url.host_str().is_none_or(str::is_empty)
+        {
+            return None;
+        }
+        if let Some(url::Host::Domain(name)) = url.host()
+            && !name
+                .bytes()
+                .all(|b| b.is_ascii_alphanumeric() || matches!(b, b'.' | b'-' | b'_'))
         {
             return None;
         }
@@ -192,13 +204,14 @@ fn refused_by_head(status: StatusCode, headers: &HeaderMap) -> Option<LeftAsRela
 }
 
 /// The body rewritten and the count of addresses replaced, `Ok(None)` when it holds none to replace, or why it is left
-/// as it came. `max_len` bounds the rewritten body.
+/// as it came. `budget` bounds the addresses read, `max_len` the rewritten body.
 fn rewrite_body(
     status: StatusCode,
     headers: &HeaderMap,
     body: &[u8],
     covers: &Covers,
     own: &OwnBase,
+    budget: usize,
     max_len: usize,
 ) -> Result<Option<(Vec<u8>, usize)>, LeftAsRelayed> {
     if let Some(reason) = refused_by_head(status, headers) {
@@ -208,8 +221,8 @@ fn rewrite_body(
     if text.contains(XML_SIGNATURE_NAMESPACE) {
         return Err(LeftAsRelayed::Signed);
     }
-    let found =
-        find_addresses_within(text, MAX_RELAY_ADDRESSES).ok_or(LeftAsRelayed::TooManyAddresses)?;
+    let found = find_addresses_within(text, budget, MAX_RELAY_ADDRESS_LEN)
+        .ok_or(LeftAsRelayed::TooManyAddresses)?;
     let replacements = replacements(&found, covers);
     if replacements.is_empty() {
         return Ok(None);
@@ -223,33 +236,54 @@ fn rewrite_body(
     )))
 }
 
-/// Rewrites, in place, the addresses of the `Location`, `Content-Location` and `Link` headers that a service reaches;
-/// returns how many were replaced. A value that is not visible ASCII is left as it came.
-fn rewrite_headers(headers: &mut HeaderMap, covers: &Covers, own: &OwnBase) -> usize {
-    let mut replaced = 0;
-    for (name, value) in headers.iter_mut() {
-        if !ADDRESS_HEADERS.contains(&name.as_str()) {
-            continue;
-        }
-        let Ok(text) = value.to_str() else {
+/// The address headers (`Location`, `Content-Location`, `Link`) with the addresses a service reaches replaced, as one
+/// new value per header in the order of `headers` (`None` for a value left as it came), the count of addresses
+/// replaced and the count read; `None` when they hold more than `budget` addresses. A value that is not visible ASCII
+/// is left as it came.
+fn header_rewrites(
+    headers: &HeaderMap,
+    covers: &Covers,
+    own: &OwnBase,
+    budget: usize,
+) -> Option<(Vec<Option<HeaderValue>>, usize, usize)> {
+    let mut values = Vec::new();
+    let (mut replaced, mut read) = (0, 0);
+    for (name, value) in headers {
+        let text = value
+            .to_str()
+            .ok()
+            .filter(|_| ADDRESS_HEADERS.contains(&name.as_str()));
+        let Some(text) = text else {
+            values.push(None);
             continue;
         };
-        let found = find_addresses(text);
+        let found = find_addresses_within(text, budget - read, MAX_RELAY_ADDRESS_LEN)?;
+        read += found.len();
         let replacements = replacements(&found, covers);
-        if replacements.is_empty() {
-            continue;
-        }
-        if let Ok(new) = HeaderValue::from_str(&written(text, own, &replacements)) {
+        let new = (!replacements.is_empty())
+            .then(|| HeaderValue::from_str(&written(text, own, &replacements)).ok())
+            .flatten();
+        if new.is_some() {
             replaced += replacements.len();
-            *value = new;
         }
+        values.push(new);
     }
-    replaced
+    Some((values, replaced, read))
+}
+
+/// Marks a response in which an address was replaced as one no cache keeps (`Cache-Control: no-store`) and none
+/// revalidates (no `ETag`, no `Last-Modified`): a cache would keep Mimicway's addresses once automatic mode stops,
+/// and a validator would let the backend confirm a copy it never sent, or join its bytes to it (`If-Range`).
+fn not_stored(headers: &mut HeaderMap) {
+    headers.remove(header::ETAG);
+    headers.remove(header::LAST_MODIFIED);
+    headers.insert(header::CACHE_CONTROL, HeaderValue::from_static("no-store"));
 }
 
 /// Rewrites a response relayed by a service observed in automatic mode: its address headers in `headers`, in place,
 /// and its body when the relay captured it whole (`captured`), returned when it changed, with the `Content-Length` of
-/// its new length set in `headers`. A response in which nothing is replaced keeps every header as it came.
+/// its new length set in `headers`. A response in which an address was replaced is not stored (`not_stored`); one in
+/// which nothing is replaced keeps every header as it came.
 pub fn rewrite_response(
     status: StatusCode,
     headers: &mut HeaderMap,
@@ -267,25 +301,52 @@ pub fn rewrite_response(
             },
         );
     };
-    let mut rewrite = Rewrite {
-        replaced: rewrite_headers(headers, covers, own),
-        left_as_relayed: None,
+    // The headers first, then the body, share the addresses one response may hold.
+    let Some((values, replaced, read)) = header_rewrites(headers, covers, own, MAX_RELAY_ADDRESSES)
+    else {
+        return (
+            None,
+            Rewrite {
+                replaced: 0,
+                left_as_relayed: Some(LeftAsRelayed::TooManyAddresses),
+            },
+        );
     };
-    let Some(body) = captured else {
-        return (None, rewrite);
-    };
-    match rewrite_body(status, headers, body, covers, own, max_len) {
-        Ok(Some((new_body, replaced))) => {
-            headers.insert(header::CONTENT_LENGTH, HeaderValue::from(new_body.len()));
-            rewrite.replaced += replaced;
-            (Some(new_body), rewrite)
-        }
-        Ok(None) => (None, rewrite),
-        Err(reason) => {
-            rewrite.left_as_relayed = Some(reason);
-            (None, rewrite)
+    for ((_, value), new) in headers.iter_mut().zip(values) {
+        if let Some(new) = new {
+            *value = new;
         }
     }
+    let mut rewrite = Rewrite {
+        replaced,
+        left_as_relayed: None,
+    };
+    let new_body = match captured.map(|body| {
+        rewrite_body(
+            status,
+            headers,
+            body,
+            covers,
+            own,
+            MAX_RELAY_ADDRESSES - read,
+            max_len,
+        )
+    }) {
+        Some(Ok(Some((new_body, replaced)))) => {
+            headers.insert(header::CONTENT_LENGTH, HeaderValue::from(new_body.len()));
+            rewrite.replaced += replaced;
+            Some(new_body)
+        }
+        Some(Err(reason)) => {
+            rewrite.left_as_relayed = Some(reason);
+            None
+        }
+        Some(Ok(None)) | None => None,
+    };
+    if rewrite.replaced > 0 {
+        not_stored(headers);
+    }
+    (new_body, rewrite)
 }
 
 #[cfg(test)]

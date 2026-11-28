@@ -1,19 +1,23 @@
 // The judge of the relay in automatic mode: real servers on this machine, a directory and two backends, and Mimicway's
 // real router in front, so that the verdict comes from the interception and the relay, not from the code that
 // rewrites. The directory answers with a generated body whose parts are known in advance (an element per address,
-// found back by its index, never by the scanner under test) and an address in `Location`. Then, for each address the
-// backend wrote:
-// - replaced: the new text starts with Mimicway's address, and a request to it, through Mimicway, reaches the very
-//   server, path and query that a request to the address itself reaches;
-// - left as written: no address in Mimicway reaches it. Every way a service could reach it is tried, each service's
-//   path followed by what comes after its target in the address, with and without the target's trailing slash, which
-//   is all that a relay can build (`target_url`). The exceptions are the decision's own: an address with a user name or
-//   password, an XML namespace, and an address with a `.` or `..` segment.
-// Observation must keep the directory's own body, and say how many addresses were replaced.
+// found back by its index, never by the scanner under test) and an address in `Location`. Each server reports the
+// host and the path it was asked for. Then, for each address the backend wrote:
+// - replaced: the new text is the address in Mimicway of a service in proxy mode of the directory's group, and a
+//   request to it, through Mimicway, reaches the very server, host, path and query that a request to the address
+//   itself reaches;
+// - left as written: no address in Mimicway of such a service reaches it. Every way a service could reach it is
+//   tried, each service's path followed by what comes after its target in the address, with and without the target's
+//   trailing slash, which is all that a relay can build (`target_url`). The exceptions are the decision's own, known by
+//   the generator that wrote them: a user name or password, an XML namespace, a `.` or `..` segment, an address longer
+//   than `MAX_RELAY_ADDRESS_LEN`.
+// Observation must keep the directory's own body, and say how many addresses were replaced. The paths and targets are
+// the test's own constants: nothing of the code under test reads an address for the judge.
 //
 // What it does not see: the conditions on the body that are not about addresses (compression, media type, signature,
 // size, encoding), judged one by one below; a backend that answers in another way than with what it received; HTTP/2
-// and TLS; a `Host` other than the address the test reached Mimicway at.
+// and TLS (an `https` address is judged only as one no server answers); a `Host` other than the address the test
+// reached Mimicway at.
 use super::*;
 use crate::server::observation::{ObservationMode, ObservationState};
 use crate::server::test_support::{auth_disabled, serve, temp_data_dir, test_state};
@@ -25,8 +29,9 @@ use proptest::test_runner::{TestCaseError, TestRunner};
 const SEED: u64 = 0x7265_6c61_795f_6175;
 const CASES: u32 = 128;
 
-/// A server that reports what it received: its name, then the path and query (`B /x?q=1`). The directory, asked by
-/// `POST`, answers with the body it was sent, in the media type of `x-type` and with the `Location` of `x-location`.
+/// A server that reports what it received: its name, the `Host` it was asked for, then the path and query
+/// (`B 127.0.0.1:4000 /x?q=1`). The directory, asked by `POST`, answers with the body it was sent, in the media type
+/// of `x-type` and with the `Location` of `x-location`.
 fn reporter(name: &'static str) -> axum::Router {
     axum::Router::new().fallback(move |req: Request<Body>| async move {
         let (parts, body) = req.into_parts();
@@ -43,10 +48,15 @@ fn reporter(name: &'static str) -> axum::Router {
             }
             return resp.body(Body::from(body)).unwrap();
         }
+        let host = parts
+            .headers
+            .get("host")
+            .map(|h| String::from_utf8_lossy(h.as_bytes()).into_owned())
+            .unwrap_or_default();
         Response::builder()
             .status(200)
             .header("content-type", "text/plain")
-            .body(Body::from(format!("{name} {}", parts.uri)))
+            .body(Body::from(format!("{name} {host} {}", parts.uri)))
             .unwrap()
     })
 }
@@ -59,6 +69,8 @@ enum Origin {
     ALocalhost,
     /// Backend A by `localhost`, written in capitals.
     ALoud,
+    /// Backend A's address and port in `https`, which no server answers.
+    AHttps,
     B,
     /// Backend B by its address written as one decimal number, which the URL standard reads as `127.0.0.1`.
     BDecimal,
@@ -72,9 +84,19 @@ enum Origin {
 struct Named {
     origin: Origin,
     credentials: bool,
+    /// The path, query and fragment, exactly as written after the origin.
     path: String,
+    /// Whether the path holds a `.`, `..` or `%2e` segment.
+    dotted: bool,
     /// After the address, inside its element: punctuation that ends a sentence, never part of the address.
     punctuation: &'static str,
+}
+
+impl Named {
+    /// An exception of the decision: never replaced, whoever could reach it.
+    fn never_replaced(&self) -> bool {
+        self.credentials || self.dotted || self.path.len() > MAX_RELAY_ADDRESS_LEN
+    }
 }
 
 #[derive(Debug, Clone)]
@@ -90,6 +112,7 @@ fn arb_named() -> impl Strategy<Value = Named> {
         3 => Just(Origin::A),
         2 => Just(Origin::ALocalhost),
         1 => Just(Origin::ALoud),
+        1 => Just(Origin::AHttps),
         1 => Just(Origin::B),
         1 => Just(Origin::BDecimal),
         1 => Just(Origin::Directory),
@@ -97,7 +120,7 @@ fn arb_named() -> impl Strategy<Value = Named> {
         1 => Just(Origin::Mimicway),
     ];
     // The targets of the services, and paths beside them: one segment more or less, a slash more or less, the part of
-    // a target that another service takes.
+    // a target that another service takes, the targets of services the relay must not send to.
     let start = prop::sample::select(vec![
         "",
         "/soap/Orders",
@@ -109,7 +132,8 @@ fn arb_named() -> impl Strategy<Value = Named> {
         "/narrow/only",
         "/narrow/other",
         "/rules",
-        "/other",
+        "/outside",
+        "/loose",
         "/shadow",
     ]);
     let segment = prop::sample::select(vec![
@@ -125,17 +149,23 @@ fn arb_named() -> impl Strategy<Value = Named> {
         prop::option::weighted(0.25, "[a-z]{1,3}=[0-9]{1,2}"),
         prop::option::weighted(0.15, "[a-z]{1,3}"),
         prop::sample::select(vec!["", "", "", ".", ","]),
+        prop::bool::weighted(0.05),
     )
         .prop_map(
-            |(origin, credentials, start, segments, slash, query, fragment, punctuation)| {
+            |(origin, credentials, start, segments, slash, query, fragment, punctuation, long)| {
                 let mut path = start.to_string();
+                let dotted = segments.iter().any(|s| matches!(*s, "." | ".." | "%2e"));
                 let last_is_dots = segments.last().is_some_and(|s| matches!(*s, "." | ".."));
                 for s in segments {
                     path.push('/');
                     path.push_str(s);
                 }
+                if long {
+                    path.push('/');
+                    path.push_str(&"y".repeat(MAX_RELAY_ADDRESS_LEN));
+                }
                 // An address that ends with a dot ends a sentence there: the dot is not part of it.
-                if slash || last_is_dots {
+                if slash || (last_is_dots && !long) {
                     path.push('/');
                 }
                 if let Some(q) = query {
@@ -150,6 +180,7 @@ fn arb_named() -> impl Strategy<Value = Named> {
                     origin,
                     credentials: credentials && origin != Origin::Mimicway,
                     path,
+                    dotted,
                     punctuation,
                 }
             },
@@ -163,10 +194,18 @@ fn arb_part() -> impl Strategy<Value = Part> {
     ]
 }
 
+/// A service of the judge's configuration: its path in Mimicway, the origin and path of its target, and whether the
+/// relay of the directory may send the application to it (in proxy mode, in the directory's group).
+struct Judged {
+    prefix: &'static str,
+    origin: String,
+    target_path: &'static str,
+    relays: bool,
+}
+
 struct Setup {
     client: reqwest::Client,
-    /// Each service with a target: its path in Mimicway and its target.
-    services: Vec<(String, String)>,
+    services: Vec<Judged>,
     a: String,
     b: String,
     directory: String,
@@ -179,48 +218,54 @@ impl Setup {
         let a = serve(reporter("A")).await;
         let b = serve(reporter("B")).await;
         let directory = serve(reporter("D")).await;
-        let a_port = a.rsplit(':').next().unwrap().to_string();
-        let proxy_rule = serde_json::json!({
-            "name": "relay", "method": "GET", "sub_path": null, "action": "proxy", "script": null,
-            "conditions": {"all_of": [], "any_of": []}, "response": {"status": 200, "headers": [], "body": []}
+        let a_localhost = format!("http://localhost:{}", Self::port(&a));
+        let judged = |prefix, origin: &String, target_path, relays| Judged {
+            prefix,
+            origin: origin.clone(),
+            target_path,
+            relays,
+        };
+        // The directory is in the group `Team`, code `team1`. `team1`, outside any group and named like that code,
+        // is tried before `orders` and takes `/team1/orders/hidden/…` from it: a configuration edited by hand, which
+        // the API would refuse. `ruled` is mocked, `outsider` in another group, `loose` in none: the relay never sends
+        // the application to them, though their targets name backend A.
+        let services = vec![
+            judged("/team1/directory", &directory, "", true),
+            judged("/team1", &a, "/shadow", false),
+            judged("/team1/orders", &a, "/soap/Orders", true),
+            judged("/team1/stock", &a_localhost, "/v1/", true),
+            judged("/team1/narrow", &a, "/narrow", true),
+            judged("/team1/whole", &b, "", true),
+            judged("/team1/ruled", &a, "/rules", false),
+            judged("/other/outsider", &a, "/outside", false),
+            judged("/loose", &a, "/loose", false),
+        ];
+        let mock_rule = serde_json::json!({
+            "name": "mocked", "method": "GET", "sub_path": null, "action": "mock", "script": null,
+            "conditions": {"all_of": [], "any_of": []},
+            "response": {"status": 200, "headers": [], "body": [{"type": "Literal", "value": "mocked"}]}
         });
-        let service = |name: &str,
-                       group: Option<&str>,
-                       listen: &str,
-                       target: String,
-                       mocked: bool| {
+        let service = |name: &str, group: Option<&str>, listen: &str, at: usize, mocked: bool| {
+            let s = &services[at];
             serde_json::json!({
-                "name": name, "listen_path": listen, "real_target_url": target, "is_mocked": mocked,
-                "rewrite_directory_urls": false, "group_name": group, "wsdl_mode": "auto",
-                "rules": if mocked { vec![proxy_rule.clone()] } else { vec![] }
+                "name": name, "listen_path": listen, "real_target_url": format!("{}{}", s.origin, s.target_path),
+                "is_mocked": mocked, "rewrite_directory_urls": false, "group_name": group, "wsdl_mode": "auto",
+                "rules": if mocked { vec![mock_rule.clone()] } else { vec![] }
             })
         };
-        // `team1`, named like the group's code and tried before `orders`, takes `/team1/orders/hidden/…` from it: a
-        // configuration edited by hand, which the API would refuse, where an address `orders` covers is routed
-        // elsewhere.
-        let services = vec![
-            ("/directory".to_string(), directory.clone()),
-            ("/team1".to_string(), format!("{a}/shadow")),
-            ("/team1/orders".to_string(), format!("{a}/soap/Orders")),
-            (
-                "/stock".to_string(),
-                format!("http://localhost:{a_port}/v1/"),
-            ),
-            ("/narrow".to_string(), format!("{a}/narrow")),
-            ("/whole".to_string(), b.clone()),
-            ("/ruled".to_string(), format!("{a}/rules")),
-        ];
         let config = serde_json::from_value(serde_json::json!({
             "services": [
-                service("directory", None, "", services[0].1.clone(), false),
-                service("team1", None, "orders/hidden", services[1].1.clone(), false),
-                service("orders", Some("Team"), "", services[2].1.clone(), false),
-                service("stock", None, "/*", services[3].1.clone(), false),
-                service("narrow", None, "/only", services[4].1.clone(), false),
-                service("whole", None, "", services[5].1.clone(), false),
-                service("ruled", None, "", services[6].1.clone(), true),
+                service("directory", Some("Team"), "", 0, false),
+                service("team1", None, "orders/hidden", 1, false),
+                service("orders", Some("Team"), "", 2, false),
+                service("stock", Some("Team"), "/*", 3, false),
+                service("narrow", Some("Team"), "/only", 4, false),
+                service("whole", Some("Team"), "", 5, false),
+                service("ruled", Some("Team"), "", 6, true),
+                service("outsider", Some("Other"), "", 7, false),
+                service("loose", None, "", 8, false),
             ],
-            "groups": [{"name": "Team", "code": "team1"}]
+            "groups": [{"name": "Team", "code": "team1"}, {"name": "Other", "code": "other"}]
         }))
         .unwrap();
         let data_dir = temp_data_dir("relay-judge");
@@ -228,7 +273,7 @@ impl Setup {
         state
             .observation
             .toggle
-            .enable(None, "directory", ObservationMode::Automatic);
+            .enable(Some("Team"), "directory", ObservationMode::Automatic);
         let observation = state.observation.clone();
         let mimicway = serve(crate::server::build_router(state, &data_dir)).await;
         let client = reqwest::Client::builder()
@@ -251,17 +296,22 @@ impl Setup {
         base.rsplit(':').next().unwrap()
     }
 
-    fn address(&self, named: &Named) -> String {
-        let origin = match named.origin {
+    fn origin(&self, named: &Named) -> String {
+        match named.origin {
             Origin::A => self.a.clone(),
             Origin::ALocalhost => format!("http://localhost:{}", Self::port(&self.a)),
             Origin::ALoud => format!("HTTP://LOCALHOST:{}", Self::port(&self.a)),
+            Origin::AHttps => self.a.replacen("http://", "https://", 1),
             Origin::B => self.b.clone(),
             Origin::BDecimal => format!("http://2130706433:{}", Self::port(&self.b)),
             Origin::Directory => self.directory.clone(),
             Origin::Elsewhere => "http://elsewhere.invalid".to_string(),
             Origin::Mimicway => self.mimicway.clone(),
-        };
+        }
+    }
+
+    fn address(&self, named: &Named) -> String {
+        let origin = self.origin(named);
         let origin = if named.credentials {
             origin.replacen("://", "://user:pw@", 1)
         } else {
@@ -279,22 +329,21 @@ impl Setup {
         resp.text().await.ok()
     }
 
-    /// Every address in Mimicway that a relay could build towards `address`: each service's path, then what follows
-    /// its target in the address, with and without the target's trailing slash.
-    fn ways_in(&self, address: &str) -> Vec<String> {
-        let mut ways = Vec::new();
-        let Ok(url) = url::Url::parse(address) else {
-            return ways;
+    /// Every address in Mimicway that a relay of a service the directory may send to could build towards `named`:
+    /// each such service's path, then what follows its target in the address, with and without the target's trailing
+    /// slash.
+    fn ways_in(&self, named: &Named) -> Vec<String> {
+        let Ok(url) = url::Url::parse(&self.address(named)) else {
+            return Vec::new();
         };
-        let written = super::super::after_authority(address);
-        for (prefix, target) in &self.services {
-            if url::Url::parse(target).unwrap().origin() != url.origin() {
+        let mut ways = Vec::new();
+        for s in self.services.iter().filter(|s| s.relays) {
+            if url::Url::parse(&s.origin).unwrap().origin() != url.origin() {
                 continue;
             }
-            let target_path = super::super::after_authority(target);
-            for start in [target_path, target_path.trim_end_matches('/')] {
-                if let Some(rest) = written.strip_prefix(start) {
-                    ways.push(format!("{}{prefix}{rest}", self.mimicway));
+            for start in [s.target_path, s.target_path.trim_end_matches('/')] {
+                if let Some(rest) = named.path.strip_prefix(start) {
+                    ways.push(format!("{}{}{rest}", self.mimicway, s.prefix));
                 }
             }
         }
@@ -318,12 +367,15 @@ impl Setup {
         }
         body.push_str("</lookup>");
         // A header holds visible ASCII only.
-        let location_sent = self.address(location).replace('\u{e9}', "%C3%A9");
+        let location = Named {
+            path: location.path.replace('\u{e9}', "%C3%A9"),
+            ..location.clone()
+        };
         let resp = self
             .client
-            .post(format!("{}/directory/lookup", self.mimicway))
+            .post(format!("{}/team1/directory/lookup", self.mimicway))
             .header("x-type", "text/xml; charset=utf-8")
-            .header("x-location", &location_sent)
+            .header("x-location", self.address(&location))
             .body(body.clone())
             .send()
             .await
@@ -339,11 +391,11 @@ impl Setup {
             Some(got.len().to_string())
         );
         // Read before the requests that judge the addresses, some of which go through the directory again.
-        let kept = self.observation.store.calls(None, "directory");
+        let kept = self.observation.store.calls(Some("Team"), "directory");
         let detail = self
             .observation
             .store
-            .call(None, "directory", kept[0].id)
+            .call(Some("Team"), "directory", kept[0].id)
             .unwrap();
         let response = detail.response.unwrap();
 
@@ -358,18 +410,14 @@ impl Setup {
                     prop_assert_eq!(element, sent.as_str(), "a namespace is never replaced");
                 }
                 Part::Address(named) => {
-                    let address = element.strip_suffix(named.punctuation).unwrap_or(element);
                     prop_assert!(element.ends_with(named.punctuation), "punctuation kept");
+                    let address = &element[..element.len() - named.punctuation.len()];
                     replaced += self.judge(named, address).await?;
                 }
             }
         }
-        let location_named = Named {
-            path: location.path.replace('\u{e9}', "%C3%A9"),
-            ..location.clone()
-        };
         match location_got {
-            Some(value) => replaced += self.judge(&location_named, &value).await?,
+            Some(value) => replaced += self.judge(&location, &value).await?,
             None => prop_assert!(false, "Location lost"),
         }
 
@@ -388,20 +436,17 @@ impl Setup {
     /// Judges one address the backend wrote against what reached the application; returns 1 when it was replaced.
     async fn judge(&self, named: &Named, got: &str) -> Result<usize, TestCaseError> {
         let sent = self.address(named);
-        let exempt = named.credentials
-            || crate::server::validation::has_dot_segment(
-                named.path.split(['?', '#']).next().unwrap(),
-            );
         if got == sent {
-            if exempt {
+            if named.never_replaced() {
                 return Ok(0);
             }
-            // No server answers it (no such host, or a path of Mimicway that no service serves): nothing reaches it.
+            // No server answers it (no such host, `https`, or a path of Mimicway that no service serves): nothing
+            // reaches it.
             let Some(direct) = self.ask(&sent).await else {
                 return Ok(0);
             };
             let direct = Some(direct);
-            for way in self.ways_in(&sent) {
+            for way in self.ways_in(named) {
                 prop_assert_ne!(
                     self.ask(&way).await,
                     direct.clone(),
@@ -412,10 +457,17 @@ impl Setup {
             }
             return Ok(0);
         }
-        prop_assert!(!exempt, "{sent} is never replaced, got {got}");
         prop_assert!(
-            got.starts_with(&format!("{}/", self.mimicway)),
-            "{sent} replaced by {got}, outside Mimicway"
+            !named.never_replaced(),
+            "{sent} is never replaced, got {got}"
+        );
+        let to_a_relay = self.services.iter().filter(|s| s.relays).any(|s| {
+            got.strip_prefix(&format!("{}{}", self.mimicway, s.prefix))
+                .is_some_and(|rest| rest.is_empty() || rest.starts_with(['/', '?', '#']))
+        });
+        prop_assert!(
+            to_a_relay,
+            "{sent} replaced by {got}, not a service of the group in proxy mode"
         );
         let direct = self.ask(&sent).await;
         prop_assert!(direct.is_some(), "{sent}: no answer from its own server");
@@ -510,6 +562,10 @@ fn a_text_body_is_rewritten_with_its_length_and_its_address_headers() {
             ("content-length", "45"),
             ("location", "http://orders.internal:8080/ws/Next?x=1"),
             ("etag", "\"v1\""),
+            ("last-modified", "Sun, 01 Nov 2026 00:00:00 GMT"),
+            ("cache-control", "max-age=3600"),
+            ("cache-control", "public"),
+            ("vary", "accept"),
         ],
         BODY.as_bytes(),
     );
@@ -526,7 +582,29 @@ fn a_text_body_is_rewritten_with_its_length_and_its_address_headers() {
         headers["location"],
         "http://mimic.test:7342/orders/Next?x=1"
     );
-    assert_eq!(headers["etag"], "\"v1\"");
+    // No cache keeps Mimicway's addresses once automatic mode stops, nor revalidates them against the backend's.
+    assert_eq!(headers.get("etag"), None);
+    assert_eq!(headers.get("last-modified"), None);
+    let cache: Vec<_> = headers.get_all("cache-control").iter().collect();
+    assert_eq!(cache, ["no-store"]);
+    assert_eq!(headers["vary"], "accept");
+}
+
+#[test]
+fn a_response_whose_headers_alone_were_rewritten_is_not_stored_either() {
+    let (body, rewrite, headers) = rewrite(
+        301,
+        &[
+            ("location", "http://orders.internal:8080/ws/Next"),
+            ("cache-control", "max-age=31536000"),
+            ("etag", "\"v1\""),
+        ],
+        b"moved",
+    );
+    assert_eq!(body, None);
+    assert_eq!(rewrite.replaced, 1);
+    assert_eq!(headers["cache-control"], "no-store");
+    assert_eq!(headers.get("etag"), None);
 }
 
 #[test]
@@ -673,6 +751,11 @@ fn a_body_is_rewritten_up_to_its_bound_and_not_past_it() {
         at(grown.len() * 10).0.is_some(),
         "the rewritten body fits its bound exactly"
     );
+    assert_eq!(
+        at(grown.len() * 10 - 1).1.left_as_relayed,
+        Some(LeftAsRelayed::TooLarge),
+        "one byte past it"
+    );
     let long = OwnBase(format!("http://{}", "m".repeat(200)));
     let (new_body, rewrite) = rewrite_response(
         StatusCode::OK,
@@ -748,6 +831,16 @@ fn mimicways_address_is_the_host_of_the_request_as_the_url_parser_writes_it_or_n
         Some("http://[::1]:7342")
     );
     assert_eq!(
+        of(&[("host", "mimic_server.internal-net:7342")]).as_deref(),
+        Some("http://mimic_server.internal-net:7342"),
+        "a container's name"
+    );
+    assert_eq!(
+        of(&[("host", "XN--T-9FAB.test")]).as_deref(),
+        Some("http://xn--t-9fab.test"),
+        "an international name, as a client sends it"
+    );
+    assert_eq!(
         of(&[("host", "2130706433:7342")]).as_deref(),
         Some("http://127.0.0.1:7342")
     );
@@ -761,6 +854,22 @@ fn mimicways_address_is_the_host_of_the_request_as_the_url_parser_writes_it_or_n
         "mimic.test:99999",
         "mimic test",
         "\"><x",
+        // Characters the URL parser keeps in a host name, which would end a JSON string or an XML attribute, or
+        // start a new item, where the address is written.
+        "a\"b",
+        "a'b",
+        "a`b",
+        "a{b}",
+        "a;b",
+        "a,b",
+        "a=b",
+        "a(b)",
+        "a&b",
+        "a$b",
+        "a!b",
+        "a*b",
+        "a+b",
+        "a~b",
     ] {
         assert_eq!(of(&[("host", refused)]), None, "{refused:?}");
     }
@@ -820,4 +929,91 @@ fn the_media_types_read_are_text_xml_and_json() {
     assert!(!is_text(Some(
         &HeaderValue::from_bytes(b"text/\xff").unwrap()
     )));
+}
+
+#[test]
+fn an_address_longer_than_its_bound_is_left_as_written_unread() {
+    let base = "http://orders.internal:8080/ws/";
+    let at_bound = format!("{base}{}", "a".repeat(MAX_RELAY_ADDRESS_LEN - base.len()));
+    let past = format!("{at_bound}a");
+    let mut headers = HeaderMap::new();
+    let mut rewrite_of = |body: &str| {
+        rewrite_response(
+            StatusCode::OK,
+            &mut headers,
+            Some(body.as_bytes()),
+            &covers(),
+            Some(&own()),
+            1 << 20,
+        )
+    };
+    let (body, rewrite) = rewrite_of(&format!("<u>{at_bound}</u>"));
+    assert_eq!(rewrite.replaced, 1);
+    assert!(
+        body.unwrap()
+            .starts_with(b"<u>http://mimic.test:7342/orders/aaa")
+    );
+    assert_eq!(
+        rewrite_of(&format!("<u>{past}</u>")),
+        (None, Rewrite::default())
+    );
+    // A run of address characters as long as the body is one address, left unread: no other address is found in it.
+    let run = format!("<u>{}{base}x</u>", "http://x".repeat(MAX_RELAY_ADDRESS_LEN));
+    assert_eq!(rewrite_of(&run), (None, Rewrite::default()));
+}
+
+#[test]
+fn the_addresses_of_one_response_are_bounded_headers_first_then_body() {
+    let one = "<http://orders.internal:8080/ws/a>";
+    let link = |n: usize| vec![one; n].join(", ");
+    let body_of = |n: usize| "<u>http://orders.internal:8080/ws/b</u>".repeat(n);
+    let run = |links: usize, bodies: usize| {
+        let mut headers = head(&[("link", &link(links))]);
+        let before = headers.clone();
+        let (body, rewrite) = rewrite_response(
+            StatusCode::OK,
+            &mut headers,
+            Some(body_of(bodies).as_bytes()),
+            &covers(),
+            Some(&own()),
+            usize::MAX,
+        );
+        (body.is_some(), rewrite, headers != before)
+    };
+    assert_eq!(
+        run(MAX_RELAY_ADDRESSES + 1, 0),
+        (
+            false,
+            Rewrite {
+                replaced: 0,
+                left_as_relayed: Some(LeftAsRelayed::TooManyAddresses)
+            },
+            false
+        ),
+        "headers past the bound: nothing is rewritten"
+    );
+    assert_eq!(
+        run(600, 400),
+        (
+            true,
+            Rewrite {
+                replaced: 1000,
+                left_as_relayed: None
+            },
+            true
+        ),
+        "a thousand together"
+    );
+    assert_eq!(
+        run(600, 401),
+        (
+            false,
+            Rewrite {
+                replaced: 600,
+                left_as_relayed: Some(LeftAsRelayed::TooManyAddresses)
+            },
+            true
+        ),
+        "the body gets what the headers left"
+    );
 }

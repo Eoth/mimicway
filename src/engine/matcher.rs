@@ -512,21 +512,44 @@ pub(crate) fn match_path(
     listen_path: &str,
     request_path: &str,
 ) -> Option<(HashMap<String, String>, String)> {
-    let pattern_str = normalize_colon_syntax(listen_path);
+    let decoded_pat = pattern_segments(listen_path);
+    let decoded_req = path_segments(request_path);
+    let (params, matched_count) = match_segments(&decoded_pat, &decoded_req)?;
 
-    let decoded_pat: Vec<String> = pattern_str
-        .split('/')
+    let remaining = if matched_count < decoded_req.len() {
+        format!("/{}", decoded_req[matched_count..].join("/"))
+    } else {
+        String::new()
+    };
+
+    Some((params, remaining))
+}
+
+/// The segments of a path, decoded, as `match_path` reads a request: empty segments left out.
+pub(crate) fn path_segments(path: &str) -> Vec<String> {
+    path.split('/')
         .filter(|s| !s.is_empty())
         .map(url_decode)
-        .collect();
-    let pattern_segs: Vec<&str> = decoded_pat.iter().map(|s| s.as_str()).collect();
-    let decoded_req: Vec<String> = request_path
-        .split('/')
-        .filter(|s| !s.is_empty())
-        .map(url_decode)
-        .collect();
-    let request_segs: Vec<&str> = decoded_req.iter().map(|s| s.as_str()).collect();
+        .collect()
+}
 
+/// The segments of a pattern, decoded, as `match_path` reads it (`:name` read as `{name}`).
+pub(crate) fn pattern_segments(listen_path: &str) -> Vec<String> {
+    path_segments(&normalize_colon_syntax(listen_path))
+}
+
+/// Whether a pattern's segments accept a request's (both from `pattern_segments` and `path_segments`), as
+/// `match_path` decides, without building what it returns: for a caller that tries many patterns against one path.
+pub(crate) fn segments_match(pattern: &[String], request: &[String]) -> bool {
+    match_segments(pattern, request).is_some()
+}
+
+/// The parameters a pattern captures from a request and the number of request segments it matched, `None` when it
+/// does not match.
+fn match_segments(
+    pattern_segs: &[String],
+    request_segs: &[String],
+) -> Option<(HashMap<String, String>, usize)> {
     if pattern_segs.is_empty() {
         return None;
     }
@@ -536,7 +559,7 @@ pub(crate) fn match_path(
     let mut matched_count = 0;
 
     for (i, pat) in pattern_segs.iter().enumerate() {
-        if *pat == "*" {
+        if pat == "*" {
             has_wildcard = true;
             matched_count = i;
             break;
@@ -546,7 +569,7 @@ pub(crate) fn match_path(
         }
         if pat.starts_with('{') && pat.ends_with('}') {
             let name = &pat[1..pat.len() - 1];
-            params.insert(name.to_string(), request_segs[i].to_string());
+            params.insert(name.to_string(), request_segs[i].clone());
         } else if *pat != request_segs[i] {
             return None;
         }
@@ -556,14 +579,7 @@ pub(crate) fn match_path(
     if !has_wildcard && request_segs.len() != pattern_segs.len() {
         return None;
     }
-
-    let remaining = if matched_count < request_segs.len() {
-        format!("/{}", request_segs[matched_count..].join("/"))
-    } else {
-        String::new()
-    };
-
-    Some((params, remaining))
+    Some((params, matched_count))
 }
 
 pub(crate) fn normalize_colon_syntax(s: &str) -> String {
