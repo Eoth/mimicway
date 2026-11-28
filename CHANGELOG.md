@@ -22,6 +22,7 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/) and 
 
 ### Security
 - `url` moves to 2.5.9, past RUSTSEC-2026-0592 (a stack overflow on nested `blob:` addresses).
+- The exception for `picomatch` (GHSA-fc5q-39xc-vjpf) is gone: the advisory was withdrawn on 2026-11-18, and neither audit reports it any more. The interface's packages are audited without any exception.
 
 ## [0.5.2] - 2026-11-17
 
