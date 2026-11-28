@@ -745,6 +745,16 @@ impl ObservationToggle {
         self.observed(group, name).map(|o| o.generation)
     }
 
+    /// A service's observation and its owner, `None` when it is not observed: what a refused change puts back
+    /// (`enable_by` with the same mode and owner keeps the generation).
+    pub fn watch(&self, group: Option<&str>, name: &str) -> Option<(Observed, Option<Owner>)> {
+        self.active
+            .read()
+            .unwrap()
+            .get(&Self::key(group, name))
+            .cloned()
+    }
+
     /// `generation`, with the mode: what a relay reads when it starts.
     pub fn observed(&self, group: Option<&str>, name: &str) -> Option<Observed> {
         self.active
@@ -945,6 +955,32 @@ mod tests {
                     ObservationMode::Automatic
                 )
             ]
+        );
+    }
+
+    #[test]
+    fn an_observation_read_by_watch_is_put_back_whole_by_enable_by() {
+        let toggle = ObservationToggle::new();
+        let alice = Owner {
+            username: "alice".into(),
+            super_admin: false,
+        };
+        let carol = Owner {
+            username: "carol".into(),
+            super_admin: false,
+        };
+        assert_eq!(toggle.watch(None, "svc"), None);
+        toggle.enable_by(None, "svc", ObservationMode::Automatic, Some(alice.clone()));
+        let before = toggle.watch(None, "svc").unwrap();
+        assert_eq!(before.1, Some(alice.clone()));
+        toggle.enable_by(None, "svc", ObservationMode::Automatic, Some(carol));
+        toggle.enable_by(None, "svc", before.0.mode, before.1.clone());
+        assert_eq!(toggle.watch(None, "svc"), Some(before));
+        toggle.enable_by(None, "svc", ObservationMode::Manual, Some(alice));
+        assert_eq!(
+            toggle.watch(None, "svc").unwrap().1,
+            None,
+            "manual mode has no owner"
         );
     }
 

@@ -597,6 +597,7 @@ async fn observe_service_impl(
                 username: user.username.clone(),
                 super_admin: user.is_super_admin,
             });
+        let before = state.observation.toggle.watch(group.as_deref(), &name);
         state
             .observation
             .toggle
@@ -613,15 +614,19 @@ async fn observe_service_impl(
             return Err(AppError::NotFound);
         }
         // Likewise for the right automatic mode asked for: a change that took it away meanwhile went through `follow`
-        // before this switch was on.
+        // before this switch was on. A refusal leaves the observation as it was before this call.
         if mode == crate::server::observation::ObservationMode::Automatic
             && let Err(refused) = check_service_scope(&state, &user, &config, group.as_deref())
         {
-            state.observation.toggle.enable(
-                group.as_deref(),
-                &name,
-                crate::server::observation::ObservationMode::Manual,
-            );
+            match before {
+                Some((observed, owner)) => state.observation.toggle.enable_by(
+                    group.as_deref(),
+                    &name,
+                    observed.mode,
+                    owner,
+                ),
+                None => state.observation.stop(group.as_deref(), &name),
+            }
             return Err(refused);
         }
     } else {
