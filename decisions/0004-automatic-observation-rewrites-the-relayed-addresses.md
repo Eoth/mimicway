@@ -1,0 +1,105 @@
+# 4. Automatic observation: the one relay that changes a response
+
+Accepted, 2026-11-28.
+
+## Context
+
+Observation (`src/server/observation.rs`) captures what a service in proxy mode relays, to suggest rules. It never changed the relayed traffic, and the relay judge (`src/engine/proxy/judge.rs`) proves it: every relay answers what the backend answers when called directly. Following a chain of services, a directory that answers with the addresses of other services, still takes a round of clicks at each step. Worse, the services behind a directory see no traffic until the directory is mocked: the application gets the real addresses and calls them past Mimicway, so the chain cannot be observed in one run of the application.
+
+U39 asks for an automatic mode in which Mimicway puts itself in front of the next step while the directory is still the real one. That means changing the response of a relay, which nothing did so far, in a response written by a backend that may be hostile. This decision says when it happens, what is held in memory for it and within which bounds, which addresses change, what automatic mode does with a rule that repeats a name inside an address, what one observation may create, and how all of it is undone.
+
+## Options
+
+For the relayed response:
+
+1. **Rewrite nothing; automatic mode only creates services and saves rules.** The application keeps calling the real addresses until the directory is mocked: the chain still cannot be observed in one run, the reason for U39.
+2. **Rewrite every address of an origin that a service reaches, to that service.** A service whose target is `http://soap.internal/ws/Orders` does not reach `http://soap.internal/ws/Stock`: the application would be sent to a Mimicway address that relays somewhere else than the address the backend wrote.
+3. **Rewrite only the addresses a service of Mimicway reaches as written**, the judgement the suggested rules already use (`links::Covers::find`), only in a response that observation already holds in memory, within its bounds; anything else is relayed as it came.
+
+For a rule that answers any name by repeating it inside an address (an "echo" rule: one rule for every name of a directory), whose address only a service in front of the whole origin, or of the part of the path the names share, can reach:
+
+- **a.** Create a service in front of the origin, or of the shared part of the path, so that the echo rule's addresses are reached.
+- **b.** Create nothing for it: save, instead of the echo rule, the rules that answer each value seen, whose addresses the services created per address reach.
+
+## Decision
+
+Option 3 for the relayed response, option b for an echo rule.
+
+### Two modes
+
+| | Manual (the default) | Automatic |
+|---|---|---|
+| Turned on by | anyone who may see the service, as before | someone who may create a service in the service's group (the check of `POST /api/services`) |
+| Relayed responses | unchanged, byte for byte (the relay judge) | the addresses a service of Mimicway reaches as written are replaced by that service's address (below) |
+| Services created | none without a click | one in front of each address the responses name that no service reaches (second part of U39) |
+| Rules saved | none without a click | the suggested rules of each service it observes, as soon as they are explained (second part of U39) |
+| Said by | the observation panel | the observation panel and `GET /api/observation/status` (`mode`) |
+
+The mode belongs to the observation: in memory like the rest of it, never in the configuration. Switching from one mode to the other keeps what was observed. Turning observation off, or anything that stops it (`ObservationState::follow`: the service renamed, moved or deleted, the configuration replaced), ends either mode. Through the API, `POST …/observe` with `{"mode": "automatic"}` turns automatic mode on; no body, or `{"mode": "manual"}`, is manual mode.
+
+### What the relay changes in automatic mode
+
+Only the responses relayed by a service observed in automatic mode change. A service in proxy mode that is not observed, a service observed in manual mode, a rule whose action is `proxy`, and a WSDL request let through by a mocked service are relayed as before.
+
+**The addresses replaced.** An address is an absolute `http` or `https` address found as for the suggested rules (`links::find_addresses`): in the body, and in the `Location`, `Content-Location` and `Link` headers, XML namespace and schema addresses left out. It is replaced when a service of the configuration of that moment reaches it as written (`links::Covers::find`): the same scheme, host and port as the service's target, the target's path as its start on a segment boundary, no user name or password in it, and an address in Mimicway that the interception routes to that very service. Any other address stays as the backend wrote it.
+
+**What replaces it.** Mimicway's address as the caller reached it, then the service's path in Mimicway (`/{group code}/{name}`, or `/{name}`), then the rest of the address exactly as written. Mimicway's address is `{proto}://{host}`: `host` is the request's `Host` as the URL parser writes it, an authority alone (no path, no user name, 255 bytes at most); `proto` is `https` when `X-Forwarded-Proto` says `https`, `http` otherwise. Without such a `Host`, nothing is replaced. The only text the relay writes that the backend did not send is that address and the service's path; a service whose path holds anything other than letters, digits, `-`, `_` and `/` (a configuration file edited by hand past validation) has its addresses left as written.
+
+**When the body is rewritten.** Only when all of these hold:
+
+| Condition | Why |
+|---|---|
+| The response was captured for observation: its `Content-Length` is known and within `TRAFFIC_OBSERVATION_MAX_BUFFER_SIZE` | nothing is buffered that observation does not already buffer; a body of unknown size is streamed |
+| No `Content-Encoding`, or `identity` | the relay does not decompress |
+| A text media type: `text/*`, XML (`*/xml`, `*/*+xml`), JSON (`*/json`, `*/*+json`), or none | an address-shaped run of bytes in an image or an archive is not an address |
+| UTF-8 throughout | the address is found in text; another encoding is relayed as it came |
+| The whole representation: not a `206`, no `Content-Range` | a part cannot be rewritten without the rest |
+| No integrity header on the body (`Content-MD5`, `Digest`, `Content-Digest`, `Repr-Digest`) and no XML signature (the namespace `http://www.w3.org/2000/09/xmldsig#`) | a replaced address would break them |
+| At most 1,000 addresses found (`MAX_RELAY_ADDRESSES`) | bounds the search among the services |
+| The rewritten body no larger than `TRAFFIC_OBSERVATION_MAX_BUFFER_SIZE` | bounds the copy |
+
+Otherwise the body goes as it came, and the address headers are still rewritten: a header costs nothing to rewrite, and a redirect comes back through Mimicway. A rewritten body gets the `Content-Length` of its new length; every other header is relayed as the backend sent it. A response in which nothing is replaced is relayed exactly as in manual mode, `Content-Length` included.
+
+**What observation keeps.** The backend's own response, never the rewritten one: suggestions and the list of backends named read what the backend said. The call kept says how many addresses were replaced, and why the body was left as it came when it was.
+
+### What is held in memory, and its bounds
+
+- The body rewritten is the one observation captures already (at most `TRAFFIC_OBSERVATION_MAX_BUFFER_SIZE`, 10 MiB by default), and the rewritten copy is no larger. The capture shares the relayed body instead of copying it, so a relay holds at most twice the bound, as it did before this decision.
+- The work is one pass over the body, then, for each address found (1,000 at most), a search among the services. It runs on a thread for blocking work, never on a worker that serves requests. The scale test holds its growth with the number of addresses and with the number of services (families `relay-addresses` and `relay-services`).
+- The services read are those of the configuration at the moment the backend answered. The mode is read when the relay starts, with the observation's generation: a relay that started in automatic mode ends as it started.
+
+### A rule that repeats a name inside an address (option b)
+
+Automatic mode never saves a rule whose response writes an address that no service reaches as written. An echo rule writes the start of an address followed by the name it repeats, which only a service in front of the origin, or of the part of the path the names share, reaches; for such a rule, automatic mode saves the rules that answer each value seen instead (the conditional rules suggested without the echo), whose addresses the services per address reach. It creates no service in front of a whole origin by itself, for three reasons:
+
+- What automatic mode puts Mimicway in front of stays the addresses the traffic named. A service in front of an origin relays any path of that host, more than anything observed.
+- Two services that reach the same addresses split the observed calls between them, and neither suggests rules from all the calls of an operation.
+- The finished U39 promises one service per address.
+
+When a user creates a service in front of the origin (one click: "one service for the origin" in the creation in one go), the echo rule's addresses are reached. The next automatic save then replaces the per-value rules it wrote with the echo rule, since it knows more; it never replaces a rule the user changed. The panel says when a directory answers any name while only the names seen are mocked.
+
+### Bounds on what one observation creates (second part of U39)
+
+- **Services**: 30 for one automatic observation, counting the services it created and those they created in turn, since they are observed in automatic mode too. A service is created only for an address that no service reaches, through the checks of `POST /api/services` (the name, a name taken, `PROXY_ALLOWED_TARGETS`, the configuration's caps).
+- **Rules**: 100 written by automatic mode for one service.
+- **Reached**: nothing more is created; rewriting and observation go on; the panel and `GET /api/observation/status` say which bound was reached.
+- **Rights**: each creation checks again, against the configuration of that moment, the rights of the user who turned automatic mode on; when they are lost, the observation returns to manual mode and says so.
+
+### Undoing it
+
+- **Stopping**: switching to manual mode, or stopping observation, takes effect at the next relay: its response is unchanged and nothing more is created. The addresses an application already received point to services of Mimicway that relay to the very addresses the backend wrote: they keep working while those services exist.
+- **What was created** (second part of U39): each service and rule written by automatic mode carries a mark in the configuration with the fingerprint of what it wrote. One action removes those still as written; a change by a user takes a service or a rule out of the mark's reach. The backups taken before each change of the configuration hold it as it was before the first automatic write, while `BACKUP_MAX_COUNT` keeps them.
+- **The code**: the rewriting is one function (`links::relay`) called from one place (`intercept.rs`, the observed relay); removing that call gives back the relay of version 0.5.2, and the configuration loses nothing.
+
+## Consequences
+
+- The relay judge holds, unchanged, in manual mode and for a proxy that is not observed; it also holds in automatic mode for every response that names no address a service reaches.
+- The [security model](../docs/en/security.md) says that a relay in automatic mode changes what it relays, and what.
+- A relayed response that held the real address of the next service now holds Mimicway's: an application that keeps addresses (a cache, a configuration it writes) keeps Mimicway's after automatic mode stops.
+- Not seen: a body compressed, of unknown size, in parts (`multipart/related`, SOAP with attachments, MTOM), or in another encoding than UTF-8 (XML in UTF-16); JSON that escapes its slashes (`http:\/\/`); an address written relative to the response (`/ws/Orders`, which the application resolves against an address of Mimicway already); an address inside an encoded value (base64, a token): all relayed as they came. A reverse proxy in front of Mimicway that adds a path prefix or changes `Host`: the address written is the one Mimicway saw. A signature other than those named above (a signature over the whole body sent in a header of another name, a signed archive): the rewriting breaks it. A `HEAD` response keeps the `Content-Length` of the backend's body, not of the body a `GET` would get rewritten.
+
+## What would make this decision wrong
+
+- A rewritten address that does not bring the request, through Mimicway, to the very address the backend wrote, or an address left as written that a service reaches: the judge of the rewriting, which asks a real backend through the real router, turns red (`src/server/suggestion/links/relay/tests.rs`).
+- An application that the rewritten address does not bring back (it checks addresses against a list, or a signature this decision does not know): the call kept shows addresses replaced and no call to the service follows.
+- A directory whose names are not a finite set within a run (one per customer): the per-value rules mock only the names seen. The signal is a directory whose suggestion is an echo while automatic mode saved per-value rules; the panel says it, and the end-to-end test of the second part checks the sentence.
