@@ -242,12 +242,19 @@ impl Covers {
     /// The service that reaches `address` and the text of the address after that service's target, when there is one:
     /// same scheme, host and port as its target, a path that starts with the target's on a segment boundary, and an
     /// address in Mimicway that the interception routes to that very service (its listen path accepts the rest, and no
-    /// service tried before takes it).
+    /// service tried before takes it). An address whose path holds a `.` or `..` segment reaches none: a client resolves
+    /// it before sending (`/ws/../x` is `/x`), and would resolve Mimicway's address the same way, outside the service.
     fn find<'a>(&self, address: &Address<'a>) -> Option<(&Cover, &'a str)> {
         if !address.url.username().is_empty() || address.url.password().is_some() {
             return None;
         }
         let path_and_rest = after_authority(address.text);
+        let written_path = path_and_rest
+            .find(['?', '#'])
+            .map_or(path_and_rest, |end| &path_and_rest[..end]);
+        if crate::server::validation::has_dot_segment(written_path) {
+            return None;
+        }
         self.covers.iter().enumerate().find_map(|(index, cover)| {
             if cover.target.scheme() != address.url.scheme()
                 || cover.target.host() != address.url.host()

@@ -294,7 +294,10 @@ proptest! {
                     .iter()
                     .flat_map(|b| &b.address_drafts)
                     .any(|d| address_target(&address).is_some_and(|(t, _)| t == d.real_target_url));
-                if per_address && offered_for {
+                // A client resolves `.` and `..` before sending, Mimicway's address as well: no service reaches it.
+                if crate::server::validation::has_dot_segment(path) {
+                    prop_assert!(relayed.is_none(), "{}", address.text);
+                } else if per_address && offered_for {
                     prop_assert_eq!(relayed.map(|(_, to)| to), Some(named.clone()), "{}", address.text);
                 } else if !per_address && !address.url.username().is_empty() {
                     prop_assert!(relayed.is_none());

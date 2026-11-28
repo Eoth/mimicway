@@ -180,6 +180,34 @@ fn a_service_covers_the_addresses_under_its_target_on_a_segment_boundary() {
 }
 
 #[test]
+fn an_address_with_a_dot_segment_reaches_no_service_since_a_client_resolves_it_first() {
+    // `/ws/../x` is `/x` once a client reads it: `/orders/../x` in Mimicway would be `/x` too, outside the service.
+    let covers = covers(vec![service(
+        "orders",
+        "",
+        "http://orders.internal:8080/ws",
+        None,
+    )]);
+    assert_eq!(
+        covered(&covers, "http://orders.internal:8080/ws/x"),
+        Some(("orders".into(), "/x".into()))
+    );
+    for dotted in [
+        "http://orders.internal:8080/ws/../x",
+        "http://orders.internal:8080/ws/./x",
+        "http://orders.internal:8080/ws/%2E%2e/",
+        "http://orders.internal:8080/ws/a/%2e",
+    ] {
+        assert_eq!(covered(&covers, dotted), None, "{dotted}");
+    }
+    assert_eq!(
+        covered(&covers, "http://orders.internal:8080/ws/x?next=/../y"),
+        Some(("orders".into(), "/x?next=/../y".into())),
+        "a query is not a path"
+    );
+}
+
+#[test]
 fn the_default_port_and_an_explicit_one_are_the_same_address() {
     let covers = covers(vec![service("stock", "", "https://stock.internal", None)]);
     assert_eq!(
