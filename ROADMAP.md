@@ -821,12 +821,12 @@ Defects and debts found on the way. They are taken by bundle: the items of a bun
 | Bundle | Items | Goes with |
 |---|---|---|
 | The judges | E71; E49 waits for the maintainer | first, before the themes |
-| Where the relay goes | E62 | "Bounded" (0.6) |
+| Where the relay goes | E62, E74 | "Bounded" (0.6) |
 | Weight | E10 | "Lightest, with the proof" (0.6) |
 | Keyboard | E42, E47 | "Accessible" (0.6) |
 | Screen reader | E15, E43, E73 | "Accessible" (0.6) |
 | Forms and messages | E8, E12, E19, E21, E31, E32 | "Words anyone can read" (0.6) |
-| Proxy path and suggestions | E7, E34, E35, E36, E46, E59, E61, E64, E65, E66, E68, E70, and E48 once it is unblocked | "Recorded, without personal data" (0.7) |
+| Proxy path and suggestions | E7, E34, E35, E36, E46, E59, E61, E64, E65, E66, E68, E70, E75, and E48 once it is unblocked | "Recorded, without personal data" (0.7) |
 | Builders and rule engine | E2, E28, E45, and E9, E54 and E67 once decided | "Guided and explained" (0.7) |
 | Tests | E6, E11, E16 | the first theme that touches them |
 | Kafka and TCP | E3, E4 | "Protocols" (1.1) |
@@ -1231,4 +1231,24 @@ Size S
 **What.** Identifiers built from the pair (group, name), each part encoded so that two different pairs never give the same text, and a group named `ungrouped` kept apart from the services without a group.
 
 **Done when.** A unit test renders two services of one name in two groups and groups whose names differ only by a character turned into `_`, and finds every `id` of the page unique and every `aria-labelledby` and `aria-controls` pointing to its own element.
+
+### E74. A group code that starts with `api` hides every service of its group
+
+Size S
+
+**Why.** Saving a group accepts any code of five letters or digits (`check_group_identity`), `apizz` included, and so do the codes drawn for a new group. The interception leaves every path that starts with `/api` to Mimicway's interface and management API before it looks at any service (`is_internal_route`), so no call ever reaches a service of such a group: the user sees services that answer nothing, and the interface without a word. Suggested rules and the relay of automatic observation no longer send the application there (2026-11-28), but the services stay unreachable. Seen by the fresh review of the relay of automatic observation; there before it.
+
+**What.** Saving refuses a group code whose address in Mimicway would be an internal route, with a sentence that says why, as for a service name; codes drawn for a new group skip them; a configuration already holding one loads, and the group's page says that its services cannot be reached until its code changes.
+
+**Done when.** `apizz` is refused when a group is created, imported or renamed (a test seen red on the current code), the drawn codes never start like an internal route, and a stored group with such a code is shown with the warning.
+
+### E75. Suggestions name the services of other groups
+
+Size S
+
+**Why.** The rules suggested for an observed service, and its list of backends named, send the application to any service of the configuration that reaches an address (`Covers::from_config`): a service of another group, which the reader of the suggestions may not see, gives away its name, its group's code and the target it stands in front of, in the rewritten address and in `redirected_to` and `served_by`. The relay of automatic observation sends only to services of the observed service's group (decision 4); suggestions predate it. Seen by the fresh review of that relay.
+
+**What.** Suggestions and backends named consider only the services the reader may see, or those of the observed service's group, as decision 4 does for the relay; a backend reached only by a service the reader may not see is listed as reached by none.
+
+**Done when.** With authentication on, a member of one group reads the suggestions of a service that names an address a service of another group reaches, and finds neither that service nor its address in Mimicway (a test seen red on the current code).
 
