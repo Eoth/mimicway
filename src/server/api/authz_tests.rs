@@ -612,3 +612,44 @@ async fn automatic_observation_is_turned_on_only_by_those_who_may_create_a_servi
     assert_eq!(status[0]["mode"], "manual");
     assert_eq!(app.delete("bob", &observe).await.0, StatusCode::NO_CONTENT);
 }
+
+// Automatic mode lasts while whoever turned it on may still create a service in the group: removed from its admins, it
+// returns to manual mode at once, whatever route changed the group.
+#[tokio::test]
+async fn automatic_observation_returns_to_manual_when_its_owner_loses_the_right() {
+    let app = start().await;
+    let billing = "/groups/team-a/services/billing";
+    let mut proxy = service_json("billing", Some("team-a"));
+    proxy["is_mocked"] = json!(false);
+    proxy["real_target_url"] = json!("http://127.0.0.1:1");
+    assert_eq!(app.put("alice", billing, proxy).await.0, StatusCode::OK);
+    let observe = format!("{billing}/observe");
+    assert_eq!(
+        app.post("alice", &observe, json!({"mode": "automatic"}))
+            .await
+            .0,
+        StatusCode::NO_CONTENT
+    );
+    let members = json!({"admins": ["carol"], "members": ["alice", "bob"]});
+    assert_eq!(
+        app.put("root", "/groups/team-a/members", members).await.0,
+        StatusCode::OK
+    );
+    let (_, status) = app.get("bob", "/observation/status").await;
+    assert_eq!(status[0]["mode"], "manual", "{status}");
+
+    // Turned on again by an admin who stays one, it stays automatic through other changes of the group.
+    assert_eq!(
+        app.post("carol", &observe, json!({"mode": "automatic"}))
+            .await
+            .0,
+        StatusCode::NO_CONTENT
+    );
+    let members = json!({"admins": ["carol"], "members": ["bob"]});
+    assert_eq!(
+        app.put("carol", "/groups/team-a/members", members).await.0,
+        StatusCode::OK
+    );
+    let (_, status) = app.get("bob", "/observation/status").await;
+    assert_eq!(status[0]["mode"], "automatic", "{status}");
+}

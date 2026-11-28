@@ -659,6 +659,17 @@ pub struct Observed {
     pub mode: ObservationMode,
 }
 
+/// Who turned automatic mode on, when authentication is on: automatic mode lasts while they may create a service in
+/// the service's group (`ObservationState::follow`).
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct Owner {
+    pub username: String,
+    pub super_admin: bool,
+}
+
+/// A service's observation and, in automatic mode with authentication on, who turned it on.
+type Watch = (Observed, Option<Owner>);
+
 /// The services under observation, turned on and off by a user, never automatically. Each time observation is turned
 /// on for a service it gets a generation of its own, drawn from one counter: a relay reads it when it starts, and what
 /// it captured is kept only if the generation is still the same when it ends (`ObservationState::record`), so that a
@@ -666,7 +677,7 @@ pub struct Observed {
 /// already observed keeps its generation, and so what was observed.
 #[derive(Clone)]
 pub struct ObservationToggle {
-    active: Arc<RwLock<HashMap<ServiceKey, Observed>>>,
+    active: Arc<RwLock<HashMap<ServiceKey, Watch>>>,
     next_generation: Arc<std::sync::atomic::AtomicU64>,
 }
 
@@ -684,15 +695,43 @@ impl ObservationToggle {
 
     /// Turns observation on in `mode`; a service already observed keeps its generation and takes `mode`.
     pub fn enable(&self, group: Option<&str>, name: &str, mode: ObservationMode) {
+        self.enable_by(group, name, mode, None);
+    }
+
+    /// `enable`, remembering who turned automatic mode on (`None` without authentication, or in manual mode).
+    pub fn enable_by(
+        &self,
+        group: Option<&str>,
+        name: &str,
+        mode: ObservationMode,
+        owner: Option<Owner>,
+    ) {
         let generation = self
             .next_generation
             .fetch_add(1, std::sync::atomic::Ordering::Relaxed);
+        let owner = owner.filter(|_| mode == ObservationMode::Automatic);
         self.active
             .write()
             .unwrap()
             .entry(Self::key(group, name))
-            .and_modify(|observed| observed.mode = mode)
-            .or_insert(Observed { generation, mode });
+            .and_modify(|(observed, kept)| {
+                observed.mode = mode;
+                *kept = owner.clone();
+            })
+            .or_insert((Observed { generation, mode }, owner));
+    }
+
+    /// Returns to manual mode every automatic observation whose owner may no longer create a service in its group,
+    /// as `allowed` (owner, group) says.
+    fn demote(&self, allowed: impl Fn(&Owner, Option<&str>) -> bool) {
+        for ((group, _), (observed, owner)) in self.active.write().unwrap().iter_mut() {
+            if let Some(who) = owner
+                && !allowed(who, group.as_deref())
+            {
+                observed.mode = ObservationMode::Manual;
+                *owner = None;
+            }
+        }
     }
 
     pub fn disable(&self, group: Option<&str>, name: &str) {
@@ -713,7 +752,7 @@ impl ObservationToggle {
             .unwrap()
             .iter()
             .find(|((g, n), _)| g.as_deref() == group && n == name)
-            .map(|(_, observed)| *observed)
+            .map(|(_, (observed, _))| *observed)
     }
 
     pub fn is_enabled(&self, group: Option<&str>, name: &str) -> bool {
@@ -726,7 +765,7 @@ impl ObservationToggle {
             .read()
             .unwrap()
             .iter()
-            .map(|(key, observed)| (key.clone(), observed.mode))
+            .map(|(key, (observed, _))| (key.clone(), observed.mode))
             .collect()
     }
 
@@ -817,6 +856,16 @@ impl ObservationState {
                 };
                 self.toggle.retain(exists);
                 self.store.retain_services(exists);
+                // The right that turned automatic mode on (`check_service_scope`), read again in the new configuration.
+                self.toggle.demote(|owner, group| {
+                    owner.super_admin
+                        || group.is_some_and(|group| {
+                            after.groups.iter().any(|g| {
+                                g.name == group
+                                    && crate::auth::can_manage_group(&owner.username, false, g)
+                            })
+                        })
+                });
             }
         }
     }

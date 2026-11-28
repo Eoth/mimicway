@@ -590,10 +590,17 @@ async fn observe_service_impl(
     }
 
     if let Some(mode) = mode {
+        let owner = state
+            .auth_config
+            .enabled
+            .then(|| crate::server::observation::Owner {
+                username: user.username.clone(),
+                super_admin: user.is_super_admin,
+            });
         state
             .observation
             .toggle
-            .enable(group.as_deref(), &name, mode);
+            .enable_by(group.as_deref(), &name, mode, owner);
         // A change that removed the service meanwhile went through `ObservationState::follow` before this switch was
         // on: looked up again now, so that a service created later under this identity never starts out observed.
         let config = state.store.snapshot().await;
@@ -604,6 +611,18 @@ async fn observe_service_impl(
         {
             state.observation.stop(group.as_deref(), &name);
             return Err(AppError::NotFound);
+        }
+        // Likewise for the right automatic mode asked for: a change that took it away meanwhile went through `follow`
+        // before this switch was on.
+        if mode == crate::server::observation::ObservationMode::Automatic
+            && let Err(refused) = check_service_scope(&state, &user, &config, group.as_deref())
+        {
+            state.observation.toggle.enable(
+                group.as_deref(),
+                &name,
+                crate::server::observation::ObservationMode::Manual,
+            );
+            return Err(refused);
         }
     } else {
         state.observation.stop(group.as_deref(), &name);
