@@ -66,6 +66,8 @@ A service per address does not serve every rule: a suggested rule that answers a
 
 **Done when.** One run of an application through a directory observed in automatic mode leaves, without a click, a proxy service per address, each observed, and rules for the directory and for every operation called, and one click then mocks the chain, which answers with the network cut (end-to-end test); in manual mode and for a proxy that is not observed, the relay judge still finds every response unchanged; a rule edited by the user survives the next automatic save.
 
+**Progress.** First part done (2026-11-28): [decision 4](decisions/0004-automatic-observation-rewrites-the-relayed-addresses.md) says the two modes, what the relay of automatic mode rewrites, holds and bounds, what it does with an echo rule (the per-value rules, no service in front of a whole origin), the bounds on what one observation creates, and how it is undone. Automatic mode is turned on through the API (`{"mode": "automatic"}`, by someone who may create a service in the group), and its relay replaces the addresses a service reaches as written (`src/server/suggestion/links/relay.rs`); the relay judge holds in manual mode, for a proxy not observed and in automatic mode for a response that names no such address, and the judge of the rewriting asks a real directory and real backends through the real router. Left, the second part: the services created per address and observed in automatic mode, the rules saved and replaced (marked with their fingerprint), the bounds of 30 services and 100 rules, the panel's choice of mode and what it says, the undo action, and the end-to-end test of the whole chain.
+
 ## Release 0.6: approved at first sight
 
 | Theme | Items, in order | Taken together because |

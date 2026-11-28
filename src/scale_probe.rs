@@ -190,6 +190,24 @@ pub const FAMILIES: &[Family] = &[
         env: &[],
         run: failed_relays,
     },
+    // The relay of automatic mode: each address is searched among the services. 4n stays within the 1,000 addresses
+    // a body may hold before it is relayed as it came (`relay::MAX_RELAY_ADDRESSES`).
+    Family {
+        name: "relay-addresses",
+        n: 200,
+        growth: Growth::Linear,
+        about: "a relayed response of n addresses, each reached by one of 20 services, rewritten in automatic mode",
+        env: &[],
+        run: relay_addresses,
+    },
+    Family {
+        name: "relay-services",
+        n: 100,
+        growth: Growth::Linear,
+        about: "a relayed response of 50 addresses rewritten in automatic mode, among n services that the last ones reach",
+        env: &[],
+        run: relay_services,
+    },
 ];
 
 /// Runs one family at size `n`: `cargo test --features scale-probe --test scale -- probe <family> <n>`.
@@ -561,6 +579,59 @@ fn linked_backends(n: usize) {
     warm_then_measure(&mut || {
         black_box(links::linked_backends(&endpoints, &covers, None, &taken));
     });
+}
+
+/// A configuration of `count` proxy services, `h{i}.test` the host of the target of service `i`.
+fn relay_config(count: usize) -> MockConfig {
+    let services: Vec<Value> = (0..count)
+        .map(|i| {
+            json!({
+                "name": format!("s{i}"), "listen_path": "", "real_target_url": format!("http://h{i}.test/ws"),
+                "is_mocked": false, "rewrite_directory_urls": false, "group_name": null, "wsdl_mode": "auto",
+                "rules": []
+            })
+        })
+        .collect();
+    serde_json::from_value(json!({ "services": services, "groups": [] })).expect("configuration")
+}
+
+/// What the relay of automatic mode does for one response, the services read from the configuration as it does.
+fn relay_rewrite(config: &MockConfig, body: &str) {
+    use crate::server::suggestion::links;
+    let mut headers = axum::http::HeaderMap::new();
+    headers.insert(
+        "host",
+        axum::http::HeaderValue::from_static("mimic.test:7342"),
+    );
+    let own = links::relay::OwnBase::of_request(&headers);
+    let mut response_headers = axum::http::HeaderMap::from_iter([(
+        axum::http::header::CONTENT_TYPE,
+        "text/xml".parse().unwrap(),
+    )]);
+    black_box(links::relay::rewrite_response(
+        axum::http::StatusCode::OK,
+        &mut response_headers,
+        Some(body.as_bytes()),
+        &links::Covers::from_config(config),
+        own.as_ref(),
+        usize::MAX,
+    ));
+}
+
+fn relay_addresses(n: usize) {
+    let config = relay_config(20);
+    let body: String = (0..n)
+        .map(|i| format!("<url>http://h{}.test/ws/op{i}</url>", i % 20))
+        .collect();
+    warm_then_measure(&mut || relay_rewrite(&config, &body));
+}
+
+fn relay_services(n: usize) {
+    let config = relay_config(n);
+    let body: String = (0..50)
+        .map(|i| format!("<url>http://h{}.test/ws/op{i}</url>", n - 1 - i % 5))
+        .collect();
+    warm_then_measure(&mut || relay_rewrite(&config, &body));
 }
 
 fn suggestion_bodies(n: usize) {

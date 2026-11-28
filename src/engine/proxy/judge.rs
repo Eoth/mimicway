@@ -2,10 +2,14 @@
 // encoded characters, repeated headers, values with bytes beyond ASCII, bodies empty, binary, large or chunked, any
 // status, a response sent whole or in chunks) goes to a local backend that answers with what it received, once
 // directly and once through each way Mimicway relays: a service in proxy mode, the same service observed for
-// suggestions, and a mocked service whose rule says `proxy`. The relayed response must be the direct one, byte for byte,
+// suggestions in manual mode, and in automatic mode, and a mocked service whose rule says `proxy`. The relayed response
+// must be the direct one, byte for byte,
 // in its status, the values of each header in their order, and the body, which holds what the backend received. A
 // second run sets `PROXY_ALLOWED_TARGETS` and names the backend `localhost`, which the list holds: the list's resolver
-// and its direct connections must change nothing either.
+// and its direct connections must change nothing either. Automatic mode replaces only the addresses a service of
+// Mimicway reaches (decision 4); the backend's echo names none (its request line holds a path, its headers no scheme),
+// so automatic mode must change nothing here either, `content-length` included. Its replacements are judged by the
+// tests of `server::suggestion::links::relay`.
 //
 // The only differences allowed come from `proxy.rs` and the router, never from a list of this test's own:
 // - headers that `is_hop_by_hop` names, on both sides, which HTTP lets a proxy change (RFC 9110 §7.6.1);
@@ -310,7 +314,10 @@ impl Setup {
             })
         };
         let config = serde_json::from_value(serde_json::json!({
-            "services": [service("relay", false, &[]), service("observed", false, &[]), service("ruled", true, &rules)],
+            "services": [
+                service("relay", false, &[]), service("observed", false, &[]), service("automatic", false, &[]),
+                service("ruled", true, &rules)
+            ],
             "groups": []
         }))
         .unwrap();
@@ -321,7 +328,15 @@ impl Setup {
                 crate::engine::AllowedTargets::parse("localhost").unwrap(),
             );
         }
-        state.observation.toggle.enable(None, "observed");
+        use crate::server::observation::ObservationMode;
+        state
+            .observation
+            .toggle
+            .enable(None, "observed", ObservationMode::Manual);
+        state
+            .observation
+            .toggle
+            .enable(None, "automatic", ObservationMode::Automatic);
         let mimicway = serve(crate::server::build_router(state, &data_dir)).await;
         let client = reqwest::Client::builder()
             .redirect(reqwest::redirect::Policy::none())
@@ -441,7 +456,7 @@ impl Setup {
             "the backend itself did not answer as asked"
         );
         let expected = self.expected_relayed(direct);
-        for service in ["relay", "observed", "ruled"] {
+        for service in ["relay", "observed", "automatic", "ruled"] {
             let relayed = self
                 .send(&format!("{}/{service}", self.mimicway), case)
                 .await?;

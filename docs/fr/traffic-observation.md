@@ -12,7 +12,7 @@ Sur la page d'un service **en mode proxy** (`is_mocked` désactivé), le panneau
 
 ![Le panneau avec l'observation activée et un bouton « Arrêter d'observer »](screenshots/observation-panel-on.png)
 
-Cela ne change **rien** au comportement du proxy (la requête est toujours relayée telle quelle) : une capture s'ajoute seulement à côté, et vous pouvez l'arrêter à tout moment.
+L'observation fonctionne dans l'un de deux modes. En mode **manuel**, celui qu'active le panneau, cela ne change **rien** au comportement du proxy (la requête est toujours relayée telle quelle) : une capture s'ajoute seulement à côté, et vous pouvez l'arrêter à tout moment. Le mode **automatique**, activé par l'API pour l'instant, fait en plus passer l'application par Mimicway (voir « Faire passer l'application par Mimicway » plus bas).
 
 ## Le piège que Mimicway évite
 
@@ -86,7 +86,7 @@ Après une actualisation, le panneau liste sous **« Backends cités dans les r�
 ![Les backends cités par un annuaire, chacun avec un bouton pour placer un service proxy devant](screenshots/observation-linked-backends.png)
 
 1. Pour un backend qu'aucun service n'atteint encore, **« Créer un service proxy devant »** ouvre le formulaire de service habituel, rempli avec un nom tiré de l'hôte et l'origine comme cible, dans le groupe du service observé. Rien n'est créé avant que vous l'enregistriez, avec les contrôles habituels.
-2. De retour sur le service observé, **actualisez les suggestions**. Dans les règles suggérées, chaque adresse d'un backend qu'un service de Mimicway atteint (sa cible est le début de l'adresse, et son chemin d'écoute accepte le reste) désigne désormais ce service dans Mimicway ; chaque règle dit vers quels services elle envoie l'application.
+2. De retour sur le service observé, **actualisez les suggestions**. Dans les règles suggérées, chaque adresse d'un backend qu'un service de Mimicway atteint (sa cible est le début de l'adresse, et son chemin d'écoute accepte le reste ; une adresse qui porte un segment `.` ou `..`, qu'un client résout avant d'envoyer, n'en atteint aucun) désigne désormais ce service dans Mimicway ; chaque règle dit vers quels services elle envoie l'application.
 3. Une fois l'annuaire simulé par cette règle, l'application qu'il sert appelle Mimicway, dont le nouveau service proxy peut à son tour être observé, et ainsi de suite le long de la chaîne.
 
 **« Créer les services en une fois »** place un service devant chaque backend listé d'un coup, plutôt qu'un formulaire par backend. Le panneau montre une ligne par service à créer, avec son nom et sa cible, tous deux modifiables, et une case pour écarter une ligne :
@@ -104,7 +104,27 @@ L'adresse de Mimicway s'écrit dans le corps `{{header.x-forwarded-proto | defau
 
 Une règle dont le script écrit une liste ne peut pas envoyer ailleurs l'adresse qu'il écrit : quand ses blocs nomment un backend qu'un service de Mimicway atteint, la suggestion est celle sans la liste (une règle par valeur, ou aucune), dont les textes sont réécrits comme ci-dessus.
 
-Seules les **règles suggérées** sont réécrites. Le trafic que Mimicway relaie n'est jamais modifié : tant qu'il est un proxy, l'annuaire répond toujours les adresses réelles.
+En mode manuel, seules les **règles suggérées** sont réécrites : le trafic que Mimicway relaie n'est jamais modifié, et tant qu'il est un proxy, l'annuaire répond toujours les adresses réelles. Le mode automatique change cela, ci-dessous.
+
+## Faire passer l'application par Mimicway (mode automatique)
+
+Tant que l'annuaire est le vrai, l'application reçoit les adresses réelles et les appelle sans passer par Mimicway : les services derrière lui ne voient du trafic qu'une fois l'annuaire simulé. En **mode automatique**, le relais du service observé remplace, dans les réponses qu'il relaie, chaque adresse qu'un service de Mimicway atteint par l'adresse de ce service dans Mimicway. L'application passe alors par Mimicway pour l'étape suivante, où ce service la relaie vers l'adresse même que le backend a écrite, et peut être observée à son tour, dans la même exécution.
+
+Par l'API, `POST /api/services/{name}/observe` (ou `/api/groups/{group}/services/{name}/observe`) avec le corps `{"mode": "automatic"}` l'active, ou y fait passer un service déjà observé en gardant ce qui a été observé ; `{"mode": "manual"}`, ou aucun corps, est le mode manuel ; `DELETE` sur la même adresse arrête l'observation. Le mode automatique demande le droit de créer un service dans le groupe du service (un administrateur du groupe), le mode manuel seulement le droit de lire le service. `GET /api/observation/status` donne le `mode` de chaque service observé. Le panneau ne propose pas encore le mode automatique.
+
+Ce qui change, et rien d'autre :
+
+- **Les adresses remplacées** sont trouvées comme pour les règles suggérées (dans le corps et dans les en-têtes `Location`, `Content-Location` et `Link`, adresses d'espace de noms et de schéma laissées de côté), et atteintes telles qu'écrites par un service de Mimicway : même schéma, hôte et port que sa cible, le chemin de la cible pour début, ni nom d'utilisateur ni mot de passe, aucun segment `.` ou `..`, et une adresse dans Mimicway qui mène à ce service même. Toute autre adresse reste telle que le backend l'a écrite.
+- **Ce qui en remplace une** : `http://` (`https://` quand `X-Forwarded-Proto` dit `https`), le `Host` par lequel l'application a joint Mimicway, le chemin du service (`/{code du groupe}/{nom}`, ou `/{nom}`), puis le reste de l'adresse tel quel. Sans `Host` utilisable, rien n'est remplacé.
+- **Les en-têtes** : un corps réécrit reçoit le `Content-Length` de sa nouvelle longueur, tout autre en-tête est relayé tel que le backend l'a envoyé. Une réponse qui ne cite aucune adresse de ce genre part exactement comme en mode manuel.
+
+Le corps n'est réécrit que si c'est sûr, et part tel quel sinon, ses en-têtes d'adresse toujours réécrits : sa taille connue et dans `TRAFFIC_OBSERVATION_MAX_BUFFER_SIZE` (la condition pour être observé) ; non compressé ; texte, XML ou JSON, ou sans type de média ; en UTF-8 ; entier (pas un `206`) ; sans empreinte du corps (`Content-MD5`, `Digest`, `Content-Digest`, `Repr-Digest`) ni signature XML, qu'une adresse remplacée casserait ; portant 1 000 adresses au plus ; et, réécrit, pas plus grand que `TRAFFIC_OBSERVATION_MAX_BUFFER_SIZE`.
+
+L'observation garde la réponse même du backend, dont sont tirées les suggestions. Chaque appel gardé dit, sous `response` dans `GET …/observed-calls/{id}`, ce qu'a fait le relais : `rewrite.replaced`, les adresses remplacées, et `rewrite.left_as_relayed`, quand le corps est parti tel quel pour l'une des raisons ci-dessus (`no_host`, `compressed`, `not_text`, `not_utf8`, `partial`, `signed`, `too_many_addresses`, `too_large`).
+
+Pour revenir en arrière, repassez en mode manuel ou arrêtez l'observation : la réponse suivante part telle que le backend l'a envoyée. Les adresses que l'application a déjà reçues désignent des services de Mimicway qui relaient vers les adresses écrites par le backend, et marchent tant que ces services existent. Le choix, ce qu'il garde en mémoire et ses bornes sont dans la [décision 4](../../decisions/0004-automatic-observation-rewrites-the-relayed-addresses.md).
+
+Pas réécrits : un corps compressé, de taille inconnue, en plusieurs parties (SOAP avec pièces jointes) ou en UTF-16 ; un JSON qui échappe ses barres obliques (`http:\/\/`) ; une adresse écrite relativement à la réponse, ou dans une valeur encodée. Derrière un proxy inverse qui ajoute un préfixe de chemin ou change `Host`, l'adresse écrite est celle que Mimicway a vue.
 
 ## Lire les appels gardés
 
@@ -125,7 +145,7 @@ Ce que la commande et le fichier ne peuvent pas porter, l'écran le dit :
 - un corps qui contient un NUL, un autre caractère de contrôle ou un caractère invisible qui réordonne le texte n'est pas écrit dans la commande : la commande le lit dans le fichier téléchargé, sous le nom que donne l'écran, à enregistrer là où la commande est lancée ;
 - aucune commande n'est proposée pour un appel dont l'adresse ou les en-têtes ont été coupés (voir plus bas), ni pour un appel portant un caractère de contrôle hors de son corps : l'écran dit pourquoi.
 
-Par l'API, `GET /api/services/{name}/observed-calls` (ou `/api/groups/{group}/services/{name}/observed-calls`) liste les appels, chacun avec son `id`, et `GET …/observed-calls/{id}` en donne un entier (`request`, puis `response`, ou `failure` avec sa `cause` : `refused_target`, `unreachable`, `timeout`, `interrupted` ou `other`). Les deux demandent sur le service le même droit que ses suggestions.
+Par l'API, `GET /api/services/{name}/observed-calls` (ou `/api/groups/{group}/services/{name}/observed-calls`) liste les appels, chacun avec son `id`, et `GET …/observed-calls/{id}` en donne un entier (`request`, puis `response` avec, en mode automatique, son `rewrite`, ou `failure` avec sa `cause` : `refused_target`, `unreachable`, `timeout`, `interrupted` ou `other`). Les deux demandent sur le service le même droit que ses suggestions.
 
 ## Prérequis et limites
 

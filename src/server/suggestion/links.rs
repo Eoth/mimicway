@@ -4,7 +4,8 @@
 //! module lists those addresses by origin, and rewrites the suggested rules so that they send the application to the
 //! Mimicway service that stands in front of each backend, when one does.
 //!
-//! Only suggested rules are rewritten, never the relayed traffic: observation never changes what the proxy relays.
+//! The suggested rules are rewritten here. The relayed traffic is rewritten only for a service observed in automatic
+//! mode (`relay`, decision 4), by the same judgement of which addresses a service reaches (`Covers::find`).
 //!
 //! The scanned text comes from a real backend, possibly hostile: an address is only ever copied into `Literal`
 //! fragments, and the one template a rewritten rule gains is written here (`MIMICWAY_BASE`), never taken from the
@@ -77,9 +78,20 @@ fn scheme_at(bytes: &[u8], i: usize) -> Option<usize> {
 }
 
 /// The absolute http(s) addresses in `text`, in order, leaving out XML namespace and schema addresses: they name a
-/// vocabulary, not a backend the application calls. One pass: the last quote seen, and whether only address characters
-/// followed it, are kept along the way, so a body full of addresses costs no more than its length.
+/// vocabulary, not a backend the application calls.
 fn find_addresses(text: &str) -> Vec<Address<'_>> {
+    scan_addresses(text, usize::MAX)
+}
+
+/// `find_addresses`, or `None` when `text` holds more than `max` of them: the scan stops at the first one past `max`.
+fn find_addresses_within(text: &str, max: usize) -> Option<Vec<Address<'_>>> {
+    let found = scan_addresses(text, max);
+    (found.len() <= max).then_some(found)
+}
+
+/// The addresses of `text`, stopping once there are more than `max`. One pass: the last quote seen, and whether only
+/// address characters followed it, are kept along the way, so a body full of addresses costs no more than its length.
+fn scan_addresses(text: &str, max: usize) -> Vec<Address<'_>> {
     let bytes = text.as_bytes();
     let mut found = Vec::new();
     // The last quote, whether nothing but address text followed it, and (once asked) whether it opens the value of a
@@ -130,6 +142,9 @@ fn find_addresses(text: &str) -> Vec<Address<'_>> {
                 text: candidate,
                 url,
             });
+            if found.len() > max {
+                break;
+            }
         }
         if candidate.contains('=') {
             clean_since_quote = false;
@@ -747,6 +762,8 @@ pub(crate) fn check(endpoints: &[(ObservationKey, Vec<ObservedExchange>)]) -> Re
     }
     Ok(())
 }
+
+pub mod relay;
 
 #[cfg(test)]
 mod tests;

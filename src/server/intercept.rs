@@ -124,6 +124,9 @@ pub(crate) fn build_effective_pattern(
 struct ObservedRoute {
     /// The generation of the observation when the relay started (`ObservationToggle::generation`).
     generation: u64,
+    /// The mode of the observation when the relay started: in automatic mode the relay sends the application through
+    /// Mimicway (`server::suggestion::links::relay`).
+    mode: crate::server::observation::ObservationMode,
     sub_path: String,
     path_params: HashMap<String, String>,
 }
@@ -212,8 +215,9 @@ async fn do_proxy(
 
 /// The same relay as `do_proxy`'s default branch, plus a capture for traffic observation (`server::observation`).
 /// Only called for a service a user chose to observe. `ProxyClient::forward_with_capture` falls back to plain
-/// streaming whenever a capture would not be safe (size unknown or too large): the relayed traffic is unchanged,
-/// only that exchange is not observed.
+/// streaming whenever a capture would not be safe (size unknown or too large): only that exchange is not observed.
+/// In manual mode the relayed traffic is unchanged; in automatic mode the response goes through `relay_in_automatic`,
+/// and observation keeps the backend's own response.
 // More arguments than clippy's default allows, as for do_proxy; they belong in a request context struct.
 #[allow(clippy::too_many_arguments)]
 async fn do_proxy_observed(
@@ -228,6 +232,9 @@ async fn do_proxy_observed(
     route: ObservedRoute,
 ) -> Response {
     let max_buffer = crate::server::observation::max_buffer_size();
+    let automatic = route.mode == crate::server::observation::ObservationMode::Automatic;
+    let own = automatic
+        .then(|| crate::server::suggestion::links::relay::OwnBase::of_request(req.headers()));
     match state
         .proxy
         .forward_with_capture(&service.real_target_url, proxy_path, req, max_buffer)
@@ -238,6 +245,15 @@ async fn do_proxy_observed(
             state
                 .request_log
                 .log_proxy(service, method_str, path, target, status, captured);
+            let (resp, rewrite) = match own {
+                Some(own) => {
+                    let body = capture.as_ref().map(|raw| raw.response_body.clone());
+                    let (resp, rewrite) =
+                        relay_in_automatic(state, resp, body, own, max_buffer).await;
+                    (resp, Some(rewrite))
+                }
+                None => (resp, None),
+            };
             if let Some(raw) = capture {
                 // Keyed by group name, like the API that enables observation and lists suggestions (the
                 // group code only exists in service URLs).
@@ -250,6 +266,8 @@ async fn do_proxy_observed(
                     &raw.response_body,
                     raw.response_content_type,
                 );
+                let mut exchange = exchange;
+                exchange.rewrite = rewrite;
                 let key = crate::server::observation::ObservationKey {
                     group_name: service.group_name.clone(),
                     service_name: service.name.clone(),
@@ -293,6 +311,49 @@ async fn do_proxy_observed(
                 );
             }
             failure.error.into_response()
+        }
+    }
+}
+
+/// The response of a relay of a service observed in automatic mode, with the addresses that a service of Mimicway
+/// reaches as written replaced by that service's address (decision 4): its address headers always, its body when the
+/// relay captured it whole (`body`). The services are those of the configuration at the moment the backend answered.
+/// The work runs on a thread for blocking work: the body may be as large as the capture's bound. Should that thread
+/// fail, the response goes as the backend sent it.
+async fn relay_in_automatic(
+    state: &AppState,
+    resp: Response,
+    body: Option<axum::body::Bytes>,
+    own: Option<crate::server::suggestion::links::relay::OwnBase>,
+    max_buffer: usize,
+) -> (Response, crate::server::suggestion::links::relay::Rewrite) {
+    use crate::server::suggestion::links;
+    let config = state.store.snapshot().await;
+    let status = resp.status();
+    let mut headers = resp.headers().clone();
+    let rewritten = tokio::task::spawn_blocking(move || {
+        let covers = links::Covers::from_config(&config);
+        let (new_body, rewrite) = links::relay::rewrite_response(
+            status,
+            &mut headers,
+            body.as_deref(),
+            &covers,
+            own.as_ref(),
+            max_buffer,
+        );
+        (headers, new_body, rewrite)
+    })
+    .await;
+    match rewritten {
+        Ok((headers, new_body, rewrite)) => {
+            let (mut parts, old_body) = resp.into_parts();
+            parts.headers = headers;
+            let body = new_body.map_or(old_body, Body::from);
+            (Response::from_parts(parts, body), rewrite)
+        }
+        Err(error) => {
+            tracing::error!(%error, "rewriting a relayed response failed; relayed as it came");
+            (resp, Default::default())
         }
     }
 }
@@ -344,9 +405,10 @@ async fn handle_service(
         let observe = state
             .observation
             .toggle
-            .generation(service.group_name.as_deref(), &service.name)
-            .map(|generation| ObservedRoute {
-                generation,
+            .observed(service.group_name.as_deref(), &service.name)
+            .map(|observed| ObservedRoute {
+                generation: observed.generation,
+                mode: observed.mode,
                 sub_path: remaining,
                 path_params,
             });

@@ -12,7 +12,7 @@ On the page of a service **in proxy mode** (`is_mocked` off), the "Rule suggesti
 
 ![The panel with observation on and a "Stop observing" button](screenshots/observation-panel-on.png)
 
-This changes **nothing** in how the proxy behaves (the request is still relayed as it is): it only adds a capture on the side, which you can turn off at any time.
+Observation runs in one of two modes. In **manual** mode, the one the panel turns on, this changes **nothing** in how the proxy behaves (the request is still relayed as it is): it only adds a capture on the side, which you can turn off at any time. **Automatic** mode, turned on through the API for now, also sends the application through Mimicway (see "Sending the application through Mimicway" below).
 
 ## The trap Mimicway avoids
 
@@ -86,7 +86,7 @@ After a refresh, the panel lists under **"Backends named in the responses"** eac
 ![Backends named by a directory, each with a button to put a proxy service in front of it](screenshots/observation-linked-backends.png)
 
 1. For a backend that no service reaches yet, **"Create a proxy service in front of it"** opens the usual service form, filled with a name taken from the host and the origin as target, in the observed service's group. Nothing is created until you save it, through the usual checks.
-2. Back on the observed service, **refresh the suggestions**. In the suggested rules, every address of a backend that a service of Mimicway reaches (its target is the start of the address, and its listen path accepts the rest) now points to that service in Mimicway; each rule says which services it sends the application to.
+2. Back on the observed service, **refresh the suggestions**. In the suggested rules, every address of a backend that a service of Mimicway reaches (its target is the start of the address, and its listen path accepts the rest; an address with a `.` or `..` segment, which a client resolves before sending, reaches none) now points to that service in Mimicway; each rule says which services it sends the application to.
 3. Once the directory is mocked with that rule, the application it serves calls Mimicway, whose new proxy service can be observed in turn, and so on down the chain.
 
 **"Create the services in one go"** puts a service in front of every backend listed at once, rather than one form per backend. The panel shows one line per service to create, with its name and target, both editable, and a box to leave a line out:
@@ -104,7 +104,27 @@ The address of Mimicway is written in the body as `{{header.x-forwarded-proto | 
 
 A rule whose script writes a list cannot send the address it writes elsewhere: when its blocks name a backend that a service of Mimicway reaches, the suggestion is the one without the list (one rule per value, or none), whose texts are rewritten as above.
 
-Only the **suggested rules** are rewritten. The traffic Mimicway relays is never changed: while it is a proxy, the directory still answers the real addresses.
+In manual mode, only the **suggested rules** are rewritten: the traffic Mimicway relays is never changed, and while it is a proxy, the directory still answers the real addresses. Automatic mode changes that, below.
+
+## Sending the application through Mimicway (automatic mode)
+
+While the directory is still the real one, the application gets the real addresses and calls them past Mimicway: the services behind it only see traffic once the directory is mocked. In **automatic mode**, the relay of the observed service replaces, in the responses it relays, each address that a service of Mimicway reaches by that service's address in Mimicway. The application then comes through Mimicway for the next step, where that service relays it to the very address the backend wrote, and can be observed in turn, in the same run.
+
+Through the API, `POST /api/services/{name}/observe` (or `/api/groups/{group}/services/{name}/observe`) with the body `{"mode": "automatic"}` turns it on, or switches a service already observed to it, keeping what was observed; `{"mode": "manual"}`, or no body, is manual mode; `DELETE` on the same address stops observing. Automatic mode asks for the right to create a service in the service's group (an admin of the group), manual mode only the right to read the service. `GET /api/observation/status` gives the `mode` of each observed service. The panel does not offer automatic mode yet.
+
+What changes, and nothing else:
+
+- **The addresses replaced** are found as for the suggested rules (in the body and in the `Location`, `Content-Location` and `Link` headers, namespace and schema addresses left out), and reached as written by a service of Mimicway: the same scheme, host and port as its target, the target's path as their start, no user name or password, no `.` or `..` segment, and an address in Mimicway that goes to that very service. Any other address stays as the backend wrote it.
+- **What replaces one**: `http://` (`https://` when `X-Forwarded-Proto` says `https`), the `Host` the application used to reach Mimicway, the service's path (`/{group code}/{name}`, or `/{name}`), then the rest of the address as it was. Without a usable `Host`, nothing is replaced.
+- **The headers**: a rewritten body gets the `Content-Length` of its new length, every other header is relayed as the backend sent it. A response that names no such address goes exactly as in manual mode.
+
+The body is rewritten only when it is safe to, and goes as it came otherwise, its address headers still rewritten: its size known and within `TRAFFIC_OBSERVATION_MAX_BUFFER_SIZE` (the condition for being observed at all); not compressed; text, XML or JSON, or without a media type; UTF-8; whole (not a `206`); without a digest of the body (`Content-MD5`, `Digest`, `Content-Digest`, `Repr-Digest`) or an XML signature, which a replaced address would break; holding 1,000 addresses at most; and, rewritten, no larger than `TRAFFIC_OBSERVATION_MAX_BUFFER_SIZE`.
+
+Observation keeps the backend's own response, from which the suggestions are read. Each call kept says, under `response` in `GET …/observed-calls/{id}`, what the relay did: `rewrite.replaced`, the addresses replaced, and `rewrite.left_as_relayed`, when the body went as it came for one of the reasons above (`no_host`, `compressed`, `not_text`, `not_utf8`, `partial`, `signed`, `too_many_addresses`, `too_large`).
+
+To undo it, switch back to manual mode or stop observing: the next response goes as the backend sent it. The addresses the application already received point to services of Mimicway that relay to the addresses the backend wrote, and keep working while those services exist. The choice, what it holds in memory and its bounds are in [decision 4](../../decisions/0004-automatic-observation-rewrites-the-relayed-addresses.md).
+
+Not rewritten: a body compressed, of unknown size, in parts (SOAP with attachments) or in UTF-16; JSON that escapes its slashes (`http:\/\/`); an address written relative to the response, or inside an encoded value. Behind a reverse proxy that adds a path prefix or changes `Host`, the address written is the one Mimicway saw.
 
 ## Reading the calls kept
 
@@ -125,7 +145,7 @@ What the command and the file cannot hold, the screen says:
 - a body holding a NUL, another control character or an invisible character that reorders text is not written in the command: the command reads it from the downloaded file, under the name the screen gives, to save where the command runs;
 - no command is offered for a call whose address or headers were cut (see below), nor for one with a control character outside its body: the screen says why.
 
-Through the API, `GET /api/services/{name}/observed-calls` (or `/api/groups/{group}/services/{name}/observed-calls`) lists the calls, each with its `id`, and `GET …/observed-calls/{id}` gives one whole (`request`, then `response`, or `failure` with its `cause`: `refused_target`, `unreachable`, `timeout`, `interrupted` or `other`). Both ask for the same right on the service as its suggestions.
+Through the API, `GET /api/services/{name}/observed-calls` (or `/api/groups/{group}/services/{name}/observed-calls`) lists the calls, each with its `id`, and `GET …/observed-calls/{id}` gives one whole (`request`, then `response` with, in automatic mode, its `rewrite`, or `failure` with its `cause`: `refused_target`, `unreachable`, `timeout`, `interrupted` or `other`). Both ask for the same right on the service as its suggestions.
 
 ## Requirements and limits
 

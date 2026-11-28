@@ -539,3 +539,167 @@ async fn each_operation_of_a_soap_address_keeps_its_own_calls_and_gets_its_sugge
         );
     }
 }
+
+// Automatic mode through the API, as a user drives it: a directory observed, the services it names created per address
+// through the service form's request, then the mode switched. The application then follows the directory through
+// Mimicway to the real SOAP backend; a name no service stands in front of keeps its real address; observation keeps the
+// directory's own answer; switching back to manual mode gives the real addresses again.
+#[tokio::test]
+async fn a_directory_observed_in_automatic_mode_sends_the_application_through_the_services_in_front_of_what_it_names()
+ {
+    let soap = backend(
+        axum::Router::new().fallback(|uri: axum::http::Uri| async move {
+            format!("<served>{}</served>", uri.path())
+        }),
+    )
+    .await;
+    let soap = soap.replace("127.0.0.1", "localhost");
+    let names_at = soap.clone();
+    let directory = backend(axum::Router::new().fallback(move |uri: axum::http::Uri| {
+        let name = uri
+            .path()
+            .rsplit('/')
+            .next()
+            .unwrap_or_default()
+            .to_string();
+        let soap = names_at.clone();
+        async move { format!("<lookup><url>{soap}/soap/{name}</url></lookup>") }
+    }))
+    .await;
+    let app = start_with(
+        vec![proxied("directory", "", &directory)],
+        Some("localhost, 127.0.0.1"),
+    )
+    .await;
+    let address_in = |body: &str| {
+        let start = body.find("<url>").unwrap() + "<url>".len();
+        body[start..body.find("</url>").unwrap()].to_string()
+    };
+
+    app.observe("directory").await;
+    for name in ["OrderManagement", "Inventory"] {
+        let (status, body) = app.call(&format!("/directory/lookup/{name}")).await;
+        assert_eq!(status, 200);
+        assert_eq!(
+            address_in(&body),
+            format!("{soap}/soap/{name}"),
+            "manual mode relays as it came"
+        );
+    }
+    let linked: Vec<Value> = app
+        .client
+        .get(format!(
+            "{}/api/services/directory/linked-backends",
+            app.root
+        ))
+        .send()
+        .await
+        .unwrap()
+        .json()
+        .await
+        .unwrap();
+    for draft in linked[0]["address_drafts"].as_array().unwrap() {
+        app.api(
+            reqwest::Method::POST,
+            "/services",
+            Some(json!({
+                "name": draft["name"], "listen_path": "", "real_target_url": draft["real_target_url"],
+                "is_mocked": false, "group_name": draft["group_name"], "wsdl_mode": "auto", "rules": []
+            })),
+        )
+        .await;
+    }
+
+    let observe = format!("{}/api/services/directory/observe", app.root);
+    let resp = app
+        .client
+        .post(&observe)
+        .json(&json!({"mode": "automatic"}))
+        .send()
+        .await
+        .unwrap();
+    assert_eq!(resp.status(), reqwest::StatusCode::NO_CONTENT);
+    let (_, body) = app.call("/directory/lookup/OrderManagement").await;
+    let address = address_in(&body);
+    assert_eq!(address, format!("{}/OrderManagement", app.root));
+    let through = app
+        .client
+        .get(&address)
+        .send()
+        .await
+        .unwrap()
+        .text()
+        .await
+        .unwrap();
+    let direct = app
+        .client
+        .get(format!("{soap}/soap/OrderManagement"))
+        .send()
+        .await
+        .unwrap()
+        .text()
+        .await
+        .unwrap();
+    assert_eq!(through, direct);
+    assert_eq!(through, "<served>/soap/OrderManagement</served>");
+
+    let (_, body) = app.call("/directory/lookup/Invoicing").await;
+    assert_eq!(
+        address_in(&body),
+        format!("{soap}/soap/Invoicing"),
+        "no service in front of it"
+    );
+
+    let calls: Vec<Value> = app
+        .client
+        .get(format!(
+            "{}/api/services/directory/observed-calls",
+            app.root
+        ))
+        .send()
+        .await
+        .unwrap()
+        .json()
+        .await
+        .unwrap();
+    let detail = |id: &Value| {
+        let url = format!("{}/api/services/directory/observed-calls/{id}", app.root);
+        let client = app.client.clone();
+        async move {
+            client
+                .get(url)
+                .send()
+                .await
+                .unwrap()
+                .json::<Value>()
+                .await
+                .unwrap()
+        }
+    };
+    let invoicing = detail(&calls[0]["id"]).await;
+    assert_eq!(
+        invoicing["response"]["rewrite"],
+        json!({"replaced": 0, "left_as_relayed": null})
+    );
+    let orders = detail(&calls[1]["id"]).await;
+    assert_eq!(
+        address_in(orders["response"]["body"]["text"].as_str().unwrap()),
+        format!("{soap}/soap/OrderManagement"),
+        "observation keeps the directory's own answer"
+    );
+    assert_eq!(
+        orders["response"]["rewrite"],
+        json!({"replaced": 1, "left_as_relayed": null})
+    );
+    let manual = detail(&calls[2]["id"]).await;
+    assert_eq!(manual["response"]["rewrite"], Value::Null);
+
+    let resp = app.client.post(&observe).send().await.unwrap();
+    assert_eq!(resp.status(), reqwest::StatusCode::NO_CONTENT);
+    let (_, body) = app.call("/directory/lookup/OrderManagement").await;
+    assert_eq!(
+        address_in(&body),
+        format!("{soap}/soap/OrderManagement"),
+        "back in manual mode, the relay changes nothing"
+    );
+}

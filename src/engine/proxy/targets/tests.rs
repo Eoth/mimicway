@@ -893,7 +893,11 @@ async fn server_with(list_text: &str, services: Vec<serde_json::Value>) -> Strin
     let data_dir = temp_data_dir("proxy-targets");
     let mut state = test_state(&data_dir, config, auth_disabled()).await;
     state.proxy = ProxyClient::restricted(list(list_text));
-    state.observation.toggle.enable(None, "observed");
+    state.observation.toggle.enable(
+        None,
+        "observed",
+        crate::server::observation::ObservationMode::Manual,
+    );
     serve(crate::server::build_router(state, &data_dir)).await
 }
 

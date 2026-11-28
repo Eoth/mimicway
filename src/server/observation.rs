@@ -2,8 +2,10 @@
 // (`server::suggestion`; see `intercept.rs::do_proxy` for where it plugs in). Two states, both in memory only,
 // never in the configuration:
 //
-// - `ObservationToggle`: which services a user is observing right now, turned on and off through the API, never
-//   automatically. Until someone turns it on for a service, its proxy stays pure streaming, at no extra cost.
+// - `ObservationToggle`: which services a user is observing right now, and in which mode, turned on and off through
+//   the API, never automatically. Until someone turns it on for a service, its proxy stays pure streaming, at no extra
+//   cost. In manual mode the relayed traffic is never changed; in automatic mode the relay sends the application
+//   through Mimicway (`server::suggestion::links::relay`, decision 4).
 // - `ObservationStore`: the exchanges (request and backend response) captured meanwhile, grouped by service, method,
 //   literal path and SOAP operation, bounded twice (number of endpoints, exchanges per endpoint) so memory never grows unbounded.
 //   Beside them, the relays that failed with their request (`FailedCall`), in a bounded list of their own: a failure never
@@ -208,6 +210,9 @@ pub struct ObservedExchange {
     /// Whether the whole response body was UTF-8 text, as for the request.
     pub response_body_utf8: bool,
     pub response_content_type: Option<String>,
+    /// What the relay of automatic mode changed in the response the application got (the response above is the
+    /// backend's own); `None` in manual mode.
+    pub rewrite: Option<crate::server::suggestion::links::relay::Rewrite>,
 }
 
 impl ObservedExchange {
@@ -248,6 +253,7 @@ impl ObservedExchange {
             response_body_size: response_body.len(),
             response_body_utf8: std::str::from_utf8(response_body).is_ok(),
             response_content_type,
+            rewrite: None,
         }
     }
 }
@@ -634,13 +640,33 @@ impl Default for ObservationStore {
 /// A service's identity (group name, name), as `service_matches` in api.rs defines it.
 type ServiceKey = (Option<String>, String);
 
+/// How a service is observed (decision 4, `decisions/0004-automatic-observation-rewrites-the-relayed-addresses.md`).
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Default, Serialize, serde::Deserialize)]
+#[serde(rename_all = "lowercase")]
+pub enum ObservationMode {
+    /// The relayed traffic is never changed; nothing is created without a click.
+    #[default]
+    Manual,
+    /// The relay replaces, in the responses, the addresses that a service of Mimicway reaches as written by that
+    /// service's address (`server::suggestion::links::relay`).
+    Automatic,
+}
+
+/// A service under observation: the generation it was turned on with, and its mode.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct Observed {
+    pub generation: u64,
+    pub mode: ObservationMode,
+}
+
 /// The services under observation, turned on and off by a user, never automatically. Each time observation is turned
 /// on for a service it gets a generation of its own, drawn from one counter: a relay reads it when it starts, and what
 /// it captured is kept only if the generation is still the same when it ends (`ObservationState::record`), so that a
-/// relay still running when observation stopped, or started again, keeps nothing.
+/// relay still running when observation stopped, or started again, keeps nothing. Changing the mode of a service
+/// already observed keeps its generation, and so what was observed.
 #[derive(Clone)]
 pub struct ObservationToggle {
-    active: Arc<RwLock<HashMap<ServiceKey, u64>>>,
+    active: Arc<RwLock<HashMap<ServiceKey, Observed>>>,
     next_generation: Arc<std::sync::atomic::AtomicU64>,
 }
 
@@ -656,8 +682,8 @@ impl ObservationToggle {
         (group.map(|g| g.to_string()), name.to_string())
     }
 
-    /// Turns observation on; a service already observed keeps its generation.
-    pub fn enable(&self, group: Option<&str>, name: &str) {
+    /// Turns observation on in `mode`; a service already observed keeps its generation and takes `mode`.
+    pub fn enable(&self, group: Option<&str>, name: &str, mode: ObservationMode) {
         let generation = self
             .next_generation
             .fetch_add(1, std::sync::atomic::Ordering::Relaxed);
@@ -665,7 +691,8 @@ impl ObservationToggle {
             .write()
             .unwrap()
             .entry(Self::key(group, name))
-            .or_insert(generation);
+            .and_modify(|observed| observed.mode = mode)
+            .or_insert(Observed { generation, mode });
     }
 
     pub fn disable(&self, group: Option<&str>, name: &str) {
@@ -676,21 +703,31 @@ impl ObservationToggle {
     /// request of a service-level proxy, observed or not. A linear scan rather than a lookup, which would need a
     /// `(Option<String>, String)` key built per call; users observe a handful of services at most.
     pub fn generation(&self, group: Option<&str>, name: &str) -> Option<u64> {
+        self.observed(group, name).map(|o| o.generation)
+    }
+
+    /// `generation`, with the mode: what a relay reads when it starts.
+    pub fn observed(&self, group: Option<&str>, name: &str) -> Option<Observed> {
         self.active
             .read()
             .unwrap()
             .iter()
             .find(|((g, n), _)| g.as_deref() == group && n == name)
-            .map(|(_, generation)| *generation)
+            .map(|(_, observed)| *observed)
     }
 
     pub fn is_enabled(&self, group: Option<&str>, name: &str) -> bool {
         self.generation(group, name).is_some()
     }
 
-    /// The services under observation (status API, diagnosis).
-    pub fn active_services(&self) -> Vec<ServiceKey> {
-        self.active.read().unwrap().keys().cloned().collect()
+    /// The services under observation, with their mode (status API, diagnosis).
+    pub fn active_services(&self) -> Vec<(ServiceKey, ObservationMode)> {
+        self.active
+            .read()
+            .unwrap()
+            .iter()
+            .map(|(key, observed)| (key.clone(), observed.mode))
+            .collect()
     }
 
     /// When the whole configuration is replaced: otherwise a service created again afterwards would start out observed.
@@ -828,7 +865,7 @@ mod tests {
     #[test]
     fn toggle_enable_disable_round_trip() {
         let toggle = ObservationToggle::new();
-        toggle.enable(None, "svc");
+        toggle.enable(None, "svc", ObservationMode::Manual);
         assert!(toggle.is_enabled(None, "svc"));
         toggle.disable(None, "svc");
         assert!(!toggle.is_enabled(None, "svc"));
@@ -837,7 +874,7 @@ mod tests {
     #[test]
     fn toggle_distinguishes_group_scope() {
         let toggle = ObservationToggle::new();
-        toggle.enable(Some("teamA"), "svc");
+        toggle.enable(Some("teamA"), "svc", ObservationMode::Manual);
         assert!(toggle.is_enabled(Some("teamA"), "svc"));
         assert!(!toggle.is_enabled(None, "svc"));
         assert!(!toggle.is_enabled(Some("teamB"), "svc"));
@@ -846,24 +883,53 @@ mod tests {
     #[test]
     fn toggle_active_services_lists_enabled_only() {
         let toggle = ObservationToggle::new();
-        toggle.enable(None, "svc-a");
-        toggle.enable(Some("g"), "svc-b");
+        toggle.enable(None, "svc-a", ObservationMode::Manual);
+        toggle.enable(Some("g"), "svc-b", ObservationMode::Automatic);
         let mut active = toggle.active_services();
-        active.sort();
+        active.sort_by(|a, b| a.0.cmp(&b.0));
         assert_eq!(
             active,
             vec![
-                (None, "svc-a".to_string()),
-                (Some("g".to_string()), "svc-b".to_string())
+                ((None, "svc-a".to_string()), ObservationMode::Manual),
+                (
+                    (Some("g".to_string()), "svc-b".to_string()),
+                    ObservationMode::Automatic
+                )
             ]
         );
     }
 
     #[test]
+    fn changing_the_mode_of_an_observed_service_keeps_its_generation_and_what_it_observed() {
+        let state = ObservationState::new();
+        state.toggle.enable(None, "svc", ObservationMode::Manual);
+        let first = state.toggle.observed(None, "svc").unwrap();
+        assert_eq!(first.mode, ObservationMode::Manual);
+        state.record(sample_key("/a"), sample_exchange(b"kept"), first.generation);
+
+        state.toggle.enable(None, "svc", ObservationMode::Automatic);
+        let now = state.toggle.observed(None, "svc").unwrap();
+        assert_eq!(now.generation, first.generation);
+        assert_eq!(now.mode, ObservationMode::Automatic);
+        assert_eq!(state.store.calls(None, "svc").len(), 1);
+
+        state.toggle.enable(None, "svc", ObservationMode::Manual);
+        assert_eq!(
+            state.toggle.observed(None, "svc"),
+            Some(Observed {
+                generation: first.generation,
+                mode: ObservationMode::Manual
+            })
+        );
+        state.stop(None, "svc");
+        assert_eq!(state.toggle.observed(None, "svc"), None);
+    }
+
+    #[test]
     fn toggle_clear_all_disables_every_service() {
         let toggle = ObservationToggle::new();
-        toggle.enable(None, "svc-a");
-        toggle.enable(Some("g"), "svc-b");
+        toggle.enable(None, "svc-a", ObservationMode::Manual);
+        toggle.enable(Some("g"), "svc-b", ObservationMode::Manual);
         toggle.clear_all();
         assert!(toggle.active_services().is_empty());
         assert!(!toggle.is_enabled(None, "svc-a"));
@@ -1101,13 +1167,15 @@ mod tests {
     #[test]
     fn stopping_turns_observation_off_and_forgets_the_service() {
         let state = ObservationState::new();
-        state.toggle.enable(None, "svc");
+        state.toggle.enable(None, "svc", ObservationMode::Manual);
         state.store.record(sample_key("/a"), sample_exchange(b"x"));
         state.stop(None, "svc");
         assert!(!state.toggle.is_enabled(None, "svc"));
         assert_eq!(state.store.key_count(), 0);
 
-        state.toggle.enable(Some("g"), "svc");
+        state
+            .toggle
+            .enable(Some("g"), "svc", ObservationMode::Manual);
         state.store.record(sample_key("/a"), sample_exchange(b"x"));
         state.stop_all();
         assert!(state.toggle.active_services().is_empty());
@@ -1348,9 +1416,9 @@ mod tests {
     #[test]
     fn a_relay_keeps_its_capture_only_while_its_generation_of_observation_lasts() {
         let state = ObservationState::new();
-        state.toggle.enable(None, "svc");
+        state.toggle.enable(None, "svc", ObservationMode::Manual);
         let first = state.toggle.generation(None, "svc").unwrap();
-        state.toggle.enable(None, "svc");
+        state.toggle.enable(None, "svc", ObservationMode::Manual);
         assert_eq!(
             state.toggle.generation(None, "svc"),
             Some(first),
@@ -1368,7 +1436,7 @@ mod tests {
             "stopped: nothing kept"
         );
 
-        state.toggle.enable(None, "svc");
+        state.toggle.enable(None, "svc", ObservationMode::Manual);
         let second = state.toggle.generation(None, "svc").unwrap();
         assert_ne!(second, first);
         state.record(sample_key("/a"), sample_exchange(b"late"), first);

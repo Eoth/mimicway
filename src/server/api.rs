@@ -489,13 +489,43 @@ async fn get_logs(
 
 // --------------- Traffic observation (service-level proxy) ---------------
 // Turned on and off by a user, never automatically, and only for a pure proxy (is_mocked=false), the one path that
-// streams traffic without capturing it. Same access rule as toggle and ping: a reversible action that changes no
-// stored configuration.
+// streams traffic without capturing it. In manual mode, same access rule as toggle and ping: a reversible action that
+// changes no stored configuration. Automatic mode changes what the relay answers and creates services (decision 4):
+// it asks for the right to create a service in the service's group, the check of `create_service`.
 
 #[derive(serde::Serialize, serde::Deserialize)]
 struct ObservationStatusEntry {
     group_name: Option<String>,
     service_name: String,
+    mode: crate::server::observation::ObservationMode,
+}
+
+/// The body of `POST …/observe`: none, or `{"mode": "manual"}`, is manual mode.
+#[derive(serde::Deserialize, Default)]
+#[serde(deny_unknown_fields)]
+struct ObserveRequest {
+    #[serde(default)]
+    mode: crate::server::observation::ObservationMode,
+}
+
+/// The mode a `POST …/observe` asks for: an empty body (the interface sends a JSON content type without one) is
+/// manual mode; anything else must be an `ObserveRequest`.
+fn observe_request(body: &[u8]) -> Result<crate::server::observation::ObservationMode, AppError> {
+    if body.iter().all(u8::is_ascii_whitespace) {
+        return Ok(crate::server::observation::ObservationMode::Manual);
+    }
+    // An object only: serde would also read a struct from an array (`[]`, `["automatic"]`).
+    serde_json::from_slice::<serde_json::Value>(body)
+        .ok()
+        .filter(serde_json::Value::is_object)
+        .and_then(|value| serde_json::from_value::<ObserveRequest>(value).ok())
+        .map(|r| r.mode)
+        .ok_or_else(|| {
+            AppError::Validation(tr(
+                "The body of this request must be empty or name a mode, \"manual\" or \"automatic\".",
+                &[],
+            ))
+        })
 }
 
 async fn get_observation_status(
@@ -508,7 +538,7 @@ async fn get_observation_status(
         .toggle
         .active_services()
         .into_iter()
-        .filter_map(|(group, name)| {
+        .filter_map(|((group, name), mode)| {
             let svc = config
                 .services
                 .iter()
@@ -521,18 +551,20 @@ async fn get_observation_status(
             Some(ObservationStatusEntry {
                 group_name: group,
                 service_name: name,
+                mode,
             })
         })
         .collect();
     Json(entries)
 }
 
+/// Turns observation on in `mode`, or off for `None`.
 async fn observe_service_impl(
     state: AppState,
     user: AuthUser,
     group: Option<String>,
     name: String,
-    enable: bool,
+    mode: Option<crate::server::observation::ObservationMode>,
 ) -> Result<StatusCode, AppError> {
     let config = state.store.snapshot().await;
     let svc = config
@@ -547,15 +579,21 @@ async fn observe_service_impl(
         return Err(AppError::Forbidden);
     }
 
-    if enable && svc.is_mocked {
+    if mode.is_some() && svc.is_mocked {
         return Err(AppError::Validation(tr(
             "Traffic observation only applies to a service that is a pure proxy (is_mocked=false).",
             &[],
         )));
     }
+    if mode == Some(crate::server::observation::ObservationMode::Automatic) {
+        check_service_scope(&state, &user, &config, svc.group_name.as_deref())?;
+    }
 
-    if enable {
-        state.observation.toggle.enable(group.as_deref(), &name);
+    if let Some(mode) = mode {
+        state
+            .observation
+            .toggle
+            .enable(group.as_deref(), &name, mode);
         // A change that removed the service meanwhile went through `ObservationState::follow` before this switch was
         // on: looked up again now, so that a service created later under this identity never starts out observed.
         let config = state.store.snapshot().await;
@@ -577,16 +615,20 @@ async fn observe_service(
     State(state): State<AppState>,
     Extension(user): Extension<AuthUser>,
     Path(name): Path<String>,
+    body: axum::body::Bytes,
 ) -> Result<StatusCode, AppError> {
-    observe_service_impl(state, user, None, name, true).await
+    let mode = observe_request(&body)?;
+    observe_service_impl(state, user, None, name, Some(mode)).await
 }
 
 async fn observe_service_grouped(
     State(state): State<AppState>,
     Extension(user): Extension<AuthUser>,
     Path((group, name)): Path<(String, String)>,
+    body: axum::body::Bytes,
 ) -> Result<StatusCode, AppError> {
-    observe_service_impl(state, user, Some(group), name, true).await
+    let mode = observe_request(&body)?;
+    observe_service_impl(state, user, Some(group), name, Some(mode)).await
 }
 
 async fn unobserve_service(
@@ -594,7 +636,7 @@ async fn unobserve_service(
     Extension(user): Extension<AuthUser>,
     Path(name): Path<String>,
 ) -> Result<StatusCode, AppError> {
-    observe_service_impl(state, user, None, name, false).await
+    observe_service_impl(state, user, None, name, None).await
 }
 
 async fn unobserve_service_grouped(
@@ -602,7 +644,7 @@ async fn unobserve_service_grouped(
     Extension(user): Extension<AuthUser>,
     Path((group, name)): Path<(String, String)>,
 ) -> Result<StatusCode, AppError> {
-    observe_service_impl(state, user, Some(group), name, false).await
+    observe_service_impl(state, user, Some(group), name, None).await
 }
 
 /// The exchanges observed for a service, by endpoint.
@@ -3032,6 +3074,76 @@ mod tests {
         assert_eq!(status.len(), 1);
         assert_eq!(status[0].service_name, "proxy-svc");
         assert_eq!(status[0].group_name, None);
+    }
+
+    #[tokio::test]
+    async fn the_mode_of_an_observation_is_read_from_the_body_and_said_by_the_status() {
+        let svc = Service {
+            is_mocked: false,
+            ..svc_named("proxy-svc", None)
+        };
+        let base = spawn_test_app(MockConfig {
+            services: vec![svc],
+            groups: vec![],
+        })
+        .await;
+        let client = reqwest::Client::new();
+        let observe = format!("{base}/services/proxy-svc/observe");
+        let mode = || async {
+            let status = client
+                .get(format!("{base}/observation/status"))
+                .send()
+                .await
+                .unwrap()
+                .json::<serde_json::Value>()
+                .await
+                .unwrap();
+            status[0]["mode"].as_str().unwrap_or("off").to_string()
+        };
+        let post = |body: &'static str, json: bool| {
+            let mut request = client.post(&observe).body(body);
+            if json {
+                request = request.header("content-type", "application/json");
+            }
+            async move { request.send().await.unwrap().status() }
+        };
+
+        // What the interface sends: a JSON content type and no body.
+        assert_eq!(post("", true).await, StatusCode::NO_CONTENT);
+        assert_eq!(mode().await, "manual");
+        assert_eq!(
+            post(r#"{"mode":"automatic"}"#, true).await,
+            StatusCode::NO_CONTENT
+        );
+        assert_eq!(mode().await, "automatic");
+        assert_eq!(post("{}", true).await, StatusCode::NO_CONTENT);
+        assert_eq!(mode().await, "manual");
+        assert_eq!(
+            post(r#"{"mode":"automatic"}"#, false).await,
+            StatusCode::NO_CONTENT
+        );
+        assert_eq!(mode().await, "automatic");
+        for refused in [
+            r#"{"mode":"auto"}"#,
+            r#"{"mod":"automatic"}"#,
+            "automatic",
+            "[]",
+        ] {
+            assert_eq!(
+                post(refused, true).await,
+                StatusCode::BAD_REQUEST,
+                "{refused}"
+            );
+            assert_eq!(mode().await, "automatic", "{refused} changes nothing");
+        }
+        assert_eq!(
+            post(r#"{"mode":"manual"}"#, true).await,
+            StatusCode::NO_CONTENT
+        );
+        assert_eq!(mode().await, "manual");
+        let off = client.delete(&observe).send().await.unwrap();
+        assert_eq!(off.status(), StatusCode::NO_CONTENT);
+        assert_eq!(mode().await, "off");
     }
 
     #[tokio::test]

@@ -94,6 +94,10 @@ impl App {
         self.call(user, reqwest::Method::POST, path, Some(body))
             .await
     }
+
+    async fn delete(&self, user: &str, path: &str) -> (StatusCode, Value) {
+        self.call(user, reqwest::Method::DELETE, path, None).await
+    }
 }
 
 fn service_json(name: &str, group: Option<&str>) -> Value {
@@ -561,4 +565,50 @@ async fn the_calls_observed_for_a_service_are_read_only_by_those_who_may_read_th
             .0,
         StatusCode::NOT_FOUND
     );
+}
+
+// Automatic mode changes what the relay answers and creates services: it asks for the right to create a service in
+// the service's group, which a member does not have; manual mode stays open to whoever may read the service, and
+// leaving automatic mode (manual, or off) too.
+#[tokio::test]
+async fn automatic_observation_is_turned_on_only_by_those_who_may_create_a_service_in_its_group() {
+    let app = start().await;
+    let billing = "/groups/team-a/services/billing";
+    let mut proxy = service_json("billing", Some("team-a"));
+    proxy["is_mocked"] = json!(false);
+    proxy["real_target_url"] = json!("http://127.0.0.1:1");
+    assert_eq!(app.put("alice", billing, proxy).await.0, StatusCode::OK);
+    let observe = format!("{billing}/observe");
+    let mode = |app_mode: &str| json!({ "mode": app_mode });
+
+    assert_eq!(
+        app.post("bob", &observe, mode("automatic")).await.0,
+        StatusCode::FORBIDDEN
+    );
+    let (_, status) = app.get("bob", "/observation/status").await;
+    assert_eq!(status, json!([]), "a refusal turns nothing on");
+    assert_eq!(
+        app.post("carol", &observe, mode("automatic")).await.0,
+        StatusCode::FORBIDDEN,
+        "the admin of another group"
+    );
+
+    assert_eq!(
+        app.post("alice", &observe, mode("automatic")).await.0,
+        StatusCode::NO_CONTENT
+    );
+    let (_, status) = app.get("bob", "/observation/status").await;
+    assert_eq!(status[0]["mode"], "automatic");
+    assert_eq!(
+        app.post("root", &observe, mode("automatic")).await.0,
+        StatusCode::NO_CONTENT
+    );
+
+    assert_eq!(
+        app.post("bob", &observe, mode("manual")).await.0,
+        StatusCode::NO_CONTENT
+    );
+    let (_, status) = app.get("bob", "/observation/status").await;
+    assert_eq!(status[0]["mode"], "manual");
+    assert_eq!(app.delete("bob", &observe).await.0, StatusCode::NO_CONTENT);
 }

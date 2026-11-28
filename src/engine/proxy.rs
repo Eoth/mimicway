@@ -546,7 +546,7 @@ impl ProxyClient {
             request,
             response_status: status.as_u16(),
             response_headers,
-            response_body: response_bytes.to_vec(),
+            response_body: response_bytes,
             response_content_type,
         };
         Ok((resp, Some(capture)))
@@ -560,7 +560,8 @@ pub struct ProxyCaptureRaw {
     pub request: CapturedRequestRaw,
     pub response_status: u16,
     pub response_headers: HashMap<String, String>,
-    pub response_body: Vec<u8>,
+    /// The very bytes relayed, shared with the response's body rather than copied.
+    pub response_body: axum::body::Bytes,
     pub response_content_type: Option<String>,
 }
 
@@ -980,7 +981,7 @@ mod tests {
         assert_eq!(capture.request.query_params.get("id").unwrap(), "1");
         assert_eq!(capture.request.body, br#"{"q":true}"#);
         assert_eq!(capture.response_status, 200);
-        assert_eq!(capture.response_body, br#"{"id":1}"#);
+        assert_eq!(&capture.response_body[..], br#"{"id":1}"#);
         assert_eq!(
             capture.response_content_type.as_deref(),
             Some("application/json")

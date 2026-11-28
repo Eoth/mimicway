@@ -80,6 +80,9 @@ pub struct CallResponse {
     pub headers: BTreeMap<String, String>,
     pub head_truncated: bool,
     pub body: KeptBody,
+    /// In automatic mode, what the relay changed in the response the application got; the response above is the
+    /// backend's own.
+    pub rewrite: Option<crate::server::suggestion::links::relay::Rewrite>,
 }
 
 #[derive(Debug, Clone, Serialize)]
@@ -147,6 +150,7 @@ impl CallDetail {
                     utf8: exchange.response_body_utf8,
                     content_type: exchange.response_content_type.clone(),
                 },
+                rewrite: exchange.rewrite,
             }),
             failure: None,
         }
