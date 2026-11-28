@@ -208,6 +208,52 @@ fn an_address_with_a_dot_segment_reaches_no_service_since_a_client_resolves_it_f
 }
 
 #[test]
+fn an_address_whose_place_in_mimicway_is_an_internal_route_reaches_no_service() {
+    // A group code may start with `api`: the interception takes `/apizz/…` for Mimicway's own interface or API before
+    // it looks at any service.
+    let covers = Covers::from_config(&config(
+        serde_json::json!([service(
+            "inner",
+            "",
+            "http://inner.internal/ws",
+            Some("Platform")
+        )]),
+        serde_json::json!([{ "name": "Platform", "code": "apizz" }]),
+    ));
+    assert_eq!(covered(&covers, "http://inner.internal/ws/x"), None);
+}
+
+#[test]
+fn a_target_the_relay_would_not_reach_as_parsed_covers_nothing() {
+    // The relay appends the rest of a request to the target as written: a query, a fragment, credentials or spaces in
+    // the target would follow the address everywhere, so the address named is not the one reached.
+    for target in [
+        "http://orders.internal/ws?wsdl",
+        "http://orders.internal/ws#part",
+        "http://user:pw@orders.internal/ws",
+        " http://orders.internal/ws",
+    ] {
+        let covers = covers(vec![service("orders", "", target, None)]);
+        assert_eq!(
+            covered(&covers, "http://orders.internal/ws/x"),
+            None,
+            "{target:?}"
+        );
+    }
+    let covers = covers(vec![service(
+        "orders",
+        "",
+        "HTTP://Orders.Internal:80/ws",
+        None,
+    )]);
+    assert_eq!(
+        covered(&covers, "http://orders.internal/ws/x"),
+        Some(("orders".into(), "/x".into())),
+        "a target written in another case or with its default port reaches the same address"
+    );
+}
+
+#[test]
 fn the_default_port_and_an_explicit_one_are_the_same_address() {
     let covers = covers(vec![service("stock", "", "https://stock.internal", None)]);
     assert_eq!(

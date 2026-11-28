@@ -233,9 +233,20 @@ impl Covers {
                 &service.name,
                 &service.listen_path,
             );
-            let cover = Url::parse(service.real_target_url.trim())
+            // The relay appends the rest of a request to the target as written (`target_url`): a target with a query,
+            // a fragment, credentials or spaces around it reaches something else than the address it names.
+            let as_written = service.real_target_url.as_str();
+            let cover = Url::parse(as_written)
                 .ok()
-                .filter(|t| matches!(t.scheme(), "http" | "https") && t.host_str().is_some())
+                .filter(|t| {
+                    matches!(t.scheme(), "http" | "https")
+                        && t.host_str().is_some()
+                        && t.query().is_none()
+                        && t.fragment().is_none()
+                        && t.username().is_empty()
+                        && t.password().is_none()
+                        && as_written.trim() == as_written
+                })
                 .map(|target| Cover {
                     service: ServiceRef {
                         name: service.name.clone(),
@@ -291,6 +302,11 @@ impl Covers {
                 return None;
             }
             let in_mimicway = format!("{}{path}", cover.prefix);
+            // The interception leaves Mimicway's own routes (`/api…`, the interface) to the router before any service:
+            // a group code that starts with `api` puts its services there.
+            if crate::server::validation::is_internal_route(&in_mimicway) {
+                return None;
+            }
             let routed = self.patterns.iter().find(|(pattern, _)| {
                 crate::engine::matcher::match_path(pattern, &in_mimicway).is_some()
             })?;
