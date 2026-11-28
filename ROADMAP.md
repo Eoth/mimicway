@@ -820,7 +820,7 @@ Defects and debts found on the way. They are taken by bundle: the items of a bun
 
 | Bundle | Items | Goes with |
 |---|---|---|
-| The judges | E71; E49 waits for the maintainer | first, before the themes |
+| The judges | E71, E76; E49 waits for the maintainer | first, before the themes |
 | Where the relay goes | E62, E74 | "Bounded" (0.6) |
 | Weight | E10 | "Lightest, with the proof" (0.6) |
 | Keyboard | E42, E47 | "Accessible" (0.6) |
@@ -1251,4 +1251,14 @@ Size S
 **What.** Suggestions and backends named consider only the services the reader may see, or those of the observed service's group, as decision 4 does for the relay; a backend reached only by a service the reader may not see is listed as reached by none.
 
 **Done when.** With authentication on, a member of one group reads the suggestions of a service that names an address a service of another group reaches, and finds neither that service nor its address in Mimicway (a test seen red on the current code).
+
+### E76. The interface's property tests draw a new seed at each run, and one fails now and then
+
+Size S
+
+**Why.** The fast-check properties of the interface (`frontend/src/tests/*.properties.test.js`) take a seed drawn at each run, where the Rust ones take theirs from `src/test_seed.rs`: the CI turns red on whatever commit draws a failing case, and the case is lost with the run. The Vitest test seen failing "1 time in 590 under load" since 2026-11-19 is one of them. On 2026-11-28 the local CI of a commit that changed nothing in the interface failed on `tpl-utils.properties.test.js` > "tpl-utils properties (XML)" > "fields written as a template read back as the same fields", seed -1445795299, path `0:0:0:0:1:1:1:3:2:2:2:2:2:3:2:2:3:3:3:3:3:3:3:3:3:3:18:` then `17:` repeated: a fixed value `# *` with the pipe `_`, written `{{"# *" | _}}`, read back as the fixed value `{{"# *" | _}}` without pipe. Replayed with that seed and path in the same file, it fails again; the shrunk counterexample alone, built by hand, reads back right: what fails depends on what ran before it, or on more than the case printed.
+
+**What.** Each property of the interface takes its seed from one place, as the Rust ones do, with a variable to explore others by hand and a check that refuses a property without it (the counterpart of `scripts/proptest-seeds.test.mjs`); the failing case above is found, explained and fixed, then kept as a test of its own.
+
+**Done when.** The case above is a named test seen red on the current code and green after the fix, and every property of the interface replays the same cases at each run.
 
