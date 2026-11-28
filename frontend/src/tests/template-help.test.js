@@ -134,5 +134,10 @@ describe('a fixed value with a pipe', () => {
     expect(buildExpr({ source: 'fixed', value: 'a"b', pipe: 'upper' })).toBe('a"b');
     expect(buildExpr({ source: 'fixed', value: 'abc', pipe: '  ' })).toBe('abc');
     for (const c of ['"', '\\', '{', '}', '|', '(', ')', '&', '<']) expect(canPipeFixedValue(`a${c}b`)).toBe(false);
+    // The builders read an expression on one line, and XML turns a carriage return into a line feed: a value that
+    // holds a line break would come back as the expression's text (seen with U+2028 by the property of
+    // tpl-utils.properties.test.js, seed -1445795299).
+    for (const c of ['\n', '\r', '\u2028', '\u2029']) expect(canPipeFixedValue(`a${c}b`)).toBe(false);
+    expect(buildExpr({ source: 'fixed', value: '#\u2028*', pipe: '_' })).toBe('#\u2028*');
   });
 });

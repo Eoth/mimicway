@@ -107,10 +107,12 @@ export function buildExpr(f) {
 /**
  * Whether a fixed value can be written as the quoted text of an expression (`{{"value" | pipe}}`): none of the
  * characters that would end the text, the expression or the pipe chain early (findPipeSeparator counts parentheses,
- * not quotes), nor an escape or an entity that a pipe would change instead of the character it stands for.
+ * not quotes), nor an escape or an entity that a pipe would change instead of the character it stands for, nor a line
+ * break: the builders read an expression on one line (`.` stops at a line terminator), and XML turns a carriage
+ * return into a line feed.
  */
 export function canPipeFixedValue(value) {
-  return !/["\\{}|()&<]/.test(value ?? '');
+  return !/["\\{}|()&<\n\r\u2028\u2029]/.test(value ?? '');
 }
 
 // The fixed value and pipe of `{{"value" | pipe}}`, exactly what buildExpr writes for them; null for any other

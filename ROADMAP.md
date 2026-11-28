@@ -1252,13 +1252,12 @@ Size S
 
 **Done when.** With authentication on, a member of one group reads the suggestions of a service that names an address a service of another group reaches, and finds neither that service nor its address in Mimicway (a test seen red on the current code).
 
-### E76. The interface's property tests draw a new seed at each run, and one fails now and then
+### E76. The interface's property tests draw a new seed at each run
 
 Size S
 
-**Why.** The fast-check properties of the interface (`frontend/src/tests/*.properties.test.js`) take a seed drawn at each run, where the Rust ones take theirs from `src/test_seed.rs`: the CI turns red on whatever commit draws a failing case, and the case is lost with the run. The Vitest test seen failing "1 time in 590 under load" since 2026-11-19 is one of them. On 2026-11-28 the local CI of a commit that changed nothing in the interface failed on `tpl-utils.properties.test.js` > "tpl-utils properties (XML)" > "fields written as a template read back as the same fields", seed -1445795299, path `0:0:0:0:1:1:1:3:2:2:2:2:2:3:2:2:3:3:3:3:3:3:3:3:3:3:18:` then `17:` repeated: a fixed value `# *` with the pipe `_`, written `{{"# *" | _}}`, read back as the fixed value `{{"# *" | _}}` without pipe. Replayed with that seed and path in the same file, it fails again; the shrunk counterexample alone, built by hand, reads back right: what fails depends on what ran before it, or on more than the case printed.
+**Why.** The fast-check properties of the interface (`frontend/src/tests/*.properties.test.js`) take a seed drawn at each run, where the Rust ones take theirs from `src/test_seed.rs`: the CI turns red on whatever commit draws a failing case, and the case is lost with the run. The Vitest test seen failing "1 time in 590 under load" since 2026-11-19 was one of them, and not a matter of load: on 2026-11-28 the local CI of two commits that changed nothing in the interface failed on `tpl-utils.properties.test.js` (XML, "fields written as a template read back as the same fields"), seeds -1445795299 and -1357413043, once in 12 runs by hand. The case, a fixed value with a pipe holding a line break (U+2028 shown as a space), is fixed and kept as a test (`template-help.test.js`); the way the properties draw their cases is not.
 
-**What.** Each property of the interface takes its seed from one place, as the Rust ones do, with a variable to explore others by hand and a check that refuses a property without it (the counterpart of `scripts/proptest-seeds.test.mjs`); the failing case above is found, explained and fixed, then kept as a test of its own.
+**What.** Each property of the interface takes its seed from one place, as the Rust ones do, with a variable to explore others by hand, and a check that refuses a property without it (the counterpart of `scripts/proptest-seeds.test.mjs`).
 
-**Done when.** The case above is a named test seen red on the current code and green after the fix, and every property of the interface replays the same cases at each run.
-
+**Done when.** Every property of the interface replays the same cases at each run, and the check is red on a property added without its seed.

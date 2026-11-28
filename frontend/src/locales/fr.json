@@ -822,7 +822,7 @@
   "“{0}” needs whole numbers in parentheses, for example {1}.": "« {0} » attend des nombres entiers entre parenthèses, par exemple {1}.",
   "“{{” opens an expression that no “}}” closes: the text is sent as it is.": "« {{ » ouvre une expression qu'aucun « }} » ne ferme : le texte part tel quel.",
   "“{0}” is not a value Mimicway knows: it is replaced by an empty text.": "« {0} » n'est pas une valeur que Mimicway connaît : elle est remplacée par un texte vide.",
-  "A transformation applies to a plain text: this value holds \" \\ { } | ( ) & or <, so it is sent unchanged.": "Une transformation s'applique à un texte simple : cette valeur contient \" \\ { } | ( ) & ou <, elle part donc inchangée.",
+  "A transformation applies to a plain text on one line: this value holds \" \\ { } | ( ) &, < or a line break, so it is sent unchanged.": "Une transformation s'applique à un texte simple, sur une ligne : cette valeur contient \" \\ { } | ( ) &, < ou un retour à la ligne, elle part donc inchangée.",
   "Type {{ to insert a value of the request, then | to transform it.": "Tapez {{ pour insérer une valeur de la requête, puis | pour la transformer.",
   "For example: {0}": "Par exemple : {0}",
   "Transformations": "Transformations",

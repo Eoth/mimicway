@@ -61,7 +61,9 @@
     const problems = describePipeProblems(value);
     if (fixedValue !== undefined && !canPipeFixedValue(fixedValue)) {
       problems.unshift(
-        t('A transformation applies to a plain text: this value holds " \\ { } | ( ) & or <, so it is sent unchanged.'),
+        t(
+          'A transformation applies to a plain text on one line: this value holds " \\ { } | ( ) &, < or a line break, so it is sent unchanged.',
+        ),
       );
     }
     return problems;
