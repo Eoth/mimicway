@@ -820,7 +820,7 @@ Defects and debts found on the way. They are taken by bundle: the items of a bun
 
 | Bundle | Items | Goes with |
 |---|---|---|
-| The judges | E71, E76; E49 waits for the maintainer | first, before the themes |
+| The judges | E71, E76, E77; E49 waits for the maintainer | first, before the themes |
 | Where the relay goes | E62, E74 | "Bounded" (0.6) |
 | Weight | E10 | "Lightest, with the proof" (0.6) |
 | Keyboard | E42, E47 | "Accessible" (0.6) |
@@ -1261,3 +1261,13 @@ Size S
 **What.** Each property of the interface takes its seed from one place, as the Rust ones do, with a variable to explore others by hand, and a check that refuses a property without it (the counterpart of `scripts/proptest-seeds.test.mjs`).
 
 **Done when.** Every property of the interface replays the same cases at each run, and the check is red on a property added without its seed.
+
+### E77. Two shards of the weekly mutation run stopped at six hours
+
+Size S
+
+**Why.** The weekly run of 2026-11-23 (on 8cde466) judged shards 0 and 2 in 4 h 46 and 5 h 41, and GitHub cancelled shards 1 and 3 at six hours, the limit of a job: half of the mutants of the gate's scope went unjudged, and nothing but the red "CI passed" said so. A week earlier the four shards took 3 h 35 to 4 h 53. `scripts/mutants-gate.sh` refuses a shard that holds more mutants than a job can judge, but counts mutants, not their time: a mutant that ends in a timeout costs several ordinary ones, and which of them grew that week is not measured yet. The same run had CodeQL (rust) red at its analysis step, green on every push since, its log not read.
+
+**What.** The shards fit in a job by what they cost, not only by their number: the gate measures the time of the last weekly run per file (or the mutants that end in a timeout) and the plan draws as many shards as needed; a shard that nears the limit says so in its job before it is cancelled. Read the log of that CodeQL failure, and ticket it if it is ours.
+
+**Done when.** The next weekly run judges every shard within the limit, and a shard made too long on purpose turns red with a sentence that says why, before six hours.
