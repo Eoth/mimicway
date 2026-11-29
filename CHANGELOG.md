@@ -6,6 +6,8 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/) and 
 
 ## [Unreleased]
 
+## [0.5.3] - 2026-11-29
+
 ### Added
 - Observation in automatic mode, turned on through the API (`POST …/observe` with `{"mode": "automatic"}`) by someone who may create a service in the service's group: in the responses the observed service relays, each address that a service in proxy mode of its group reaches is replaced by that service's address in Mimicway, so that the application comes through Mimicway for the next step of a chain while the directory is still the real one. Only a body that observation already holds is rewritten, within its bounds; a body compressed, not text, not UTF-8, partial, signed or holding more than 1,000 addresses goes as it came, a response rewritten is marked not to be stored, and each call kept says what the relay replaced or why it left the body. Automatic mode returns to manual mode when whoever turned it on loses the right to create a service in the group. Manual mode, the default, still changes nothing. The choice and its bounds are written in decision 4.
 - A compact view of the list of services, chosen beside the search and kept by the browser like the theme: one line per service (its name, whether it is mocked, the mock switch, "Configure"), so that a group of fifteen services holds in one screen at 1280×800. The name is a disclosure button that unfolds the service's full card and folds it back, by mouse or keyboard. A folded card holds no availability check, which stays a click on an unfolded card; the search reads what a folded line does not show. The services unfolded are kept while the page stays open, in memory only. The detailed view, with a full card per service, stays the default.
@@ -25,7 +27,7 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/) and 
 - The buttons of the Kafka message log wrap under its title on a narrow screen: at 320 pixels, in French and with a wide system font, they pushed the page sideways.
 
 ### Security
-- `url` moves to 2.5.9, past RUSTSEC-2026-0592 (a stack overflow on nested `blob:` addresses).
+- `url` moves to 2.5.9, past RUSTSEC-2026-0592 (a stack overflow that stops the process when it reads the origin of nested `blob:` addresses). Mimicway reads the origin of the addresses it finds in observed responses, which start with `http://` or `https://`, and of `API_BASE_URL`: no way to reach the flaw from traffic is known, and this release removes the doubt.
 - The exception for `picomatch` (GHSA-fc5q-39xc-vjpf) is gone: the advisory was withdrawn on 2026-11-18, and neither audit reports it any more. The interface's packages are audited without any exception.
 
 ## [0.5.2] - 2026-11-17
@@ -249,7 +251,8 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/) and 
 - Optional Kafka support (Cargo feature `messaging-kafka`, not compiled by default).
 - Accessible Svelte 5 interface (WCAG 2.1 AA), dark mode.
 
-[Unreleased]: https://github.com/Eoth/mimicway/compare/v0.5.2...HEAD
+[Unreleased]: https://github.com/Eoth/mimicway/compare/v0.5.3...HEAD
+[0.5.3]: https://github.com/Eoth/mimicway/compare/v0.5.2...v0.5.3
 [0.5.2]: https://github.com/Eoth/mimicway/compare/v0.5.1...v0.5.2
 [0.5.1]: https://github.com/Eoth/mimicway/compare/v0.5.0...v0.5.1
 [0.5.0]: https://github.com/Eoth/mimicway/compare/v0.4.0...v0.5.0
