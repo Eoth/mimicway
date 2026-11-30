@@ -830,6 +830,7 @@ Defects and debts found on the way. They are taken by bundle: the items of a bun
 | Builders and rule engine | E2, E28, E45, and E9, E54 and E67 once decided | "Guided and explained" (0.7) |
 | Tests | E6, E11, E16 | the first theme that touches them |
 | Kafka and TCP | E3, E4 | "Protocols" (1.1) |
+| Updates waiting on a release | E78 | as soon as the release is out |
 
 ### E2. Response builder leftovers
 
@@ -1271,3 +1272,13 @@ Size S
 **What.** The shards fit in a job by what they cost, not only by their number: the gate measures the time of the last weekly run per file (or the mutants that end in a timeout) and the plan draws as many shards as needed; a shard that nears the limit says so in its job before it is cancelled. Read the log of that CodeQL failure, and ticket it if it is ours.
 
 **Done when.** The next weekly run judges every shard within the limit, and a shard made too long on purpose turns red with a sentence that says why, before six hours.
+
+### E78. The Kafka client 0.40 floods the log while the broker is down
+
+Size S
+
+**Why.** rdkafka 0.40.0 (2026-11-21) bundles librdkafka 2.16.0, which reconnects to an unreachable broker at a flat rate instead of backing off up to `reconnect.backoff.max.ms` (librdkafka #5665, fixed by #5695 in its unreleased changes, "more often since 2.16.0"). Measured on a debug build with `messaging-kafka`, `KAFKA_BROKERS=127.0.0.1:1` (a closed port), a consumer and a reply producer, over 20 s: 412 failed connections and 1,233 log lines with 0.40.0, against 6 and 22 with 0.39.0 (librdkafka 2.12.1); 53 threads seen against 17. CPU over 60 s, idle: 74 and 83 ticks (1/100 s) with 0.40.0, 69 and 72 with 0.39.0, the producer's poll thread no longer busy (27 ticks in 30 s with 0.39.0, none with 0.40.0), its saving taken by the reconnections. The update was tried and set back: Mimicway stays on 0.39.0.
+
+**What.** Take the first rdkafka release whose librdkafka holds the fix (its `rdkafka-sys` changelog names the librdkafka version, whose changelog names #5695), seven days after its publication like any update, and measure the same two things again before keeping it.
+
+**Done when.** On the new release, with the broker down, the failed connections and the log lines of 20 s stay within twice those of 0.39.0, and the idle CPU of 60 s is not above that of 0.39.0; the numbers go in the commit message.
