@@ -6,6 +6,9 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/) and 
 
 ## [Unreleased]
 
+### Security
+- With authentication on, an access token signed by the realm's keys is refused when it names no issuer, when its issuer is not text, or when its header asks for an extension Mimicway does not understand (`crit`, RFC 7515). Each one passed before, provided the realm's own keys had signed it, which Keycloak never does for such a token: the checks are tightened, no known way to obtain one is closed. The JWT library moves to jsonwebtoken 12.
+
 ## [0.5.3] - 2026-11-29
 
 ### Added

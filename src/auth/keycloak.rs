@@ -217,6 +217,9 @@ impl KeycloakClient {
 
         let mut validation = Validation::new(header.alg);
         validation.set_issuer(&[self.issuer()]);
+        // The library checks `iss` only when the token holds one: without this, a token of the realm's keys that
+        // names no issuer would pass.
+        validation.set_required_spec_claims(&["exp", "iss"]);
         // Checked by `is_for` below, which also accepts `azp`.
         validation.validate_aud = false;
         let data =

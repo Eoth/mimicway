@@ -117,7 +117,7 @@ async fn refuses_a_token_issued_to_another_client_of_the_realm() {
 }
 
 #[tokio::test]
-async fn refuses_expired_tokens_and_foreign_issuers() {
+async fn refuses_expired_tokens_and_tokens_without_the_realm_as_issuer() {
     let (realm, client) = realm_and_client().await;
     let mut expired = realm.claims("alice");
     expired["exp"] = 1_000.into();
@@ -125,6 +125,13 @@ async fn refuses_expired_tokens_and_foreign_issuers() {
         client.validate_token(&realm.key.sign(&expired)).await,
         Err(AuthError::TokenExpired)
     ));
+    let mut anonymous = realm.claims("alice");
+    anonymous.as_object_mut().unwrap().remove("iss");
+    let result = client.validate_token(&realm.key.sign(&anonymous)).await;
+    assert!(
+        matches!(result, Err(AuthError::TokenInvalid(_))),
+        "without iss: {result:?}"
+    );
     let mut foreign = realm.claims("alice");
     foreign["iss"] = format!("{}/realms/other-realm", realm.url).into();
     assert!(matches!(
