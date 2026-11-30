@@ -820,17 +820,17 @@ Defects and debts found on the way. They are taken by bundle: the items of a bun
 
 | Bundle | Items | Goes with |
 |---|---|---|
-| The judges | E71, E76, E77; E49 waits for the maintainer | first, before the themes |
+| The judges | E71, E76, E77, E79; E49 waits for the maintainer | first, before the themes |
 | Where the relay goes | E62, E74 | "Bounded" (0.6) |
 | Weight | E10 | "Lightest, with the proof" (0.6) |
 | Keyboard | E42, E47 | "Accessible" (0.6) |
 | Screen reader | E15, E43, E73 | "Accessible" (0.6) |
 | Forms and messages | E8, E12, E19, E21, E31, E32 | "Words anyone can read" (0.6) |
-| Proxy path and suggestions | E7, E34, E35, E36, E46, E59, E61, E64, E65, E66, E68, E70, E75, and E48 once it is unblocked | "Recorded, without personal data" (0.7) |
+| Proxy path and suggestions | E7, E34, E35, E36, E46, E59, E61, E64, E65, E66, E68, E70, E75 | "Recorded, without personal data" (0.7) |
 | Builders and rule engine | E2, E28, E45, and E9, E54 and E67 once decided | "Guided and explained" (0.7) |
 | Tests | E6, E11, E16 | the first theme that touches them |
 | Kafka and TCP | E3, E4 | "Protocols" (1.1) |
-| Updates waiting on a release | E78 | as soon as the release is out |
+| Updates waiting on a release | E78, E80 | as soon as the release is out |
 
 ### E2. Response builder leftovers
 
@@ -1082,18 +1082,6 @@ Size S
 
 **Done when.** The keyboard test passes in the CI, and axe-core run on the open list reports nothing that is not explained.
 
-### E48. The proxy judge on a tower-http upgrade, `Vary` included
-
-Size S
-
-**Why.** tower-http 0.7 (0.6.11 today) cannot be taken as it is: the dependency update was left open because the proxy judge (`src/engine/proxy/judge.rs`) does not say whether the CORS layer still leaves a relayed response as the backend sent it, `Vary` in particular, which the layer rewrites. The tree also holds two copies of tower-http once reqwest is on its own version, which doubles what the build compiles and the review has to read. It touches E46, which moves where the layer answers.
-
-**What.** The judge generates `Vary` (and `Origin`, `Access-Control-Request-Method` on the request side) among its headers and requires the relayed response to carry the backend's `Vary` values, with the layer's own added and none lost. Then the upgrade of tower-http, once reqwest and Mimicway agree on one copy (`cargo tree --locked -d` shows a single tower-http).
-
-**Done when.** The judge is red on a layer that drops or replaces `Vary`, green on the current one, and tower-http 0.7 passes it with one copy in `cargo tree --locked -d`.
-
-**Blocked** on the single copy: every published reqwest still requires tower-http `^0.6.8`, the newest (0.13.5, 2026-09-08) as well as the one in use (0.12.28), so tower-http 0.7 would add a second copy today whatever reqwest version is taken. The judge part can be done before; the upgrade waits for a reqwest release on tower-http 0.7 (`curl https://crates.io/api/v1/crates/reqwest/<version>/dependencies`).
-
 ### E49. A red run of the Rust job on the merge of the Rust minor and patch group
 
 Size S
@@ -1282,3 +1270,24 @@ Size S
 **What.** Take the first rdkafka release whose librdkafka holds the fix (its `rdkafka-sys` changelog names the librdkafka version, whose changelog names #5695), seven days after its publication like any update, and measure the same two things again before keeping it.
 
 **Done when.** On the new release, with the broker down, the failed connections and the log lines of 20 s stay within twice those of 0.39.0, and the idle CPU of 60 s is not above that of 0.39.0; the numbers go in the commit message.
+
+### E79. The cross-site write rule judged by tower-http's CSRF layer
+
+Size S
+
+**Why.** The browser guard (`src/server/browser_guard.rs`) refuses a state-changing request to the management API that a browser marks as cross-site (`Sec-Fetch-Site`), or, without that header, whose `Origin` is neither the address called nor a listed origin: the scheme that Go 1.25 introduced. tower-http 0.7 ships an implementation of the same scheme (`CsrfLayer`), written by others. It does not replace the guard, which also scopes the rule to the management API (the services stay open to every origin), trusts the origin of `API_BASE_URL`, answers in the user's language and blocks DNS rebinding; but it can say, without us, whether the guard's rule refuses what it must. Today the rule is held by examples written by hand.
+
+**What.** A property test that generates requests to management routes (method, `Sec-Fetch-Site` or none, `Origin` or none, `Host`, listed origins) and requires the guard to refuse every request `CsrfLayer`, set with the same trusted origins, refuses; each case where the guard accepts what the layer refuses, or the other way round, is either a test failure or a difference listed with its reason in the test.
+
+**Done when.** The test runs in `cargo test` with a fixed seed, a hand mutation of the guard's rule (accepting `cross-site`, or ignoring `Origin` without `Sec-Fetch-Site`) turns it red, and its list of allowed differences is read in review.
+
+### E80. reqwest 0.13 changes which certificates the relay trusts
+
+Size S
+
+**Why.** reqwest 0.13 (0.13.5 on 2026-09-08; Mimicway on 0.12.28) drops its bundled root certificates (the `rustls-tls-webpki-roots` features): a client trusts the operating system's certificates (`rustls-platform-verifier`), or the ones given to `tls_certs_only`. The image is `FROM scratch` and holds no certificate store, so every HTTPS backend, and Keycloak over HTTPS, would find no certificate to trust in the container (read in the release notes, not measured), and a released binary would trust its host's store instead of the Mozilla list it carries today. Keeping today's behavior needs the list as a direct dependency (`webpki-roots`, already in the binary through reqwest 0.12); trusting the system needs the image to carry a store (the one of the pinned `rust:…-alpine` stage, copied into the final image, which keeps the build reproducible) and the documentation to say so. Either one is a choice of the maintainer, not of an update. The same release makes AWS-LC the default crypto provider (already built for jsonwebtoken) and turns `query` and `form` into features (Mimicway uses neither). Until reqwest requires tower-http 0.7 (0.13.5 still requires `^0.6.8`), the tree holds two copies of tower-http: 0.7.1 for Mimicway's CORS layer and UI directory, 0.6.11 for reqwest's redirect module.
+
+**What.** Once the trust question is answered: reqwest 0.13 with `rustls` (or `rustls-no-provider`), the answer applied (`tls_certs_only` with the bundled list, or the store copied into the image and the security model updated), a test that relays to an HTTPS backend whose certificate a test authority signed and that fails when that authority is not trusted, and `cargo deny check` green.
+
+**Done when.** The relay and Keycloak reach an HTTPS backend in the image as they do on 0.12 (or as the answer says), the release rehearsal rebuilds identical bytes, and `cargo tree --locked -d` shows one tower-http once a reqwest release requires 0.7.
+
