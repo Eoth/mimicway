@@ -261,9 +261,9 @@
               {@const command = curlCommand(withService(detail), window.location.origin)}
               <h6>{t('Request')}</h6>
               <p class="call-line">
-                <code data-testid="observed-call-address-{serviceName}-{call.id}"
-                  >{detail.method} {address({ path: detail.request.path, query: detail.request.query })}</code
-                >
+                <code data-testid="observed-call-address-{serviceName}-{call.id}">
+                  {`${detail.method ?? ''} ${address({ path: detail.request.path, query: detail.request.query }) ?? ''}`}
+                </code>
               </p>
               {#if detail.operation}
                 <p class="call-note">{t('SOAP operation {0}', detail.operation)}</p>

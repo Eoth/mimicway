@@ -309,9 +309,9 @@
     <button type="submit" class="btn btn-primary" disabled={checkingConflicts} data-testid="rule-form-submit-button">
       {#if checkingConflicts}{t('Checking…')}{:else}{init ? t('Save the rule') : t('Add the rule')}{/if}
     </button>
-    <button type="button" class="btn btn-secondary" onclick={onCancel} data-testid="rule-form-cancel-button"
-      >{t('Cancel')}</button
-    >
+    <button type="button" class="btn btn-secondary" onclick={onCancel} data-testid="rule-form-cancel-button">
+      {t('Cancel')}
+    </button>
   </div>
 </form>
 

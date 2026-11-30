@@ -234,12 +234,17 @@
   </div>
 
   <div class="form-actions">
-    <button type="submit" class="btn btn-sm btn-primary" data-testid="condition-form-submit-button"
-      >{isEditing ? t('Save') : t('OK')}</button
+    <button type="submit" class="btn btn-sm btn-primary" data-testid="condition-form-submit-button">
+      {isEditing ? t('Save') : t('OK')}
+    </button>
+    <button
+      type="button"
+      class="btn btn-sm btn-secondary"
+      onclick={onCancel}
+      data-testid="condition-form-cancel-button"
     >
-    <button type="button" class="btn btn-sm btn-secondary" onclick={onCancel} data-testid="condition-form-cancel-button"
-      >{t('Cancel')}</button
-    >
+      {t('Cancel')}
+    </button>
   </div>
 </form>
 

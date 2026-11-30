@@ -770,11 +770,11 @@
       </p>
       <p>
         <strong>{t('4 in 5 ratio:')}</strong>
-        <code
-          >if random_int(1,5) &lt;= 4 {'{'} #{'{'} status: "ok" {'}'}
+        <code>
+          if random_int(1,5) &lt;= 4 {'{'} #{'{'} status: "ok" {'}'}
           {'}'} else {'{'} #{'{'} status: "ko" {'}'}
-          {'}'}</code
-        >
+          {'}'}
+        </code>
       </p>
       <p>
         <strong>{t('Same value for the same id:')}</strong>
@@ -818,8 +818,10 @@
               onclick={() => selectFormat(val)}
               role="radio"
               aria-checked={formatOfMode(responseMode) === val}
-              data-testid="rule-form-mode-button-{val}">{label}</button
+              data-testid="rule-form-mode-button-{val}"
             >
+              {label}
+            </button>
           {/each}
         </div>
       {/key}
@@ -832,14 +834,18 @@
               type="button"
               class="btn btn-sm btn-primary"
               onclick={confirmModeSwitch}
-              data-testid="rule-form-mode-switch-confirm-button">{t('Switch anyway')}</button
+              data-testid="rule-form-mode-switch-confirm-button"
             >
+              {t('Switch anyway')}
+            </button>
             <button
               type="button"
               class="btn btn-sm btn-secondary"
               onclick={cancelModeSwitch}
-              data-testid="rule-form-mode-switch-cancel-button">{t('Cancel')}</button
+              data-testid="rule-form-mode-switch-cancel-button"
             >
+              {t('Cancel')}
+            </button>
           </div>
         </div>
       {/if}
@@ -886,8 +892,10 @@
                 class="btn-icon btn-icon-s btn-delete"
                 onclick={() => removeHeader(idx)}
                 aria-label={t('Delete the header')}
-                data-testid="rule-form-remove-header-button-{idx}">&#10005;</button
+                data-testid="rule-form-remove-header-button-{idx}"
               >
+                &#10005;
+              </button>
             </div>
           {/each}
           <datalist id="dl-header-names">
@@ -900,8 +908,10 @@
             type="button"
             class="btn btn-sm btn-outline"
             onclick={addHeader}
-            data-testid="rule-form-add-header-button">{t('+ Header')}</button
+            data-testid="rule-form-add-header-button"
           >
+            {t('+ Header')}
+          </button>
           {#if responseMode === 'json-guided' || responseMode === 'json-paste'}
             <span class="field-hint">{t('Content-Type: application/json is added automatically.')}</span>
           {:else if responseMode === 'events'}
@@ -1018,8 +1028,10 @@
                     disabled={idx === 0}
                     aria-label={t('Move up')}
                     title={t('Move up')}
-                    data-testid="rule-form-fragment-moveup-button-{idx}">&#9650;</button
+                    data-testid="rule-form-fragment-moveup-button-{idx}"
                   >
+                    &#9650;
+                  </button>
                   <button
                     type="button"
                     class="btn-icon btn-icon-s"
@@ -1027,16 +1039,20 @@
                     disabled={idx === fragments.length - 1}
                     aria-label={t('Move down')}
                     title={t('Move down')}
-                    data-testid="rule-form-fragment-movedown-button-{idx}">&#9660;</button
+                    data-testid="rule-form-fragment-movedown-button-{idx}"
                   >
+                    &#9660;
+                  </button>
                   <button
                     type="button"
                     class="btn-icon btn-icon-s btn-delete"
                     onclick={() => removeFragment(idx)}
                     aria-label={t('Delete')}
                     title={t('Delete')}
-                    data-testid="rule-form-fragment-delete-button-{idx}">&#10005;</button
+                    data-testid="rule-form-fragment-delete-button-{idx}"
                   >
+                    &#10005;
+                  </button>
                 </div>
               </div>
               <div class="fragment-body">
@@ -1064,16 +1080,20 @@
                         class="btn-icon btn-icon-s btn-delete"
                         onclick={() => removePickValue(idx, vi)}
                         aria-label={t('Delete')}
-                        data-testid="rule-form-fragment-pick-remove-button-{idx}-{vi}">&#10005;</button
+                        data-testid="rule-form-fragment-pick-remove-button-{idx}-{vi}"
                       >
+                        &#10005;
+                      </button>
                     </div>
                   {/each}
                   <button
                     type="button"
                     class="btn btn-sm btn-outline"
                     onclick={() => addPickValue(idx)}
-                    data-testid="rule-form-fragment-pick-add-button-{idx}">{t('+ Value')}</button
+                    data-testid="rule-form-fragment-pick-add-button-{idx}"
                   >
+                    {t('+ Value')}
+                  </button>
                 {:else if frag.type === 'FakeData'}
                   <select
                     value={frag.kind?.type ?? 'FirstName'}
@@ -1084,16 +1104,16 @@
                     {#each fakeKinds as fk}<option value={fk.value}>{fk.label}</option>{/each}
                   </select>
                 {:else if frag.type === 'PathSegment'}
-                  <label class="inline-label"
-                    >{t('Position')}
+                  <label class="inline-label">
+                    {t('Position')}
                     <input
                       type="number"
                       bind:value={frag.index}
                       min="0"
                       style="width:5rem"
                       data-testid="rule-form-fragment-pathsegment-input-{idx}"
-                    /></label
-                  >
+                    />
+                  </label>
                 {:else if frag.type === 'Template'}
                   <textarea
                     bind:value={frag.template}
@@ -1103,18 +1123,18 @@
                     aria-label={t('Template')}
                     data-testid="rule-form-fragment-template-textarea-{idx}"></textarea>
                   <div class="template-help">
-                    <span class="field-hint"
-                      ><strong>{t('Variables:')}</strong> <code>{`{{path.name}}`}</code>, <code>{`{{query.id}}`}</code>,
+                    <span class="field-hint">
+                      <strong>{t('Variables:')}</strong> <code>{`{{path.name}}`}</code>, <code>{`{{query.id}}`}</code>,
                       <code>{`{{uuid}}`}</code>, <code>{`{{now_ms}}`}</code>, <code>{`{{fake.CompanyName}}`}</code>,
-                      <code>{`{{seq}}`}</code></span
-                    >
-                    <span class="field-hint"
-                      ><strong>{t('Pipes:')}</strong> <code>| lower</code>, <code>| upper</code>,
+                      <code>{`{{seq}}`}</code>
+                    </span>
+                    <span class="field-hint">
+                      <strong>{t('Pipes:')}</strong> <code>| lower</code>, <code>| upper</code>,
                       <code>| capitalize</code>, <code>| first(N)</code>, <code>| last(N)</code>,
                       <code>| substr(start,len)</code>, <code>| replace("a","b")</code>, <code>| prepend("x")</code>,
                       <code>| append("x")</code>, <code>| default("val")</code>, <code>| length</code>,
-                      <code>| trim</code>. {t('Single braces { } are literal text.')}</span
-                    >
+                      <code>| trim</code>. {t('Single braces { } are literal text.')}
+                    </span>
                   </div>
                 {/if}
               </div>
@@ -1124,8 +1144,10 @@
             type="button"
             class="btn btn-sm btn-outline"
             onclick={addFragment}
-            data-testid="rule-form-fragment-add-button">{t('+ Add a fragment')}</button
+            data-testid="rule-form-fragment-add-button"
           >
+            {t('+ Add a fragment')}
+          </button>
         </div>
       {:else if responseMode === 'events'}
         <div class="sub-section">
@@ -1169,38 +1191,38 @@
         />
         {#if chaosEnabled}
           <div class="chaos-fields">
-            <label
-              >{t('Fixed latency (ms)')}
+            <label>
+              {t('Fixed latency (ms)')}
               <input
                 type="number"
                 bind:value={chaos.delay_ms}
                 min="0"
                 max="30000"
                 data-testid="rule-form-chaos-delay-input"
-              /></label
-            >
-            <label
-              >{t('Minimum latency (ms)')}
+              />
+            </label>
+            <label>
+              {t('Minimum latency (ms)')}
               <input
                 type="number"
                 bind:value={chaos.delay_min_ms}
                 min="0"
                 max="30000"
                 data-testid="rule-form-chaos-delay-min-input"
-              /></label
-            >
-            <label
-              >{t('Maximum latency (ms)')}
+              />
+            </label>
+            <label>
+              {t('Maximum latency (ms)')}
               <input
                 type="number"
                 bind:value={chaos.delay_max_ms}
                 min="0"
                 max="30000"
                 data-testid="rule-form-chaos-delay-max-input"
-              /></label
-            >
-            <label
-              >{t('Error rate (0-1)')}
+              />
+            </label>
+            <label>
+              {t('Error rate (0-1)')}
               <input
                 type="number"
                 bind:value={chaos.error_rate}
@@ -1208,22 +1230,22 @@
                 max="1"
                 step="0.05"
                 data-testid="rule-form-chaos-error-rate-input"
-              /></label
-            >
-            <label
-              >{t('Error status')}
+              />
+            </label>
+            <label>
+              {t('Error status')}
               <input
                 type="number"
                 bind:value={chaos.error_status}
                 min="400"
                 max="599"
                 data-testid="rule-form-chaos-error-status-input"
-              /></label
-            >
+              />
+            </label>
           </div>
-          <span class="field-hint"
-            >{t('When min and max are set, the latency is random in that range (the fixed latency is ignored).')}</span
-          >
+          <span class="field-hint">
+            {t('When min and max are set, the latency is random in that range (the fixed latency is ignored).')}
+          </span>
         {/if}
       </div>
     {/if}

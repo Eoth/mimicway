@@ -10,9 +10,9 @@
 </script>
 
 <div class="form-field" class:form-field-check={checkbox}>
-  <label for={id}
-    >{label}{#if required}<span aria-hidden="true"> *</span>{/if}</label
-  >
+  <label for={id}>
+    {label}{#if required}<span aria-hidden="true"> *</span>{/if}
+  </label>
   {@render children?.({ id, describedBy, invalid: !!error })}
   {#if hint}
     <span class="field-hint" id={hintId} data-testid="form-field-hint-{id}">{hint}</span>

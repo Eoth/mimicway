@@ -437,16 +437,20 @@
           class="btn btn-sm btn-outline"
           onclick={() => (view = 'logs')}
           title={t('Request log')}
-          data-testid="app-nav-logs-button">{t('Logs')}</button
+          data-testid="app-nav-logs-button"
         >
+          {t('Logs')}
+        </button>
         {#if messagingAvailable}
           <button
             type="button"
             class="btn btn-sm btn-outline"
             onclick={() => (view = 'messaging')}
             title={t('Kafka message log')}
-            data-testid="app-nav-messaging-button">{t('Kafka messages')}</button
+            data-testid="app-nav-messaging-button"
           >
+            {t('Kafka messages')}
+          </button>
         {/if}
         {#if tcpAvailable}
           <button
@@ -454,38 +458,48 @@
             class="btn btn-sm btn-outline"
             onclick={() => (view = 'tcp')}
             title={t('Raw TCP mock')}
-            data-testid="app-nav-tcp-button">{t('TCP mock')}</button
+            data-testid="app-nav-tcp-button"
           >
+            {t('TCP mock')}
+          </button>
         {/if}
         <button
           type="button"
           class="btn btn-sm btn-outline"
           onclick={() => (view = 'groups')}
           title={t('Group management')}
-          data-testid="app-nav-groups-button">{t('Groups')}</button
+          data-testid="app-nav-groups-button"
         >
+          {t('Groups')}
+        </button>
         <button
           type="button"
           class="btn btn-sm btn-outline"
           onclick={exportConfig}
           title={t('Download the configuration')}
-          data-testid="app-export-button">{t('Export')}</button
+          data-testid="app-export-button"
         >
+          {t('Export')}
+        </button>
         <button
           type="button"
           class="btn btn-sm btn-outline"
           onclick={importConfig}
           title={t('Load a configuration')}
-          data-testid="app-import-button">{t('Import')}</button
+          data-testid="app-import-button"
         >
+          {t('Import')}
+        </button>
         {#if canRestoreBackups}
           <button
             type="button"
             class="btn btn-sm btn-outline"
             onclick={() => (view = 'backups')}
             title={t('Restore a configuration backup')}
-            data-testid="app-nav-backups-button">{t('Backups')}</button
+            data-testid="app-nav-backups-button"
           >
+            {t('Backups')}
+          </button>
         {/if}
         {#if canShowReset}
           <button
@@ -493,8 +507,10 @@
             class="btn btn-sm btn-outline btn-danger-outline"
             onclick={() => (resetPending = true)}
             title={t('Remove every service')}
-            data-testid="app-reset-button">{t('Reset')}</button
+            data-testid="app-reset-button"
           >
+            {t('Reset')}
+          </button>
         {/if}
         <label class="sr-only" for="app-language-select">{t('Language')}</label>
         <select
@@ -519,12 +535,16 @@
           {darkMode ? t('Light') : t('Dark')}
         </button>
         {#if auth.enabled}
-          <span class="user-badge" title={auth.isSuperAdmin ? t('Super-admin') : t('User')} data-testid="app-user-badge"
-            >{auth.username}</span
+          <span
+            class="user-badge"
+            title={auth.isSuperAdmin ? t('Super-admin') : t('User')}
+            data-testid="app-user-badge"
           >
-          <button type="button" class="btn btn-sm btn-outline" onclick={handleLogout} data-testid="app-logout-button"
-            >{t('Log out')}</button
-          >
+            {auth.username}
+          </span>
+          <button type="button" class="btn btn-sm btn-outline" onclick={handleLogout} data-testid="app-logout-button">
+            {t('Log out')}
+          </button>
         {/if}
         <input
           type="file"
@@ -542,9 +562,9 @@
     <nav class="breadcrumb" aria-label={t('Breadcrumb')}>
       <ol>
         <li>
-          <button type="button" class="breadcrumb-link" onclick={handleBack} data-testid="app-breadcrumb-services-link"
-            >{t('Services')}</button
-          >
+          <button type="button" class="breadcrumb-link" onclick={handleBack} data-testid="app-breadcrumb-services-link">
+            {t('Services')}
+          </button>
         </li>
         <li aria-current="page">
           {#if view === 'logs'}{t('Request log')}
@@ -576,8 +596,10 @@
             class="btn-close"
             onclick={() => (importPending = null)}
             aria-label={t('Close')}
-            data-testid="app-import-modal-close-button">&#10005;</button
+            data-testid="app-import-modal-close-button"
           >
+            &#10005;
+          </button>
         </div>
         <p>
           {t(
@@ -678,8 +700,10 @@
             createdFrom = null;
             view = 'add';
           }}
-          data-testid="app-add-service-button">{t('+ Add a service')}</button
+          data-testid="app-add-service-button"
         >
+          {t('+ Add a service')}
+        </button>
       </div>
       <ServiceList {services} {groups} onToggle={handleToggle} onSelect={handleSelect} onClone={handleCloneService} />
       {#if services.length === 0}
@@ -687,11 +711,9 @@
           <button type="button" class="btn btn-outline btn-demo" onclick={loadDemo} data-testid="app-load-demo-button">
             {t('Load an example')}
           </button>
-          <span class="field-hint"
-            >{t(
-              'users-api service with a mock (fake data, a Rhai script with a 4 in 5 ratio) and a conditional proxy.',
-            )}</span
-          >
+          <span class="field-hint">
+            {t('users-api service with a mock (fake data, a Rhai script with a 4 in 5 ratio) and a conditional proxy.')}
+          </span>
         </div>
       {/if}
     {/if}

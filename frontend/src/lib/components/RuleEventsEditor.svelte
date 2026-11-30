@@ -87,17 +87,19 @@
             class="btn-icon btn-icon-s btn-delete"
             onclick={() => removeEvent(idx)}
             aria-label={t('Delete event {0}', idx + 1)}
-            data-testid="rule-events-remove-button-{idx}">&#10005;</button
+            data-testid="rule-events-remove-button-{idx}"
           >
+            &#10005;
+          </button>
         </div>
       </div>
     </fieldset>
   {/each}
 
   <div class="event-add">
-    <button type="button" class="btn btn-sm btn-outline" onclick={addEvent} data-testid="rule-events-add-button"
-      >{t('+ Event')}</button
-    >
+    <button type="button" class="btn btn-sm btn-outline" onclick={addEvent} data-testid="rule-events-add-button">
+      {t('+ Event')}
+    </button>
   </div>
 
   <div class="form-field event-end">

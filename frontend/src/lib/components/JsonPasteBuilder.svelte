@@ -207,8 +207,8 @@
     </div>
   {:else}
     <div class="paste-header">
-      <span class="field-hint"
-        >{isArrayRoot
+      <span class="field-hint">
+        {isArrayRoot
           ? tCount(
               fields.length,
               'Array of {0} detected field: choose the source of each value',
@@ -218,8 +218,8 @@
               fields.length,
               '{0} field detected: choose the source of each value',
               '{0} fields detected: choose the source of each value',
-            )}</span
-      >
+            )}
+      </span>
       <button
         type="button"
         class="btn btn-outline btn-sm"
@@ -252,17 +252,19 @@
                   ? t('Expand {0}', field.key || t('this field'))
                   : t('Collapse {0}', field.key || t('this field'))}
                 title={collapsed ? t('Expand') : t('Collapse')}
-                data-testid="json-paste-builder-collapse-button-{testPath}">{collapsed ? '▶' : '▼'}</button
+                data-testid="json-paste-builder-collapse-button-{testPath}"
               >
+                {collapsed ? '▶' : '▼'}
+              </button>
             {/if}
             <span class="paste-key">{field.key}</span>
 
             {#if isObject}
               <span class="paste-type-badge">{t('object')}</span>
               {#if collapsed}
-                <span class="collapsed-indicator" data-testid="json-paste-builder-collapsed-indicator-{testPath}"
-                  >{tCount((field.children || []).length, '({0} hidden item)', '({0} hidden items)')}</span
-                >
+                <span class="collapsed-indicator" data-testid="json-paste-builder-collapsed-indicator-{testPath}">
+                  {tCount((field.children || []).length, '({0} hidden item)', '({0} hidden items)')}
+                </span>
               {/if}
             {/if}
           </div>

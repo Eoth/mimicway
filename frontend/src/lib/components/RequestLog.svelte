@@ -107,9 +107,9 @@
   <div class="log-header">
     <h2>{t('Request log')}</h2>
     <div class="log-controls">
-      <button type="button" class="btn btn-sm btn-outline" onclick={refresh} data-testid="request-log-refresh-button"
-        >{t('Refresh')}</button
-      >
+      <button type="button" class="btn btn-sm btn-outline" onclick={refresh} data-testid="request-log-refresh-button">
+        {t('Refresh')}
+      </button>
     </div>
   </div>
 
@@ -210,30 +210,32 @@
           <span class="sr-only">{t('Date/time')}</span>
           <span class="entry-time">{formatDateTimePrecise(log.timestamp)}</span>
           <span class="sr-only">{t('Service')}</span>
-          <strong class="entry-service cut" title={serviceLabel(log.group_name, log.service_name)}
-            >{serviceLabel(log.group_name, log.service_name)}</strong
-          >
+          <strong class="entry-service cut" title={serviceLabel(log.group_name, log.service_name)}>
+            {serviceLabel(log.group_name, log.service_name)}
+          </strong>
           <span class="sr-only">{t('Method')}</span>
           <span class="entry-method"><span class="method-badge" data-method={log.method}>{log.method}</span></span>
           <span class="sr-only">{t('Path')}</span>
           <code class="entry-path cut" title={log.path}>{log.path}</code>
           <span class="sr-only">{t('Mode')}</span>
           <span class="entry-mode"><span class="badge {modeBadge(log.mode)}">{log.mode}</span></span>
-          <span class="entry-detail cut" translate="no" title={log.rule_matched || log.target_url || '-'}
-            ><span class="sr-only">{t('Rule / target')}</span>
-            <span>{log.rule_matched || log.target_url || '-'}</span></span
-          >
-          <span class="status" class:status-ok={log.status < 400} class:status-err={log.status >= 400}
-            ><span class="sr-only">{t('Status')}</span> <span>{log.status}</span></span
-          >
+          <span class="entry-detail cut" translate="no" title={log.rule_matched || log.target_url || '-'}>
+            <span class="sr-only">{t('Rule / target')}</span>
+            <span>{log.rule_matched || log.target_url || '-'}</span>
+          </span>
+          <span class="status" class:status-ok={log.status < 400} class:status-err={log.status >= 400}>
+            <span class="sr-only">{t('Status')}</span> <span>{log.status}</span>
+          </span>
           <button
             type="button"
             class="btn-detail"
             onclick={() => openDetail(log)}
             aria-label={t('Show the details of the request {0}', log.path)}
             title={t('Details')}
-            data-testid="request-log-detail-button-{idx}">&#8942;</button
+            data-testid="request-log-detail-button-{idx}"
           >
+            &#8942;
+          </button>
         </li>
       {/each}
     </ul>
@@ -261,8 +263,10 @@
           class="btn-close"
           onclick={closeDetail}
           aria-label={t('Close')}
-          data-testid="request-log-detail-modal-close-button">&#10005;</button
+          data-testid="request-log-detail-modal-close-button"
         >
+          &#10005;
+        </button>
       </div>
       <dl class="detail-list">
         <div class="detail-row">
@@ -300,9 +304,9 @@
         <div class="detail-row">
           <dt>{t('Status')}</dt>
           <dd>
-            <span class="status" class:status-ok={detailLog.status < 400} class:status-err={detailLog.status >= 400}
-              >{detailLog.status}</span
-            >
+            <span class="status" class:status-ok={detailLog.status < 400} class:status-err={detailLog.status >= 400}>
+              {detailLog.status}
+            </span>
           </dd>
         </div>
         {#if detailLog.stream}

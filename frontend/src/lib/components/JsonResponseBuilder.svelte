@@ -300,9 +300,9 @@
     <strong>{t('Fields of the JSON response')}</strong>
     <span class="field-hint">{t('Build the JSON structure: values, nested objects, arrays.')}</span>
     {#if arrayRoot}
-      <span class="field-hint" data-testid="json-builder-array-root-hint"
-        >{t('The response is an array: these fields shape its item.')}</span
-      >
+      <span class="field-hint" data-testid="json-builder-array-root-hint">
+        {t('The response is an array: these fields shape its item.')}
+      </span>
     {/if}
   </div>
 
@@ -391,8 +391,10 @@
                 ? t('Expand {0}', field.key || t('this field'))
                 : t('Collapse {0}', field.key || t('this field'))}
               title={collapsed ? t('Expand') : t('Collapse')}
-              data-testid="json-builder-collapse-button-{testPath}">{collapsed ? '▶' : '▼'}</button
+              data-testid="json-builder-collapse-button-{testPath}"
             >
+              {collapsed ? '▶' : '▼'}
+            </button>
           {/if}
           <input
             type="text"
@@ -418,9 +420,9 @@
             {@render renderValueControls(field, path, idx)}
           {/if}
           {#if collapsed}
-            <span class="collapsed-indicator" data-testid="json-builder-collapsed-indicator-{testPath}"
-              >{tCount(nestedCount(field, ft), '({0} hidden item)', '({0} hidden items)')}</span
-            >
+            <span class="collapsed-indicator" data-testid="json-builder-collapsed-indicator-{testPath}">
+              {tCount(nestedCount(field, ft), '({0} hidden item)', '({0} hidden items)')}
+            </span>
           {/if}
           <div class="field-actions">
             {#if ft === 'object' || ft === 'array-objects'}
@@ -430,8 +432,10 @@
                 onclick={() => (focusPath = [...path, idx, ft === 'object' ? 'children' : 'template'])}
                 aria-label={t('Go into {0}', field.key || t('this field'))}
                 title={t('Go into this field')}
-                data-testid="json-builder-navigate-button-{testPath}">&#8594;</button
+                data-testid="json-builder-navigate-button-{testPath}"
               >
+                &#8594;
+              </button>
             {/if}
             <button
               type="button"
@@ -440,8 +444,10 @@
               disabled={idx === 0}
               aria-label={t('Move up')}
               title={t('Move up')}
-              data-testid="json-builder-moveup-button-{testPath}">&#9650;</button
+              data-testid="json-builder-moveup-button-{testPath}"
             >
+              &#9650;
+            </button>
             <button
               type="button"
               class="btn-icon btn-icon-xs"
@@ -449,15 +455,19 @@
               disabled={idx === fieldList.length - 1}
               aria-label={t('Move down')}
               title={t('Move down')}
-              data-testid="json-builder-movedown-button-{testPath}">&#9660;</button
+              data-testid="json-builder-movedown-button-{testPath}"
             >
+              &#9660;
+            </button>
             <button
               type="button"
               class="btn-icon btn-icon-xs btn-delete"
               onclick={() => removeAt(path, idx)}
               aria-label={t('Delete the field {0}', field.key || idx + 1)}
-              data-testid="json-builder-delete-button-{testPath}">&#10005;</button
+              data-testid="json-builder-delete-button-{testPath}"
             >
+              &#10005;
+            </button>
           </div>
         </div>
 
@@ -468,8 +478,10 @@
               type="button"
               class="btn btn-xs btn-outline"
               onclick={() => addFieldAt([...path, idx, 'children'])}
-              data-testid="json-builder-add-subfield-button-{testPath}">{t('+ Sub-field')}</button
+              data-testid="json-builder-add-subfield-button-{testPath}"
             >
+              {t('+ Sub-field')}
+            </button>
           </div>
         {:else if ft === 'array-values'}
           <div class="nested-block" id="json-builder-children-{testPath}" hidden={collapsed}>
@@ -482,16 +494,20 @@
                   class="btn-icon btn-icon-xs btn-delete"
                   onclick={() => removeAt([...path, idx, 'items'], iidx)}
                   aria-label={t('Delete the item {0}', iidx + 1)}
-                  data-testid="json-builder-delete-item-button-{testPath}-{iidx}">&#10005;</button
+                  data-testid="json-builder-delete-item-button-{testPath}-{iidx}"
                 >
+                  &#10005;
+                </button>
               </div>
             {/each}
             <button
               type="button"
               class="btn btn-xs btn-outline"
               onclick={() => addArrayItem([...path, idx, 'items'])}
-              data-testid="json-builder-add-item-button-{testPath}">{t('+ Item')}</button
+              data-testid="json-builder-add-item-button-{testPath}"
             >
+              {t('+ Item')}
+            </button>
           </div>
         {:else if ft === 'array-objects'}
           <div class="nested-block" id="json-builder-children-{testPath}" hidden={collapsed}>
@@ -501,8 +517,10 @@
               type="button"
               class="btn btn-xs btn-outline"
               onclick={() => addFieldAt([...path, idx, 'template'])}
-              data-testid="json-builder-add-template-field-button-{testPath}">{t('+ Field')}</button
+              data-testid="json-builder-add-template-field-button-{testPath}"
             >
+              {t('+ Field')}
+            </button>
           </div>
         {/if}
       </div>
@@ -521,8 +539,10 @@
                 type="button"
                 class="breadcrumb-link"
                 onclick={() => (focusPath = segment.path)}
-                data-testid="json-builder-breadcrumb-link-{i}">{segment.label}</button
+                data-testid="json-builder-breadcrumb-link-{i}"
               >
+                {segment.label}
+              </button>
             {/if}
           </li>
         {/each}
@@ -536,8 +556,10 @@
     type="button"
     class="btn btn-sm btn-outline"
     onclick={() => addFieldAt(focusPath)}
-    data-testid="json-builder-add-field-button">{t('+ Add a field')}</button
+    data-testid="json-builder-add-field-button"
   >
+    {t('+ Add a field')}
+  </button>
 
   {#if fields.length > 0}
     <details class="preview-section">

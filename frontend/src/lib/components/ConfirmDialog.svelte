@@ -64,8 +64,10 @@
           class="btn-close"
           onclick={onCancel}
           aria-label={t('Close')}
-          data-testid="confirm-dialog-close-button">&#10005;</button
+          data-testid="confirm-dialog-close-button"
         >
+          &#10005;
+        </button>
       </div>
       <p>{message}</p>
       {#if confirmKeyword}
@@ -83,9 +85,9 @@
         </div>
       {/if}
       <div class="modal-footer">
-        <button type="button" class="btn btn-secondary" onclick={onCancel} data-testid="confirm-dialog-cancel-button"
-          >{cancelLabel ?? t('Cancel')}</button
-        >
+        <button type="button" class="btn btn-secondary" onclick={onCancel} data-testid="confirm-dialog-cancel-button">
+          {cancelLabel ?? t('Cancel')}
+        </button>
         <button
           type="button"
           class={danger ? 'btn btn-danger' : 'btn btn-primary'}

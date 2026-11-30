@@ -37,13 +37,13 @@
           {validation.status === 'pending' ? t('Validating...') : t('Validate the script')}
         </button>
         {#if validation.status === 'ok'}
-          <span class="script-valid" role="status" data-testid="rule-form-script-valid-{id}"
-            >&#10003; {validation.message}</span
-          >
+          <span class="script-valid" role="status" data-testid="rule-form-script-valid-{id}">
+            &#10003; {validation.message}
+          </span>
         {:else if validation.status === 'error'}
-          <span class="script-invalid" role="alert" data-testid="rule-form-script-invalid-{id}"
-            >{validation.message}</span
-          >
+          <span class="script-invalid" role="alert" data-testid="rule-form-script-invalid-{id}">
+            {validation.message}
+          </span>
         {/if}
       </div>
       <div class="script-help" id="{id}-hint">

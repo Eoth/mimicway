@@ -29,14 +29,18 @@
         type="button"
         class="btn btn-sm btn-primary"
         onclick={onConfirmStaleProxy}
-        data-testid="rule-form-stale-proxy-save-anyway-button">{t('Save anyway')}</button
+        data-testid="rule-form-stale-proxy-save-anyway-button"
       >
+        {t('Save anyway')}
+      </button>
       <button
         type="button"
         class="btn btn-sm btn-secondary"
         onclick={onCancelStaleProxy}
-        data-testid="rule-form-stale-proxy-cancel-button">{t('Edit the rule')}</button
+        data-testid="rule-form-stale-proxy-cancel-button"
       >
+        {t('Edit the rule')}
+      </button>
     </div>
   </div>
 {/if}
@@ -75,14 +79,18 @@
         type="button"
         class="btn btn-sm btn-primary"
         onclick={onConfirmConflicts}
-        data-testid="rule-form-conflict-save-anyway-button">{t('Save anyway')}</button
+        data-testid="rule-form-conflict-save-anyway-button"
       >
+        {t('Save anyway')}
+      </button>
       <button
         type="button"
         class="btn btn-sm btn-secondary"
         onclick={onDismissConflicts}
-        data-testid="rule-form-conflict-cancel-button">{t('Edit the rule')}</button
+        data-testid="rule-form-conflict-cancel-button"
       >
+        {t('Edit the rule')}
+      </button>
     </div>
   </div>
 {/if}

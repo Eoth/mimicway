@@ -301,16 +301,16 @@
     </div>
   {:else}
     <div class="paste-header">
-      <span class="field-hint"
-        ><Sentence
+      <span class="field-hint">
+        <Sentence
           text={tCount(
             fields.length,
             'Root {1}, {0} root node detected: choose the source of each value',
             'Root {1}, {0} root nodes detected: choose the source of each value',
           )}
           codes={['', `<${rootTag}>`]}
-        /></span
-      >
+        />
+      </span>
       <button
         type="button"
         class="btn btn-outline btn-sm"
@@ -381,8 +381,10 @@
                   type="button"
                   class="breadcrumb-link"
                   onclick={() => (focusPath = segment.path)}
-                  data-testid="xml-paste-builder-breadcrumb-link-{i}">{segment.label}</button
+                  data-testid="xml-paste-builder-breadcrumb-link-{i}"
                 >
+                  {segment.label}
+                </button>
               {/if}
             </li>
           {/each}
@@ -409,16 +411,18 @@
                   ? t('Expand {0}', field.tag || t('this node'))
                   : t('Collapse {0}', field.tag || t('this node'))}
                 title={collapsed ? t('Expand') : t('Collapse')}
-                data-testid="xml-paste-builder-collapse-button-{testPath}">{collapsed ? '▶' : '▼'}</button
+                data-testid="xml-paste-builder-collapse-button-{testPath}"
               >
+                {collapsed ? '▶' : '▼'}
+              </button>
             {/if}
             <span class="paste-key">{field.tag}</span>
             {#if hasChildren}
               <span class="paste-type-badge">{t('parent node ({0})', (field.children || []).length)}</span>
               {#if collapsed}
-                <span class="collapsed-indicator" data-testid="xml-paste-builder-collapsed-indicator-{testPath}"
-                  >{tCount((field.children || []).length, '({0} hidden item)', '({0} hidden items)')}</span
-                >
+                <span class="collapsed-indicator" data-testid="xml-paste-builder-collapsed-indicator-{testPath}">
+                  {tCount((field.children || []).length, '({0} hidden item)', '({0} hidden items)')}
+                </span>
               {/if}
               <button
                 type="button"
@@ -426,8 +430,10 @@
                 onclick={() => (focusPath = [...path, idx, 'children'])}
                 aria-label={t('Go into {0}', field.tag || t('this node'))}
                 title={t('Go into this node')}
-                data-testid="xml-paste-builder-navigate-button-{testPath}">&#8594;</button
+                data-testid="xml-paste-builder-navigate-button-{testPath}"
               >
+                &#8594;
+              </button>
             {:else}
               <div class="paste-controls">
                 <select

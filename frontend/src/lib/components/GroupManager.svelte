@@ -184,9 +184,9 @@
       >
         {showForm ? t('Cancel') : t('+ New group')}
       </button>
-      <button type="button" class="btn btn-outline btn-sm" onclick={onBack} data-testid="group-manager-back-button"
-        >{t('Back')}</button
-      >
+      <button type="button" class="btn btn-outline btn-sm" onclick={onBack} data-testid="group-manager-back-button">
+        {t('Back')}
+      </button>
     </div>
   </div>
 
@@ -213,9 +213,9 @@
         {/snippet}
       </FormField>
       <div class="create-actions">
-        <button type="submit" class="btn btn-primary btn-sm" data-testid="group-manager-create-submit-button"
-          >{t('Create')}</button
-        >
+        <button type="submit" class="btn btn-primary btn-sm" data-testid="group-manager-create-submit-button">
+          {t('Create')}
+        </button>
       </div>
     </form>
   {/if}
@@ -265,8 +265,10 @@
                       onclick={() => removeServiceFromGroup(svc)}
                       title={t('Remove from the group')}
                       aria-label={t('Remove {0} from the group', svc.name)}
-                      data-testid="group-manager-remove-service-button-{group.name}-{svc.name}">x</button
+                      data-testid="group-manager-remove-service-button-{group.name}-{svc.name}"
                     >
+                      x
+                    </button>
                   </span>
                 </li>
               {/each}
@@ -316,8 +318,10 @@
                       type="button"
                       class="btn btn-outline btn-sm"
                       onclick={() => addAdmin(group.name)}
-                      data-testid="group-manager-add-admin-button-{group.name}">+</button
+                      data-testid="group-manager-add-admin-button-{group.name}"
                     >
+                      +
+                    </button>
                   </div>
                 </div>
 
@@ -339,8 +343,10 @@
                       type="button"
                       class="btn btn-outline btn-sm"
                       onclick={() => addMember(group.name)}
-                      data-testid="group-manager-add-member-button-{group.name}">+</button
+                      data-testid="group-manager-add-member-button-{group.name}"
                     >
+                      +
+                    </button>
                   </div>
                 </div>
               {/if}

@@ -121,9 +121,9 @@
           <div class="rule-content">
             <span class="rule-index" aria-hidden="true">{idx + 1}</span>
             <span class="method-badge" data-method={rule.method}>{rule.method}</span>
-            <span class="badge rule-action-badge {rule.action === 'proxy' ? 'badge-proxy' : 'badge-mock'}"
-              >{rule.action === 'proxy' ? t('PROXY') : t('MOCK')}</span
-            >
+            <span class="badge rule-action-badge {rule.action === 'proxy' ? 'badge-proxy' : 'badge-mock'}">
+              {rule.action === 'proxy' ? t('PROXY') : t('MOCK')}
+            </span>
             <span class="rule-name">{rule.name}</span>
             <span class="rule-meta">
               {#if rule.conditions?.all_of?.length || rule.conditions?.any_of?.length}
@@ -146,8 +146,10 @@
               disabled={idx === 0}
               aria-label={t('Move the rule {0} up', rule.name)}
               title={t('Move up')}
-              data-testid="rule-list-moveup-button-{rule.name}">&#9650;</button
+              data-testid="rule-list-moveup-button-{rule.name}"
             >
+              &#9650;
+            </button>
             <button
               type="button"
               class="btn-icon"
@@ -155,16 +157,20 @@
               disabled={idx === rules.length - 1}
               aria-label={t('Move the rule {0} down', rule.name)}
               title={t('Move down')}
-              data-testid="rule-list-movedown-button-{rule.name}">&#9660;</button
+              data-testid="rule-list-movedown-button-{rule.name}"
             >
+              &#9660;
+            </button>
             <button
               type="button"
               class="btn-icon btn-edit"
               onclick={(e) => clickEdit(e, idx)}
               aria-label={t('Edit the rule {0}', rule.name)}
               title={t('Edit')}
-              data-testid="rule-list-edit-button-{rule.name}">&#9998;</button
+              data-testid="rule-list-edit-button-{rule.name}"
             >
+              &#9998;
+            </button>
             <button
               type="button"
               class="btn-icon"
@@ -174,16 +180,20 @@
               }}
               aria-label={t('Duplicate the rule {0}', rule.name)}
               title={t('Duplicate')}
-              data-testid="rule-list-clone-button-{rule.name}">&#10697;</button
+              data-testid="rule-list-clone-button-{rule.name}"
             >
+              &#10697;
+            </button>
             <button
               type="button"
               class="btn-icon btn-delete"
               onclick={(e) => clickDelete(e, idx)}
               aria-label={t('Delete the rule {0}', rule.name)}
               title={t('Delete')}
-              data-testid="rule-list-delete-button-{rule.name}">&#10005;</button
+              data-testid="rule-list-delete-button-{rule.name}"
             >
+              &#10005;
+            </button>
           </div>
         </li>
       {/each}

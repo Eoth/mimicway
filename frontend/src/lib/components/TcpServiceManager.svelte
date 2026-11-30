@@ -209,13 +209,13 @@
     <h2>{t('Raw TCP mock')}</h2>
     <div class="header-actions-inline">
       {#if mode === 'list'}
-        <button type="button" class="btn btn-primary btn-sm" onclick={startCreate} data-testid="tcp-manager-add-button"
-          >{t('+ Add a service')}</button
-        >
+        <button type="button" class="btn btn-primary btn-sm" onclick={startCreate} data-testid="tcp-manager-add-button">
+          {t('+ Add a service')}
+        </button>
       {/if}
-      <button type="button" class="btn btn-outline btn-sm" onclick={onBack} data-testid="tcp-manager-back-button"
-        >{t('Back')}</button
-      >
+      <button type="button" class="btn btn-outline btn-sm" onclick={onBack} data-testid="tcp-manager-back-button">
+        {t('Back')}
+      </button>
     </div>
   </div>
 
@@ -268,8 +268,10 @@
               class="btn-close"
               onclick={() => removeRule(i)}
               aria-label={t('Remove the rule {0}', i + 1)}
-              data-testid="tcp-manager-rule-{i}-remove-button">&times;</button
+              data-testid="tcp-manager-rule-{i}-remove-button"
             >
+              &times;
+            </button>
           </div>
 
           <div class="form-row">
@@ -364,9 +366,9 @@
           </div>
         </div>
       {/each}
-      <button type="button" class="btn btn-outline btn-sm" onclick={addRule} data-testid="tcp-manager-add-rule-button"
-        >{t('+ Add a rule')}</button
-      >
+      <button type="button" class="btn btn-outline btn-sm" onclick={addRule} data-testid="tcp-manager-add-rule-button">
+        {t('+ Add a rule')}
+      </button>
 
       {#if formError}
         <p class="form-error" role="alert" data-testid="tcp-manager-form-error">{formError}</p>
@@ -377,8 +379,10 @@
           type="button"
           class="btn btn-secondary"
           onclick={cancelForm}
-          data-testid="tcp-manager-form-cancel-button">{t('Cancel')}</button
+          data-testid="tcp-manager-form-cancel-button"
         >
+          {t('Cancel')}
+        </button>
         <button type="submit" class="btn btn-primary" disabled={saving} data-testid="tcp-manager-form-save-button">
           {saving ? t('Saving...') : editingName ? t('Save') : t('Create')}
         </button>
@@ -412,14 +416,18 @@
               type="button"
               class="btn btn-outline btn-sm"
               onclick={() => startEdit(svc)}
-              data-testid="tcp-manager-edit-button-{svc.name}">{t('Edit')}</button
+              data-testid="tcp-manager-edit-button-{svc.name}"
             >
+              {t('Edit')}
+            </button>
             <button
               type="button"
               class="btn btn-danger-outline btn-sm"
               onclick={() => (deletePending = svc.name)}
-              data-testid="tcp-manager-delete-button-{svc.name}">{t('Delete')}</button
+              data-testid="tcp-manager-delete-button-{svc.name}"
             >
+              {t('Delete')}
+            </button>
           </div>
         </li>
       {/each}

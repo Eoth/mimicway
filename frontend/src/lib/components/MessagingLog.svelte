@@ -91,12 +91,12 @@
   <div class="log-header">
     <h2>{t('Kafka messages')}</h2>
     <div class="log-controls">
-      <button type="button" class="btn btn-sm btn-outline" onclick={refresh} data-testid="messaging-log-refresh-button"
-        >{t('Refresh')}</button
-      >
-      <button type="button" class="btn btn-outline btn-sm" onclick={onBack} data-testid="messaging-log-back-button"
-        >{t('Back')}</button
-      >
+      <button type="button" class="btn btn-sm btn-outline" onclick={refresh} data-testid="messaging-log-refresh-button">
+        {t('Refresh')}
+      </button>
+      <button type="button" class="btn btn-outline btn-sm" onclick={onBack} data-testid="messaging-log-back-button">
+        {t('Back')}
+      </button>
     </div>
   </div>
 
@@ -205,19 +205,19 @@
           <!-- Each value is named for screen readers, as a column header named it; the badges name themselves. -->
           <span class="sr-only">{t('Date/time')}</span>
           <span class="entry-time">{formatDateTimePrecise(log.timestamp)}</span>
-          <span class="entry-direction"
-            ><span class="badge {directionBadge(log.direction)}">{directionLabel(log.direction)}</span></span
-          >
+          <span class="entry-direction">
+            <span class="badge {directionBadge(log.direction)}">{directionLabel(log.direction)}</span>
+          </span>
           <span class="sr-only">{t('Topic')}</span>
           <code class="entry-topic cut" title={log.topic}>{log.topic}</code>
-          <span class="entry-detail cut" title={log.rule_matched ? `${log.service_name} / ${log.rule_matched}` : '-'}
-            ><span class="sr-only">{t('Service / rule')}</span>
-            <span>{log.rule_matched ? `${log.service_name} / ${log.rule_matched}` : '-'}</span></span
-          >
+          <span class="entry-detail cut" title={log.rule_matched ? `${log.service_name} / ${log.rule_matched}` : '-'}>
+            <span class="sr-only">{t('Service / rule')}</span>
+            <span>{log.rule_matched ? `${log.service_name} / ${log.rule_matched}` : '-'}</span>
+          </span>
           <span class="entry-match">
-            <span class="badge {log.matched ? 'badge-success' : 'badge-error'}"
-              >{log.matched ? t('Matches') : t('Does not match')}</span
-            >
+            <span class="badge {log.matched ? 'badge-success' : 'badge-error'}">
+              {log.matched ? t('Matches') : t('Does not match')}
+            </span>
             {#if log.body_truncated}
               <span class="badge badge-testing">{t('Truncated')}</span>
             {/if}
@@ -230,8 +230,10 @@
             onclick={() => openDetail(log)}
             aria-label={t('Show the details of the message {0}', log.topic)}
             title={t('Details')}
-            data-testid="messaging-log-detail-button-{idx}">&#8942;</button
+            data-testid="messaging-log-detail-button-{idx}"
           >
+            &#8942;
+          </button>
         </li>
       {/each}
     </ul>
@@ -259,8 +261,10 @@
           class="btn-close"
           onclick={closeDetail}
           aria-label={t('Close')}
-          data-testid="messaging-log-detail-modal-close-button">&#10005;</button
+          data-testid="messaging-log-detail-modal-close-button"
         >
+          &#10005;
+        </button>
       </div>
       <dl class="detail-list">
         <div class="detail-row">

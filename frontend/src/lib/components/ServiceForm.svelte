@@ -183,11 +183,11 @@
       checked={purelyMocked}
       onchange={handlePurelyMockedChange}
     />
-    <span class="field-hint"
-      >{t(
+    <span class="field-hint">
+      {t(
         'No real target: no proxy mode, no availability test. Can be switched on at any time without losing the rules already configured.',
-      )}</span
-    >
+      )}
+    </span>
   </div>
 
   {#if !purelyMocked}
@@ -225,14 +225,18 @@
           type="button"
           class="btn btn-sm btn-primary"
           onclick={confirmSaveDespitePurelyMockedWarning}
-          data-testid="service-form-purely-mocked-save-anyway-button">{t('Save anyway')}</button
+          data-testid="service-form-purely-mocked-save-anyway-button"
         >
+          {t('Save anyway')}
+        </button>
         <button
           type="button"
           class="btn btn-sm btn-secondary"
           onclick={cancelPurelyMockedWarning}
-          data-testid="service-form-purely-mocked-cancel-button">{t('Go back')}</button
+          data-testid="service-form-purely-mocked-cancel-button"
         >
+          {t('Go back')}
+        </button>
       </div>
     </div>
   {/if}

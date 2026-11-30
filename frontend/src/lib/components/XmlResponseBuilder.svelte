@@ -210,8 +210,8 @@
 <div class="xml-builder" aria-label={t('XML response builder')}>
   <div class="builder-header">
     <strong>{t('XML nodes')}</strong>
-    <label class="inline-label"
-      >{t('Root tag:')}
+    <label class="inline-label">
+      {t('Root tag:')}
       <input
         type="text"
         value={rootTag}
@@ -221,8 +221,8 @@
         }}
         class="root-input"
         data-testid="xml-builder-root-tag-input"
-      /></label
-    >
+      />
+    </label>
   </div>
 
   {#snippet renderValueControls(field, path, idx)}
@@ -292,8 +292,10 @@
                 ? t('Expand {0}', field.tag || t('this node'))
                 : t('Collapse {0}', field.tag || t('this node'))}
               title={collapsed ? t('Expand') : t('Collapse')}
-              data-testid="xml-builder-collapse-button-{testPath}">{collapsed ? '▶' : '▼'}</button
+              data-testid="xml-builder-collapse-button-{testPath}"
             >
+              {collapsed ? '▶' : '▼'}
+            </button>
           {/if}
           <input
             type="text"
@@ -317,9 +319,9 @@
             {@render renderValueControls(field, path, idx)}
           {/if}
           {#if collapsed}
-            <span class="collapsed-indicator" data-testid="xml-builder-collapsed-indicator-{testPath}"
-              >{tCount((field.children || []).length, '({0} hidden item)', '({0} hidden items)')}</span
-            >
+            <span class="collapsed-indicator" data-testid="xml-builder-collapsed-indicator-{testPath}">
+              {tCount((field.children || []).length, '({0} hidden item)', '({0} hidden items)')}
+            </span>
           {/if}
           <div class="field-actions">
             <button
@@ -329,8 +331,10 @@
               disabled={idx === 0}
               aria-label={t('Move up')}
               title={t('Move up')}
-              data-testid="xml-builder-moveup-button-{testPath}">&#9650;</button
+              data-testid="xml-builder-moveup-button-{testPath}"
             >
+              &#9650;
+            </button>
             <button
               type="button"
               class="btn-icon btn-icon-xs"
@@ -338,15 +342,19 @@
               disabled={idx === nodeList.length - 1}
               aria-label={t('Move down')}
               title={t('Move down')}
-              data-testid="xml-builder-movedown-button-{testPath}">&#9660;</button
+              data-testid="xml-builder-movedown-button-{testPath}"
             >
+              &#9660;
+            </button>
             <button
               type="button"
               class="btn-icon btn-icon-xs btn-delete"
               onclick={() => removeAt(path, idx)}
               aria-label={t('Delete')}
-              data-testid="xml-builder-delete-button-{testPath}">&#10005;</button
+              data-testid="xml-builder-delete-button-{testPath}"
             >
+              &#10005;
+            </button>
           </div>
         </div>
         {#if nt === 'parent'}
@@ -356,8 +364,10 @@
               type="button"
               class="btn btn-xs btn-outline"
               onclick={() => addNodeAt([...path, idx, 'children'])}
-              data-testid="xml-builder-add-subnode-button-{testPath}">{t('+ Child node')}</button
+              data-testid="xml-builder-add-subnode-button-{testPath}"
             >
+              {t('+ Child node')}
+            </button>
           </div>
         {/if}
       </div>
@@ -370,8 +380,10 @@
     type="button"
     class="btn btn-sm btn-outline"
     onclick={() => addNodeAt([])}
-    data-testid="xml-builder-add-node-button">{t('+ Add a node')}</button
+    data-testid="xml-builder-add-node-button"
   >
+    {t('+ Add a node')}
+  </button>
 
   {#if fields.length > 0}
     <details class="preview-section">

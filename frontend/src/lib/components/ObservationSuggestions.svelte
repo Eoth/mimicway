@@ -334,9 +334,9 @@
         {/if}
         {#if suggestion.outcome === 'VarianceUnexplained'}
           <p class="panel-unexplained" role="status" data-testid="observation-suggestion-unexplained-{serviceName}-{i}">
-            <code
-              >{suggestion.method} {suggestion.sub_path}{suggestion.operation ? ` ${suggestion.operation}` : ''}</code
-            >
+            <code>
+              {`${suggestion.method ?? ''} ${suggestion.sub_path ?? ''}${suggestion.operation ? ` ${suggestion.operation}` : ''}`}
+            </code>
             {t(
               'Varying responses observed ({0} calls, {1} distinct responses) but no field of the request tells them apart reliably: no rule suggested.',
               suggestion.sample_count,

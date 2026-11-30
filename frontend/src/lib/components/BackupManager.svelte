@@ -57,9 +57,9 @@
 <div class="backup-manager">
   <div class="list-header">
     <h2>{t('Configuration backups')}</h2>
-    <button type="button" class="btn btn-outline btn-sm" onclick={onBack} data-testid="backup-manager-back-button"
-      >{t('Back')}</button
-    >
+    <button type="button" class="btn btn-outline btn-sm" onclick={onBack} data-testid="backup-manager-back-button">
+      {t('Back')}
+    </button>
   </div>
 
   {#if loading}

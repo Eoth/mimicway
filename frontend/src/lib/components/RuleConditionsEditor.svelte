@@ -100,8 +100,10 @@
               class="btn-icon btn-icon-s btn-delete"
               onclick={() => removeCondition('all_of', idx)}
               aria-label={t('Delete')}
-              data-testid="rule-form-remove-condition-allof-button-{idx}">&#10005;</button
+              data-testid="rule-form-remove-condition-allof-button-{idx}"
             >
+              &#10005;
+            </button>
           </li>
         {/if}
       {/each}
@@ -119,8 +121,10 @@
       type="button"
       class="btn btn-sm btn-outline"
       onclick={() => startAdd('all_of')}
-      data-testid="rule-form-add-condition-allof-button">{t('+ AND condition')}</button
+      data-testid="rule-form-add-condition-allof-button"
     >
+      {t('+ AND condition')}
+    </button>
   {/if}
 </fieldset>
 
@@ -155,8 +159,10 @@
               class="btn-icon btn-icon-s btn-delete"
               onclick={() => removeCondition('any_of', idx)}
               aria-label={t('Delete')}
-              data-testid="rule-form-remove-condition-anyof-button-{idx}">&#10005;</button
+              data-testid="rule-form-remove-condition-anyof-button-{idx}"
             >
+              &#10005;
+            </button>
           </li>
         {/if}
       {/each}
@@ -174,8 +180,10 @@
       type="button"
       class="btn btn-sm btn-outline"
       onclick={() => startAdd('any_of')}
-      data-testid="rule-form-add-condition-anyof-button">{t('+ OR condition')}</button
+      data-testid="rule-form-add-condition-anyof-button"
     >
+      {t('+ OR condition')}
+    </button>
   {/if}
 </fieldset>
 
