@@ -129,3 +129,47 @@ async fn the_embedded_ui_is_served_with_the_ui_protections_and_leaves_the_rest_a
         .unwrap();
     assert_eq!(missing.status().as_u16(), 404);
 }
+
+#[tokio::test]
+async fn a_ui_directory_serves_a_file_at_its_exact_path_only_and_revalidates_it() {
+    // With `STATIC_DIR`, a file's path followed by a slash names no file: 404, not the file. A file carries an `ETag`
+    // that a browser can revalidate.
+    let dir = temp_data_dir("ui-dir");
+    std::fs::create_dir_all(dir.join("assets")).unwrap();
+    std::fs::write(dir.join("index.html"), "<!doctype html>").unwrap();
+    std::fs::write(dir.join("assets/app.js"), "console.log('ui');").unwrap();
+    let config = MockConfig {
+        services: vec![],
+        groups: vec![],
+    };
+    let state = test_state(&dir, config, auth_disabled()).await;
+    let root = serve_app(crate::server::build_router_with(
+        state,
+        UiSource::Directory(dir.clone()),
+        crate::server::browser_guard::BrowserGuard::new(""),
+        crate::server::limits::Limits::default(),
+    ))
+    .await;
+    let client = reqwest::Client::new();
+    let status = |path: &'static str| {
+        let client = client.clone();
+        let url = format!("{root}{path}");
+        async move { client.get(url).send().await.unwrap().status().as_u16() }
+    };
+    assert_eq!(status("/assets/app.js").await, 200);
+    let resp = client
+        .get(format!("{root}/assets/app.js"))
+        .send()
+        .await
+        .unwrap();
+    let etag = resp.headers()["etag"].clone();
+    let again = client
+        .get(format!("{root}/assets/app.js"))
+        .header("if-none-match", etag)
+        .send()
+        .await
+        .unwrap();
+    assert_eq!(again.status().as_u16(), 304);
+    assert_eq!(status("/assets/app.js/").await, 404);
+    assert_eq!(status("/index.html/").await, 404);
+}

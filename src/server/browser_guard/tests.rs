@@ -436,6 +436,28 @@ async fn mimicway_pages_carry_security_headers_and_service_responses_only_the_sa
     assert_eq!(mocked.text().await.unwrap(), "mocked");
 }
 
+#[tokio::test]
+async fn responses_vary_on_the_origin_only() {
+    // The CORS layer's answer depends on `Origin` alone (any method, any header is allowed): a cache needs no other
+    // request header in its key, on a service response, a page of Mimicway or a preflight.
+    let root = spawn_app().await;
+    let client = reqwest::Client::new();
+    for path in ["/orders/42", "/api/health", "/index.html"] {
+        let resp = client.get(format!("{root}{path}")).send().await.unwrap();
+        let vary: Vec<_> = resp.headers().get_all("vary").iter().collect();
+        assert_eq!(vary, ["origin"], "{path}");
+    }
+    let resp = client
+        .request(Method::OPTIONS, format!("{root}/orders/42"))
+        .header("origin", EVIL)
+        .header("access-control-request-method", "PUT")
+        .send()
+        .await
+        .unwrap();
+    let vary: Vec<_> = resp.headers().get_all("vary").iter().collect();
+    assert_eq!(vary, ["origin"], "preflight");
+}
+
 fn policies(headers: &HeaderMap) -> Vec<&str> {
     headers
         .get_all("content-security-policy")
