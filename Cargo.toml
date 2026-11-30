@@ -24,7 +24,7 @@ reqwest = { version = "0.12", default-features = false, features = ["rustls-tls"
 
 # JWT validation (Keycloak auth). Its crypto backend is AWS-LC (aws-lc-rs): the pure-Rust one brings the rsa crate,
 # whose RUSTSEC-2023-0071 has no fix. No PEM support: keys come from the realm key set (JWKS).
-jsonwebtoken = { version = "11", default-features = false, features = ["aws_lc_rs"] }
+jsonwebtoken = { version = "12", default-features = false, features = ["aws_lc_rs"] }
 
 # Serialization
 serde = { version = "1", features = ["derive", "rc"] }

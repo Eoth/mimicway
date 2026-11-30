@@ -140,13 +140,46 @@ async fn refuses_symmetric_and_unsigned_tokens() {
     let hmac = jsonwebtoken::encode(
         &jsonwebtoken::Header::new(Algorithm::HS256),
         &claims,
-        &jsonwebtoken::EncodingKey::from_secret(b"guessable"),
+        &jsonwebtoken::EncodingKey::from_secret(b"guessable").unwrap(),
     )
     .unwrap();
     assert!(client.validate_token(&hmac).await.is_err());
     let payload = b64url(&serde_json::to_vec(&claims).unwrap());
     let unsigned = format!("eyJhbGciOiJub25lIn0.{payload}.");
     assert!(client.validate_token(&unsigned).await.is_err());
+}
+
+#[tokio::test]
+async fn refuses_a_token_whose_issuer_is_not_text() {
+    let (realm, client) = realm_and_client().await;
+    for issuer in [
+        serde_json::json!(1234),
+        serde_json::json!({ "url": realm.issuer() }),
+    ] {
+        let mut claims = realm.claims("alice");
+        claims["iss"] = issuer.clone();
+        let result = client.validate_token(&realm.key.sign(&claims)).await;
+        assert!(
+            matches!(result, Err(AuthError::TokenInvalid(_))),
+            "iss {issuer}: {result:?}"
+        );
+    }
+}
+
+#[tokio::test]
+async fn refuses_a_token_that_requires_an_unknown_extension() {
+    // `crit` (RFC 7515 §4.1.11) lists header parameters the recipient must understand, or refuse the token.
+    let (realm, client) = realm_and_client().await;
+    let header = jsonwebtoken::Header {
+        crit: Some(vec!["x-must-understand".into()]),
+        ..jsonwebtoken::Header::new(Algorithm::ES256)
+    };
+    let token = realm.key.sign_with_header(header, &realm.claims("alice"));
+    let result = client.validate_token(&token).await;
+    assert!(
+        matches!(result, Err(AuthError::TokenInvalid(_))),
+        "{result:?}"
+    );
 }
 
 fn b64url(bytes: &[u8]) -> String {
@@ -204,6 +237,8 @@ async fn skips_unreadable_keys_of_the_key_set() {
     realm
         .publish(serde_json::json!({"kty": "AKP", "alg": "ML-DSA-65", "kid": "pq", "pub": "AAAA"}));
     realm.publish(serde_json::json!({"kty": "RSA", "alg": "RSA-OAEP", "use": "enc", "kid": "enc", "n": "AQAB", "e": "AQAB"}));
+    // A symmetric key, empty: the library refuses to build one, and no accepted algorithm would use it.
+    realm.publish(serde_json::json!({"kty": "oct", "alg": "HS256", "kid": "hs", "k": ""}));
     assert_eq!(
         client
             .validate_token(&realm.token_for("alice"))

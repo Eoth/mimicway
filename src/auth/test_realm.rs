@@ -39,9 +39,14 @@ impl SigningKey {
     }
 
     pub(crate) fn sign(&self, claims: &serde_json::Value) -> String {
+        self.sign_with_header(Header::new(Algorithm::ES256), claims)
+    }
+
+    /// Signs with `header` as given, its `kid` set to this key's.
+    pub(crate) fn sign_with_header(&self, header: Header, claims: &serde_json::Value) -> String {
         let header = Header {
             kid: Some(self.kid.clone()),
-            ..Header::new(Algorithm::ES256)
+            ..header
         };
         jsonwebtoken::encode(&header, claims, &self.key).unwrap()
     }
