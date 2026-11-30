@@ -3,3 +3,6 @@
 
 # style: format the interface and the scripts with Prettier
 9970b47d5f51c85a5bd1e08c8552cf72ba0446a3
+
+# style: update Prettier to 3.10.1 and prettier-plugin-svelte to 4.2.0
+70fb19c4c5668ced49ec266689fa975e461a7262
