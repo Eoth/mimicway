@@ -826,7 +826,7 @@ Defects and debts found on the way. They are taken by bundle: the items of a bun
 | Keyboard | E42, E47 | "Accessible" (0.6) |
 | Screen reader | E15, E43, E73 | "Accessible" (0.6) |
 | Forms and messages | E8, E12, E19, E21, E31, E32 | "Words anyone can read" (0.6) |
-| Proxy path and suggestions | E7, E34, E35, E36, E46, E59, E61, E64, E65, E66, E68, E70, E75 | "Recorded, without personal data" (0.7) |
+| Proxy path and suggestions | E7, E34, E35, E36, E46, E59, E61, E64, E65, E66, E68, E70, E75, E48 | "Recorded, without personal data" (0.7) |
 | Builders and rule engine | E2, E28, E45, and E9, E54 and E67 once decided | "Guided and explained" (0.7) |
 | Tests | E6, E11, E16 | the first theme that touches them |
 | Kafka and TCP | E3, E4 | "Protocols" (1.1) |
@@ -1082,6 +1082,16 @@ Size S
 
 **Done when.** The keyboard test passes in the CI, and axe-core run on the open list reports nothing that is not explained.
 
+### E48. The proxy judge on requests that carry an `Origin`
+
+Size S
+
+**Why.** The relay judge (`src/engine/proxy/judge.rs`) generates no `Origin` and no `Access-Control-Request-Method`: its own comment lists a request with an `Origin` among what it does not see. That is where the CORS layer sets its `access-control-*` headers over the backend's, and where a relayed response can differ from the backend's in more than `vary`. The judge does check, since tower-http 0.7, that a backend's `vary` is kept, the layer's value after it, the layer's value read from the layer itself.
+
+**What.** The judge generates `Origin` (absent, the UI's, another site's) and, with a method other than `OPTIONS`, `Access-Control-Request-Method` and `Access-Control-Request-Headers`, and its backend answers `access-control-*` headers of its own; the expected relayed response is the direct one changed only as the CORS layer of `build_router`, run alone on the backend's response, changes it.
+
+**Done when.** The judge generates those headers, passes, and a hand mutation of the router that drops one `access-control-*` header of the backend, or adds one the layer does not, turns it red.
+
 ### E49. A red run of the Rust job on the merge of the Rust minor and patch group
 
 Size S
@@ -1275,9 +1285,9 @@ Size S
 
 Size S
 
-**Why.** The browser guard (`src/server/browser_guard.rs`) refuses a state-changing request to the management API that a browser marks as cross-site (`Sec-Fetch-Site`), or, without that header, whose `Origin` is neither the address called nor a listed origin: the scheme that Go 1.25 introduced. tower-http 0.7 ships an implementation of the same scheme (`CsrfLayer`), written by others. It does not replace the guard, which also scopes the rule to the management API (the services stay open to every origin), trusts the origin of `API_BASE_URL`, answers in the user's language and blocks DNS rebinding; but it can say, without us, whether the guard's rule refuses what it must. Today the rule is held by examples written by hand.
+**Why.** The browser guard (`src/server/browser_guard.rs`) refuses a state-changing request to the management API that a browser marks as cross-site (`Sec-Fetch-Site`), or, without that header, whose `Origin` is neither the address called nor a listed origin: the scheme that Go 1.25 introduced. tower-http 0.7 ships an implementation of the same scheme (`CsrfLayer`), written by others. It does not replace the guard, which also scopes the rule to the management API (the services stay open to every origin), compares `Origin` with the host as an origin (`http://localhost` matches `Host: localhost:80`, which the layer, comparing bytes, would refuse), answers in the user's language and blocks DNS rebinding; but it can say, without us, whether the guard's rule refuses what it must. Today the rule is held by examples written by hand.
 
-**What.** A property test that generates requests to management routes (method, `Sec-Fetch-Site` or none, `Origin` or none, `Host`, listed origins) and requires the guard to refuse every request `CsrfLayer`, set with the same trusted origins, refuses; each case where the guard accepts what the layer refuses, or the other way round, is either a test failure or a difference listed with its reason in the test.
+**What.** A property test that generates requests to management routes (method, `Sec-Fetch-Site` or none, `Origin` or none, `Host`, listed origins) and requires the guard to refuse every request `CsrfLayer`, set with the same trusted origins, refuses; each case where the guard accepts what the layer refuses, or the other way round, is either a test failure or a difference listed with its reason in the test (known ones: a `Sec-Fetch-Site` value the guard does not know, or in capitals, which the layer refuses and the guard accepts; a host with its default port).
 
 **Done when.** The test runs in `cargo test` with a fixed seed, a hand mutation of the guard's rule (accepting `cross-site`, or ignoring `Origin` without `Sec-Fetch-Site`) turns it red, and its list of allowed differences is read in review.
 
