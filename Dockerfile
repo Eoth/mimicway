@@ -1,5 +1,5 @@
 # Base images are pinned by digest (the tag is kept for readability); Dependabot proposes the updates.
-FROM node:24-alpine@sha256:8a32c8cf649a49915a66e81e7a609223c708d0adabf288ee3f4077d765542f85 AS frontend
+FROM node:24-alpine@sha256:116b800c3754b440ee0aa3ed2f20f5bf3d99a554bfd9adeea09ea8017f6e85f5 AS frontend
 WORKDIR /build/frontend
 COPY frontend/package.json frontend/package-lock.json ./
 # A package of the tree lives in the repository (package.json, `deepmerge`): npm ci installs it from there.
@@ -8,7 +8,7 @@ RUN npm ci --ignore-scripts
 COPY frontend/ ./
 RUN npm run build
 
-FROM rust:1.98-alpine@sha256:7cc1c22d77d9432f7fe012a70e6d3e555af54c2a6832700ed7d553f1769ae89f AS backend
+FROM rust:1.100-alpine@sha256:8d0e82abfdf9a38071e07cabc5afba4ddbe077631a80e4e742a760c38beadc33 AS backend
 RUN apk add --no-cache musl-dev
 WORKDIR /build
 # The dependencies first, built against a placeholder main in a layer of their own: every build whose Cargo.toml and

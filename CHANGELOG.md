@@ -8,6 +8,7 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/) and 
 
 ### Changed
 - Every response names `Origin` alone in `Vary` where it named `Origin`, `Access-Control-Request-Method` and `Access-Control-Request-Headers`: only the origin changes what Mimicway's CORS headers say, so a cache in front of it keeps one copy where it kept one per preflight header. A `Vary` sent by a proxied backend still comes first, unchanged.
+- The released binaries and the image are built with Rust 1.100 (1.98 before) and Node.js 24 of 2026-11-11.
 - With `STATIC_DIR`, a file of the interface asked with a slash after its name (`/index.html/`) answers 404 instead of the file, and the files carry an `ETag` that a browser can revalidate. The interface built into the binary is served as before.
 
 ### Security
