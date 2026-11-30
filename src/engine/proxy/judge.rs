@@ -16,7 +16,7 @@
 // - headers that `is_hop_by_hop` names, on both sides, which HTTP lets a proxy change (RFC 9110 §7.6.1);
 // - on the request, what `forwarding_headers` adds after the caller's own;
 // - on the response, `SERVICE_RESPONSE_POLICY` and the CORS layer's `vary`, which the router appends to every service
-//   response; `content-length` is compared as matching the body or not, the relayed echo being longer by what the
+//   response after the backend's values (what the layer adds is read from the layer itself, served alone); `content-length` is compared as matching the body or not, the relayed echo being longer by what the
 //   relay adds.
 //
 // What it does not see: `OPTIONS`, which the CORS layer answers itself before any service, preflight or not; a request
@@ -297,6 +297,8 @@ struct Setup {
     /// The backend called directly: its origin, then the path the services' target carries.
     direct: String,
     mimicway: String,
+    /// The values of `vary` that the router's CORS layer adds to a response, read from the layer itself.
+    layer_vary: Vec<String>,
 }
 
 impl Setup {
@@ -354,11 +356,27 @@ impl Setup {
             .no_proxy()
             .build()
             .unwrap();
+        let layer_vary = Self::layer_vary(&client).await;
         Self {
             client,
             direct: backend + base_path,
             mimicway,
+            layer_vary,
         }
+    }
+
+    /// What the CORS layer of `build_router` (the default browser guard's) adds in `vary`, on a response that has
+    /// none: the layer's own choice, which depends on its settings and on the tower-http version.
+    async fn layer_vary(client: &reqwest::Client) -> Vec<String> {
+        let guard = crate::server::browser_guard::BrowserGuard::new("");
+        let bare = serve(
+            axum::Router::new()
+                .fallback(|| async {})
+                .layer(guard.cors_layer()),
+        )
+        .await;
+        let resp = client.get(format!("{bare}/svc/x")).send().await.unwrap();
+        fields(resp.headers()).remove("vary").unwrap_or_default()
     }
 
     async fn send(&self, base: &str, case: &Case) -> Result<Observed, TestCaseError> {
@@ -434,11 +452,10 @@ impl Setup {
         let mut append =
             |name: &str, value: String| headers.entry(name.into()).or_default().push(value);
         append("content-security-policy", SERVICE_RESPONSE_POLICY.into());
-        // The CORS layer's `vary`, appended to every response: tower-http's default, which `cors_layer` keeps.
-        let vary: Vec<_> = tower_http::cors::preflight_request_headers()
-            .map(|h| h.to_string())
-            .collect();
-        append("vary", vary.join(", "));
+        // The CORS layer's `vary`, appended after the backend's values, none of which it may drop or replace.
+        for value in &self.layer_vary {
+            append("vary", value.clone());
+        }
         if let Content::Echo(received) = &mut direct.content {
             let host = self.mimicway.trim_start_matches("http://");
             let mut added: Vec<_> = forwarding_headers(host)
