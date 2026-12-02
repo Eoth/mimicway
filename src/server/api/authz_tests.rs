@@ -603,6 +603,21 @@ async fn automatic_observation_is_turned_on_only_by_those_who_may_create_a_servi
         app.post("root", &observe, mode("automatic")).await.0,
         StatusCode::NO_CONTENT
     );
+    // Undoing it asks for the same right.
+    let undo = format!("{billing}/observe/undo");
+    assert_eq!(
+        app.post("bob", &undo, json!({})).await.0,
+        StatusCode::FORBIDDEN
+    );
+    assert_eq!(
+        app.post("carol", &undo, json!({})).await.0,
+        StatusCode::FORBIDDEN
+    );
+    let (_, status) = app.get("bob", "/observation/status").await;
+    assert_eq!(
+        status[0]["mode"], "automatic",
+        "a refused undo changes nothing"
+    );
 
     assert_eq!(
         app.post("bob", &observe, mode("manual")).await.0,

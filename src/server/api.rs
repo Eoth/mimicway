@@ -70,6 +70,11 @@ pub fn routes() -> Router<AppState> {
             "/groups/{group}/services/{name}/observe",
             post(observe_service_grouped).delete(unobserve_service_grouped),
         )
+        .route("/services/{name}/observe/undo", post(undo_automatic))
+        .route(
+            "/groups/{group}/services/{name}/observe/undo",
+            post(undo_automatic_grouped),
+        )
         .route("/services/{name}/suggestions", get(get_service_suggestions))
         .route(
             "/groups/{group}/services/{name}/suggestions",
@@ -689,6 +694,75 @@ async fn unobserve_service_grouped(
     Path((group, name)): Path<(String, String)>,
 ) -> Result<StatusCode, AppError> {
     observe_service_impl(state, user, Some(group), name, None).await
+}
+
+/// Undoes the automatic observation of a service: switches it, and the services it created, to manual mode, then removes
+/// what it wrote and nobody changed (`automatic::undo`). Asks for the right automatic mode asks for, the right to create
+/// a service in the service's group, read again under the store's lock.
+async fn undo_automatic_impl(
+    state: AppState,
+    user: AuthUser,
+    group: Option<String>,
+    name: String,
+) -> Result<Json<crate::server::automatic::Undone>, AppError> {
+    let config = state.store.snapshot().await;
+    let svc = config
+        .services
+        .iter()
+        .find(|s| service_matches(s, group.as_deref(), &name))
+        .ok_or(AppError::NotFound)?;
+    if state.auth_config.enabled
+        && !can_access_service(&user.username, user.is_super_admin, svc, &config.groups)
+    {
+        return Err(AppError::Forbidden);
+    }
+    check_service_scope(&state, &user, &config, group.as_deref())?;
+    // Nothing more is created or saved once the observation is in manual mode: each creation and each save reads the
+    // mode again under the store's lock.
+    let toggle = &state.observation.toggle;
+    if toggle
+        .observed(group.as_deref(), &name)
+        .is_some_and(|o| o.mode == crate::server::observation::ObservationMode::Automatic)
+    {
+        toggle.enable_by(
+            group.as_deref(),
+            &name,
+            crate::server::observation::ObservationMode::Manual,
+            None,
+        );
+    }
+    let root = crate::models::ObservationRef {
+        name: name.clone(),
+        group_name: group.clone(),
+    };
+    toggle.demote_observation(&root);
+    let mut undone = Default::default();
+    state
+        .store
+        .try_update(|cfg| {
+            check_service_scope(&state, &user, cfg, group.as_deref())?;
+            undone = crate::server::automatic::undo(cfg, &root);
+            Ok::<(), AppError>(())
+        })
+        .await
+        .map_err(AppError::Store)??;
+    Ok(Json(undone))
+}
+
+async fn undo_automatic(
+    State(state): State<AppState>,
+    Extension(user): Extension<AuthUser>,
+    Path(name): Path<String>,
+) -> Result<Json<crate::server::automatic::Undone>, AppError> {
+    undo_automatic_impl(state, user, None, name).await
+}
+
+async fn undo_automatic_grouped(
+    State(state): State<AppState>,
+    Extension(user): Extension<AuthUser>,
+    Path((group, name)): Path<(String, String)>,
+) -> Result<Json<crate::server::automatic::Undone>, AppError> {
+    undo_automatic_impl(state, user, Some(group), name).await
 }
 
 /// The exchanges observed for a service, by endpoint.

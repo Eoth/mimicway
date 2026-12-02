@@ -197,6 +197,20 @@ fn table() -> Vec<Case> {
         ),
         case(
             "POST",
+            "/services/{name}/observe/undo",
+            "/services/orders/observe/undo",
+            N,
+            Other,
+        ),
+        case(
+            "POST",
+            "/groups/{group}/services/{name}/observe/undo",
+            "/groups/team-a/services/billing/observe/undo",
+            N,
+            Other,
+        ),
+        case(
+            "POST",
             "/groups",
             "/groups",
             J(json!({"name": "team-b", "code": "tmbbb", "admins": [], "members": []})),

@@ -682,3 +682,116 @@ fn the_rules_automatic_mode_writes_in_one_service_stop_at_their_bound() {
     assert_eq!(again, rules);
     assert!(!reached);
 }
+
+#[tokio::test]
+async fn undoing_removes_what_automatic_mode_wrote_and_keeps_what_a_user_changed() {
+    let chain = Chain::start(&["Orders", "Stock"]).await;
+    chain.observe_automatic().await;
+    chain.run(NAMES).await;
+    chain.state.observation.automatic.settled().await;
+
+    // A user changes one rule of `Orders`, and writes a rule of their own in the directory.
+    let mut orders = chain
+        .api(reqwest::Method::GET, "/groups/Team/services/Orders", None)
+        .await;
+    orders["rules"][0]["response"]["status"] = json!(503);
+    let changed = orders["rules"][0].clone();
+    chain
+        .api(
+            reqwest::Method::PUT,
+            "/groups/Team/services/Orders",
+            Some(orders),
+        )
+        .await;
+    let mut directory = chain
+        .api(
+            reqwest::Method::GET,
+            "/groups/Team/services/directory",
+            None,
+        )
+        .await;
+    let own = json!({
+        "name": "mine", "method": "DELETE", "sub_path": null, "action": "mock", "script": null,
+        "conditions": {"all_of": [], "any_of": []},
+        "response": {"status": 204, "headers": [], "body": []}
+    });
+    directory["rules"].as_array_mut().unwrap().push(own.clone());
+    chain
+        .api(
+            reqwest::Method::PUT,
+            "/groups/Team/services/directory",
+            Some(directory),
+        )
+        .await;
+
+    let undone = chain
+        .api(
+            reqwest::Method::POST,
+            "/groups/Team/services/directory/observe/undo",
+            None,
+        )
+        .await;
+    assert_eq!(undone["services_removed"], json!(["Stock"]));
+    assert_eq!(undone["services_kept"], json!(["Orders"]));
+    assert_eq!(undone["rules_kept"], 1);
+    // The directory's two rules, the two rules of `Orders` nobody changed, the two of `Stock`.
+    assert_eq!(undone["rules_removed"], 6);
+
+    let config = chain.config().await;
+    let names: Vec<&str> = config.services.iter().map(|s| s.name.as_str()).collect();
+    assert_eq!(names, vec!["directory", "Orders"]);
+    let read = |value: &Value| vec![serde_json::from_value::<Rule>(value.clone()).unwrap()];
+    assert_eq!(
+        config.services[0].rules,
+        read(&own),
+        "the user's own rule stays, alone"
+    );
+    assert_eq!(config.services[1].rules, read(&changed));
+    // The observation is in manual mode: the next run creates nothing and saves nothing.
+    for entry in chain.status().await {
+        assert_eq!(entry["mode"], "manual", "{entry}");
+    }
+    chain.run(&["Stock"]).await;
+    chain.state.observation.automatic.settled().await;
+    assert_eq!(chain.config().await.services.len(), 2);
+}
+
+#[test]
+fn undoing_keeps_a_created_service_a_user_changed_and_what_another_observation_wrote() {
+    let root = ObservationRef {
+        name: "directory".into(),
+        group_name: None,
+    };
+    let other = ObservationRef {
+        name: "elsewhere".into(),
+        group_name: None,
+    };
+    let created = |name: &str, by: &ObservationRef| {
+        let mut service: Service = serde_json::from_value(json!({
+            "name": name, "listen_path": "", "real_target_url": format!("http://h/ws/{name}"),
+            "is_mocked": false, "rewrite_directory_urls": false, "group_name": null, "wsdl_mode": "auto",
+            "rules": []
+        }))
+        .unwrap();
+        service.automatic = Some(AutomaticMark {
+            observation: by.clone(),
+            fingerprint: service_fingerprint(&service),
+        });
+        service
+    };
+    let mut retargeted = created("Retargeted", &root);
+    retargeted.real_target_url = "http://h/ws/Moved".into();
+    let mut config = MockConfig {
+        services: vec![
+            created("Kept", &root),
+            retargeted,
+            created("Theirs", &other),
+        ],
+        groups: vec![],
+    };
+    let undone = undo(&mut config, &root);
+    assert_eq!(undone.services_removed, vec!["Kept"]);
+    assert_eq!(undone.services_kept, vec!["Retargeted"]);
+    let names: Vec<&str> = config.services.iter().map(|s| s.name.as_str()).collect();
+    assert_eq!(names, vec!["Retargeted", "Theirs"]);
+}

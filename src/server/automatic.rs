@@ -780,5 +780,55 @@ async fn save_rules(state: &AppState, group: Option<&str>, name: &str) {
     );
 }
 
+/// What undoing an automatic observation removed, and what it kept because a user changed it.
+#[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, serde::Deserialize)]
+pub struct Undone {
+    /// Services the observation created, removed: still as written, holding no rule but rules it wrote, unchanged.
+    pub services_removed: Vec<String>,
+    /// Rules the observation wrote and nobody changed, removed from the services that stay.
+    pub rules_removed: usize,
+    /// Services the observation created that stay: a user changed them, or wrote or changed one of their rules.
+    pub services_kept: Vec<String>,
+    /// Rules the observation wrote that a user changed since: kept.
+    pub rules_kept: usize,
+}
+
+/// Removes from `config` what the automatic observation of `root` wrote and nobody changed since (decision 4, "Undoing
+/// it"): each service it created, when it is still as written and holds no rule but rules it wrote, unchanged; from
+/// every other service, the rules it wrote, unchanged. Whatever a user changed stays, mark and all.
+pub fn undo(config: &mut MockConfig, root: &ObservationRef) -> Undone {
+    let mut undone = Undone::default();
+    let ours = |rule: &Rule| {
+        rule.automatic
+            .as_ref()
+            .is_some_and(|m| &m.observation == root)
+    };
+    let created = |service: &Service| {
+        service
+            .automatic
+            .as_ref()
+            .is_some_and(|m| &m.observation == root)
+    };
+    config.services.retain_mut(|service| {
+        if created(service)
+            && intact_service(service)
+            && service.rules.iter().all(|r| ours(r) && intact_rule(r))
+        {
+            undone.rules_removed += service.rules.len();
+            undone.services_removed.push(service.name.clone());
+            return false;
+        }
+        if created(service) {
+            undone.services_kept.push(service.name.clone());
+        }
+        let before = service.rules.len();
+        service.rules.retain(|r| !(ours(r) && intact_rule(r)));
+        undone.rules_removed += before - service.rules.len();
+        undone.rules_kept += service.rules.iter().filter(|r| ours(r)).count();
+        true
+    });
+    undone
+}
+
 #[cfg(test)]
 mod tests;

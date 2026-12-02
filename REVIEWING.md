@@ -39,7 +39,7 @@ With `AUTH_ENABLED=false` every caller is an anonymous super-admin: this mode is
 | `GET /api/config`, `GET /api/services`, `GET /api/logs`, `GET /api/observation/status` | Any authenticated user, filtered to what they can access |
 | `PUT /api/config`, `DELETE /api/config/reset`, `GET /api/config/backups`, `POST /api/config/restore/{file}` | Super-admins |
 | `POST /api/services` | Super-admins anywhere; group admins inside their group |
-| `GET`, `PUT` a service; toggle, ping, reorder rules, observe, suggestions, linked backends, observed calls | Members and admins of the service's group, super-admins. Moving a service to another group also requires the right to create it there; so does observing in automatic mode (`{"mode": "automatic"}`), which changes what the relay answers |
+| `GET`, `PUT` a service; toggle, ping, reorder rules, observe, suggestions, linked backends, observed calls | Members and admins of the service's group, super-admins. Moving a service to another group also requires the right to create it there; so does observing in automatic mode (`{"mode": "automatic"}`), which changes what the relay answers and writes the configuration, and undoing it (`POST …/observe/undo`) |
 | `DELETE` a service | Super-admins |
 | `GET /api/groups` | Groups the user belongs to (all for super-admins) |
 | `POST /api/groups` | Any authenticated user, who becomes its admin |
