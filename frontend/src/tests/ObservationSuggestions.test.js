@@ -4,6 +4,8 @@ import ObservationSuggestions from '../lib/components/ObservationSuggestions.sve
 import {
   observeService,
   unobserveService,
+  undoAutomaticObservation,
+  toggleService,
   getObservationStatus,
   getServiceSuggestions,
   getLinkedBackends,
@@ -12,6 +14,8 @@ import {
 vi.mock('../lib/api.js', () => ({
   observeService: vi.fn(),
   unobserveService: vi.fn(),
+  undoAutomaticObservation: vi.fn(),
+  toggleService: vi.fn(),
   getObservationStatus: vi.fn(),
   getServiceSuggestions: vi.fn(),
   getLinkedBackends: vi.fn(),
@@ -61,7 +65,124 @@ describe('ObservationSuggestions', () => {
     await fireEvent.click(getByText('Observe this service'));
 
     await waitFor(() => expect(getByText('Stop observing')).toBeInTheDocument());
-    expect(observeService).toHaveBeenCalledWith('svc-a', 'team-a');
+    expect(observeService).toHaveBeenCalledWith('svc-a', 'team-a', 'manual');
+  });
+
+  // What GET /api/observation/status says of a directory observed in automatic mode (src/server/automatic.rs).
+  const automaticEntry = (root = 'directory') => ({
+    service_name: 'directory',
+    group_name: 'team-a',
+    mode: 'automatic',
+    automatic: {
+      root: { name: root, group_name: 'team-a' },
+      services: ['Orders', 'Stock'],
+      services_created: 2,
+      max_services: 30,
+      services_bound_reached: true,
+      not_created: [{ target: 'http://outside.test/ws/X', reason: 'target' }],
+      rules_written: 3,
+      max_rules: 100,
+      rules_bound_reached: false,
+      per_value_routes: ['GET /lookup'],
+      unreached_rules: 1,
+      rules_refused: false,
+    },
+  });
+
+  it('turns automatic mode on when it is chosen, and says what it created, its bounds and what it left out', async () => {
+    observeService.mockResolvedValue(undefined);
+    const { getByText, getByLabelText, findByText } = render(ObservationSuggestions, {
+      props: { serviceName: 'directory', groupName: 'team-a', isMocked: false },
+    });
+    await waitFor(() => expect(getByText('Observe this service')).toBeInTheDocument());
+    await fireEvent.click(getByLabelText('Automatic mode'));
+    getObservationStatus.mockResolvedValue([automaticEntry()]);
+
+    await fireEvent.click(getByText('Observe this service'));
+
+    expect(observeService).toHaveBeenCalledWith('directory', 'team-a', 'automatic');
+    await findByText('Mode: automatic');
+    expect(getByText(/2 of 30 services created by this observation\./)).toBeInTheDocument();
+    expect(getByText(/The limit is reached: no more services are created\./)).toBeInTheDocument();
+    expect(getByText(/3 of 100 rules written in this service\./)).toBeInTheDocument();
+    expect(getByText('GET /lookup answers any name: only the names seen are mocked.')).toBeInTheDocument();
+    expect(
+      getByText('A suggested rule was not saved: it would send the application to an address no service reaches.'),
+    ).toBeInTheDocument();
+    expect(
+      getByText('No service for http://outside.test/ws/X: outside the targets allowed (PROXY_ALLOWED_TARGETS).'),
+    ).toBeInTheDocument();
+  });
+
+  it('switches the mode of an observation that runs', async () => {
+    getObservationStatus.mockResolvedValue([automaticEntry()]);
+    observeService.mockResolvedValue(undefined);
+    const { getByText, findByText } = render(ObservationSuggestions, {
+      props: { serviceName: 'directory', groupName: 'team-a', isMocked: false },
+    });
+    await findByText('Switch to manual mode');
+    getObservationStatus.mockResolvedValue([{ service_name: 'directory', group_name: 'team-a', mode: 'manual' }]);
+
+    await fireEvent.click(getByText('Switch to manual mode'));
+
+    expect(observeService).toHaveBeenCalledWith('directory', 'team-a', 'manual');
+    await findByText('Mode: manual');
+    expect(getByText('Switch to automatic mode')).toBeInTheDocument();
+  });
+
+  it('mocks the whole chain in one click, then the list of services follows', async () => {
+    getObservationStatus.mockResolvedValue([automaticEntry()]);
+    toggleService.mockResolvedValue({});
+    const onServicesChanged = vi.fn();
+    const onNotify = vi.fn();
+    const { getByText, findByText } = render(ObservationSuggestions, {
+      props: { serviceName: 'directory', groupName: 'team-a', isMocked: false, onServicesChanged, onNotify },
+    });
+    await findByText('Switch the whole chain to mock');
+
+    await fireEvent.click(getByText('Switch the whole chain to mock'));
+
+    await waitFor(() => expect(onNotify).toHaveBeenCalledWith('The 3 services of the chain are mocked.', 'success'));
+    expect(toggleService.mock.calls).toEqual([
+      ['directory', 'team-a', true],
+      ['Orders', 'team-a', true],
+      ['Stock', 'team-a', true],
+    ]);
+    expect(onServicesChanged).toHaveBeenCalled();
+  });
+
+  it('undoes automatic mode after a confirmation, and says what was removed and kept', async () => {
+    getObservationStatus.mockResolvedValue([automaticEntry()]);
+    undoAutomaticObservation.mockResolvedValue({
+      services_removed: ['Stock'],
+      rules_removed: 6,
+      services_kept: ['Orders'],
+      rules_kept: 1,
+    });
+    const onServicesChanged = vi.fn();
+    const { getByText, findByText } = render(ObservationSuggestions, {
+      props: { serviceName: 'directory', groupName: 'team-a', isMocked: false, onServicesChanged },
+    });
+    await fireEvent.click(await findByText('Undo automatic mode'));
+    expect(undoAutomaticObservation).not.toHaveBeenCalled();
+    getObservationStatus.mockResolvedValue([{ service_name: 'directory', group_name: 'team-a', mode: 'manual' }]);
+
+    await fireEvent.click(getByText('Remove'));
+
+    await findByText('Removed: 1 services (Stock), 6 rules. Kept, changed by a user: 1 services (Orders), 1 rules.');
+    expect(undoAutomaticObservation).toHaveBeenCalledWith('directory', 'team-a');
+    expect(onServicesChanged).toHaveBeenCalled();
+    await findByText('Mode: manual');
+  });
+
+  it('says which observation a service it created belongs to, without the buttons of the chain', async () => {
+    getObservationStatus.mockResolvedValue([automaticEntry('lookup')]);
+    const { queryByText, findByText } = render(ObservationSuggestions, {
+      props: { serviceName: 'directory', groupName: 'team-a', isMocked: false },
+    });
+    await findByText('Part of the automatic observation of lookup.');
+    expect(queryByText('Undo automatic mode')).toBeNull();
+    expect(queryByText('Switch the whole chain to mock')).toBeNull();
   });
 
   it('stops observing on click when already on', async () => {

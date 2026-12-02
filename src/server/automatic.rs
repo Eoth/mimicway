@@ -237,8 +237,11 @@ impl AutomaticState {
             .map_or(0, |s| {
                 s.rules.iter().filter(|r| r.automatic.is_some()).count()
             });
+        let mut services: Vec<String> = created_by(config, &root).map(|s| s.name.clone()).collect();
+        services.sort();
         Some(AutomaticStatus {
-            services_created: created_by(config, &root).count(),
+            services_created: services.len(),
+            services,
             max_services: MAX_SERVICES_PER_OBSERVATION,
             services_bound_reached: observation.services_bound_reached,
             not_created: observation.refused,
@@ -258,7 +261,8 @@ impl AutomaticState {
 pub struct AutomaticStatus {
     /// The service a user turned automatic mode on for, whose observation this one belongs to.
     pub root: ObservationRef,
-    /// Services that observation created, and its bound.
+    /// Services that observation created (their names, in order), and its bound.
+    pub services: Vec<String>,
     pub services_created: usize,
     pub max_services: usize,
     /// An address was left without a service because the bound was reached.

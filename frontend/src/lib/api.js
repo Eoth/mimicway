@@ -106,8 +106,15 @@ export function reorderRules(serviceName, groupName, order) {
 // Observation of the proxied traffic of a service in proxy mode, turned on and off by the user, never automatically.
 // getObservationStatus() lists every observed service the user can access (the server filters them); there is no
 // status endpoint for a single service, the component filters the list.
-export function observeService(name, groupName = null) {
-  return request('POST', servicePath(name, groupName, '/observe'));
+// `mode` is "manual" (nothing created without a click) or "automatic" (decision 4: the relay sends the application
+// through Mimicway, services and rules are created and saved by the server).
+export function observeService(name, groupName = null, mode = 'manual') {
+  return request('POST', servicePath(name, groupName, '/observe'), { mode });
+}
+
+// Switches an automatic observation to manual mode and removes what it wrote that nobody changed since.
+export function undoAutomaticObservation(name, groupName = null) {
+  return request('POST', servicePath(name, groupName, '/observe/undo'));
 }
 
 export function unobserveService(name, groupName = null) {

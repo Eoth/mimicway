@@ -1,7 +1,14 @@
 <script>
   // Observation of the traffic of a pure proxy service (is_mocked=false, src/server/observation.rs), and rule
-  // suggestions computed from what it captured. Nothing is automatic: the user turns observation on and off and
-  // refreshes the suggestions (no background polling), so the cost follows actual use, as for UrlHealthBadge.svelte.
+  // suggestions computed from what it captured. The user turns observation on and off and refreshes the suggestions and
+  // the status (no background polling), so the cost follows actual use, as for UrlHealthBadge.svelte.
+  //
+  // Two modes, chosen when observation is turned on and switched while it runs (decision 4). Manual: nothing is created
+  // without a click. Automatic: the server sends the application through Mimicway, creates a proxy service in front of
+  // each address the responses name, observes it in turn, and saves the suggested rules (src/server/automatic.rs); the
+  // panel says what it created and saved, its bounds and what it left out, from GET /api/observation/status. On the
+  // service automatic mode was turned on for, two buttons act on the whole chain: switch every service of it to mock
+  // (the toggle of each), and undo, which removes what automatic mode wrote and nobody changed.
   //
   // "Use this suggestion" does not create the rule: it fills the rule form (RuleForm.svelte, through onUseSuggestion
   // in ServiceDetail.svelte), so that the user reviews it and saves it through the usual checks (validation on the
@@ -25,6 +32,8 @@
   import {
     observeService,
     unobserveService,
+    undoAutomaticObservation,
+    toggleService,
     getObservationStatus,
     getServiceSuggestions,
     getLinkedBackends,
@@ -41,9 +50,19 @@
     onUseSuggestion = () => {},
     onCreateService = () => {},
     onServicesCreated = () => {},
+    onServicesChanged = () => {},
+    onNotify = () => {},
   } = $props();
 
   let observing = $state(false);
+  // The mode of the running observation, and the one chosen before turning it on.
+  let mode = $state('manual');
+  let automaticChosen = $state(false);
+  // What the server says of automatic mode for this service (`automatic` in the status), null in manual mode.
+  let automatic = $state(null);
+  let confirmUndo = $state(false);
+  let chainBusy = $state(false);
+  let chainMessage = $state('');
   let statusLoaded = $state(false);
   let toggling = $state(false);
   let suggestions = $state([]);
@@ -53,9 +72,14 @@
 
   async function refreshStatus() {
     if (isMocked) return;
+    const name = serviceName;
+    const group = groupName ?? null;
     try {
       const active = await getObservationStatus();
-      observing = active.some((e) => e.service_name === serviceName && (e.group_name ?? null) === (groupName ?? null));
+      const entry = active.find((e) => e.service_name === name && (e.group_name ?? null) === group);
+      observing = !!entry;
+      mode = entry?.mode ?? 'manual';
+      automatic = entry?.automatic ?? null;
     } catch {
       // Not critical: keep the last known status rather than block the panel on a passing network error.
     } finally {
@@ -67,17 +91,24 @@
   });
 
   async function handleToggleObserve() {
+    const name = serviceName;
+    const group = groupName;
+    const chosen = automaticChosen ? 'automatic' : 'manual';
     toggling = true;
     error = '';
     try {
       if (observing) {
-        await unobserveService(serviceName, groupName);
+        await unobserveService(name, group);
         observing = false;
+        automatic = null;
         suggestions = [];
         linkedBackends = [];
       } else {
-        await observeService(serviceName, groupName);
+        await observeService(name, group, chosen);
         observing = true;
+        mode = chosen;
+        // What automatic mode belongs to and its bounds come from the status.
+        if (chosen === 'automatic') await refreshStatus();
       }
     } catch (e) {
       error = e.message;
@@ -86,14 +117,112 @@
     }
   }
 
+  async function handleSwitchMode() {
+    const name = serviceName;
+    const group = groupName;
+    const next = mode === 'automatic' ? 'manual' : 'automatic';
+    toggling = true;
+    error = '';
+    try {
+      await observeService(name, group, next);
+      mode = next;
+      await refreshStatus();
+    } catch (e) {
+      error = e.message;
+    } finally {
+      toggling = false;
+    }
+  }
+
+  // The service automatic mode was turned on for, the first of its chain: the buttons that act on the chain are here.
+  function isRoot() {
+    return (
+      !!automatic &&
+      automatic.root?.name === serviceName &&
+      (automatic.root?.group_name ?? null) === (groupName ?? null)
+    );
+  }
+
+  async function handleMockChain() {
+    const name = serviceName;
+    const group = groupName;
+    const chain = [name, ...(automatic?.services ?? [])];
+    chainBusy = true;
+    error = '';
+    chainMessage = '';
+    try {
+      for (const member of chain) {
+        await toggleService(member, group, true);
+      }
+      // Said by the application: once the service is mocked, this panel is no longer shown.
+      onNotify(tCount(chain.length, 'The service is mocked.', 'The {0} services of the chain are mocked.'), 'success');
+      onServicesChanged();
+    } catch (e) {
+      error = e.message;
+    } finally {
+      chainBusy = false;
+    }
+  }
+
+  async function handleUndo() {
+    const name = serviceName;
+    const group = groupName;
+    confirmUndo = false;
+    chainBusy = true;
+    error = '';
+    chainMessage = '';
+    try {
+      const undone = await undoAutomaticObservation(name, group);
+      const removed = undone.services_removed ?? [];
+      const kept = undone.services_kept ?? [];
+      chainMessage = [
+        t('Removed: {0} services ({1}), {2} rules.', removed.length, removed.join(', ') || '-', undone.rules_removed),
+        kept.length || undone.rules_kept
+          ? t(
+              'Kept, changed by a user: {0} services ({1}), {2} rules.',
+              kept.length,
+              kept.join(', ') || '-',
+              undone.rules_kept,
+            )
+          : '',
+      ]
+        .filter(Boolean)
+        .join(' ');
+      await refreshStatus();
+      onServicesChanged();
+    } catch (e) {
+      error = e.message;
+    } finally {
+      chainBusy = false;
+    }
+  }
+
+  function notCreatedReason(reason) {
+    switch (reason) {
+      case 'target':
+        return t('outside the targets allowed (PROXY_ALLOWED_TARGETS)');
+      case 'invalid':
+        return t('the service form would refuse it');
+      default:
+        return t('a limit of the configuration');
+    }
+  }
+
   async function refreshSuggestions() {
+    const name = serviceName;
+    const group = groupName;
     loadingSuggestions = true;
     error = '';
     try {
       [suggestions, linkedBackends] = await Promise.all([
-        getServiceSuggestions(serviceName, groupName),
-        getLinkedBackends(serviceName, groupName),
+        getServiceSuggestions(name, group),
+        getLinkedBackends(name, group),
       ]);
+      // In automatic mode the server creates services and saves rules meanwhile: the list and the status follow.
+      if (mode === 'automatic') {
+        await refreshStatus();
+        onServicesChanged();
+      }
     } catch (e) {
       error = e.message;
     } finally {
@@ -266,6 +395,119 @@
         'Captures bounded copies of requests and responses while this service is a pure proxy, to suggest mock rules from calls actually observed. Never switched on automatically.',
       )}
     </p>
+    {#if !observing}
+      <label class="mode-choice">
+        <input
+          type="checkbox"
+          bind:checked={automaticChosen}
+          disabled={toggling || !statusLoaded}
+          data-testid="observation-automatic-choice-{serviceName}"
+        />
+        {t('Automatic mode')}
+      </label>
+      <p class="panel-hint">
+        {t(
+          'In automatic mode, Mimicway sends the application through itself for the next step, creates a proxy service in front of each address the responses name, observes it in turn and saves the suggested rules, without a click. It never changes a rule you wrote or changed. Needs the right to create a service in this group.',
+        )}
+      </p>
+    {:else}
+      <div class="mode-line" data-testid="observation-mode-{serviceName}">
+        <span>{mode === 'automatic' ? t('Mode: automatic') : t('Mode: manual')}</span>
+        <button
+          type="button"
+          class="btn btn-sm btn-outline"
+          onclick={handleSwitchMode}
+          disabled={toggling}
+          data-testid="observation-switch-mode-button-{serviceName}"
+        >
+          {mode === 'automatic' ? t('Switch to manual mode') : t('Switch to automatic mode')}
+        </button>
+      </div>
+    {/if}
+    {#if automatic}
+      <div class="automatic-status" role="status" data-testid="observation-automatic-status-{serviceName}">
+        {#if !isRoot()}
+          <p>{t('Part of the automatic observation of {0}.', automatic.root?.name)}</p>
+        {/if}
+        <p>
+          {t('{0} of {1} services created by this observation.', automatic.services_created, automatic.max_services)}
+          {#if automatic.services_bound_reached}
+            {t('The limit is reached: no more services are created.')}
+          {/if}
+        </p>
+        <p>
+          {t('{0} of {1} rules written in this service.', automatic.rules_written, automatic.max_rules)}
+          {#if automatic.rules_bound_reached}
+            {t('The limit is reached: suggested rules were left out.')}
+          {/if}
+        </p>
+        {#each automatic.per_value_routes ?? [] as route (route)}
+          <p data-testid="observation-per-value-{serviceName}">
+            {t('{0} answers any name: only the names seen are mocked.', route)}
+          </p>
+        {/each}
+        {#if automatic.unreached_rules > 0}
+          <p>
+            {tCount(
+              automatic.unreached_rules,
+              'A suggested rule was not saved: it would send the application to an address no service reaches.',
+              '{0} suggested rules were not saved: they would send the application to an address no service reaches.',
+            )}
+          </p>
+        {/if}
+        {#if automatic.rules_refused}
+          <p>{t('The last save of the rules was refused by a limit of the configuration.')}</p>
+        {/if}
+        {#if automatic.not_created?.length}
+          <ul class="not-created">
+            {#each automatic.not_created as refused (refused.target)}
+              <li>{t('No service for {0}: {1}.', refused.target, notCreatedReason(refused.reason))}</li>
+            {/each}
+          </ul>
+        {/if}
+      </div>
+    {/if}
+    {#if isRoot()}
+      <div class="panel-actions">
+        <button
+          type="button"
+          class="btn btn-sm btn-outline"
+          onclick={handleMockChain}
+          disabled={chainBusy}
+          data-testid="observation-mock-chain-button-{serviceName}"
+        >
+          {t('Switch the whole chain to mock')}
+        </button>
+        {#if confirmUndo}
+          <span>{t('Remove what automatic mode created and nobody changed?')}</span>
+          <button
+            type="button"
+            class="btn btn-sm btn-danger"
+            onclick={handleUndo}
+            disabled={chainBusy}
+            data-testid="observation-undo-confirm-button-{serviceName}"
+          >
+            {t('Remove')}
+          </button>
+          <button type="button" class="btn btn-sm btn-outline" onclick={() => (confirmUndo = false)}>
+            {t('Cancel')}
+          </button>
+        {:else}
+          <button
+            type="button"
+            class="btn btn-sm btn-outline"
+            onclick={() => (confirmUndo = true)}
+            disabled={chainBusy}
+            data-testid="observation-undo-button-{serviceName}"
+          >
+            {t('Undo automatic mode')}
+          </button>
+        {/if}
+      </div>
+    {/if}
+    {#if chainMessage}
+      <p class="panel-hint" role="status" data-testid="observation-chain-message-{serviceName}">{chainMessage}</p>
+    {/if}
 
     {#if observing}
       <div class="panel-actions">
@@ -466,6 +708,36 @@
 
   .panel-actions {
     margin-top: var(--space-3);
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    gap: var(--space-2);
+  }
+
+  .mode-choice {
+    display: flex;
+    align-items: center;
+    gap: var(--space-2);
+    margin-top: var(--space-3);
+  }
+
+  .mode-line {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    gap: var(--space-3);
+    margin-top: var(--space-3);
+  }
+
+  .automatic-status {
+    margin-top: var(--space-3);
+    font-size: var(--text-s);
+    overflow-wrap: anywhere;
+  }
+
+  .automatic-status p,
+  .automatic-status ul {
+    margin: var(--space-1) 0 0;
   }
 
   .suggestion-paths {
