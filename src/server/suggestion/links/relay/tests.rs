@@ -13,6 +13,11 @@
 //   than `MAX_RELAY_ADDRESS_LEN`.
 // Observation must keep the directory's own body, and say how many addresses were replaced. The paths and targets are
 // the test's own constants: nothing of the code under test reads an address for the judge.
+// The directory is observed in automatic mode, which also creates a proxy service in front of each address no service
+// reaches (`server::automatic`), up to its bound: the services judged are those of the configuration once the
+// directory has answered, read from the store, so that a created service is judged like the others. A service created
+// for an address no server answers (no such host, `https`) is judged by asking it too: through Mimicway, no answer
+// either.
 //
 // What it does not see: the conditions on the body that are not about addresses (compression, media type, signature,
 // size, encoding), judged one by one below; a backend that answers in another way than with what it received; HTTP/2
@@ -197,10 +202,12 @@ fn arb_part() -> impl Strategy<Value = Part> {
 /// A service of the judge's configuration: its path in Mimicway, the origin and path of its target, and whether the
 /// relay of the directory may send the application to it (in proxy mode, in the directory's group).
 struct Judged {
-    prefix: &'static str,
+    prefix: String,
     origin: String,
-    target_path: &'static str,
+    target_path: String,
     relays: bool,
+    /// Created by automatic mode.
+    created: bool,
 }
 
 struct Setup {
@@ -211,6 +218,7 @@ struct Setup {
     directory: String,
     mimicway: String,
     observation: ObservationState,
+    store: crate::store::MockStore,
 }
 
 impl Setup {
@@ -219,11 +227,12 @@ impl Setup {
         let b = serve(reporter("B")).await;
         let directory = serve(reporter("D")).await;
         let a_localhost = format!("http://localhost:{}", Self::port(&a));
-        let judged = |prefix, origin: &String, target_path, relays| Judged {
-            prefix,
+        let judged = |prefix: &str, origin: &String, target_path: &str, relays| Judged {
+            prefix: prefix.to_string(),
             origin: origin.clone(),
-            target_path,
+            target_path: target_path.to_string(),
             relays,
+            created: false,
         };
         // The directory is in the group `Team`, code `team1`. `team1`, outside any group and named like that code,
         // is tried before `orders` and takes `/team1/orders/hidden/…` from it: a configuration edited by hand, which
@@ -275,6 +284,7 @@ impl Setup {
             .toggle
             .enable(Some("Team"), "directory", ObservationMode::Automatic);
         let observation = state.observation.clone();
+        let store = state.store.clone();
         let mimicway = serve(crate::server::build_router(state, &data_dir)).await;
         let client = reqwest::Client::builder()
             .redirect(reqwest::redirect::Policy::none())
@@ -289,7 +299,32 @@ impl Setup {
             directory,
             mimicway,
             observation,
+            store,
         }
+    }
+
+    /// The services the relay of the directory may send the application to now, created ones included: those in proxy
+    /// mode of the group `Team` (code `team1`), read from the configuration as the API would give it.
+    async fn relays(&self) -> Vec<Judged> {
+        let config = self.store.snapshot().await;
+        config
+            .services
+            .iter()
+            .filter(|s| s.group_name.as_deref() == Some("Team") && !s.is_mocked)
+            .map(|s| {
+                let target = &s.real_target_url;
+                let authority_end = target[target.find("://").unwrap() + 3..]
+                    .find('/')
+                    .map_or(target.len(), |i| i + target.find("://").unwrap() + 3);
+                Judged {
+                    prefix: format!("/team1/{}", s.name),
+                    origin: target[..authority_end].to_string(),
+                    target_path: target[authority_end..].to_string(),
+                    relays: true,
+                    created: s.automatic.is_some(),
+                }
+            })
+            .collect()
     }
 
     fn port(base: &str) -> &str {
@@ -332,16 +367,16 @@ impl Setup {
     /// Every address in Mimicway that a relay of a service the directory may send to could build towards `named`:
     /// each such service's path, then what follows its target in the address, with and without the target's trailing
     /// slash.
-    fn ways_in(&self, named: &Named) -> Vec<String> {
+    fn ways_in(&self, named: &Named, relays: &[Judged]) -> Vec<String> {
         let Ok(url) = url::Url::parse(&self.address(named)) else {
             return Vec::new();
         };
         let mut ways = Vec::new();
-        for s in self.services.iter().filter(|s| s.relays) {
+        for s in relays.iter().filter(|s| s.relays) {
             if url::Url::parse(&s.origin).unwrap().origin() != url.origin() {
                 continue;
             }
-            for start in [s.target_path, s.target_path.trim_end_matches('/')] {
+            for start in [s.target_path.as_str(), s.target_path.trim_end_matches('/')] {
                 if let Some(rest) = named.path.strip_prefix(start) {
                     ways.push(format!("{}{}{rest}", self.mimicway, s.prefix));
                 }
@@ -398,6 +433,15 @@ impl Setup {
             .call(Some("Team"), "directory", kept[0].id)
             .unwrap();
         let response = detail.response.unwrap();
+        let relays = self.relays().await;
+        prop_assert!(
+            self.services.iter().filter(|s| s.relays).all(|s| relays
+                .iter()
+                .any(|r| r.prefix == s.prefix
+                    && r.origin == s.origin
+                    && r.target_path == s.target_path)),
+            "the services of the test are read back from the configuration"
+        );
 
         let mut replaced = 0;
         for (i, part) in parts.iter().enumerate() {
@@ -412,12 +456,12 @@ impl Setup {
                 Part::Address(named) => {
                     prop_assert!(element.ends_with(named.punctuation), "punctuation kept");
                     let address = &element[..element.len() - named.punctuation.len()];
-                    replaced += self.judge(named, address).await?;
+                    replaced += self.judge(named, address, &relays).await?;
                 }
             }
         }
         match location_got {
-            Some(value) => replaced += self.judge(&location, &value).await?,
+            Some(value) => replaced += self.judge(&location, &value, &relays).await?,
             None => prop_assert!(false, "Location lost"),
         }
 
@@ -434,7 +478,12 @@ impl Setup {
     }
 
     /// Judges one address the backend wrote against what reached the application; returns 1 when it was replaced.
-    async fn judge(&self, named: &Named, got: &str) -> Result<usize, TestCaseError> {
+    async fn judge(
+        &self,
+        named: &Named,
+        got: &str,
+        relays: &[Judged],
+    ) -> Result<usize, TestCaseError> {
         let sent = self.address(named);
         if got == sent {
             if named.never_replaced() {
@@ -446,7 +495,7 @@ impl Setup {
                 return Ok(0);
             };
             let direct = Some(direct);
-            for way in self.ways_in(named) {
+            for way in self.ways_in(named, relays) {
                 prop_assert_ne!(
                     self.ask(&way).await,
                     direct.clone(),
@@ -461,16 +510,19 @@ impl Setup {
             !named.never_replaced(),
             "{sent} is never replaced, got {got}"
         );
-        let to_a_relay = self.services.iter().filter(|s| s.relays).any(|s| {
+        let to_a_relay = relays.iter().filter(|s| s.relays).find(|s| {
             got.strip_prefix(&format!("{}{}", self.mimicway, s.prefix))
                 .is_some_and(|rest| rest.is_empty() || rest.starts_with(['/', '?', '#']))
         });
         prop_assert!(
-            to_a_relay,
+            to_a_relay.is_some(),
             "{sent} replaced by {got}, not a service of the group in proxy mode"
         );
         let direct = self.ask(&sent).await;
-        prop_assert!(direct.is_some(), "{sent}: no answer from its own server");
+        prop_assert!(
+            direct.is_some() || to_a_relay.is_some_and(|s| s.created),
+            "{sent}: no answer from its own server"
+        );
         prop_assert_eq!(
             self.ask(got).await,
             direct,
@@ -498,6 +550,17 @@ fn each_address_a_service_reaches_is_replaced_by_one_that_reaches_it_through_mim
     if let Err(e) = result {
         panic!("{e}");
     }
+    // The cases name more addresses than the bound, and every one reachable by a service of its own got one: the
+    // created services were judged with the others.
+    let created = rt
+        .block_on(setup.relays())
+        .iter()
+        .filter(|s| s.created)
+        .count();
+    assert_eq!(
+        created,
+        crate::server::automatic::MAX_SERVICES_PER_OBSERVATION
+    );
 }
 
 // The conditions on the body, one by one, on the function the relay calls: each holds the body as it came, says why,

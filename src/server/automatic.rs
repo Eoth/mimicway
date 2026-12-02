@@ -1,0 +1,784 @@
+//! What automatic observation creates and saves (decision 4, second part of U39,
+//! `decisions/0004-automatic-observation-rewrites-the-relayed-addresses.md`). The relay's rewriting is
+//! `suggestion::links::relay`; this module adds the two steps a user took by hand in manual mode:
+//!
+//! - **Services** (`cover_response`): before the relay of a service observed in automatic mode rewrites a response, a
+//!   proxy service is created in its group in front of each address of that response that no service reaches, through
+//!   the checks of `POST /api/services` (validation, a free name, `PROXY_ALLOWED_TARGETS`, the caps), the rights of the
+//!   user who turned automatic mode on read again in the configuration of that moment. The new service is observed in
+//!   automatic mode in turn, as part of the same observation; the response is then rewritten with it, so that the
+//!   application calls the next step through Mimicway in the same run. At most `MAX_SERVICES_PER_OBSERVATION`.
+//! - **Rules** (`wake`, then `save_rules`): after each call an automatic observation keeps, the suggested rules of the
+//!   service are saved, replacing those automatic mode wrote and nobody changed since, never a rule a user wrote or
+//!   changed, and never a rule whose response writes an address that no service reaches. One computation at a time for
+//!   the whole server, on an event (a call kept), never on a timer. At most `MAX_RULES_PER_SERVICE` per service.
+//!
+//! Everything written carries a mark (`AutomaticMark`) with the fingerprint of what was written: a service or a rule that
+//! no longer matches its fingerprint was changed by a user, and automatic mode leaves it alone from then on.
+use crate::models::{
+    AutomaticMark, MockConfig, ObservationRef, ResponseEditorMode, Rule, RuleAction, Service,
+    WsdlMode,
+};
+use crate::server::AppState;
+use crate::server::observation::{ObservationMode, ServiceKey, Watch};
+use crate::server::suggestion::links::{self, relay::OwnBase};
+use crate::server::suggestion::{EndpointSuggestion, SuggestedRule, Suggestion};
+use axum::http::{HeaderMap, StatusCode};
+use serde::Serialize;
+use std::collections::{BTreeSet, HashMap, VecDeque};
+use std::sync::{Arc, Mutex};
+
+/// Services one automatic observation may create, counting those created for the services it created in turn: every
+/// service of the configuration whose mark names that observation, changed since or not.
+pub const MAX_SERVICES_PER_OBSERVATION: usize = 30;
+/// Rules automatic mode may have written in one service: every rule of the service that carries a mark, changed since
+/// or not.
+pub const MAX_RULES_PER_SERVICE: usize = 100;
+/// Addresses for which no service could be created, remembered per observation so that each is tried once: a target
+/// outside `PROXY_ALLOWED_TARGETS` costs a resolution of its name. Past them, nothing more is tried.
+const MAX_REFUSED_TARGETS: usize = 100;
+/// Characters of a route taken into the name of a rule automatic mode saves.
+const MAX_ROUTE_IN_NAME: usize = 64;
+
+/// The fingerprint of a value: SHA-256 of its JSON, keys sorted (`serde_json::Value` keeps objects in order of their
+/// keys). The texts it covers come from a backend, possibly hostile: a digest it cannot collide with keeps a rule a user
+/// changed from passing for one automatic mode wrote.
+fn fingerprint(value: &impl Serialize) -> String {
+    let json = serde_json::to_value(value)
+        .map(|v| v.to_string())
+        .unwrap_or_default();
+    let digest = ring::digest::digest(&ring::digest::SHA256, json.as_bytes());
+    digest.as_ref().iter().map(|b| format!("{b:02x}")).collect()
+}
+
+/// The fingerprint of what automatic mode writes in a service: everything but its rules (each has its own mark), its
+/// mock mode (switching the chain between mock and proxy is not a change of what was written) and the mark itself.
+pub fn service_fingerprint(service: &Service) -> String {
+    let mut written = service.clone();
+    written.rules = Vec::new();
+    written.is_mocked = false;
+    written.automatic = None;
+    fingerprint(&written)
+}
+
+/// The fingerprint of a rule automatic mode wrote: the whole rule, but its mark.
+pub fn rule_fingerprint(rule: &Rule) -> String {
+    let mut written = rule.clone();
+    written.automatic = None;
+    fingerprint(&written)
+}
+
+/// Whether a service is still as automatic mode wrote it (its rules aside).
+pub fn intact_service(service: &Service) -> bool {
+    service
+        .automatic
+        .as_ref()
+        .is_some_and(|mark| mark.fingerprint == service_fingerprint(service))
+}
+
+/// Whether a rule is still as automatic mode wrote it.
+pub fn intact_rule(rule: &Rule) -> bool {
+    rule.automatic
+        .as_ref()
+        .is_some_and(|mark| mark.fingerprint == rule_fingerprint(rule))
+}
+
+/// The services of `config` that the automatic observation of `root` created.
+pub fn created_by<'a>(
+    config: &'a MockConfig,
+    root: &'a ObservationRef,
+) -> impl Iterator<Item = &'a Service> + 'a {
+    config
+        .services
+        .iter()
+        .filter(move |s| s.automatic.as_ref().is_some_and(|m| &m.observation == root))
+}
+
+/// Why no service was created in front of an address.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, serde::Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum NotCreated {
+    /// Outside `PROXY_ALLOWED_TARGETS`.
+    Target,
+    /// A cap of the configuration (`MAX_SERVICES_PER_GROUP`, `MAX_CONFIG_BYTES`) or the configuration file could not be
+    /// written.
+    Configuration,
+    /// The service form would refuse it (its name).
+    Invalid,
+}
+
+/// An address left without a service, with why.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, serde::Deserialize)]
+pub struct Refused {
+    pub target: String,
+    pub reason: NotCreated,
+}
+
+/// What one automatic observation could not create.
+#[derive(Debug, Clone, Default, PartialEq, Eq)]
+struct ObservationReport {
+    refused: Vec<Refused>,
+    services_bound_reached: bool,
+}
+
+/// What the last save of rules of one service left out.
+#[derive(Debug, Clone, Default, PartialEq, Eq)]
+struct ServiceReport {
+    rules_bound_reached: bool,
+    /// Routes (`GET /lookup`) whose suggestion repeats any name inside an address no service reaches: the rules saved
+    /// answer each value seen (decision 4, option b).
+    per_value_routes: Vec<String>,
+    /// Suggested rules not saved: their response writes an address no service reaches.
+    unreached: usize,
+    /// The save was refused by a cap of the configuration.
+    refused: bool,
+}
+
+/// What automatic mode keeps beside the observation, in memory only: the services waiting for their rules to be saved,
+/// and what each observation could not do. Forgotten with the observation (`ObservationState::stop`, `follow`).
+#[derive(Clone, Default)]
+pub struct AutomaticState {
+    inner: Arc<Mutex<Inner>>,
+    idle: Arc<tokio::sync::Notify>,
+}
+
+#[derive(Default)]
+struct Inner {
+    pending: VecDeque<ServiceKey>,
+    running: bool,
+    observations: HashMap<ObservationRef, ObservationReport>,
+    services: HashMap<ServiceKey, ServiceReport>,
+}
+
+impl AutomaticState {
+    fn lock(&self) -> std::sync::MutexGuard<'_, Inner> {
+        self.inner.lock().unwrap_or_else(|e| e.into_inner())
+    }
+
+    /// Forgets what is kept for the services `kept` does not name, and for the observations whose root it does not.
+    pub fn retain(&self, kept: impl Fn(Option<&str>, &str) -> bool) {
+        let mut inner = self.lock();
+        inner.pending.retain(|(g, n)| kept(g.as_deref(), n));
+        inner.services.retain(|(g, n), _| kept(g.as_deref(), n));
+        inner
+            .observations
+            .retain(|root, _| kept(root.group_name.as_deref(), &root.name));
+    }
+
+    /// Forgets the report of one service and of the observation it is the root of.
+    pub fn forget(&self, group: Option<&str>, name: &str) {
+        self.retain(|g, n| !(g == group && n == name));
+    }
+
+    /// Waits until no save of rules is running or waiting (tests).
+    pub async fn settled(&self) {
+        loop {
+            let notified = self.idle.notified();
+            {
+                let inner = self.lock();
+                if !inner.running && inner.pending.is_empty() {
+                    return;
+                }
+            }
+            notified.await;
+        }
+    }
+
+    fn refused(&self, root: &ObservationRef) -> Vec<String> {
+        self.lock()
+            .observations
+            .get(root)
+            .map(|r| r.refused.iter().map(|r| r.target.clone()).collect())
+            .unwrap_or_default()
+    }
+
+    fn refuse(&self, root: &ObservationRef, target: String, reason: NotCreated) {
+        let mut inner = self.lock();
+        let report = inner.observations.entry(root.clone()).or_default();
+        if report.refused.len() < MAX_REFUSED_TARGETS
+            && !report.refused.iter().any(|r| r.target == target)
+        {
+            report.refused.push(Refused { target, reason });
+        }
+    }
+
+    fn bound_reached(&self, root: &ObservationRef) {
+        self.lock()
+            .observations
+            .entry(root.clone())
+            .or_default()
+            .services_bound_reached = true;
+    }
+
+    fn report_rules(&self, key: ServiceKey, report: ServiceReport) {
+        self.lock().services.insert(key, report);
+    }
+
+    /// What the status of one observed service says about automatic mode.
+    pub fn status(
+        &self,
+        config: &MockConfig,
+        group: Option<&str>,
+        name: &str,
+        watch: &Watch,
+    ) -> Option<AutomaticStatus> {
+        let root = watch.root.clone()?;
+        let inner = self.lock();
+        let observation = inner.observations.get(&root).cloned().unwrap_or_default();
+        let service = inner
+            .services
+            .get(&(group.map(str::to_string), name.to_string()))
+            .cloned()
+            .unwrap_or_default();
+        let rules_written = config
+            .services
+            .iter()
+            .find(|s| s.group_name.as_deref() == group && s.name == name)
+            .map_or(0, |s| {
+                s.rules.iter().filter(|r| r.automatic.is_some()).count()
+            });
+        Some(AutomaticStatus {
+            services_created: created_by(config, &root).count(),
+            max_services: MAX_SERVICES_PER_OBSERVATION,
+            services_bound_reached: observation.services_bound_reached,
+            not_created: observation.refused,
+            rules_written,
+            max_rules: MAX_RULES_PER_SERVICE,
+            rules_bound_reached: service.rules_bound_reached,
+            per_value_routes: service.per_value_routes,
+            unreached_rules: service.unreached,
+            rules_refused: service.refused,
+            root,
+        })
+    }
+}
+
+/// Automatic mode as `GET /api/observation/status` says it for one service.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, serde::Deserialize)]
+pub struct AutomaticStatus {
+    /// The service a user turned automatic mode on for, whose observation this one belongs to.
+    pub root: ObservationRef,
+    /// Services that observation created, and its bound.
+    pub services_created: usize,
+    pub max_services: usize,
+    /// An address was left without a service because the bound was reached.
+    pub services_bound_reached: bool,
+    /// Addresses left without a service for another reason.
+    pub not_created: Vec<Refused>,
+    /// Rules of this service written by automatic mode, changed since or not, and their bound.
+    pub rules_written: usize,
+    pub max_rules: usize,
+    /// A suggested rule was left out because the bound was reached.
+    pub rules_bound_reached: bool,
+    /// Routes that answer any name, mocked for the names seen only.
+    pub per_value_routes: Vec<String>,
+    /// Suggested rules not saved: their response writes an address no service reaches.
+    pub unreached_rules: usize,
+    /// The last save was refused by a cap of the configuration.
+    pub rules_refused: bool,
+}
+
+/// Whether `watch` is an automatic observation turned on with `generation`: what a relay that started then may still do.
+fn automatic_since(watch: Option<&Watch>, generation: u64) -> Option<&Watch> {
+    watch.filter(|w| {
+        w.observed.mode == ObservationMode::Automatic && w.observed.generation == generation
+    })
+}
+
+/// Creates a proxy service in front of each address of a response that no service reaches, before the relay of
+/// `service`, observed in automatic mode since `generation`, rewrites it (module comment). `captured` is the body the
+/// relay captured, read only when it may be rewritten; `own` Mimicway's address as the caller reached it, left out.
+pub(crate) async fn cover_response(
+    state: &AppState,
+    service: &Service,
+    generation: u64,
+    status: StatusCode,
+    headers: &HeaderMap,
+    captured: Option<axum::body::Bytes>,
+    own: Option<&OwnBase>,
+) {
+    let (group, name) = (service.group_name.clone(), service.name.clone());
+    let Some(own) = own.cloned() else { return };
+    let watch = state.observation.toggle.watch(group.as_deref(), &name);
+    let Some(watch) = automatic_since(watch.as_ref(), generation).cloned() else {
+        return;
+    };
+    let Some(root) = watch.root.clone() else {
+        return;
+    };
+    let config = state.store.snapshot().await;
+    let refused = state.observation.automatic.refused(&root);
+    if refused.len() >= MAX_REFUSED_TARGETS {
+        return;
+    }
+    let headers = headers.clone();
+    let found = tokio::task::spawn_blocking(move || {
+        let covers = links::Covers::from_config(&config);
+        links::relay::uncovered_targets(
+            status,
+            &headers,
+            captured.as_deref(),
+            &covers,
+            &own,
+            MAX_SERVICES_PER_OBSERVATION + MAX_REFUSED_TARGETS,
+        )
+    })
+    .await;
+    let Ok(found) = found else { return };
+    for (target, segment) in found {
+        if refused.contains(&target) {
+            continue;
+        }
+        if let Err(stop) =
+            create_service(state, &group, &name, generation, &root, target, segment).await
+        {
+            match stop {
+                Stop::Bound => state.observation.automatic.bound_reached(&root),
+                Stop::Refused(target, reason) => {
+                    state.observation.automatic.refuse(&root, target, reason);
+                    continue;
+                }
+                Stop::Covered => continue,
+                Stop::Ended => {}
+            }
+            return;
+        }
+    }
+}
+
+/// Why `create_service` created nothing.
+enum Stop {
+    /// The observation ended, changed generation or mode, or its owner lost the right: nothing more is created.
+    Ended,
+    /// `MAX_SERVICES_PER_OBSERVATION` reached.
+    Bound,
+    /// A service reaches the address by now.
+    Covered,
+    Refused(String, NotCreated),
+}
+
+/// Creates one service in front of `target` for the automatic observation of `root`, through the checks of
+/// `POST /api/services`, and observes it in automatic mode.
+async fn create_service(
+    state: &AppState,
+    group: &Option<String>,
+    name: &str,
+    generation: u64,
+    root: &ObservationRef,
+    target: String,
+    segment: String,
+) -> Result<(), Stop> {
+    let draft = Service {
+        name: String::new(),
+        listen_path: String::new(),
+        real_target_url: target.clone(),
+        is_mocked: false,
+        rewrite_directory_urls: false,
+        group_name: group.clone(),
+        wsdl_mode: WsdlMode::Auto,
+        rules: Vec::new(),
+        automatic: None,
+    };
+    if crate::server::api::check_target(state, &draft, None)
+        .await
+        .is_err()
+    {
+        return Err(Stop::Refused(target, NotCreated::Target));
+    }
+    let toggle = state.observation.toggle.clone();
+    let mut owner = None;
+    let mut created = String::new();
+    let outcome = state
+        .store
+        .try_update(|cfg| {
+            // Read again under the write lock: the observation as the relay started it, the owner's right, the bound,
+            // and whether a service reaches the address by now (another relay may have created one).
+            let watch = toggle.watch(group.as_deref(), name);
+            let watch = automatic_since(watch.as_ref(), generation).ok_or(Stop::Ended)?;
+            if watch
+                .owner
+                .as_ref()
+                .is_some_and(|o| !o.may_create_in(cfg, group.as_deref()))
+            {
+                return Err(Stop::Ended);
+            }
+            if created_by(cfg, root).count() >= MAX_SERVICES_PER_OBSERVATION {
+                return Err(Stop::Bound);
+            }
+            if links::reaches(cfg, &target) {
+                return Err(Stop::Covered);
+            }
+            let mut service = draft.clone();
+            service.name = links::free_service_name(cfg, group.as_deref(), &segment);
+            service.automatic = Some(AutomaticMark {
+                observation: root.clone(),
+                fingerprint: service_fingerprint(&service),
+            });
+            let invalid = || Stop::Refused(target.clone(), NotCreated::Invalid);
+            crate::server::validation::validate_service(&service).map_err(|_| invalid())?;
+            crate::server::api::check_service_slot(cfg, &service, None).map_err(|_| invalid())?;
+            owner = watch.owner.clone();
+            created = service.name.clone();
+            cfg.services.push(service);
+            Ok(())
+        })
+        .await;
+    match outcome {
+        Ok(Ok(_)) => {}
+        Ok(Err(stop)) => return Err(stop),
+        Err(error) => {
+            tracing::warn!(%error, target = %crate::server::redaction::redact_url_credentials(&target),
+                "automatic observation could not create a service");
+            return Err(Stop::Refused(target, NotCreated::Configuration));
+        }
+    }
+    tracing::info!(service = %created, group = ?group,
+        target = %crate::server::redaction::redact_url_credentials(&target),
+        "automatic observation created a proxy service");
+    state
+        .observation
+        .toggle
+        .enable_created(group.as_deref(), &created, owner, root.clone());
+    // A change that removed the service meanwhile went through `ObservationState::follow` before its observation was on.
+    let config = state.store.snapshot().await;
+    if !config
+        .services
+        .iter()
+        .any(|s| s.group_name == *group && s.name == created)
+    {
+        state.observation.stop(group.as_deref(), &created);
+    }
+    Ok(())
+}
+
+/// Asks for the suggested rules of a service observed in automatic mode to be saved, after a call was kept: one save at
+/// a time for the whole server, each service waiting once however many calls came meanwhile.
+pub(crate) fn wake(state: &AppState, group: Option<&str>, name: &str) {
+    let automatic = &state.observation.automatic;
+    let start = {
+        let mut inner = automatic.lock();
+        let key = (group.map(str::to_string), name.to_string());
+        if !inner.pending.contains(&key) {
+            inner.pending.push_back(key);
+        }
+        !std::mem::replace(&mut inner.running, true)
+    };
+    if start {
+        let state = state.clone();
+        tokio::spawn(async move {
+            loop {
+                let next = {
+                    let mut inner = state.observation.automatic.lock();
+                    let next = inner.pending.pop_front();
+                    if next.is_none() {
+                        inner.running = false;
+                    }
+                    next
+                };
+                let Some((group, name)) = next else {
+                    state.observation.automatic.idle.notify_waiters();
+                    return;
+                };
+                save_rules(&state, group.as_deref(), &name).await;
+            }
+        });
+    }
+}
+
+/// The route of a suggestion as the panel names it: `GET /lookup`, `POST / GetOrder`.
+fn route_label(suggestion: &EndpointSuggestion) -> String {
+    let path = if suggestion.sub_path.is_empty() {
+        "/"
+    } else {
+        &suggestion.sub_path
+    };
+    match &suggestion.operation {
+        Some(operation) => format!("{} {path} {operation}", suggestion.method),
+        None => format!("{} {path}", suggestion.method),
+    }
+}
+
+/// Where a rule answers: its method, its sub-path, and the SOAP operation it names (an `Exists` condition on
+/// `Envelope/Body/{operation}`, as the suggestions write it). Automatic mode writes no rule where a rule it did not
+/// write, or one changed since, answers.
+fn rule_place(rule: &Rule) -> (String, String, Option<String>) {
+    let operation = rule
+        .conditions
+        .all_of
+        .iter()
+        .find_map(|c| match (&c.source, &c.operator) {
+            (crate::models::ConditionSource::XPath(path), crate::models::Operator::Exists) => path
+                .strip_prefix("Envelope/Body/")
+                .filter(|op| !op.contains('/'))
+                .map(str::to_string),
+            _ => None,
+        });
+    (
+        rule.method.trim().to_ascii_uppercase(),
+        rule.sub_path.clone().unwrap_or_default(),
+        operation,
+    )
+}
+
+/// What a rule says, its name and mark aside: two rules that say the same are the same rule for automatic mode.
+fn rule_content(rule: &Rule) -> String {
+    let mut content = rule.clone();
+    content.name = String::new();
+    content.automatic = None;
+    fingerprint(&content)
+}
+
+/// A suggested rule as the rule form would save it (`toRuleDraft`, ObservationSuggestions.svelte).
+fn to_rule(rule: &SuggestedRule) -> Rule {
+    Rule {
+        name: String::new(),
+        method: rule.method.clone(),
+        sub_path: Some(rule.sub_path.clone()).filter(|p| !p.is_empty()),
+        action: RuleAction::Mock,
+        script: rule.script.clone(),
+        response_mode: rule.script.as_ref().map(|_| ResponseEditorMode::Advanced),
+        conditions: rule.conditions.clone(),
+        response: rule.response.clone(),
+        automatic: None,
+    }
+}
+
+/// `text` cut to `max` characters.
+fn cut(text: &str, max: usize) -> String {
+    match text.char_indices().nth(max) {
+        Some((end, _)) => format!("{}…", &text[..end]),
+        None => text.to_string(),
+    }
+}
+
+/// The rules automatic mode would save for a service, by suggestion, with what was left out: a rule whose response
+/// writes an address that no service reaches is never saved; for an echo rule that does, the rules that answer each
+/// value seen take its place (decision 4, option b).
+struct Wanted {
+    rules: Vec<WantedRule>,
+    per_value_routes: Vec<String>,
+    unreached: usize,
+}
+
+/// The suggestions of `endpoints`, rewritten towards the services of `config` (`links::redirect_suggestions`).
+fn redirected(
+    suggestions: Vec<EndpointSuggestion>,
+    config: &MockConfig,
+    own: Option<&links::OwnAddress>,
+) -> Vec<EndpointSuggestion> {
+    let mut suggestions = suggestions;
+    links::redirect_suggestions(&mut suggestions, &links::Covers::from_config(config), own);
+    suggestions
+}
+
+fn wanted(
+    endpoints: &[(
+        crate::server::observation::ObservationKey,
+        Vec<crate::server::observation::ObservedExchange>,
+    )],
+    config: &MockConfig,
+) -> Wanted {
+    let own = links::OwnAddress::latest(endpoints);
+    let suggestions = redirected(
+        crate::server::suggestion::suggest_for_service(endpoints),
+        config,
+        own.as_ref(),
+    );
+    let mut without_echo: Option<Vec<EndpointSuggestion>> = None;
+    let mut wanted = Wanted {
+        rules: Vec::new(),
+        per_value_routes: Vec::new(),
+        unreached: 0,
+    };
+    let unreached = |rule: &SuggestedRule| links::writes_unreached_address(rule, own.as_ref());
+    for suggestion in &suggestions {
+        let label = route_label(suggestion);
+        let mut rules: Vec<&SuggestedRule> =
+            crate::server::suggestion::rules_of(&suggestion.outcome);
+        if matches!(suggestion.outcome, Suggestion::Echo { .. })
+            && rules.iter().any(|r| unreached(r))
+        {
+            let alternatives = without_echo.get_or_insert_with(|| {
+                redirected(
+                    crate::server::suggestion::suggest_without_echo(endpoints),
+                    config,
+                    own.as_ref(),
+                )
+            });
+            let same = alternatives.iter().find(|s| {
+                s.method == suggestion.method
+                    && s.sub_path == suggestion.sub_path
+                    && s.operation == suggestion.operation
+            });
+            rules = same.map_or_else(Vec::new, |s| {
+                crate::server::suggestion::rules_of(&s.outcome)
+            });
+            if rules.is_empty() {
+                wanted.unreached += 1;
+                continue;
+            }
+            wanted.per_value_routes.push(label.clone());
+        }
+        for (i, rule) in rules.iter().enumerate() {
+            if unreached(rule) {
+                wanted.unreached += 1;
+                continue;
+            }
+            let rule = to_rule(rule);
+            if !crate::server::validation::VALID_METHODS
+                .contains(&rule.method.trim().to_ascii_uppercase().as_str())
+            {
+                continue;
+            }
+            let name = if i == 0 {
+                cut(&label, MAX_ROUTE_IN_NAME)
+            } else {
+                format!("{} ({})", cut(&label, MAX_ROUTE_IN_NAME), i + 1)
+            };
+            wanted.rules.push((rule_place(&rule), name, rule));
+        }
+    }
+    wanted
+}
+
+/// A rule name not yet in `taken` (compared without case, as validation does), added to it.
+fn free_rule_name(base: &str, taken: &mut BTreeSet<String>) -> String {
+    let mut name = base.to_string();
+    let mut next = 2;
+    while taken.contains(&name.to_lowercase()) {
+        name = format!("{base} #{next}");
+        next += 1;
+    }
+    taken.insert(name.to_lowercase());
+    name
+}
+
+/// The place a wanted rule answers, its name and the rule.
+type WantedRule = ((String, String, Option<String>), String, Rule);
+
+/// The rules of `service` once the `wanted` rules are saved. Every rule automatic mode did not write, or that was changed
+/// since, stays where it is, and so does every rule automatic mode wrote for the same place (method, sub-path, SOAP
+/// operation, `rule_place`): a place where a user wrote or changed a rule is theirs, automatic mode adds nothing there
+/// and removes nothing. Elsewhere, a rule automatic mode wrote and nobody changed stays if it is still wanted, and goes
+/// otherwise; the wanted rules not there yet come last, while the rules that carry a mark number at most
+/// `MAX_RULES_PER_SERVICE`. Returns whether that bound left a wanted rule out.
+fn merged(service: &Service, wanted: &[WantedRule], root: &ObservationRef) -> (Vec<Rule>, bool) {
+    let users: BTreeSet<_> = service
+        .rules
+        .iter()
+        .filter(|r| !intact_rule(r))
+        .map(rule_place)
+        .collect();
+    let wanted: Vec<(&WantedRule, String)> = wanted
+        .iter()
+        .filter(|(place, _, _)| !users.contains(place))
+        .map(|w| (w, rule_content(&w.2)))
+        .collect();
+    let mut kept_contents = BTreeSet::new();
+    let mut rules: Vec<Rule> = Vec::with_capacity(service.rules.len() + wanted.len());
+    for rule in &service.rules {
+        let keep = !intact_rule(rule) || users.contains(&rule_place(rule)) || {
+            let content = rule_content(rule);
+            wanted.iter().any(|(_, c)| *c == content) && kept_contents.insert(content)
+        };
+        if keep {
+            rules.push(rule.clone());
+        }
+    }
+    let mut taken: BTreeSet<String> = rules.iter().map(|r| r.name.trim().to_lowercase()).collect();
+    let mut marked = rules.iter().filter(|r| r.automatic.is_some()).count();
+    let mut bound_reached = false;
+    for ((_, name, rule), content) in &wanted {
+        if kept_contents.contains(content) {
+            continue;
+        }
+        if marked >= MAX_RULES_PER_SERVICE {
+            bound_reached = true;
+            break;
+        }
+        kept_contents.insert(content.clone());
+        let mut rule = rule.clone();
+        rule.name = free_rule_name(name, &mut taken);
+        rule.automatic = Some(AutomaticMark {
+            observation: root.clone(),
+            fingerprint: rule_fingerprint(&rule),
+        });
+        rules.push(rule);
+        marked += 1;
+    }
+    (rules, bound_reached)
+}
+
+/// Saves the suggested rules of one service observed in automatic mode (module comment).
+async fn save_rules(state: &AppState, group: Option<&str>, name: &str) {
+    let Some(watch) = state.observation.toggle.watch(group, name) else {
+        return;
+    };
+    if watch.observed.mode != ObservationMode::Automatic {
+        return;
+    }
+    let Some(root) = watch.root.clone() else {
+        return;
+    };
+    let generation = watch.observed.generation;
+    let config = state.store.snapshot().await;
+    if !config
+        .services
+        .iter()
+        .any(|s| s.group_name.as_deref() == group && s.name == name && !s.is_mocked)
+    {
+        return;
+    }
+    let endpoints = state.observation.endpoints(group, name);
+    let computed = tokio::task::spawn_blocking(move || wanted(&endpoints, &config)).await;
+    let Ok(wanted) = computed else {
+        tracing::error!("computing the rules of automatic observation failed");
+        return;
+    };
+    let toggle = state.observation.toggle.clone();
+    let mut bound_reached = false;
+    let outcome = state
+        .store
+        .try_update(|cfg| {
+            let watch = toggle.watch(group, name);
+            if automatic_since(watch.as_ref(), generation).is_none() {
+                return Err(());
+            }
+            let Some(service) = cfg
+                .services
+                .iter_mut()
+                .find(|s| s.group_name.as_deref() == group && s.name == name && !s.is_mocked)
+            else {
+                return Err(());
+            };
+            let (rules, reached) = merged(service, &wanted.rules, &root);
+            bound_reached = reached;
+            let mut updated = service.clone();
+            updated.rules = rules;
+            if crate::server::validation::validate_service(&updated).is_err() {
+                return Err(());
+            }
+            *service = updated;
+            Ok(())
+        })
+        .await;
+    let refused = match outcome {
+        Ok(Ok(_)) | Ok(Err(())) => false,
+        Err(error) => {
+            tracing::warn!(%error, service = %name, "automatic observation could not save its rules");
+            true
+        }
+    };
+    state.observation.automatic.report_rules(
+        (group.map(str::to_string), name.to_string()),
+        ServiceReport {
+            rules_bound_reached: bound_reached,
+            per_value_routes: wanted.per_value_routes,
+            unreached: wanted.unreached,
+            refused,
+        },
+    );
+}
+
+#[cfg(test)]
+mod tests;

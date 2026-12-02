@@ -605,7 +605,9 @@ fn relay_config(count: usize) -> MockConfig {
     serde_json::from_value(json!({ "services": services, "groups": [] })).expect("configuration")
 }
 
-/// What the relay of automatic mode does for one response, the services read from the configuration as it does.
+/// What the relay of automatic mode does for one response, the services read from the configuration as it does: the
+/// addresses no service reaches looked for (`server::automatic::cover_response`; here every one is reached), then the
+/// rewriting.
 fn relay_rewrite(config: &MockConfig, body: &str) {
     use crate::server::suggestion::links;
     let mut headers = axum::http::HeaderMap::new();
@@ -618,6 +620,16 @@ fn relay_rewrite(config: &MockConfig, body: &str) {
         axum::http::header::CONTENT_TYPE,
         "text/xml".parse().unwrap(),
     )]);
+    if let Some(own) = &own {
+        black_box(links::relay::uncovered_targets(
+            axum::http::StatusCode::OK,
+            &response_headers,
+            Some(body.as_bytes()),
+            &links::Covers::from_config(config),
+            own,
+            crate::server::automatic::MAX_SERVICES_PER_OBSERVATION,
+        ));
+    }
     black_box(links::relay::rewrite_response(
         axum::http::StatusCode::OK,
         &mut response_headers,

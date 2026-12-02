@@ -643,11 +643,23 @@ async fn a_directory_observed_in_automatic_mode_sends_the_application_through_th
     assert_eq!(through, direct);
     assert_eq!(through, "<served>/soap/OrderManagement</served>");
 
+    // No service in front of this one: automatic mode creates one, in the directory's group, before the response goes.
     let (_, body) = app.call("/directory/lookup/Invoicing").await;
+    assert_eq!(address_in(&body), format!("{}/Invoicing", app.root));
+    let created: Value = app
+        .client
+        .get(format!("{}/api/services/Invoicing", app.root))
+        .send()
+        .await
+        .unwrap()
+        .json()
+        .await
+        .unwrap();
+    assert_eq!(created["real_target_url"], format!("{soap}/soap/Invoicing"));
+    assert_eq!(created["is_mocked"], false);
     assert_eq!(
-        address_in(&body),
-        format!("{soap}/soap/Invoicing"),
-        "no service in front of it"
+        created["automatic"]["observation"],
+        json!({"name": "directory", "group_name": null})
     );
 
     let calls: Vec<Value> = app
@@ -679,7 +691,7 @@ async fn a_directory_observed_in_automatic_mode_sends_the_application_through_th
     let invoicing = detail(&calls[0]["id"]).await;
     assert_eq!(
         invoicing["response"]["rewrite"],
-        json!({"replaced": 0, "left_as_relayed": null})
+        json!({"replaced": 1, "left_as_relayed": null})
     );
     let orders = detail(&calls[1]["id"]).await;
     assert_eq!(

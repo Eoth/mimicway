@@ -349,5 +349,65 @@ pub fn rewrite_response(
     (new_body, rewrite)
 }
 
+/// The targets of the addresses of a response that no service of `covers` reaches, for automatic mode to create a
+/// service in front of each (`server::automatic`), with the segment of the path each would be named after: read where
+/// `rewrite_response` reads them (the address headers, then the body when it may be rewritten, within
+/// `MAX_RELAY_ADDRESSES` and `MAX_RELAY_ADDRESS_LEN`), Mimicway's own address (`own`) left out, and only the addresses a
+/// service in front of that one address reaches as written (`address_target`: never a whole origin). Each target once,
+/// in the order found, at most `max`.
+pub fn uncovered_targets(
+    status: StatusCode,
+    headers: &HeaderMap,
+    captured: Option<&[u8]>,
+    covers: &Covers,
+    own: &OwnBase,
+    max: usize,
+) -> Vec<(String, String)> {
+    let host = own.0.split_once("://").map(|(_, authority)| authority);
+    let mut targets: Vec<(String, String)> = Vec::new();
+    let mut take = |found: Vec<Address<'_>>| {
+        for address in found {
+            if targets.len() >= max {
+                return;
+            }
+            if super::is_own(&address.url, host) || covers.find(&address).is_some() {
+                continue;
+            }
+            if let Some((target, segment)) = super::address_target(&address)
+                && !targets.iter().any(|(t, _)| *t == target)
+            {
+                targets.push((target, segment));
+            }
+        }
+    };
+    let mut read = 0;
+    for (name, value) in headers {
+        let Some(text) = value
+            .to_str()
+            .ok()
+            .filter(|_| ADDRESS_HEADERS.contains(&name.as_str()))
+        else {
+            continue;
+        };
+        let Some(found) =
+            find_addresses_within(text, MAX_RELAY_ADDRESSES - read, MAX_RELAY_ADDRESS_LEN)
+        else {
+            return Vec::new();
+        };
+        read += found.len();
+        take(found);
+    }
+    if let Some(body) = captured
+        && refused_by_head(status, headers).is_none()
+        && let Ok(text) = std::str::from_utf8(body)
+        && !text.contains(XML_SIGNATURE_NAMESPACE)
+        && let Some(found) =
+            find_addresses_within(text, MAX_RELAY_ADDRESSES - read, MAX_RELAY_ADDRESS_LEN)
+    {
+        take(found);
+    }
+    targets
+}
+
 #[cfg(test)]
 mod tests;

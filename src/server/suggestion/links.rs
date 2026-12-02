@@ -758,6 +758,60 @@ impl Names {
     }
 }
 
+/// Whether a service of `config` reaches `target`, an address written as `uncovered_targets` writes it.
+pub(crate) fn reaches(config: &MockConfig, target: &str) -> bool {
+    let Ok(url) = Url::parse(target) else {
+        return false;
+    };
+    let address = Address {
+        range: 0..target.len(),
+        text: target,
+        url,
+    };
+    Covers::from_config(config).find(&address).is_some()
+}
+
+/// A name for a new service of `group` in `config`, made of `raw` (a segment of a path) as `free_name` makes it: free in
+/// that group, and outside any group not a group's code.
+pub(crate) fn free_service_name(config: &MockConfig, group: Option<&str>, raw: &str) -> String {
+    let codes = config
+        .groups
+        .iter()
+        .filter(|_| group.is_none())
+        .map(|g| g.code.clone());
+    let taken: BTreeSet<String> = config
+        .services
+        .iter()
+        .filter(|s| s.group_name.as_deref() == group)
+        .map(|s| s.name.clone())
+        .chain(codes)
+        .collect();
+    free_name(raw, &mut Names::new(&taken))
+}
+
+/// Whether a suggested rule, once rewritten (`redirect_suggestions`), still writes an absolute address other than
+/// Mimicway's own where the rewriting reads them (its literal texts, its address headers, the texts its script writes):
+/// an address no service reaches as written, to which the rule would send the application past Mimicway. A literal text
+/// that a template follows (an echo rule's value) holds the start of such an address.
+pub(crate) fn writes_unreached_address(
+    rule: &super::SuggestedRule,
+    own: Option<&OwnAddress>,
+) -> bool {
+    let host = own.map(|o| o.host.as_str());
+    let foreign = |text: &str| find_addresses(text).iter().any(|a| !is_own(&a.url, host));
+    let body = rule.response.body.iter().any(|fragment| match fragment {
+        BodyFragment::Literal { value } => foreign(value),
+        _ => false,
+    });
+    let headers = rule
+        .response
+        .headers
+        .iter()
+        .filter(|h| ADDRESS_HEADERS.contains(&h.name.to_ascii_lowercase().as_str()))
+        .any(|h| foreign(&h.value));
+    body || headers || rule.script_texts.iter().any(|t| foreign(t))
+}
+
 /// What the fuzz target checks on any observed traffic, with one service in front of `http://backend.test`: listing and
 /// rewriting never panic, and a rule suggested from identical responses, once rewritten and rendered for a request to
 /// Mimicway, holds no address of that backend any more.

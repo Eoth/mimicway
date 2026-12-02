@@ -149,6 +149,7 @@ mod tests {
             group_name: group.map(String::from),
             wsdl_mode: WsdlMode::default(),
             rules: vec![],
+            automatic: None,
         }
     }
 

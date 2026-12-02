@@ -113,6 +113,7 @@ fn arb_rule(name: &'static str, sources: [ConditionSource; 3]) -> impl Strategy<
                 chaos: None,
                 events: None,
             },
+            automatic: None,
         })
 }
 
@@ -261,6 +262,7 @@ fn rule(
             chaos: None,
             events: None,
         },
+        automatic: None,
     }
 }
 

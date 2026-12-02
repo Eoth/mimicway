@@ -914,7 +914,9 @@ mod tests {
                         chaos: None,
                         events: None,
                     },
+                    automatic: None,
                 }],
+                automatic: None,
             }],
             groups: vec![],
         }
@@ -1004,6 +1006,7 @@ mod tests {
                     group_name: None,
                     wsdl_mode: WsdlMode::default(),
                     rules: vec![],
+                    automatic: None,
                 });
             })
             .await
@@ -1694,6 +1697,7 @@ mod tests {
                         group_name: None,
                         wsdl_mode: WsdlMode::default(),
                         rules: vec![],
+                        automatic: None,
                     });
                 })
                 .await

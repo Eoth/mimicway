@@ -18,6 +18,7 @@ pub(crate) fn as_rule(i: usize, suggested: &SuggestedRule) -> Rule {
         response_mode: None,
         conditions: suggested.conditions.clone(),
         response: suggested.response.clone(),
+        automatic: None,
     }
 }
 

@@ -248,9 +248,9 @@ async fn do_proxy_observed(
             let (resp, rewrite) = match own {
                 Some(own) => {
                     let body = capture.as_ref().map(|raw| raw.response_body.clone());
-                    let group = service.group_name.clone();
                     let (resp, rewrite) =
-                        relay_in_automatic(state, resp, body, own, group, max_buffer).await;
+                        relay_in_automatic(state, resp, body, own, service, &route, max_buffer)
+                            .await;
                     (resp, Some(rewrite))
                 }
                 None => (resp, None),
@@ -277,6 +277,14 @@ async fn do_proxy_observed(
                     operation: crate::server::suggestion::request_operation(&exchange),
                 };
                 state.observation.record(key, exchange, route.generation);
+                // Automatic mode saves the rules this call may explain (`server::automatic`).
+                if automatic {
+                    crate::server::automatic::wake(
+                        state,
+                        service.group_name.as_deref(),
+                        &service.name,
+                    );
+                }
             }
             resp
         }
@@ -316,10 +324,10 @@ async fn do_proxy_observed(
     }
 }
 
-/// The response of a relay of a service observed in automatic mode, with the addresses that a service in proxy mode of
-/// its group (`group`) reaches as written replaced by that service's address (decision 4): its address headers always,
-/// its body when the relay captured it whole (`body`). The services are those of the configuration at the moment the
-/// backend answered.
+/// The response of a relay of `service`, observed in automatic mode, with the addresses that a service in proxy mode of
+/// its group reaches as written replaced by that service's address (decision 4): its address headers always, its body
+/// when the relay captured it whole (`body`). First, a service is created in front of each address no service reaches
+/// (`automatic::cover_response`); the services are then those of the configuration of that moment.
 /// The work runs on a thread for blocking work: the body may be as large as the capture's bound. Should that thread
 /// fail, the response goes as the backend sent it.
 async fn relay_in_automatic(
@@ -327,12 +335,24 @@ async fn relay_in_automatic(
     resp: Response,
     body: Option<axum::body::Bytes>,
     own: Option<crate::server::suggestion::links::relay::OwnBase>,
-    group: Option<String>,
+    service: &Service,
+    route: &ObservedRoute,
     max_buffer: usize,
 ) -> (Response, crate::server::suggestion::links::relay::Rewrite) {
     use crate::server::suggestion::links;
-    let config = state.store.snapshot().await;
     let status = resp.status();
+    crate::server::automatic::cover_response(
+        state,
+        service,
+        route.generation,
+        status,
+        resp.headers(),
+        body.clone(),
+        own.as_ref(),
+    )
+    .await;
+    let config = state.store.snapshot().await;
+    let group = service.group_name.clone();
     let mut headers = resp.headers().clone();
     let rewritten = tokio::task::spawn_blocking(move || {
         let covers = links::Covers::for_relay(&config, group.as_deref());
@@ -972,6 +992,7 @@ mod tests {
                     group_name: None,
                     wsdl_mode: WsdlMode::default(),
                     rules: vec![],
+                    automatic: None,
                 }],
                 groups: vec![],
             })
@@ -1087,7 +1108,9 @@ mod tests {
                             chaos: None,
                             events: None,
                         },
+                        automatic: None,
                     }],
+                    automatic: None,
                 }],
                 groups: vec![],
             })
@@ -1206,7 +1229,9 @@ mod tests {
                             chaos: None,
                             events: None,
                         },
+                        automatic: None,
                     }],
+                    automatic: None,
                 }],
                 groups: vec![],
             })
@@ -1329,6 +1354,7 @@ mod tests {
             group_name: None,
             wsdl_mode: WsdlMode::default(),
             rules,
+            automatic: None,
         }
     }
 
@@ -1350,6 +1376,7 @@ mod tests {
                 chaos: None,
                 events: None,
             },
+            automatic: None,
         };
         let (port, request_log_handle, data_dir) = spawn_test_server(MockConfig {
             services: vec![purely_mocked_service(vec![rule])],
@@ -1403,6 +1430,7 @@ mod tests {
                 chaos: None,
                 events: None,
             },
+            automatic: None,
         };
         let (port, _log, data_dir) = spawn_test_server(MockConfig {
             services: vec![purely_mocked_service(vec![rule])],
@@ -1450,6 +1478,7 @@ mod tests {
                 chaos: None,
                 events: None,
             },
+            automatic: None,
         };
         let mut service = purely_mocked_service(vec![rule]);
         service.name = "avecible".into();
@@ -1522,6 +1551,7 @@ mod tests {
                 chaos: None,
                 events: None,
             },
+            automatic: None,
         };
         let (port, _log, data_dir) = spawn_test_server(MockConfig {
             services: vec![purely_mocked_service(vec![rule])],
@@ -1583,6 +1613,7 @@ mod tests {
                 chaos: None,
                 events: None,
             },
+            automatic: None,
         }
     }
 
@@ -1689,6 +1720,7 @@ mod tests {
                 chaos: None,
                 events: None,
             },
+            automatic: None,
         }
     }
 
@@ -1803,6 +1835,7 @@ mod tests {
                 chaos: None,
                 events: None,
             },
+            automatic: None,
         }
     }
 
@@ -1882,6 +1915,7 @@ mod tests {
                     chaos: None,
                     events: None,
                 },
+                automatic: None,
             },
             Rule {
                 name: "operation-mode".into(),
@@ -1906,6 +1940,7 @@ mod tests {
                     chaos: None,
                     events: None,
                 },
+                automatic: None,
             },
         ]
     }

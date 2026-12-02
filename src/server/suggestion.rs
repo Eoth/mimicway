@@ -255,6 +255,15 @@ pub fn suggest_for_service(
     suggest_within(endpoints, &Renders::new(MAX_RENDERS))
 }
 
+/// `suggest_for_service` without the rules that repeat a value of the request (`Suggestion::Echo`): where the
+/// responses repeat one, the rules that answer each value seen. Automatic mode saves them in place of an echo rule whose
+/// response writes an address no service reaches (`server::automatic`, decision 4).
+pub(crate) fn suggest_without_echo(
+    endpoints: &[(ObservationKey, Vec<ObservedExchange>)],
+) -> Vec<EndpointSuggestion> {
+    suggest_with(endpoints, &Renders::new(MAX_RENDERS), false)
+}
+
 /// Rules rendered and scripts run to check the suggestions of one service (`repeat::renders_back`, one per observed
 /// call checked): the checks that make a rule repeat its request cost a rendering of every call, for each shape tried.
 /// Past them, no further rule is generalized; the suggestions of before stay.
@@ -284,6 +293,15 @@ pub(super) fn suggest_within(
     endpoints: &[(ObservationKey, Vec<ObservedExchange>)],
     renders: &Renders,
 ) -> Vec<EndpointSuggestion> {
+    suggest_with(endpoints, renders, true)
+}
+
+/// `suggest_within`, with the rules that repeat a value of the request when `echo` holds.
+fn suggest_with(
+    endpoints: &[(ObservationKey, Vec<ObservedExchange>)],
+    renders: &Renders,
+    echo: bool,
+) -> Vec<EndpointSuggestion> {
     let mut suggestions = Vec::new();
     for route in observed_routes(endpoints) {
         let calls: Vec<Call> = route
@@ -308,15 +326,31 @@ pub(super) fn suggest_within(
                 })
                 .into_iter()
                 .collect();
-            let Some((outcome, left_out)) =
-                suggest_calls(route.method, &route.pattern, &group, &base, renders, true)
-            else {
+            let Some((outcome, left_out)) = suggest_calls(
+                route.method,
+                &route.pattern,
+                &group,
+                &base,
+                renders,
+                true,
+                echo,
+            ) else {
                 continue;
             };
             let outcome = in_form_of_0_5_0(outcome, operation.is_some() || !left_out.is_empty());
             let with_list = rules_of(&outcome).iter().any(|r| r.list.is_some());
             let without_lists = with_list
-                .then(|| suggest_calls(route.method, &route.pattern, &group, &base, renders, false))
+                .then(|| {
+                    suggest_calls(
+                        route.method,
+                        &route.pattern,
+                        &group,
+                        &base,
+                        renders,
+                        false,
+                        echo,
+                    )
+                })
                 .flatten()
                 .map(|(outcome, left_out)| {
                     let beyond = operation.is_some() || !left_out.is_empty();
@@ -446,11 +480,12 @@ fn suggest_calls(
     base: &[Condition],
     renders: &Renders,
     lists: bool,
+    echo: bool,
 ) -> Option<(Suggestion, Vec<LeftOut>)> {
     if calls.len() < min_samples() {
         return None;
     }
-    let unexplained = match explain(method, sub_path, calls, base, renders, lists) {
+    let unexplained = match explain(method, sub_path, calls, base, renders, lists, echo) {
         Ok(suggestion) => return Some((suggestion, Vec::new())),
         Err(unexplained) => unexplained,
     };
@@ -460,7 +495,7 @@ fn suggest_calls(
     if !errors.is_empty()
         && kept.len() >= min_samples()
         && errors.len() < kept.len()
-        && let Ok(suggestion) = explain(method, sub_path, &kept, base, renders, lists)
+        && let Ok(suggestion) = explain(method, sub_path, &kept, base, renders, lists, echo)
     {
         let mut by_status: BTreeMap<u16, usize> = BTreeMap::new();
         for call in errors {
@@ -477,7 +512,8 @@ fn suggest_calls(
     Some((unexplained, Vec::new()))
 }
 
-/// The suggestion for `calls` when one response, or a field, explains them all; otherwise the diagnosis.
+/// The suggestion for `calls` when one response, or a field, explains them all; otherwise the diagnosis. A rule that
+/// repeats a value of the request is tried only when `echo` holds, one that repeats a list only when `lists` does.
 fn explain(
     method: &str,
     sub_path: &str,
@@ -485,6 +521,7 @@ fn explain(
     base: &[Condition],
     renders: &Renders,
     lists: bool,
+    echo: bool,
 ) -> Result<Suggestion, Suggestion> {
     // Groups of equivalent responses, as indices into `calls`, in order of first appearance. Found by signature in a
     // map: comparing each call with every group found so far costs calls × groups, quadratic when every response
@@ -536,13 +573,15 @@ fn explain(
 
     let representatives: Vec<&Call> = classes.iter().map(|c| calls[c[c.len() - 1]]).collect();
     let latest_call = calls[calls.len() - 1].exchange();
-    if let Some(repetition) = repeat::infer(
-        &representatives,
-        calls,
-        &suggested_headers(latest_call),
-        renders,
-        lists,
-    ) {
+    if echo
+        && let Some(repetition) = repeat::infer(
+            &representatives,
+            calls,
+            &suggested_headers(latest_call),
+            renders,
+            lists,
+        )
+    {
         let mut echo = rule(
             base_group(),
             calls.len(),

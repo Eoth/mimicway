@@ -1,0 +1,684 @@
+// What automatic observation creates and saves, judged from outside: a real directory and a real SOAP backend on this
+// machine, Mimicway's real router in front, and an application that follows the addresses it is given. The verdict
+// comes from the backends: each counts the requests it gets, and the rules saved are replayed, the chain mocked, against
+// what the backends answered through Mimicway in the run that was observed.
+//
+// What it does not see: TLS, HTTP/2, a backend slower than the application (the services are created before the
+// response goes, whatever the backend's pace), a configuration changed by a user while a relay creates its services
+// (the checks under the store's lock are read in the code, and `follow` is judged in `observation.rs`).
+use super::*;
+use crate::server::test_support::{auth_disabled, serve, temp_data_dir, test_state};
+use axum::extract::{Path, Query};
+use serde_json::{Value, json};
+use std::sync::atomic::{AtomicUsize, Ordering};
+
+/// A directory that answers `GET /lookup?name=X` with the address of the service `X` on `soap`, for the names it knows,
+/// and counts what it is asked.
+fn directory(
+    soap: String,
+    names: &'static [&'static str],
+    asked: Arc<AtomicUsize>,
+) -> axum::Router {
+    axum::Router::new().route(
+        "/lookup",
+        axum::routing::get(move |Query(query): Query<HashMap<String, String>>| {
+            let soap = soap.clone();
+            asked.fetch_add(1, Ordering::SeqCst);
+            async move {
+                let name = query.get("name").cloned().unwrap_or_default();
+                if names.contains(&name.as_str()) {
+                    (
+                        StatusCode::OK,
+                        [("content-type", "text/xml")],
+                        format!("<lookup><url>{soap}/ws/{name}</url></lookup>"),
+                    )
+                } else {
+                    (
+                        StatusCode::NOT_FOUND,
+                        [("content-type", "text/xml")],
+                        "<error>unknown</error>".to_string(),
+                    )
+                }
+            }
+        }),
+    )
+}
+
+/// The value of the first element `tag` of `xml`, `""` without one.
+fn element<'a>(xml: &'a str, tag: &str) -> &'a str {
+    let open = format!("<{tag}>");
+    let Some(start) = xml.find(&open).map(|i| i + open.len()) else {
+        return "";
+    };
+    xml[start..]
+        .find(&format!("</{tag}>"))
+        .map_or("", |end| &xml[start..start + end])
+}
+
+/// A SOAP backend with two services, `/ws/Orders` (`GetOrder` by id, `ListOrders`) and `/ws/Stock` (`GetStock` by
+/// item), which counts what it is asked.
+fn soap(asked: Arc<AtomicUsize>) -> axum::Router {
+    axum::Router::new().route(
+        "/ws/{service}",
+        axum::routing::post(move |Path(service): Path<String>, body: String| {
+            asked.fetch_add(1, Ordering::SeqCst);
+            async move {
+                let answer = match (service.as_str(), element(&body, "Body")) {
+                    ("Orders", b) if b.contains("<GetOrder>") => {
+                        let status = match element(b, "id") {
+                            "1" => "shipped",
+                            "2" => "pending",
+                            _ => "unknown",
+                        };
+                        format!("<GetOrderResponse><status>{status}</status></GetOrderResponse>")
+                    }
+                    ("Orders", b) if b.contains("<ListOrders") => {
+                        "<ListOrdersResponse><id>1</id><id>2</id></ListOrdersResponse>".to_string()
+                    }
+                    ("Stock", b) if b.contains("<GetStock>") => {
+                        let count = if element(b, "item") == "A" { 5 } else { 0 };
+                        format!("<GetStockResponse><count>{count}</count></GetStockResponse>")
+                    }
+                    _ => return (StatusCode::INTERNAL_SERVER_ERROR, String::new()),
+                };
+                (
+                    StatusCode::OK,
+                    format!("<Envelope><Body>{answer}</Body></Envelope>"),
+                )
+            }
+        }),
+    )
+}
+
+fn envelope(operation: &str, inner: &str) -> String {
+    format!("<Envelope><Body><{operation}>{inner}</{operation}></Body></Envelope>")
+}
+
+struct Chain {
+    root: String,
+    client: reqwest::Client,
+    state: AppState,
+    soap: String,
+    directory_asked: Arc<AtomicUsize>,
+    soap_asked: Arc<AtomicUsize>,
+}
+
+impl Chain {
+    async fn start(names: &'static [&'static str]) -> Self {
+        let soap_asked = Arc::new(AtomicUsize::new(0));
+        let directory_asked = Arc::new(AtomicUsize::new(0));
+        let soap = serve(super::tests::soap(soap_asked.clone())).await;
+        let directory = serve(directory(soap.clone(), names, directory_asked.clone())).await;
+        let config = serde_json::from_value(json!({
+            "services": [{
+                "name": "directory", "listen_path": "", "real_target_url": directory, "is_mocked": false,
+                "rewrite_directory_urls": false, "group_name": "Team", "wsdl_mode": "auto", "rules": []
+            }],
+            "groups": [{"name": "Team", "code": "team1"}]
+        }))
+        .unwrap();
+        let data_dir = temp_data_dir("automatic");
+        let state = test_state(&data_dir, config, auth_disabled()).await;
+        let root = serve(crate::server::build_router(state.clone(), &data_dir)).await;
+        Self {
+            root,
+            client: reqwest::Client::new(),
+            state,
+            soap,
+            directory_asked,
+            soap_asked,
+        }
+    }
+
+    async fn api(&self, method: reqwest::Method, path: &str, body: Option<Value>) -> Value {
+        let mut request = self
+            .client
+            .request(method, format!("{}/api{path}", self.root));
+        if let Some(body) = body {
+            request = request.json(&body);
+        }
+        let resp = request.send().await.unwrap();
+        assert!(resp.status().is_success(), "{path}: {}", resp.status());
+        resp.json().await.unwrap_or(Value::Null)
+    }
+
+    async fn observe_automatic(&self) {
+        self.api(
+            reqwest::Method::POST,
+            "/groups/Team/services/directory/observe",
+            Some(json!({"mode": "automatic"})),
+        )
+        .await;
+    }
+
+    async fn config(&self) -> Arc<MockConfig> {
+        self.state.store.snapshot().await
+    }
+
+    /// One run of the application: for each name, the directory's answer, then the operations of the service it names,
+    /// called at the address the directory gave. Returns every answer, in order (status and body), and the addresses.
+    async fn run(&self, names: &[&str]) -> (Vec<(u16, String)>, Vec<String>) {
+        let mut answers = Vec::new();
+        let mut addresses = Vec::new();
+        for name in names {
+            let resp = self
+                .client
+                .get(format!("{}/team1/directory/lookup?name={name}", self.root))
+                .send()
+                .await
+                .unwrap();
+            let status = resp.status().as_u16();
+            let body = resp.text().await.unwrap();
+            let address = element(&body, "url").to_string();
+            answers.push((status, body));
+            let calls: Vec<String> = match *name {
+                "Orders" => vec![
+                    envelope("GetOrder", "<id>1</id>"),
+                    envelope("GetOrder", "<id>2</id>"),
+                    envelope("ListOrders", ""),
+                ],
+                _ => vec![
+                    envelope("GetStock", "<item>A</item>"),
+                    envelope("GetStock", "<item>B</item>"),
+                ],
+            };
+            for call in calls {
+                let resp = self
+                    .client
+                    .post(&address)
+                    .header("content-type", "text/xml")
+                    .body(call)
+                    .send()
+                    .await
+                    .unwrap();
+                answers.push((resp.status().as_u16(), resp.text().await.unwrap()));
+            }
+            addresses.push(address);
+        }
+        (answers, addresses)
+    }
+
+    async fn status(&self) -> Vec<Value> {
+        let status = self
+            .api(reqwest::Method::GET, "/observation/status", None)
+            .await;
+        status.as_array().unwrap().clone()
+    }
+}
+
+const NAMES: &[&str] = &["Orders", "Stock", "Orders", "Stock", "Orders", "Stock"];
+
+#[tokio::test]
+async fn one_run_through_a_directory_in_automatic_mode_leaves_a_chain_that_answers_mocked_with_the_network_cut()
+ {
+    let chain = Chain::start(&["Orders", "Stock"]).await;
+    chain.observe_automatic().await;
+    let (first, addresses) = chain.run(NAMES).await;
+    chain.state.observation.automatic.settled().await;
+
+    // The application came through Mimicway for every step, the directory still the real one.
+    for address in &addresses {
+        assert!(
+            address.starts_with(&format!("{}/team1/", chain.root)),
+            "{address}"
+        );
+    }
+    assert_eq!(chain.directory_asked.load(Ordering::SeqCst), NAMES.len());
+    assert_eq!(chain.soap_asked.load(Ordering::SeqCst), 15);
+
+    // One proxy service per address, in the directory's group, marked, unchanged, and observed in automatic mode.
+    let config = chain.config().await;
+    let root = ObservationRef {
+        name: "directory".into(),
+        group_name: Some("Team".into()),
+    };
+    let mut created: Vec<(&str, &str)> = created_by(&config, &root)
+        .map(|s| (s.name.as_str(), s.real_target_url.as_str()))
+        .collect();
+    created.sort();
+    let orders = format!("{}/ws/Orders", chain.soap);
+    let stock = format!("{}/ws/Stock", chain.soap);
+    assert_eq!(
+        created,
+        vec![("Orders", orders.as_str()), ("Stock", stock.as_str())]
+    );
+    for service in created_by(&config, &root) {
+        assert!(intact_service(service), "{}", service.name);
+        assert!(!service.is_mocked);
+        assert_eq!(service.group_name.as_deref(), Some("Team"));
+    }
+    let status = chain.status().await;
+    for name in ["directory", "Orders", "Stock"] {
+        let entry = status
+            .iter()
+            .find(|e| e["service_name"] == name)
+            .unwrap_or_else(|| panic!("{name} is observed"));
+        assert_eq!(entry["mode"], "automatic", "{name}");
+        assert_eq!(
+            entry["automatic"]["root"],
+            json!({"name": "directory", "group_name": "Team"})
+        );
+        assert_eq!(entry["automatic"]["services_created"], 2);
+    }
+    // The directory repeats the name inside the address: its rules answer each name seen, said in the status.
+    let directory = status
+        .iter()
+        .find(|e| e["service_name"] == "directory")
+        .unwrap();
+    assert_eq!(
+        directory["automatic"]["per_value_routes"],
+        json!(["GET /lookup"])
+    );
+
+    // Rules for the directory and for every operation called, every one marked and unchanged.
+    let rules_of = |name: &str| -> Vec<Rule> {
+        config
+            .services
+            .iter()
+            .find(|s| s.name == name)
+            .unwrap()
+            .rules
+            .clone()
+    };
+    let counts: Vec<usize> = ["directory", "Orders", "Stock"]
+        .iter()
+        .map(|n| rules_of(n).len())
+        .collect();
+    assert_eq!(counts, vec![2, 3, 2]);
+    for name in ["directory", "Orders", "Stock"] {
+        for rule in rules_of(name) {
+            assert!(intact_rule(&rule), "{name}: {}", rule.name);
+        }
+    }
+
+    // One click per service mocks the chain; the backends are asked nothing more, and the application gets the very
+    // answers it got from them.
+    for name in ["directory", "Orders", "Stock"] {
+        chain
+            .api(
+                reqwest::Method::PUT,
+                &format!("/groups/Team/services/{name}/toggle"),
+                Some(json!({"is_mocked": true})),
+            )
+            .await;
+    }
+    let (replayed, _) = chain.run(NAMES).await;
+    assert_eq!(chain.directory_asked.load(Ordering::SeqCst), NAMES.len());
+    assert_eq!(chain.soap_asked.load(Ordering::SeqCst), 15);
+    assert_eq!(replayed, first);
+    // Switching the chain between mock and proxy is not a change of what automatic mode wrote.
+    let config = chain.config().await;
+    assert!(created_by(&config, &root).all(intact_service));
+}
+
+#[tokio::test]
+async fn a_rule_a_user_changed_survives_the_next_save_and_keeps_its_place() {
+    let chain = Chain::start(&["Orders", "Stock"]).await;
+    chain.observe_automatic().await;
+    chain.run(NAMES).await;
+    chain.state.observation.automatic.settled().await;
+
+    // A user changes the rule that answers order 1.
+    let mut orders = chain
+        .api(reqwest::Method::GET, "/groups/Team/services/Orders", None)
+        .await;
+    let rules = orders["rules"].as_array_mut().unwrap();
+    let changed = rules
+        .iter_mut()
+        .find(|r| {
+            r["conditions"]["all_of"]
+                .as_array()
+                .unwrap()
+                .iter()
+                .any(|c| c["operator"]["value"] == "1")
+        })
+        .unwrap();
+    changed["response"]["status"] = json!(500);
+    let changed = changed.clone();
+    chain
+        .api(
+            reqwest::Method::PUT,
+            "/groups/Team/services/Orders",
+            Some(orders.clone()),
+        )
+        .await;
+
+    // More calls of the same operation: automatic mode saves again, and leaves that place to the user.
+    chain.run(NAMES).await;
+    chain.state.observation.automatic.settled().await;
+    let after = chain
+        .api(reqwest::Method::GET, "/groups/Team/services/Orders", None)
+        .await;
+    assert!(
+        after["rules"].as_array().unwrap().contains(&changed),
+        "the changed rule stays as the user left it"
+    );
+    assert_eq!(
+        after["rules"].as_array().unwrap().len(),
+        3,
+        "nothing added where the user changed a rule, nothing removed either"
+    );
+    assert_eq!(after["rules"], orders["rules"]);
+}
+
+#[tokio::test]
+async fn an_echo_rule_replaces_the_rules_per_name_once_a_service_stands_in_front_of_the_origin() {
+    let chain = Chain::start(&["Orders", "Stock"]).await;
+    chain.observe_automatic().await;
+    chain.run(NAMES).await;
+    chain.state.observation.automatic.settled().await;
+    let per_name: Vec<Rule> = chain
+        .config()
+        .await
+        .services
+        .iter()
+        .find(|s| s.name == "directory")
+        .unwrap()
+        .rules
+        .clone();
+    assert_eq!(per_name.len(), 2);
+
+    // A user creates a service in front of the backend's whole origin: the address the echo rule writes is reached.
+    chain
+        .api(
+            reqwest::Method::POST,
+            "/services",
+            Some(json!({
+                "name": "backend", "listen_path": "", "real_target_url": chain.soap, "is_mocked": false,
+                "group_name": "Team", "wsdl_mode": "auto", "rules": []
+            })),
+        )
+        .await;
+    chain.run(&["Orders"]).await;
+    chain.state.observation.automatic.settled().await;
+    let config = chain.config().await;
+    let rules = &config
+        .services
+        .iter()
+        .find(|s| s.name == "directory")
+        .unwrap()
+        .rules;
+    assert_eq!(rules.len(), 1, "{rules:#?}");
+    assert!(intact_rule(&rules[0]));
+    assert!(
+        rules[0]
+            .response
+            .body
+            .iter()
+            .any(|f| matches!(f, crate::models::BodyFragment::Template { template } if template.contains("query.name"))),
+        "the rule repeats the name: {:?}",
+        rules[0].response.body
+    );
+    let status = chain.status().await;
+    let directory = status
+        .iter()
+        .find(|e| e["service_name"] == "directory")
+        .unwrap();
+    assert_eq!(directory["automatic"]["per_value_routes"], json!([]));
+}
+
+#[tokio::test]
+async fn one_observation_creates_thirty_services_at_most_and_says_it_reached_the_bound() {
+    // A directory that names 35 services in one answer.
+    let soap_asked = Arc::new(AtomicUsize::new(0));
+    let soap = serve(super::tests::soap(soap_asked)).await;
+    let listing: String = (0..35)
+        .map(|i| format!("<url>{soap}/ws/S{i}</url>"))
+        .collect();
+    let directory = serve(axum::Router::new().route(
+        "/all",
+        axum::routing::get(move || {
+            let listing = listing.clone();
+            async move {
+                (
+                    [("content-type", "text/xml")],
+                    format!("<all>{listing}</all>"),
+                )
+            }
+        }),
+    ))
+    .await;
+    let config = serde_json::from_value(json!({
+        "services": [{
+            "name": "directory", "listen_path": "", "real_target_url": directory, "is_mocked": false,
+            "rewrite_directory_urls": false, "group_name": null, "wsdl_mode": "auto", "rules": []
+        }],
+        "groups": []
+    }))
+    .unwrap();
+    let data_dir = temp_data_dir("automatic-bound");
+    let state = test_state(&data_dir, config, auth_disabled()).await;
+    let root = serve(crate::server::build_router(state.clone(), &data_dir)).await;
+    let client = reqwest::Client::new();
+    let resp = client
+        .post(format!("{root}/api/services/directory/observe"))
+        .json(&json!({"mode": "automatic"}))
+        .send()
+        .await
+        .unwrap();
+    assert_eq!(resp.status(), reqwest::StatusCode::NO_CONTENT);
+    let body = client
+        .get(format!("{root}/directory/all"))
+        .send()
+        .await
+        .unwrap()
+        .text()
+        .await
+        .unwrap();
+    let through = body.matches(&format!("<url>{root}/")).count();
+    let left = body.matches(&format!("<url>{soap}/")).count();
+    assert_eq!((through, left), (MAX_SERVICES_PER_OBSERVATION, 5));
+    let config = state.store.snapshot().await;
+    let owner = ObservationRef {
+        name: "directory".into(),
+        group_name: None,
+    };
+    assert_eq!(
+        created_by(&config, &owner).count(),
+        MAX_SERVICES_PER_OBSERVATION
+    );
+    let status: Vec<Value> = client
+        .get(format!("{root}/api/observation/status"))
+        .send()
+        .await
+        .unwrap()
+        .json()
+        .await
+        .unwrap();
+    let directory = status
+        .iter()
+        .find(|e| e["service_name"] == "directory")
+        .unwrap();
+    assert_eq!(directory["automatic"]["services_bound_reached"], true);
+    assert_eq!(directory["automatic"]["services_created"], 30);
+    assert_eq!(directory["automatic"]["max_services"], 30);
+}
+
+#[tokio::test]
+async fn a_target_outside_the_allowed_targets_gets_no_service_and_the_status_says_why() {
+    let soap_asked = Arc::new(AtomicUsize::new(0));
+    let soap = serve(super::tests::soap(soap_asked)).await;
+    let outside = "http://outside.invalid/ws/Elsewhere";
+    let body = format!("<all><url>{soap}/ws/Orders</url><url>{outside}</url></all>");
+    let directory = serve(axum::Router::new().route(
+        "/all",
+        axum::routing::get(move || {
+            let body = body.clone();
+            async move { ([("content-type", "text/xml")], body) }
+        }),
+    ))
+    .await;
+    let config = serde_json::from_value(json!({
+        "services": [{
+            "name": "directory", "listen_path": "", "real_target_url": directory, "is_mocked": false,
+            "rewrite_directory_urls": false, "group_name": null, "wsdl_mode": "auto", "rules": []
+        }],
+        "groups": []
+    }))
+    .unwrap();
+    let data_dir = temp_data_dir("automatic-targets");
+    let mut state = test_state(&data_dir, config, auth_disabled()).await;
+    state.proxy = crate::engine::ProxyClient::restricted(
+        crate::engine::AllowedTargets::parse("127.0.0.1").unwrap(),
+    );
+    let root = serve(crate::server::build_router(state.clone(), &data_dir)).await;
+    let client = reqwest::Client::new();
+    client
+        .post(format!("{root}/api/services/directory/observe"))
+        .json(&json!({"mode": "automatic"}))
+        .send()
+        .await
+        .unwrap();
+    for _ in 0..2 {
+        let body = client
+            .get(format!("{root}/directory/all"))
+            .send()
+            .await
+            .unwrap()
+            .text()
+            .await
+            .unwrap();
+        assert!(
+            body.contains(&format!("<url>{root}/Orders</url>")),
+            "{body}"
+        );
+        assert!(body.contains(&format!("<url>{outside}</url>")), "{body}");
+    }
+    let config = state.store.snapshot().await;
+    assert_eq!(config.services.len(), 2);
+    let status: Vec<Value> = client
+        .get(format!("{root}/api/observation/status"))
+        .send()
+        .await
+        .unwrap()
+        .json()
+        .await
+        .unwrap();
+    let directory = status
+        .iter()
+        .find(|e| e["service_name"] == "directory")
+        .unwrap();
+    assert_eq!(
+        directory["automatic"]["not_created"],
+        json!([{"target": outside, "reason": "target"}])
+    );
+}
+
+#[tokio::test]
+async fn switching_the_directory_to_manual_mode_stops_what_its_observation_creates_down_the_chain()
+{
+    let chain = Chain::start(&["Orders", "Stock"]).await;
+    chain.observe_automatic().await;
+    chain.run(&["Orders"]).await;
+    chain
+        .api(
+            reqwest::Method::POST,
+            "/groups/Team/services/directory/observe",
+            Some(json!({"mode": "manual"})),
+        )
+        .await;
+    for entry in chain.status().await {
+        assert_eq!(entry["mode"], "manual", "{entry}");
+        assert!(entry.get("automatic").is_none(), "{entry}");
+    }
+    let (answers, addresses) = chain.run(&["Stock"]).await;
+    assert_eq!(addresses, vec![format!("{}/ws/Stock", chain.soap)]);
+    assert!(answers.iter().all(|(status, _)| *status == 200));
+    let config = chain.config().await;
+    assert_eq!(config.services.len(), 2, "no service for Stock");
+}
+
+fn rule(name: &str, method: &str, value: &str) -> Rule {
+    serde_json::from_value(json!({
+        "name": name, "method": method, "sub_path": null, "action": "mock", "script": null,
+        "conditions": {"all_of": [{"source": {"type": "QueryParam", "key": "name"},
+            "operator": {"type": "Eq", "value": value}}], "any_of": []},
+        "response": {"status": 200, "headers": [], "body": [{"type": "Literal", "value": value}]}
+    }))
+    .unwrap()
+}
+
+#[test]
+fn the_fingerprint_tells_a_change_and_leaves_out_the_mark_the_rules_and_the_mock_mode() {
+    let mut service: Service = serde_json::from_value(json!({
+        "name": "Orders", "listen_path": "", "real_target_url": "http://h/ws/Orders", "is_mocked": false,
+        "rewrite_directory_urls": false, "group_name": "Team", "wsdl_mode": "auto", "rules": []
+    }))
+    .unwrap();
+    assert!(
+        !intact_service(&service),
+        "no mark, not written by automatic mode"
+    );
+    service.automatic = Some(AutomaticMark {
+        observation: ObservationRef {
+            name: "directory".into(),
+            group_name: Some("Team".into()),
+        },
+        fingerprint: service_fingerprint(&service),
+    });
+    assert!(intact_service(&service));
+    assert_eq!(service_fingerprint(&service).len(), 64);
+    let mut mocked = service.clone();
+    mocked.is_mocked = true;
+    mocked.rules.push(rule("r", "GET", "x"));
+    assert!(intact_service(&mocked));
+    let mut renamed = service.clone();
+    renamed.name = "Orders2".into();
+    assert!(!intact_service(&renamed));
+    let mut retargeted = service.clone();
+    retargeted.real_target_url = "http://h/ws/Other".into();
+    assert!(!intact_service(&retargeted));
+
+    let mut written = rule("GET /lookup", "GET", "a");
+    written.automatic = Some(AutomaticMark {
+        observation: service.automatic.clone().unwrap().observation,
+        fingerprint: rule_fingerprint(&written),
+    });
+    assert!(intact_rule(&written));
+    for change in [
+        |r: &mut Rule| r.name = "renamed".into(),
+        |r: &mut Rule| r.response.status = 500,
+        |r: &mut Rule| r.method = "POST".into(),
+        |r: &mut Rule| r.conditions.all_of.clear(),
+    ] {
+        let mut changed = written.clone();
+        change(&mut changed);
+        assert!(!intact_rule(&changed));
+    }
+    // Read back from the YAML of the configuration file, a rule keeps its mark and its fingerprint.
+    let yaml = serde_yaml::to_string(&written).unwrap();
+    let read: Rule = serde_yaml::from_str(&yaml).unwrap();
+    assert!(intact_rule(&read));
+}
+
+#[test]
+fn the_rules_automatic_mode_writes_in_one_service_stop_at_their_bound() {
+    let root = ObservationRef {
+        name: "svc".into(),
+        group_name: None,
+    };
+    let service: Service = serde_json::from_value(json!({
+        "name": "svc", "listen_path": "", "real_target_url": "http://h/", "is_mocked": false,
+        "rewrite_directory_urls": false, "group_name": null, "wsdl_mode": "auto", "rules": []
+    }))
+    .unwrap();
+    let wanted: Vec<WantedRule> = (0..MAX_RULES_PER_SERVICE + 20)
+        .map(|i| {
+            let r = rule("", "GET", &format!("v{i}"));
+            (rule_place(&r), "GET /".to_string(), r)
+        })
+        .collect();
+    let (rules, reached) = merged(&service, &wanted, &root);
+    assert!(reached);
+    assert_eq!(rules.len(), MAX_RULES_PER_SERVICE);
+    let names: BTreeSet<String> = rules.iter().map(|r| r.name.to_lowercase()).collect();
+    assert_eq!(names.len(), rules.len(), "every name differs");
+    assert!(rules.iter().all(intact_rule));
+
+    // Saved again with the same rules: nothing changes, and the bound is not said reached for rules already there.
+    let mut saved = service.clone();
+    saved.rules = rules.clone();
+    let (again, reached) = merged(&saved, &wanted[..MAX_RULES_PER_SERVICE], &root);
+    assert_eq!(again, rules);
+    assert!(!reached);
+}

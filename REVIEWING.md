@@ -88,10 +88,11 @@ grep -rhn "env::var(\"" src --include=*.rs | grep -o "\"[A-Z_]*\"" | sort -u
 | `rhai` | Sandboxed rule scripts |
 | `fastrand`, `uuid` | Fake data, sequence and request ids |
 | `url` | URL parsing and form decoding |
+| `ring` | SHA-256 fingerprint of what automatic observation writes in the configuration (already in the graph through rustls) |
 | `tracing`, `tracing-subscriber` | Logs |
 | `rdkafka` (optional) | Kafka |
 
-Development only: `proptest` (property tests of the rule engine and the suggestions, each drawing from a seed written beside it, `src/test_seed.rs`), `ring` and `base64` (signing tokens for the fake Keycloak realm of the tests), and `tower` (requests sent to the router without a socket by the scale test; optional, behind the `scale-probe` feature, already in the graph through axum).
+Development only: `proptest` (property tests of the rule engine and the suggestions, each drawing from a seed written beside it, `src/test_seed.rs`), `base64` (with `ring`, signing tokens for the fake Keycloak realm of the tests), and `tower` (requests sent to the router without a socket by the scale test; optional, behind the `scale-probe` feature, already in the graph through axum).
 
 ## Out of scope of the code
 

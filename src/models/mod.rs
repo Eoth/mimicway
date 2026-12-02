@@ -45,6 +45,26 @@ pub struct Service {
     pub group_name: Option<String>,
     pub wsdl_mode: WsdlMode,
     pub rules: Vec<Rule>,
+    /// Set when automatic observation created this service (decision 4): which observation, and the fingerprint of
+    /// what it wrote. Absent from a file that never used automatic mode, which loads and is written back unchanged.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub automatic: Option<AutomaticMark>,
+}
+
+/// What automatic observation wrote (`server::automatic`): the service whose automatic observation wrote it, and the
+/// fingerprint of what it wrote. Once the service or the rule differs from that fingerprint, a user changed it: automatic
+/// mode never replaces it again, and undoing automatic mode keeps it.
+#[derive(Debug, Clone, Serialize, Deserialize, PartialEq, Eq)]
+pub struct AutomaticMark {
+    pub observation: ObservationRef,
+    pub fingerprint: String,
+}
+
+/// A service by its identity (group name, name), as the API names it.
+#[derive(Debug, Clone, Serialize, Deserialize, PartialEq, Eq, PartialOrd, Ord, Hash)]
+pub struct ObservationRef {
+    pub name: String,
+    pub group_name: Option<String>,
 }
 
 // Read through `RuleInput`, which also accepts the `pre_script` and `post_script` keys of earlier versions (see there).
@@ -64,6 +84,9 @@ pub struct Rule {
     pub response_mode: Option<ResponseEditorMode>,
     pub conditions: ConditionGroup,
     pub response: MockResponse,
+    /// Set when automatic observation saved this rule (decision 4); absent otherwise.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub automatic: Option<AutomaticMark>,
 }
 
 /// A rule as a configuration file or the API gives it. Earlier versions had two more script blocks, `pre_script` and
@@ -84,6 +107,8 @@ struct RuleInput {
     response_mode: Option<ResponseEditorMode>,
     conditions: ConditionGroup,
     response: MockResponse,
+    #[serde(default)]
+    automatic: Option<AutomaticMark>,
 }
 
 impl TryFrom<RuleInput> for Rule {
@@ -107,6 +132,7 @@ impl TryFrom<RuleInput> for Rule {
             response_mode: input.response_mode,
             conditions: input.conditions,
             response: input.response,
+            automatic: input.automatic,
         })
     }
 }
@@ -399,7 +425,9 @@ mod tests {
                         }),
                         events: None,
                     },
+                    automatic: None,
                 }],
+                automatic: None,
             }],
             groups: vec![],
         }

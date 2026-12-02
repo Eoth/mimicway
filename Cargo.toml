@@ -68,6 +68,10 @@ rhai = { version = "1", features = ["sync"] }
 # URL parsing (form_urlencoded for condition extraction)
 url = "2"
 
+# SHA-256 fingerprint of what automatic observation writes (src/server/automatic.rs); the tests also sign tokens with it
+# for the fake Keycloak realm. Already in the dependency graph through rustls (same version): nothing new to build.
+ring = "0.17"
+
 # Kafka client (consumer and producer), only compiled with the "messaging-kafka" feature. "cmake-build" builds
 # librdkafka (C) from source, which needs cmake, a C toolchain and, on Linux, the libcurl headers.
 rdkafka = { version = "0.39", features = ["cmake-build"], optional = true }
@@ -80,10 +84,8 @@ tower = { version = "0.5", features = ["util"], optional = true }
 # Property-based tests of the code that reads untrusted backend responses (rule suggestions). Pure Rust, runs on
 # stable toolchains on every platform, never part of the shipped binary.
 proptest = "1"
-# Generate signing keys and encode them for the fake Keycloak realm of the authentication tests. Both are already
-# in the dependency graph, ring through rustls and base64 through the HTTP stack (same versions), so they add
-# nothing to build.
-ring = "0.17"
+# Encode the signing keys of the fake Keycloak realm of the authentication tests. Already in the dependency graph
+# through the HTTP stack (same version), so it adds nothing to build.
 base64 = "0.22"
 
 [features]

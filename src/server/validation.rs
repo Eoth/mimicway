@@ -9,7 +9,8 @@ const RESERVED_NAMES: &[&str] = &[
     "favicon.ico",
     "runtime-config.json",
 ];
-const VALID_METHODS: &[&str] = &["GET", "POST", "PUT", "PATCH", "DELETE", "OPTIONS", "HEAD"];
+pub(crate) const VALID_METHODS: &[&str] =
+    &["GET", "POST", "PUT", "PATCH", "DELETE", "OPTIONS", "HEAD"];
 
 const RESERVED_PATH_PREFIXES: &[&str] = &[
     "/api/",
@@ -292,6 +293,7 @@ mod tests {
             group_name: None,
             wsdl_mode: WsdlMode::default(),
             rules: vec![],
+            automatic: None,
         }
     }
 
@@ -314,6 +316,7 @@ mod tests {
                     chaos: None,
                     events: None,
                 },
+                automatic: None,
             })
             .collect();
         s

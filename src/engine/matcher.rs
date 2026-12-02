@@ -646,6 +646,7 @@ mod tests {
                 chaos: None,
                 events: None,
             },
+            automatic: None,
         }
     }
 

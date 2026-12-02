@@ -7,6 +7,7 @@
 //   limits.rs        how long a client may take and how much it may hold (connections, requests, bodies)
 //   request_log.rs   the last 200 requests, in memory, credentials redacted (redaction.rs)
 mod api;
+pub mod automatic;
 #[cfg(fuzzing)]
 pub(crate) use api::accepted_import;
 pub mod browser_guard;

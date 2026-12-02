@@ -498,6 +498,9 @@ struct ObservationStatusEntry {
     group_name: Option<String>,
     service_name: String,
     mode: crate::server::observation::ObservationMode,
+    /// In automatic mode: what it created and saved, its bounds and what it left out (`server::automatic`).
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    automatic: Option<crate::server::automatic::AutomaticStatus>,
 }
 
 /// The body of `POST …/observe`: none, or `{"mode": "manual"}`, is manual mode.
@@ -538,7 +541,7 @@ async fn get_observation_status(
         .toggle
         .active_services()
         .into_iter()
-        .filter_map(|((group, name), mode)| {
+        .filter_map(|((group, name), watch)| {
             let svc = config
                 .services
                 .iter()
@@ -548,10 +551,16 @@ async fn get_observation_status(
             {
                 return None;
             }
+            let automatic =
+                state
+                    .observation
+                    .automatic
+                    .status(&config, group.as_deref(), &name, &watch);
             Some(ObservationStatusEntry {
                 group_name: group,
                 service_name: name,
-                mode,
+                mode: watch.observed.mode,
+                automatic,
             })
         })
         .collect();
@@ -619,18 +628,29 @@ async fn observe_service_impl(
             && let Err(refused) = check_service_scope(&state, &user, &config, group.as_deref())
         {
             match before {
-                Some((observed, owner)) => state.observation.toggle.enable_by(
-                    group.as_deref(),
-                    &name,
-                    observed.mode,
-                    owner,
-                ),
+                Some(watch) => {
+                    state
+                        .observation
+                        .toggle
+                        .restore(group.as_deref(), &name, Some(watch))
+                }
                 None => state.observation.stop(group.as_deref(), &name),
             }
             return Err(refused);
         }
     } else {
         state.observation.stop(group.as_deref(), &name);
+    }
+    // Manual mode, or no observation, for this service: nothing more is created for its automatic observation, in the
+    // services it created either.
+    if mode != Some(crate::server::observation::ObservationMode::Automatic) {
+        state
+            .observation
+            .toggle
+            .demote_observation(&crate::models::ObservationRef {
+                name: name.clone(),
+                group_name: group.clone(),
+            });
     }
     Ok(StatusCode::NO_CONTENT)
 }
@@ -708,23 +728,7 @@ async fn observed_endpoints(
     name: &str,
 ) -> Result<(Arc<MockConfig>, ObservedTraffic), AppError> {
     let config = observed_service_config(state, user, group, name).await?;
-    // A service no longer observed reads nothing, whatever a relay still running may have left.
-    let observed = state.observation.toggle.is_enabled(group, name);
-    let endpoints = state
-        .observation
-        .store
-        .keys_for_service(group, name)
-        .into_iter()
-        .filter(|_| observed)
-        .map(|key| {
-            // A call cut at `MAX_HEAD_SIZE` is read whole nowhere: its values may be the start of what was sent.
-            let mut observations = state.observation.store.observations(&key);
-            observations.retain(|e| !e.request_head_truncated && !e.response_head_truncated);
-            (key, observations)
-        })
-        .filter(|(_, observations)| !observations.is_empty())
-        .collect();
-    Ok((config, endpoints))
+    Ok((config, state.observation.endpoints(group, name)))
 }
 
 /// Computed from `ObservationStore` at each call, so there is no suggestion state to keep in sync. Routes with fewer
@@ -1172,7 +1176,7 @@ fn trim_service_name(service: &mut Service) {
 /// Whether `service` can take its (group, name) slot in `cfg`, the service currently at `replacing` excepted:
 /// the group must exist, the name must be free in that group, and an ungrouped service cannot be named like a
 /// group code, since `/{code}/...` would then route to two places.
-fn check_service_slot(
+pub(super) fn check_service_slot(
     cfg: &MockConfig,
     service: &Service,
     replacing: Option<(Option<&str>, &str)>,
@@ -1210,7 +1214,7 @@ fn check_service_slot(
 /// With `PROXY_ALLOWED_TARGETS` set, a target that enters the configuration (a new service, a changed target) is judged
 /// as a connection to it would be (decision 3). A target already stored for this service is not judged again: it is at
 /// each connection anyway, and an edit of a rule is not refused for a target saved before the list.
-async fn check_target(
+pub(super) async fn check_target(
     state: &AppState,
     service: &Service,
     stored: Option<&Service>,
@@ -2164,7 +2168,7 @@ fn require_super_admin(user: &AuthUser) -> Result<(), AppError> {
     Ok(())
 }
 
-enum AppError {
+pub(super) enum AppError {
     Store(crate::store::StoreError),
     NotFound,
     Validation(String),
@@ -2281,6 +2285,7 @@ mod tests {
             group_name: group.map(|g| g.to_string()),
             wsdl_mode: crate::models::WsdlMode::default(),
             rules: vec![],
+            automatic: None,
         }
     }
 

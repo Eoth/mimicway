@@ -8,9 +8,10 @@
 // second run sets `PROXY_ALLOWED_TARGETS` and names the backend `localhost`, which the list holds: the list's resolver
 // and its direct connections must change nothing either. Automatic mode replaces only the addresses a service of
 // Mimicway reaches (decision 4): some requests carry an address of another host, which the echo repeats in its body
-// and in `Location`, and no service reaches any address the echo holds, so automatic mode must change nothing here
-// either, `content-length` and caching included. Its replacements are judged by the tests of
-// `server::suggestion::links::relay`.
+// and in `Location`, and no service reaches any address the echo holds, nor would automatic mode create one in front of
+// it (a whole origin, credentials, a `..` segment), so automatic mode must change nothing here either, `content-length`
+// and caching included, and the configuration must end as it started. Its replacements are judged by the tests of
+// `server::suggestion::links::relay`, its creations by those of `server::automatic`.
 //
 // The only differences allowed come from `proxy.rs` and the router, never from a list of this test's own:
 // - headers that `is_hop_by_hop` names, on both sides, which HTTP lets a proxy change (RFC 9110 §7.6.1);
@@ -67,9 +68,10 @@ const HEADERS: &[&str] = &[
     "x-resp-vary",
 ];
 
-/// Addresses that no service of the judge reaches, carried by a request in `x-address` and `x-resp-location`.
+/// Addresses that no service of the judge reaches, and in front of which automatic mode creates no service (decision
+/// 4), carried by a request in `x-address` and `x-resp-location`.
 const ADDRESSES: &[&str] = &[
-    "http://elsewhere.test/ws/Orders",
+    "http://elsewhere.test/ws/../Orders",
     "https://other.invalid/",
     "http://user:pw@elsewhere.test/x?y=1",
 ];
@@ -299,6 +301,7 @@ struct Setup {
     mimicway: String,
     /// The values of `vary` that the router's CORS layer adds to a response, read from the layer itself.
     layer_vary: Vec<String>,
+    store: crate::store::MockStore,
 }
 
 impl Setup {
@@ -350,6 +353,7 @@ impl Setup {
             .observation
             .toggle
             .enable(None, "automatic", ObservationMode::Automatic);
+        let store = state.store.clone();
         let mimicway = serve(crate::server::build_router(state, &data_dir)).await;
         let client = reqwest::Client::builder()
             .redirect(reqwest::redirect::Policy::none())
@@ -362,6 +366,7 @@ impl Setup {
             direct: backend + base_path,
             mimicway,
             layer_vary,
+            store,
         }
     }
 
@@ -507,10 +512,15 @@ fn judge(listed: bool, base_path: &str, cases: u32, seed: u64) {
         .unwrap();
     let setup = rt.block_on(Setup::start(listed, base_path));
     let config = crate::test_seed::config(cases, seed);
+    let before = rt.block_on(setup.store.snapshot());
     let result = TestRunner::new(config).run(&arb_case(), |case| rt.block_on(setup.check(&case)));
     if let Err(e) = result {
         panic!("{e}");
     }
+    // Automatic mode created no service. The rules it may save change nothing a service in proxy mode relays.
+    let observation = rt.block_on(setup.store.snapshot());
+    assert_eq!(observation.services.len(), before.services.len());
+    assert!(observation.services.iter().all(|s| s.automatic.is_none()));
 }
 
 #[test]
