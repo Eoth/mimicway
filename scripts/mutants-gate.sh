@@ -60,7 +60,8 @@ while IFS= read -r pattern; do
     fail "exclusion of .cargo/mutants.toml that matches no mutant (code moved or changed): $pattern"
     stale=1
   fi
-done < <(sed -n "/^exclude_re = \[/,/^]/s/^ *'\(.*\)',\{0,1\} *$/\1/p" .cargo/mutants.toml)
+done < <(python3 -c 'import sys, tomllib; print(*tomllib.load(open(sys.argv[1], "rb")).get("exclude_re", []), sep="\n")' \
+  .cargo/mutants.toml || echo '<.cargo/mutants.toml could not be read>')
 [ "$stale" = 0 ] || exit 1
 
 # What a CI job can judge: a GitHub job stops at six hours, the judging stops at the deadline (the job's setup and its
@@ -70,7 +71,9 @@ done < <(sed -n "/^exclude_re = \[/,/^]/s/^ *'\(.*\)',\{0,1\} *$/\1/p" .cargo/mu
 # mutants cost, and warns when they cost more than assumed.
 deadline=${MUTANTS_DEADLINE:-18900}
 seconds_each=${MUTANTS_SECONDS_EACH:-75}
+[[ $deadline =~ ^[0-9]+$ && $seconds_each =~ ^[1-9][0-9]*$ ]] || { fail "MUTANTS_DEADLINE and MUTANTS_SECONDS_EACH are seconds"; exit 1; }
 fits=$((deadline * 4 / 5 / seconds_each))
+[ "$fits" -ge 1 ] || { fail "a deadline of $deadline s holds no mutant at $seconds_each s each"; exit 1; }
 scope_args=("${args[@]}")
 if [ $# -ge 1 ]; then args+=(--in-diff "$1"); fi
 if [ -n "${MUTANTS_SHARD:-}" ]; then
@@ -128,7 +131,10 @@ if [ "$rc" = 124 ] || [ "$rc" = 137 ]; then
   fail "stopped at the deadline of $(hm "$deadline"), before GitHub cancels the job at six hours: $judged of $count" \
     "mutants judged ($timed_out until their timeout); mutants cost more than the $seconds_each s assumed: raise" \
     "MUTANT_SHARDS in scripts/ci-plan.mjs (weekly run) and MUTANTS_SECONDS_EACH, or push in smaller parts (diff)"
-  [ -s "$missed" ] && { echo "Surviving mutants among those judged:" >&2; sed 's/^/  /' "$missed" >&2; }
+  if [ -s "$missed" ]; then
+    fail "surviving mutants among those judged: $(paste -sd ';' "$missed")"
+    sed 's/^/  /' "$missed" >&2
+  fi
   exit 1
 fi
 # 2: mutants missed, 3: mutants timed out (it wins over 2, so the missed list decides below). Anything else but 0 is a
@@ -149,7 +155,8 @@ if [ "$judged" -gt 0 ]; then
     warn "this job took $(hm "$elapsed") of its $(hm "$deadline"): raise MUTANT_SHARDS in scripts/ci-plan.mjs before" \
       "a slower week stops it"
   fi
-  if [ -n "${limit[*]}" ] && [ "$each" -gt "$seconds_each" ]; then
+  # Over a shard's hundred mutants the baseline build is a small share of the time; over a diff's few, it is not.
+  if [ -n "${MUTANTS_SHARD:-}" ] && [ "$each" -gt "$seconds_each" ]; then
     warn "mutants cost $each s each here, more than the $seconds_each s the shards are drawn for: raise" \
       "MUTANTS_SECONDS_EACH's default in scripts/mutants-gate.sh"
   fi
