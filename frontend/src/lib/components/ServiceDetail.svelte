@@ -20,7 +20,28 @@
     onCreateService = () => {},
     onServicesCreated = () => {},
     onServicesChanged = () => {},
+    // Every service of the configuration (App.svelte): which of them automatic mode created for this one.
+    services = [],
   } = $props();
+
+  // The marks of automatic mode that name this service's observation (src/server/automatic.rs): the services it created
+  // in this group, and the rules it wrote here.
+  const samePlace = (ref, group) => !!ref && (ref.group_name ?? null) === (group ?? null);
+  let chain = $derived(
+    services
+      .filter(
+        (s) =>
+          samePlace(s.automatic?.observation, service?.group_name) &&
+          s.automatic.observation.name === service?.name &&
+          (s.group_name ?? null) === (service?.group_name ?? null),
+      )
+      .map((s) => s.name),
+  );
+  let ownMarked = $derived(
+    (service?.rules ?? []).some(
+      (r) => samePlace(r.automatic?.observation, service?.group_name) && r.automatic.observation.name === service?.name,
+    ),
+  );
 
   // The URL to call, as the service form shows it, where the rules of the service are written.
   let testUrl = $derived(
@@ -261,6 +282,9 @@
         {onServicesCreated}
         {onServicesChanged}
         {onNotify}
+        {chain}
+        {ownMarked}
+        createdBy={service.automatic?.observation ?? null}
       />
     {/if}
   </div>

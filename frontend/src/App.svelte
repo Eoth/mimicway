@@ -691,6 +691,7 @@
         onCreateService={handleCreateFromSuggestions}
         onServicesCreated={(created) => (services = [...services, ...created])}
         onServicesChanged={loadData}
+        {services}
       />
     {:else}
       <div class="list-header">

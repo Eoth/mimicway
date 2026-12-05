@@ -1,12 +1,14 @@
 import { render, fireEvent, waitFor } from '@testing-library/svelte';
 import { describe, it, expect, vi } from 'vitest';
 import ServiceDetail from '../lib/components/ServiceDetail.svelte';
-import { updateService, deleteService, reorderRules } from '../lib/api.js';
+import { updateService, deleteService, reorderRules, undoAutomaticObservation } from '../lib/api.js';
 
 vi.mock('../lib/api.js', () => ({
   updateService: vi.fn(),
   deleteService: vi.fn(),
   reorderRules: vi.fn(),
+  undoAutomaticObservation: vi.fn(),
+  getObservationStatus: vi.fn(() => Promise.resolve([])),
 }));
 
 function svc(overrides = {}) {
@@ -95,5 +97,50 @@ describe('ServiceDetail - test URL', () => {
   it('shows the URL of an ungrouped service without any prefix', () => {
     const { getByText } = render(ServiceDetail, { props: { service: svc() } });
     expect(getByText(`${window.location.origin}/svc-a/v1/*`)).toBeInTheDocument();
+  });
+});
+
+describe('ServiceDetail - what automatic mode created', () => {
+  const mark = (name) => ({ observation: { name, group_name: null }, fingerprint: 'f' });
+
+  it('offers the undo of its observation on a mocked service, from the marks of the configuration', async () => {
+    undoAutomaticObservation.mockResolvedValue({
+      services_removed: ['Orders'],
+      rules_removed: 3,
+      services_kept: [],
+      rules_kept: 0,
+    });
+    const directory = svc({ name: 'directory', is_mocked: true });
+    const orders = svc({ name: 'Orders', is_mocked: true, automatic: mark('directory') });
+    const { getByText, findByText, queryByText } = render(ServiceDetail, {
+      props: { service: directory, services: [directory, orders] },
+    });
+    expect(queryByText('Switch the whole chain to mock')).toBeNull();
+    await fireEvent.click(await findByText('Undo automatic mode'));
+    await fireEvent.click(getByText('Remove'));
+    await waitFor(() => expect(undoAutomaticObservation).toHaveBeenCalledWith('directory', null));
+    await findByText('Removed: 1 services (Orders), 3 rules.');
+  });
+
+  it('offers, on a service an observation created, the undo of that observation', async () => {
+    undoAutomaticObservation.mockClear();
+    undoAutomaticObservation.mockResolvedValue({
+      services_removed: [],
+      rules_removed: 0,
+      services_kept: [],
+      rules_kept: 0,
+    });
+    const orders = svc({ name: 'Orders', is_mocked: true, automatic: mark('lookup') });
+    const { getByText, findByText } = render(ServiceDetail, { props: { service: orders, services: [orders] } });
+    await findByText('Created by the automatic observation of lookup.');
+    await fireEvent.click(getByText('Undo that observation'));
+    await fireEvent.click(getByText('Remove'));
+    await waitFor(() => expect(undoAutomaticObservation).toHaveBeenCalledWith('lookup', null));
+  });
+
+  it('shows nothing of automatic mode on a mocked service it never touched', () => {
+    const plain = svc();
+    const { queryByText } = render(ServiceDetail, { props: { service: plain, services: [plain] } });
+    expect(queryByText('Undo automatic mode')).toBeNull();
   });
 });

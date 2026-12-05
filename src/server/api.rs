@@ -699,7 +699,7 @@ async fn unobserve_service_grouped(
 
 /// Undoes the automatic observation of a service: switches it, and the services it created, to manual mode, then removes
 /// what it wrote and nobody changed (`automatic::undo`). Asks for the right automatic mode asks for, the right to create
-/// a service in the service's group, read again under the store's lock.
+/// a service in the service's group, read again under the store's lock. The service itself need not exist any more.
 async fn undo_automatic_impl(
     state: AppState,
     user: AuthUser,
@@ -707,12 +707,13 @@ async fn undo_automatic_impl(
     name: String,
 ) -> Result<Json<crate::server::automatic::Undone>, AppError> {
     let config = state.store.snapshot().await;
-    let svc = config
+    // The service may be gone, deleted or renamed: the marks of what its observation created still name it, and the
+    // right asked for is the group's.
+    if let Some(svc) = config
         .services
         .iter()
         .find(|s| service_matches(s, group.as_deref(), &name))
-        .ok_or(AppError::NotFound)?;
-    if state.auth_config.enabled
+        && state.auth_config.enabled
         && !can_access_service(&user.username, user.is_super_admin, svc, &config.groups)
     {
         return Err(AppError::Forbidden);

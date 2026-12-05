@@ -896,5 +896,7 @@
   "Removed: {0} services ({1}), {2} rules.": "Retirés : {0} services ({1}), {2} règles.",
   "Kept, changed by a user: {0} services ({1}), {2} rules.": "Gardés, modifiés par un utilisateur : {0} services ({1}), {2} règles.",
   "Mimicway itself, or an address of the machine it runs on": "Mimicway lui-même, ou une adresse de la machine où il tourne",
-  "Captures bounded copies of requests and responses while this service is a pure proxy, to suggest mock rules from calls actually observed. Switched on by you only, or by the automatic mode of an observation for the services it creates.": "Garde des copies bornées des requêtes et des réponses tant que ce service est un proxy pur, pour suggérer des règles de simulation à partir d'appels réellement observés. Activée par vous seulement, ou par le mode automatique d'une observation pour les services qu'il crée."
+  "Captures bounded copies of requests and responses while this service is a pure proxy, to suggest mock rules from calls actually observed. Switched on by you only, or by the automatic mode of an observation for the services it creates.": "Garde des copies bornées des requêtes et des réponses tant que ce service est un proxy pur, pour suggérer des règles de simulation à partir d'appels réellement observés. Activée par vous seulement, ou par le mode automatique d'une observation pour les services qu'il crée.",
+  "Created by the automatic observation of {0}.": "Créé par l'observation automatique de {0}.",
+  "Undo that observation": "Défaire cette observation"
 }

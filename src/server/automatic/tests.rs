@@ -1286,3 +1286,28 @@ fn the_addresses_a_name_resolves_to_are_judged_like_written_addresses() {
         );
     }
 }
+
+#[tokio::test]
+async fn what_an_observation_created_can_be_undone_after_its_first_service_is_gone() {
+    let chain = Chain::start(&["Orders", "Stock"]).await;
+    chain.observe_automatic().await;
+    chain.run(&["Orders"]).await;
+    chain.state.observation.automatic.settled().await;
+    let resp = chain
+        .client
+        .delete(format!("{}/api/groups/Team/services/directory", chain.root))
+        .send()
+        .await
+        .unwrap();
+    assert!(resp.status().is_success());
+    // The observation is still named by the marks of what it created.
+    let undone = chain
+        .api(
+            reqwest::Method::POST,
+            "/groups/Team/services/directory/observe/undo",
+            None,
+        )
+        .await;
+    assert_eq!(undone["services_removed"], json!(["Orders"]));
+    assert!(chain.config().await.services.is_empty());
+}

@@ -52,6 +52,14 @@
     onServicesCreated = () => {},
     onServicesChanged = () => {},
     onNotify = () => {},
+    // From the configuration (ServiceDetail.svelte): the services of the group whose mark names this service's
+    // observation, whether this service holds rules that observation wrote, and the observation that created this
+    // service, if one did. The buttons of the chain show whenever there is something to undo, in any mode, mocked
+    // included, and a service created by an observation offers the undo of that observation, even once its first
+    // service is renamed or deleted.
+    chain = [],
+    ownMarked = false,
+    createdBy = null,
   } = $props();
 
   let observing = $state(false);
@@ -60,7 +68,8 @@
   let automaticChosen = $state(false);
   // What the server says of automatic mode for this service (`automatic` in the status), null in manual mode.
   let automatic = $state(null);
-  let confirmUndo = $state(false);
+  // The observation whose undo awaits a confirmation, null when none does.
+  let confirmUndo = $state(null);
   let chainBusy = $state(false);
   let chainMessage = $state('');
   let statusLoaded = $state(false);
@@ -143,19 +152,38 @@
     );
   }
 
+  // Something this service's observation wrote is there to mock or undo.
+  function hasChain() {
+    return isRoot() || chain.length > 0 || ownMarked;
+  }
+
+  function own() {
+    return { name: serviceName, group_name: groupName ?? null };
+  }
+
+  // The observation that created this service, when it is not this service's own.
+  function creator() {
+    if (!createdBy) return null;
+    const same = createdBy.name === serviceName && (createdBy.group_name ?? null) === (groupName ?? null);
+    return same ? null : createdBy;
+  }
+
   async function handleMockChain() {
     const name = serviceName;
     const group = groupName;
-    const chain = [name, ...(automatic?.services ?? [])];
+    const members = [name, ...new Set([...chain, ...(automatic?.services ?? [])])];
     chainBusy = true;
     error = '';
     chainMessage = '';
     try {
-      for (const member of chain) {
+      for (const member of members) {
         await toggleService(member, group, true);
       }
-      // Said by the application: once the service is mocked, this panel is no longer shown.
-      onNotify(tCount(chain.length, 'The service is mocked.', 'The {0} services of the chain are mocked.'), 'success');
+      // Said by the application: once the service is mocked, this panel shows the undo only.
+      onNotify(
+        tCount(members.length, 'The service is mocked.', 'The {0} services of the chain are mocked.'),
+        'success',
+      );
       onServicesChanged();
     } catch (e) {
       error = e.message;
@@ -164,10 +192,10 @@
     }
   }
 
-  async function handleUndo() {
-    const name = serviceName;
-    const group = groupName;
-    confirmUndo = false;
+  async function handleUndo(observation) {
+    const name = observation.name;
+    const group = observation.group_name ?? null;
+    confirmUndo = null;
     chainBusy = true;
     error = '';
     chainMessage = '';
@@ -374,6 +402,59 @@
   }
 </script>
 
+{#snippet undoButton(observation, label, testid)}
+  {#if confirmUndo && confirmUndo.name === observation.name}
+    <span>{t('Remove what automatic mode created and nobody changed?')}</span>
+    <button
+      type="button"
+      class="btn btn-sm btn-danger"
+      onclick={() => handleUndo(observation)}
+      disabled={chainBusy}
+      data-testid="{testid}-confirm-{serviceName}"
+    >
+      {t('Remove')}
+    </button>
+    <button type="button" class="btn btn-sm btn-outline" onclick={() => (confirmUndo = null)}>
+      {t('Cancel')}
+    </button>
+  {:else}
+    <button
+      type="button"
+      class="btn btn-sm btn-outline"
+      onclick={() => (confirmUndo = observation)}
+      disabled={chainBusy}
+      data-testid="{testid}-{serviceName}"
+    >
+      {label}
+    </button>
+  {/if}
+{/snippet}
+
+{#snippet chainActions(withMock)}
+  {#if hasChain()}
+    <div class="panel-actions">
+      {#if withMock}
+        <button
+          type="button"
+          class="btn btn-sm btn-outline"
+          onclick={handleMockChain}
+          disabled={chainBusy}
+          data-testid="observation-mock-chain-button-{serviceName}"
+        >
+          {t('Switch the whole chain to mock')}
+        </button>
+      {/if}
+      {@render undoButton(own(), t('Undo automatic mode'), 'observation-undo-button')}
+    </div>
+  {/if}
+  {#if creator()}
+    <div class="panel-actions" data-testid="observation-created-by-{serviceName}">
+      <span>{t('Created by the automatic observation of {0}.', creator().name)}</span>
+      {@render undoButton(creator(), t('Undo that observation'), 'observation-undo-creator-button')}
+    </div>
+  {/if}
+{/snippet}
+
 {#if !isMocked}
   <section
     class="observation-panel"
@@ -469,44 +550,7 @@
         {/if}
       </div>
     {/if}
-    {#if isRoot()}
-      <div class="panel-actions">
-        <button
-          type="button"
-          class="btn btn-sm btn-outline"
-          onclick={handleMockChain}
-          disabled={chainBusy}
-          data-testid="observation-mock-chain-button-{serviceName}"
-        >
-          {t('Switch the whole chain to mock')}
-        </button>
-        {#if confirmUndo}
-          <span>{t('Remove what automatic mode created and nobody changed?')}</span>
-          <button
-            type="button"
-            class="btn btn-sm btn-danger"
-            onclick={handleUndo}
-            disabled={chainBusy}
-            data-testid="observation-undo-confirm-button-{serviceName}"
-          >
-            {t('Remove')}
-          </button>
-          <button type="button" class="btn btn-sm btn-outline" onclick={() => (confirmUndo = false)}>
-            {t('Cancel')}
-          </button>
-        {:else}
-          <button
-            type="button"
-            class="btn btn-sm btn-outline"
-            onclick={() => (confirmUndo = true)}
-            disabled={chainBusy}
-            data-testid="observation-undo-button-{serviceName}"
-          >
-            {t('Undo automatic mode')}
-          </button>
-        {/if}
-      </div>
-    {/if}
+    {@render chainActions(true)}
     {#if chainMessage}
       <p class="panel-hint" role="status" data-testid="observation-chain-message-{serviceName}">{chainMessage}</p>
     {/if}
@@ -674,6 +718,20 @@
       <ObservedCalls {serviceName} {groupName} />
     {/if}
 
+    {#if error}
+      <p class="panel-error" role="alert" data-testid="observation-error-{serviceName}">{error}</p>
+    {/if}
+  </section>
+{:else if hasChain() || creator()}
+  <section
+    class="observation-panel"
+    aria-label={t('Automatic mode')}
+    data-testid="observation-automatic-mocked-{serviceName}"
+  >
+    {@render chainActions(false)}
+    {#if chainMessage}
+      <p class="panel-hint" role="status" data-testid="observation-chain-message-{serviceName}">{chainMessage}</p>
+    {/if}
     {#if error}
       <p class="panel-error" role="alert" data-testid="observation-error-{serviceName}">{error}</p>
     {/if}
