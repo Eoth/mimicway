@@ -40,6 +40,25 @@ fn listens_on_this_machine_only_in(lookup: impl Fn(&str) -> Option<String>) -> b
         })
 }
 
+/// Whether the environment names an HTTP proxy for outbound connections (`HTTP_PROXY`, `HTTPS_PROXY`, `ALL_PROXY`, in
+/// either case), as the HTTP client of the relay reads them when no `PROXY_ALLOWED_TARGETS` list is set.
+pub fn http_proxy_named() -> bool {
+    http_proxy_named_in(env)
+}
+
+fn http_proxy_named_in(lookup: impl Fn(&str) -> Option<String>) -> bool {
+    [
+        "HTTP_PROXY",
+        "http_proxy",
+        "HTTPS_PROXY",
+        "https_proxy",
+        "ALL_PROXY",
+        "all_proxy",
+    ]
+    .iter()
+    .any(|name| lookup(name).is_some_and(|v| !v.trim().is_empty()))
+}
+
 /// A lookup that knows only `pairs`, for tests.
 #[cfg(test)]
 pub fn vars(pairs: &[(&str, &str)]) -> impl Fn(&str) -> Option<String> + use<> {
@@ -85,6 +104,25 @@ mod tests {
                 listens_on_this_machine_only_in(vars(&pairs)),
                 only,
                 "{value:?}"
+            );
+        }
+    }
+
+    #[test]
+    fn an_http_proxy_is_named_by_any_of_the_variables_the_http_client_reads() {
+        assert!(!http_proxy_named_in(vars(&[])));
+        assert!(!http_proxy_named_in(vars(&[("HTTP_PROXY", " ")])));
+        for name in [
+            "HTTP_PROXY",
+            "http_proxy",
+            "HTTPS_PROXY",
+            "https_proxy",
+            "ALL_PROXY",
+            "all_proxy",
+        ] {
+            assert!(
+                http_proxy_named_in(vars(&[(name, "http://proxy.corp:3128")])),
+                "{name}"
             );
         }
     }

@@ -520,9 +520,11 @@ pub(crate) async fn cover_response(
         state.observation.automatic.bound_reached(&root);
     }
     // The targets left to another relay: once it is done, the service it created is there for this response's
-    // rewriting too. Bounded by the time one judgement takes.
+    // rewriting too. Bounded by the time one judgement takes: a lookup, a second one for `PROXY_ALLOWED_TARGETS`, the
+    // creation.
     let wait = state.observation.automatic.judged(&root, &left);
-    let _ = tokio::time::timeout(LOOKUP_TIMEOUT + std::time::Duration::from_secs(1), wait).await;
+    let _ =
+        tokio::time::timeout(2 * LOOKUP_TIMEOUT + std::time::Duration::from_secs(2), wait).await;
 }
 
 /// Whether automatic mode refuses a service in front of `target`, whatever `PROXY_ALLOWED_TARGETS` says (an address
@@ -574,13 +576,38 @@ fn local_address(ip: std::net::IpAddr, to_mimicway: bool, local_only: bool) -> b
     (ip.is_loopback() || ip.is_unspecified()) && (to_mimicway || !local_only)
 }
 
+/// What the addresses a name resolved to (`found`, empty when it did not) say of a service in front of it: refused when
+/// one is an address `local_address` refuses; refused when there is none, since Mimicway could not relay to it, unless
+/// the relay goes through an HTTP proxy (`through_proxy`), which resolves names itself.
+fn lookup_verdict(
+    found: &[std::net::IpAddr],
+    to_mimicway: bool,
+    local_only: bool,
+    through_proxy: bool,
+) -> Result<(), NotCreated> {
+    if found.is_empty() {
+        return if through_proxy {
+            Ok(())
+        } else {
+            Err(NotCreated::Unresolved)
+        };
+    }
+    if found
+        .iter()
+        .any(|ip| local_address(*ip, to_mimicway, local_only))
+    {
+        return Err(NotCreated::Local);
+    }
+    Ok(())
+}
+
 /// How long a name a backend wrote is looked up before a service is created in front of it.
 const LOOKUP_TIMEOUT: std::time::Duration = std::time::Duration::from_secs(5);
 
 /// The judgement of a target before a service is created in front of it, once its spelling passed `local_target`: a
 /// name is looked up, and refused when one of its addresses is one `local_address` refuses (a public name can resolve to
 /// `127.0.0.1` or to a metadata endpoint), or when it gives no address within `LOOKUP_TIMEOUT`, since Mimicway could not
-/// relay to it; then `PROXY_ALLOWED_TARGETS` judges it, as for the service form. What a name resolves to later (a name
+/// relay to it, unless the relay goes through an HTTP proxy (`lookup_verdict`); then `PROXY_ALLOWED_TARGETS` judges it, as for the service form. What a name resolves to later (a name
 /// changed on purpose) is judged at each connection by `PROXY_ALLOWED_TARGETS` only, when it is set.
 async fn judge_target(
     state: &AppState,
@@ -606,15 +633,10 @@ async fn judge_target(
             Ok(Ok(found)) => found.map(|a| a.ip()).collect(),
             _ => Vec::new(),
         };
-        if found.is_empty() {
-            return Err(NotCreated::Unresolved);
-        }
-        if found
-            .iter()
-            .any(|ip| local_address(*ip, to_mimicway, local_only))
-        {
-            return Err(NotCreated::Local);
-        }
+        // Without `PROXY_ALLOWED_TARGETS`, the relay goes through the HTTP proxy the environment names, if one.
+        let through_proxy =
+            state.proxy.allowed_targets().is_none() && crate::settings::http_proxy_named();
+        lookup_verdict(&found, to_mimicway, local_only, through_proxy)?;
     }
     crate::server::api::check_target(state, draft, None)
         .await

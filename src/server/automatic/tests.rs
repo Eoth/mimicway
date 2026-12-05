@@ -1463,3 +1463,19 @@ async fn relays_at_once_look_each_name_up_once_for_their_observation() {
     }
     assert_eq!(state.observation.automatic.lookups(), 5);
 }
+
+#[test]
+fn a_name_that_does_not_resolve_is_refused_unless_the_relay_goes_through_an_http_proxy() {
+    let elsewhere: std::net::IpAddr = "10.0.0.5".parse().unwrap();
+    let loopback: std::net::IpAddr = "127.0.0.1".parse().unwrap();
+    assert_eq!(
+        lookup_verdict(&[], false, true, false),
+        Err(NotCreated::Unresolved)
+    );
+    assert_eq!(lookup_verdict(&[], false, true, true), Ok(()));
+    assert_eq!(lookup_verdict(&[elsewhere], false, true, false), Ok(()));
+    assert_eq!(
+        lookup_verdict(&[loopback], true, true, true),
+        Err(NotCreated::Local)
+    );
+}
