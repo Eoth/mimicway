@@ -1,4 +1,5 @@
 <script>
+  import { withoutMarks } from '../automatic-marks.js';
   import ServiceForm from './ServiceForm.svelte';
   import RuleList from './RuleList.svelte';
   import RuleForm from './RuleForm.svelte';
@@ -99,7 +100,7 @@
   }
 
   function handleCloneRule(idx) {
-    const source = JSON.parse(JSON.stringify(service.rules[idx]));
+    const source = withoutMarks(JSON.parse(JSON.stringify(service.rules[idx])));
     source.name = '';
     editingRuleIdx = null;
     addingRule = true;

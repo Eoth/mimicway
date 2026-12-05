@@ -829,3 +829,28 @@ describe('RuleForm: converting a by-example response to the advanced template', 
     expect(byId(container, 'rule-form-fragment-template-textarea-0').value).toBe('<order id="7"><a>x</a></order>');
   });
 });
+
+describe('RuleForm: a rule automatic mode wrote', () => {
+  it('keeps its mark when it is edited, so that the server tells the change', async () => {
+    checkRuleConflicts.mockResolvedValue({ conflicts: [] });
+    const onSave = vi.fn();
+    const mark = { observation: { name: 'directory', group_name: null }, fingerprint: 'abc' };
+    const rule = {
+      name: 'GET /lookup',
+      method: 'GET',
+      sub_path: null,
+      action: 'mock',
+      script: null,
+      conditions: { all_of: [], any_of: [] },
+      response: { status: 200, headers: [], body: [{ type: 'Literal', value: 'x' }] },
+      automatic: mark,
+    };
+    const { getByLabelText, container } = render(RuleForm, { props: { rule, existingRules: [], onSave } });
+
+    await setInput(getByLabelText('Rule name'), 'renamed');
+    await submitForm(container);
+
+    await waitFor(() => expect(onSave).toHaveBeenCalled());
+    expect(onSave.mock.calls[0][0]).toMatchObject({ name: 'renamed', automatic: mark });
+  });
+});

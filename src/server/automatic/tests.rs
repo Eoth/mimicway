@@ -1022,3 +1022,37 @@ async fn once_its_bound_is_reached_an_observation_tries_no_more_target() {
         "the address past the bound was not judged against PROXY_ALLOWED_TARGETS"
     );
 }
+
+#[test]
+fn a_mark_written_in_another_group_neither_counts_against_an_observation_nor_is_undone_by_it() {
+    let root = ObservationRef {
+        name: "directory".into(),
+        group_name: Some("Team".into()),
+    };
+    let marked = |name: &str, group: &str| {
+        let mut service: Service = serde_json::from_value(json!({
+            "name": name, "listen_path": "", "real_target_url": format!("http://h/ws/{name}"),
+            "is_mocked": false, "rewrite_directory_urls": false, "group_name": group, "wsdl_mode": "auto",
+            "rules": []
+        }))
+        .unwrap();
+        service.automatic = Some(AutomaticMark {
+            observation: root.clone(),
+            fingerprint: service_fingerprint(&service),
+        });
+        service
+    };
+    // Someone of the group `Other` writes services marked as created by Team's observation.
+    let mut config = MockConfig {
+        services: vec![marked("Orders", "Team"), marked("Forged", "Other")],
+        groups: vec![],
+    };
+    let counted: Vec<&str> = created_by(&config, &root)
+        .map(|s| s.name.as_str())
+        .collect();
+    assert_eq!(counted, vec!["Orders"]);
+    let undone = undo(&mut config, &root);
+    assert_eq!(undone.services_removed, vec!["Orders"]);
+    assert_eq!(config.services.len(), 1);
+    assert_eq!(config.services[0].name, "Forged");
+}

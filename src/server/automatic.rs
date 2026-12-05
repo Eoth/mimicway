@@ -83,15 +83,17 @@ pub fn intact_rule(rule: &Rule) -> bool {
         .is_some_and(|mark| mark.fingerprint == rule_fingerprint(rule))
 }
 
-/// The services of `config` that the automatic observation of `root` created.
+/// The services of `config` that the automatic observation of `root` created: those of its group whose mark names it.
+/// Automatic mode creates in that group only; a mark in another group was written by someone else, through the API or
+/// the configuration file, and neither counts against the observation nor is undone by it.
 pub fn created_by<'a>(
     config: &'a MockConfig,
     root: &'a ObservationRef,
 ) -> impl Iterator<Item = &'a Service> + 'a {
-    config
-        .services
-        .iter()
-        .filter(move |s| s.automatic.as_ref().is_some_and(|m| &m.observation == root))
+    config.services.iter().filter(move |s| {
+        s.group_name == root.group_name
+            && s.automatic.as_ref().is_some_and(|m| &m.observation == root)
+    })
 }
 
 /// Why no service was created in front of an address.
@@ -884,7 +886,8 @@ pub struct Undone {
 
 /// Removes from `config` what the automatic observation of `root` wrote and nobody changed since (decision 4, "Undoing
 /// it"): each service it created, when it is still as written and holds no rule but rules it wrote, unchanged; from
-/// every other service, the rules it wrote, unchanged. Whatever a user changed stays, mark and all.
+/// every other service of its group, the rules it wrote, unchanged. Whatever a user changed stays, mark and all, and so
+/// does everything outside the observation's group (`created_by`).
 pub fn undo(config: &mut MockConfig, root: &ObservationRef) -> Undone {
     let mut undone = Undone::default();
     let ours = |rule: &Rule| {
@@ -899,6 +902,9 @@ pub fn undo(config: &mut MockConfig, root: &ObservationRef) -> Undone {
             .is_some_and(|m| &m.observation == root)
     };
     config.services.retain_mut(|service| {
+        if service.group_name != root.group_name {
+            return true;
+        }
         if created(service)
             && intact_service(service)
             && service.rules.iter().all(|r| ours(r) && intact_rule(r))

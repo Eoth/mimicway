@@ -1,4 +1,5 @@
 <script>
+  import { keepMark } from '../automatic-marks.js';
   import { untrack } from 'svelte';
   import FormField from './FormField.svelte';
   import ToggleSwitch from './ToggleSwitch.svelte';
@@ -70,7 +71,7 @@
       rules: service?.rules ?? [],
     };
     if (groupName) payload.group_name = groupName;
-    return payload;
+    return keepMark(payload, service);
   }
 
   async function submitPayload(payload) {

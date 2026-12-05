@@ -7,6 +7,7 @@
   //     chaos), read through getPayload() and validate();
   //   - RuleWarnings.svelte: the non-blocking warnings (stale proxy rule, conflicting rules);
   //   - RuleTester.svelte: replays the draft rule against a captured request.
+  import { keepMark } from '../automatic-marks.js';
   import RuleActionSelector from './RuleActionSelector.svelte';
   import RuleConditionsEditor from './RuleConditionsEditor.svelte';
   import RuleResponseSection from './RuleResponseSection.svelte';
@@ -104,16 +105,19 @@
   function buildRulePayload() {
     // Built whatever `ruleAction` is: a proxy rule keeps its response and scripts, ready if it becomes a mock again.
     const { response, script, response_mode } = responseSectionRef.getPayload();
-    return {
-      name: name.trim(),
-      method: ruleMethod,
-      sub_path: subPath.trim() || null,
-      action: ruleAction,
-      script,
-      response_mode,
-      conditions: { all_of: allOf, any_of: anyOf },
-      response,
-    };
+    return keepMark(
+      {
+        name: name.trim(),
+        method: ruleMethod,
+        sub_path: subPath.trim() || null,
+        action: ruleAction,
+        script,
+        response_mode,
+        conditions: { all_of: allOf, any_of: anyOf },
+        response,
+      },
+      init,
+    );
   }
 
   async function handleSubmit(e) {

@@ -1,4 +1,5 @@
 <script>
+  import { withoutMarks } from './lib/automatic-marks.js';
   import {
     getServices,
     getConfig,
@@ -217,7 +218,7 @@
   }
   function handleCloneService(svc) {
     createdFrom = null;
-    clonedService = { ...JSON.parse(JSON.stringify(svc)), name: t('{0}-copy', svc.name) };
+    clonedService = { ...withoutMarks(JSON.parse(JSON.stringify(svc))), name: t('{0}-copy', svc.name) };
     view = 'add';
   }
   function handleCreateFromSuggestions(draft, name, groupName) {
