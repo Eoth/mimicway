@@ -77,6 +77,17 @@ const SPECIAL: [Range; 6] = [
     },
 ];
 
+/// Whether `address` is link-local, unspecified or a cloud metadata endpoint (`SPECIAL`): what automatic observation
+/// never puts a service in front of (`server::automatic`). An IPv4 address written as IPv6 (`::ffff:a.b.c.d`) is
+/// judged as itself.
+pub(crate) fn is_special(address: IpAddr) -> bool {
+    let address = match address {
+        IpAddr::V6(v6) => v6.to_ipv4_mapped().map_or(address, IpAddr::V4),
+        v4 => v4,
+    };
+    SPECIAL.iter().any(|special| special.holds(address))
+}
+
 #[derive(Debug, Clone, PartialEq, Eq)]
 enum Entry {
     /// A host name, lower case, without a final dot.

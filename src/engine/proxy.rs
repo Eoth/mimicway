@@ -11,6 +11,7 @@ use std::time::Duration;
 mod targets;
 pub use targets::AllowedTargets;
 pub(crate) use targets::Objection;
+pub(crate) use targets::is_special;
 
 const PING_TIMEOUT: Duration = Duration::from_secs(3);
 

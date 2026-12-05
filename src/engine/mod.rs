@@ -12,6 +12,7 @@ pub mod template;
 mod template_dates;
 
 pub use matcher::{MatchEngine, RequestData};
+pub(crate) use proxy::is_special;
 pub(crate) use proxy::target_url;
 pub use proxy::{
     AllowedTargets, CapturedRequestRaw, FailureCause, PingStatus, ProxyClient, ProxyError,

@@ -203,6 +203,8 @@
         return t('outside the targets allowed (PROXY_ALLOWED_TARGETS)');
       case 'invalid':
         return t('the service form would refuse it');
+      case 'local':
+        return t('Mimicway itself, or an address of the machine it runs on');
       default:
         return t('a limit of the configuration');
     }

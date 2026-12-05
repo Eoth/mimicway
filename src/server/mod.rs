@@ -23,6 +23,11 @@ pub mod suggestion;
 pub mod ui_files;
 pub mod validation;
 
+/// The port Mimicway listens on (`PORT`, 7342 by default), as main.rs binds it and automatic observation reads it.
+pub fn listen_port() -> u16 {
+    crate::settings::listen_port()
+}
+
 use crate::auth::AuthConfig;
 use crate::auth::keycloak::KeycloakClient;
 use crate::engine::ProxyClient;

@@ -19,6 +19,27 @@ pub fn number<T: FromStr>(lookup: impl Fn(&str) -> Option<String>, name: &str, d
         .unwrap_or(default)
 }
 
+/// The port Mimicway listens on: `PORT`, 7342 by default.
+pub fn listen_port() -> u16 {
+    number(env, "PORT", 7342)
+}
+
+/// Whether Mimicway listens on this machine only: `BIND_ADDRESS` unset or a loopback address (the server refuses to
+/// start on a value that is not an address).
+pub fn listens_on_this_machine_only() -> bool {
+    listens_on_this_machine_only_in(env)
+}
+
+fn listens_on_this_machine_only_in(lookup: impl Fn(&str) -> Option<String>) -> bool {
+    lookup("BIND_ADDRESS")
+        .map(|raw| raw.trim().to_string())
+        .filter(|raw| !raw.is_empty())
+        .is_none_or(|raw| {
+            raw.parse::<std::net::IpAddr>()
+                .is_ok_and(|ip| ip.is_loopback())
+        })
+}
+
 /// A lookup that knows only `pairs`, for tests.
 #[cfg(test)]
 pub fn vars(pairs: &[(&str, &str)]) -> impl Fn(&str) -> Option<String> + use<> {
@@ -46,5 +67,25 @@ mod tests {
         let lookup = vars(&[("PATH", "/only/here")]);
         assert_eq!(lookup("PATH").as_deref(), Some("/only/here"));
         assert_eq!(lookup("HOME"), None);
+    }
+
+    #[test]
+    fn mimicway_listens_on_this_machine_only_unless_bind_address_names_another_address() {
+        for (value, only) in [
+            (None, true),
+            (Some(""), true),
+            (Some(" 127.0.0.1 "), true),
+            (Some("::1"), true),
+            (Some("0.0.0.0"), false),
+            (Some("::"), false),
+            (Some("192.168.1.5"), false),
+        ] {
+            let pairs: Vec<(&str, &str)> = value.map(|v| ("BIND_ADDRESS", v)).into_iter().collect();
+            assert_eq!(
+                listens_on_this_machine_only_in(vars(&pairs)),
+                only,
+                "{value:?}"
+            );
+        }
     }
 }

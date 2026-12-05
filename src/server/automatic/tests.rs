@@ -846,3 +846,102 @@ async fn a_rule_of_a_user_that_validation_now_refuses_does_not_stop_the_rules_fr
     assert_eq!(names.len(), 3, "{names:?}");
     assert_eq!(names[0], "old");
 }
+
+#[tokio::test]
+async fn no_service_is_created_in_front_of_mimicway_itself_or_of_a_link_local_address() {
+    // The backend names Mimicway under another spelling than the application used, and the cloud metadata endpoint.
+    let mimicway_port = Arc::new(std::sync::OnceLock::<u16>::new());
+    let port = mimicway_port.clone();
+    let directory = serve(axum::Router::new().route(
+        "/all",
+        axum::routing::get(move || {
+            let port = *port.get().unwrap();
+            async move {
+                (
+                    [("content-type", "text/xml")],
+                    format!(
+                        "<all><url>http://localhost:{port}/loop</url>\
+                         <url>http://169.254.169.254/latest/meta-data/iam</url>\
+                         <url>http://[::ffff:127.0.0.1]:{port}/loop6</url></all>"
+                    ),
+                )
+            }
+        }),
+    ))
+    .await;
+    let config = serde_json::from_value(json!({
+        "services": [{
+            "name": "directory", "listen_path": "", "real_target_url": directory, "is_mocked": false,
+            "rewrite_directory_urls": false, "group_name": null, "wsdl_mode": "auto", "rules": []
+        }],
+        "groups": []
+    }))
+    .unwrap();
+    let data_dir = temp_data_dir("automatic-local");
+    let state = test_state(&data_dir, config, auth_disabled()).await;
+    let root = serve(crate::server::build_router(state.clone(), &data_dir)).await;
+    mimicway_port
+        .set(root.rsplit(':').next().unwrap().parse().unwrap())
+        .unwrap();
+    let client = reqwest::Client::new();
+    client
+        .post(format!("{root}/api/services/directory/observe"))
+        .json(&json!({"mode": "automatic"}))
+        .send()
+        .await
+        .unwrap();
+    client
+        .get(format!("{root}/directory/all"))
+        .send()
+        .await
+        .unwrap();
+    assert_eq!(
+        state.store.snapshot().await.services.len(),
+        1,
+        "nothing created"
+    );
+    let status: Vec<Value> = client
+        .get(format!("{root}/api/observation/status"))
+        .send()
+        .await
+        .unwrap()
+        .json()
+        .await
+        .unwrap();
+    let reasons: Vec<&str> = status[0]["automatic"]["not_created"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .map(|r| r["reason"].as_str().unwrap())
+        .collect();
+    assert_eq!(reasons, vec!["local", "local", "local"]);
+}
+
+#[test]
+fn a_loopback_target_is_refused_once_mimicway_listens_beyond_its_machine() {
+    let own = OwnBase::of_request(&HeaderMap::from_iter([(
+        axum::http::header::HOST,
+        "mimic.test:8080".parse().unwrap(),
+    )]))
+    .unwrap();
+    for (target, on_this_machine_only, refused) in [
+        ("http://127.0.0.1:9000/ws/Orders", true, false),
+        ("http://127.0.0.1:9000/ws/Orders", false, true),
+        ("http://localhost:9000/ws/Orders", false, true),
+        ("http://api.localhost:9000/ws/Orders", false, true),
+        ("http://[::1]:9000/ws/Orders", false, true),
+        ("http://127.0.0.1:8080/ws/Orders", true, true),
+        ("http://127.0.0.1:7342/ws/Orders", true, true),
+        ("http://0.0.0.0:9000/ws/Orders", true, true),
+        ("http://[fe80::1]/ws/Orders", true, true),
+        ("http://100.100.100.200/latest", true, true),
+        ("http://10.0.0.5:9000/ws/Orders", false, false),
+        ("http://soap.internal/ws/Orders", false, false),
+    ] {
+        assert_eq!(
+            local_target(target, &own, 7342, on_this_machine_only),
+            refused,
+            "{target}, on this machine only: {on_this_machine_only}"
+        );
+    }
+}

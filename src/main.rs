@@ -67,10 +67,7 @@ async fn main() {
 
     let ui = mimicway::server::ui_files::UiSource::from_env();
 
-    let port: u16 = std::env::var("PORT")
-        .ok()
-        .and_then(|p| p.parse().ok())
-        .unwrap_or(7342);
+    let port = mimicway::server::listen_port();
 
     let keycloak = if auth_config.enabled {
         tracing::info!(

@@ -895,5 +895,6 @@
   "The service is mocked.": "Le service est simulé.",
   "The {0} services of the chain are mocked.": "Les {0} services de la chaîne sont simulés.",
   "Removed: {0} services ({1}), {2} rules.": "Retirés : {0} services ({1}), {2} règles.",
-  "Kept, changed by a user: {0} services ({1}), {2} rules.": "Gardés, modifiés par un utilisateur : {0} services ({1}), {2} règles."
+  "Kept, changed by a user: {0} services ({1}), {2} rules.": "Gardés, modifiés par un utilisateur : {0} services ({1}), {2} règles.",
+  "Mimicway itself, or an address of the machine it runs on": "Mimicway lui-même, ou une adresse de la machine où il tourne"
 }

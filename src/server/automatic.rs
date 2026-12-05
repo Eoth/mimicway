@@ -105,6 +105,9 @@ pub enum NotCreated {
     Configuration,
     /// The service form would refuse it (its name).
     Invalid,
+    /// Mimicway itself, a link-local or unspecified address, or, while Mimicway listens beyond this machine, a loopback
+    /// address (`local_target`).
+    Local,
 }
 
 /// An address left without a service, with why.
@@ -316,6 +319,7 @@ pub(crate) async fn cover_response(
         return;
     }
     let headers = headers.clone();
+    let scanned = own.clone();
     let found = tokio::task::spawn_blocking(move || {
         let covers = links::Covers::from_config(&config);
         links::relay::uncovered_targets(
@@ -323,14 +327,25 @@ pub(crate) async fn cover_response(
             &headers,
             captured.as_deref(),
             &covers,
-            &own,
+            &scanned,
             MAX_SERVICES_PER_OBSERVATION + MAX_REFUSED_TARGETS,
         )
     })
     .await;
     let Ok(found) = found else { return };
+    let (port, local_only) = (
+        crate::settings::listen_port(),
+        crate::settings::listens_on_this_machine_only(),
+    );
     for (target, segment) in found {
         if refused.contains(&target) {
+            continue;
+        }
+        if local_target(&target, &own, port, local_only) {
+            state
+                .observation
+                .automatic
+                .refuse(&root, target, NotCreated::Local);
             continue;
         }
         if let Err(stop) =
@@ -347,6 +362,46 @@ pub(crate) async fn cover_response(
             }
             return;
         }
+    }
+}
+
+/// Whether automatic mode refuses a service in front of `target`, whatever `PROXY_ALLOWED_TARGETS` says (an address
+/// written by a backend, possibly hostile):
+/// - Mimicway itself on this machine: a loopback or unspecified host (`localhost`, `*.localhost`) on the port it listens
+///   on (`port`) or on the port the caller reached it at (`own`); such a service would relay to itself, call after call;
+/// - a link-local or unspecified address, or a cloud metadata endpoint (`targets::is_special`);
+/// - while Mimicway listens beyond this machine (`local_only` false), any loopback address: the application that got it
+///   runs elsewhere, and the address names its machine, not Mimicway's.
+///
+/// A name other than `localhost` is judged by its spelling only, never resolved here: `PROXY_ALLOWED_TARGETS` judges
+/// what it resolves to.
+fn local_target(target: &str, own: &OwnBase, port: u16, local_only: bool) -> bool {
+    let Ok(url) = url::Url::parse(target) else {
+        return true;
+    };
+    let own_port = url::Url::parse(own.as_str())
+        .ok()
+        .and_then(|u| u.port_or_known_default());
+    let to_mimicway = url
+        .port_or_known_default()
+        .is_some_and(|p| p == port || Some(p) == own_port);
+    let local = |ip: std::net::IpAddr| {
+        let ip = match ip {
+            std::net::IpAddr::V6(v6) => v6.to_ipv4_mapped().map_or(ip, std::net::IpAddr::V4),
+            v4 => v4,
+        };
+        if crate::engine::is_special(ip) {
+            return true;
+        }
+        (ip.is_loopback() || ip.is_unspecified()) && (to_mimicway || !local_only)
+    };
+    match url.host() {
+        Some(url::Host::Ipv4(ip)) => local(ip.into()),
+        Some(url::Host::Ipv6(ip)) => local(ip.into()),
+        Some(url::Host::Domain(name)) => {
+            (name == "localhost" || name.ends_with(".localhost")) && (to_mimicway || !local_only)
+        }
+        None => true,
     }
 }
 
