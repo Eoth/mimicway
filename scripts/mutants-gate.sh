@@ -50,7 +50,7 @@ done
 # Every exclusion of .cargo/mutants.toml names mutants by file, function and mutation, never by line, and still matches
 # at least one of them: an exclusion anchored on a line number misses its mutant as soon as a line is added above it,
 # which then survives in the weekly run, and an exclusion that matches nothing hides whatever mutant comes to match it.
-all=$(cargo mutants --list --no-config "${args[@]}") || { fail "cargo-mutants could not list the mutants"; exit 1; }
+all=$(cargo mutants --list --colors never --no-config "${args[@]}") || { fail "cargo-mutants could not list the mutants"; exit 1; }
 stale=0
 while IFS= read -r pattern; do
   if [[ $pattern != *':\d+:\d+:'* ]]; then
@@ -81,12 +81,12 @@ if [ -n "${MUTANTS_SHARD:-}" ]; then
   # over the shares instead of making one of them the longest.
   args+=(--shard "$MUTANTS_SHARD" --sharding round-robin)
 fi
-list=$(cargo mutants --list "${args[@]}") || { fail "cargo-mutants could not list the mutants to judge"; exit 1; }
+list=$(cargo mutants --list --colors never "${args[@]}") || { fail "cargo-mutants could not list the mutants to judge"; exit 1; }
 count=$(printf '%s' "$list" | grep -c '' || true)
 if [ -n "${MUTANTS_SHARD:-}" ]; then
   # Every shard checks the whole weekly run: a scope grown too large fails in a minute, in every shard, with the number
   # of shards it needs, instead of shards cancelled after six hours.
-  whole=$(cargo mutants --list "${scope_args[@]}" | grep -c '' || true)
+  whole=$(cargo mutants --list --colors never "${scope_args[@]}" | grep -c '' || true)
   shards=${MUTANTS_SHARD#*/}
   needed=$(((whole + fits - 1) / fits))
   if [ "$needed" -gt "$shards" ]; then
