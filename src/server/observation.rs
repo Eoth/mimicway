@@ -765,9 +765,8 @@ impl ObservationToggle {
             .fetch_add(1, std::sync::atomic::Ordering::Relaxed);
         let automatic = mode == ObservationMode::Automatic;
         let owner = owner.filter(|_| automatic);
-        self.active
-            .write()
-            .unwrap()
+        let mut active = self.active.write().unwrap();
+        active
             .entry(Self::key(group, name))
             .and_modify(|watch| {
                 watch.observed.mode = mode;
@@ -782,12 +781,40 @@ impl ObservationToggle {
                 owner,
                 root: automatic.then_some(root),
             });
+        Self::settle(&mut active);
+    }
+
+    /// Returns to manual mode every observation whose root is no longer an automatic observation of its own: a service
+    /// automatic mode created is observed in automatic mode only while the observation it belongs to is, whatever ended
+    /// it (stopped, switched to manual mode, its service deleted or renamed, its owner's right gone). Run under the
+    /// switch's lock after every change, so that a service created by a relay that ends after its observation did is
+    /// never left in automatic mode.
+    fn settle(active: &mut HashMap<ServiceKey, Watch>) {
+        let alive: Vec<crate::models::ObservationRef> = active
+            .iter()
+            .filter(|((group, name), watch)| {
+                watch.observed.mode == ObservationMode::Automatic
+                    && watch
+                        .root
+                        .as_ref()
+                        .is_some_and(|r| r.group_name == *group && r.name == *name)
+            })
+            .filter_map(|(_, watch)| watch.root.clone())
+            .collect();
+        for watch in active.values_mut() {
+            if watch.root.as_ref().is_some_and(|r| !alive.contains(r)) {
+                watch.observed.mode = ObservationMode::Manual;
+                watch.owner = None;
+                watch.root = None;
+            }
+        }
     }
 
     /// Returns to manual mode every automatic observation whose owner may no longer create a service in its group,
     /// as `allowed` (owner, group) says.
     fn demote(&self, allowed: impl Fn(&Owner, Option<&str>) -> bool) {
-        for ((group, _), watch) in self.active.write().unwrap().iter_mut() {
+        let mut active = self.active.write().unwrap();
+        for ((group, _), watch) in active.iter_mut() {
             if let Some(who) = &watch.owner
                 && !allowed(who, group.as_deref())
             {
@@ -796,6 +823,7 @@ impl ObservationToggle {
                 watch.root = None;
             }
         }
+        Self::settle(&mut active);
     }
 
     /// Returns to manual mode every service observed as part of the automatic observation of `root`: when a user
@@ -811,7 +839,9 @@ impl ObservationToggle {
     }
 
     pub fn disable(&self, group: Option<&str>, name: &str) {
-        self.active.write().unwrap().remove(&Self::key(group, name));
+        let mut active = self.active.write().unwrap();
+        active.remove(&Self::key(group, name));
+        Self::settle(&mut active);
     }
 
     /// The generation of a service's observation, `None` when it is not observed, without allocating: called on every
@@ -838,6 +868,7 @@ impl ObservationToggle {
             Some(watch) => active.insert(Self::key(group, name), watch),
             None => active.remove(&Self::key(group, name)),
         };
+        Self::settle(&mut active);
     }
 
     /// `generation`, with the mode: what a relay reads when it starts.
@@ -871,10 +902,9 @@ impl ObservationToggle {
 
     /// Keeps observing the services `kept` names (group, name), and stops every other one.
     pub fn retain(&self, kept: impl Fn(Option<&str>, &str) -> bool) {
-        self.active
-            .write()
-            .unwrap()
-            .retain(|(g, n), _| kept(g.as_deref(), n));
+        let mut active = self.active.write().unwrap();
+        active.retain(|(g, n), _| kept(g.as_deref(), n));
+        Self::settle(&mut active);
     }
 }
 
@@ -1134,6 +1164,41 @@ mod tests {
             ObservationMode::Automatic,
             "another observation is left alone"
         );
+    }
+
+    #[test]
+    fn the_services_an_observation_created_return_to_manual_mode_whenever_it_ends() {
+        let root = crate::models::ObservationRef {
+            name: "directory".into(),
+            group_name: Some("g".into()),
+        };
+        let mode = |toggle: &ObservationToggle, name: &str| {
+            toggle.watch(Some("g"), name).map(|w| w.observed.mode)
+        };
+        let start = || {
+            let toggle = ObservationToggle::new();
+            toggle.enable(Some("g"), "directory", ObservationMode::Automatic);
+            toggle.enable_created(Some("g"), "orders", None, root.clone());
+            toggle
+        };
+        // Stopped by a user.
+        let toggle = start();
+        toggle.disable(Some("g"), "directory");
+        assert_eq!(mode(&toggle, "orders"), Some(ObservationMode::Manual));
+        // Gone with the service, deleted or renamed (`follow`).
+        let toggle = start();
+        toggle.retain(|_, name| name != "directory");
+        assert_eq!(mode(&toggle, "orders"), Some(ObservationMode::Manual));
+        // Switched to manual mode, by a user or because its owner lost the right.
+        let toggle = start();
+        toggle.enable(Some("g"), "directory", ObservationMode::Manual);
+        assert_eq!(mode(&toggle, "orders"), Some(ObservationMode::Manual));
+        // A service created by a relay that ends after the observation did is observed in manual mode only.
+        let toggle = start();
+        toggle.disable(Some("g"), "directory");
+        toggle.enable_created(Some("g"), "stock", None, root.clone());
+        assert_eq!(mode(&toggle, "stock"), Some(ObservationMode::Manual));
+        assert_eq!(toggle.watch(Some("g"), "stock").unwrap().root, None);
     }
 
     #[test]

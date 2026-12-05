@@ -713,6 +713,14 @@ fn merged(service: &Service, wanted: &[WantedRule], root: &ObservationRef) -> (V
     (rules, bound_reached)
 }
 
+/// Why a save of rules wrote nothing.
+enum NotSaved {
+    /// The observation ended or changed, its owner lost the right, or the service is gone or mocked.
+    Ended,
+    /// The service form would refuse a rule it adds.
+    Invalid,
+}
+
 /// Saves the suggested rules of one service observed in automatic mode (module comment).
 async fn save_rules(state: &AppState, group: Option<&str>, name: &str) {
     let Some(watch) = state.observation.toggle.watch(group, name) else {
@@ -744,30 +752,44 @@ async fn save_rules(state: &AppState, group: Option<&str>, name: &str) {
     let outcome = state
         .store
         .try_update(|cfg| {
+            // Read again under the write lock, as for a creation: the observation as it was, and its owner's right.
             let watch = toggle.watch(group, name);
-            if automatic_since(watch.as_ref(), generation).is_none() {
-                return Err(());
+            let watch = automatic_since(watch.as_ref(), generation).ok_or(NotSaved::Ended)?;
+            if watch
+                .owner
+                .as_ref()
+                .is_some_and(|o| !o.may_create_in(cfg, group))
+            {
+                return Err(NotSaved::Ended);
             }
             let Some(service) = cfg
                 .services
                 .iter_mut()
                 .find(|s| s.group_name.as_deref() == group && s.name == name && !s.is_mocked)
             else {
-                return Err(());
+                return Err(NotSaved::Ended);
             };
             let (rules, reached) = merged(service, &wanted.rules, &root);
             bound_reached = reached;
-            let mut updated = service.clone();
-            updated.rules = rules;
-            if crate::server::validation::validate_service(&updated).is_err() {
-                return Err(());
-            }
-            *service = updated;
+            // The rules it adds are validated as the service form would; a rule of the user's that today's validation
+            // refuses (a file written by hand) is theirs to fix, and stops nothing.
+            let mut added = service.clone();
+            added.rules = rules
+                .iter()
+                .filter(|r| !service.rules.contains(r))
+                .cloned()
+                .collect();
+            crate::server::validation::validate_service(&added).map_err(|_| NotSaved::Invalid)?;
+            service.rules = rules;
             Ok(())
         })
         .await;
     let refused = match outcome {
-        Ok(Ok(_)) | Ok(Err(())) => false,
+        Ok(Ok(_)) | Ok(Err(NotSaved::Ended)) => false,
+        Ok(Err(NotSaved::Invalid)) => {
+            tracing::warn!(service = %name, "automatic observation wrote rules the service form refuses; none saved");
+            true
+        }
         Err(error) => {
             tracing::warn!(%error, service = %name, "automatic observation could not save its rules");
             true

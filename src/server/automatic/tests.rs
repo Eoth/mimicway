@@ -795,3 +795,54 @@ fn undoing_keeps_a_created_service_a_user_changed_and_what_another_observation_w
     let names: Vec<&str> = config.services.iter().map(|s| s.name.as_str()).collect();
     assert_eq!(names, vec!["Retargeted", "Theirs"]);
 }
+
+#[tokio::test]
+async fn deleting_the_directory_returns_the_services_it_created_to_manual_mode() {
+    let chain = Chain::start(&["Orders", "Stock"]).await;
+    chain.observe_automatic().await;
+    chain.run(&["Orders"]).await;
+    let resp = chain
+        .client
+        .delete(format!("{}/api/groups/Team/services/directory", chain.root))
+        .send()
+        .await
+        .unwrap();
+    assert!(resp.status().is_success());
+    let status = chain.status().await;
+    assert_eq!(status.len(), 1, "{status:?}");
+    assert_eq!(status[0]["service_name"], "Orders");
+    assert_eq!(status[0]["mode"], "manual");
+}
+
+#[tokio::test]
+async fn a_rule_of_a_user_that_validation_now_refuses_does_not_stop_the_rules_from_being_saved() {
+    let chain = Chain::start(&["Orders", "Stock"]).await;
+    // A rule of the user's whose pattern does not compile, as a file written by hand may hold one.
+    chain
+        .state
+        .store
+        .update(|cfg| {
+            cfg.services[0].rules.push(
+                serde_json::from_value(json!({
+                    "name": "old", "method": "DELETE", "sub_path": null, "action": "mock", "script": null,
+                    "conditions": {"all_of": [{"source": {"type": "QueryParam", "key": "q"},
+                        "operator": {"type": "Regex", "value": "("}}], "any_of": []},
+                    "response": {"status": 204, "headers": [], "body": []}
+                }))
+                .unwrap(),
+            )
+        })
+        .await
+        .unwrap();
+    chain.observe_automatic().await;
+    chain.run(NAMES).await;
+    chain.state.observation.automatic.settled().await;
+    let config = chain.config().await;
+    let names: Vec<&str> = config.services[0]
+        .rules
+        .iter()
+        .map(|r| r.name.as_str())
+        .collect();
+    assert_eq!(names.len(), 3, "{names:?}");
+    assert_eq!(names[0], "old");
+}
