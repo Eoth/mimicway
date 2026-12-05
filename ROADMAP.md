@@ -799,7 +799,7 @@ Defects and debts found on the way. They are taken by bundle: the items of a bun
 | Bundle | Items | Goes with |
 |---|---|---|
 | The judges | E71, E76, E77, E79; E49 waits for the maintainer | first, before the themes |
-| Where the relay goes | E62, E74, E81 | "Bounded" (0.6) |
+| Where the relay goes | E62, E74, E81, E83 | "Bounded" (0.6) |
 | Weight | E10 | "Lightest, with the proof" (0.6) |
 | Keyboard | E42, E47 | "Accessible" (0.6) |
 | Screen reader | E15, E43, E73 | "Accessible" (0.6) |
@@ -1299,3 +1299,12 @@ Size S
 
 **Done when.** Renaming the first service or its group keeps the chain undoable from the renamed service, and a new service that takes a freed identity neither counts nor undoes the old chain without the panel saying so.
 
+### E83. The relay's HTTPS clients offer no post-quantum key exchange
+
+Size S
+
+**Why.** The key exchange of a TLS connection is the one part of cryptography exposed today to recording now and decrypting later; the relay and its Keycloak client reach HTTPS backends through reqwest 0.12 with `rustls-tls`, and the rustls in the lock (0.23.46) depends on `ring`, whose provider has no hybrid exchange (X25519MLKEM768, which the aws-lc-rs provider offers by default). `aws-lc-rs` is in the tree only through `jsonwebtoken`. The tokens it checks (RS256, ES256, EdDSA) are chosen by the issuer, short lived, and not exposed to recording. The lattice research published in late November 2026 shows no practical attack on ML-KEM or ML-DSA; the advice of the specialists is to go on migrating and to keep each algorithm replaceable.
+
+**What.** A table of every cryptographic primitive Mimicway uses (algorithm, role, how long what it protects lives, exposure to a quantum computer), kept by a test that fails when `Cargo.lock` gains a cryptography crate the table does not name; a test that connects the relay to an HTTPS backend of a test authority and reads the key exchange group negotiated; then the provider choice for the HTTP client (aws-lc-rs through the reqwest 0.13 move of E80, or ring kept with the date at which the exception ends), with the size of the image and the reproducible build checked either way.
+
+**Done when.** The table and the lock test are green and red on a crate added without a line; the negotiated group is read in a test and is the hybrid one where the provider allows it, or the exception is written with its end condition; `cargo deny check`, the image size and the release rehearsal stay green.
