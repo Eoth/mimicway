@@ -1119,3 +1119,88 @@ async fn relays_at_once_that_name_the_same_address_create_one_service() {
         assert_eq!(body, format!("<all><url>{root}/Same</url></all>"));
     }
 }
+
+#[tokio::test]
+async fn a_mark_sent_by_a_client_is_never_stored_only_the_one_automatic_mode_wrote_is_kept() {
+    let chain = Chain::start(&["Orders", "Stock"]).await;
+    chain.observe_automatic().await;
+    chain.run(&["Orders"]).await;
+    chain.state.observation.automatic.settled().await;
+    let root = ObservationRef {
+        name: "directory".into(),
+        group_name: Some("Team".into()),
+    };
+    // A service of the user's, sent with a mark that names the observation and a fingerprint that matches it, so that
+    // the undo of that observation would remove it.
+    let mut mine: Service = serde_json::from_value(json!({
+        "name": "mine", "listen_path": "", "real_target_url": "http://127.0.0.1:1/x", "is_mocked": false,
+        "rewrite_directory_urls": false, "group_name": "Team", "wsdl_mode": "auto", "rules": []
+    }))
+    .unwrap();
+    mine.automatic = Some(AutomaticMark {
+        observation: root.clone(),
+        fingerprint: service_fingerprint(&mine),
+    });
+    chain
+        .api(
+            reqwest::Method::POST,
+            "/services",
+            Some(serde_json::to_value(&mine).unwrap()),
+        )
+        .await;
+    chain
+        .api(
+            reqwest::Method::PUT,
+            "/groups/Team/services/mine",
+            Some(serde_json::to_value(&mine).unwrap()),
+        )
+        .await;
+    // A rule of the directory's, written by the user, sent with a forged mark too.
+    let mut directory: Service = serde_json::from_value(
+        chain
+            .api(
+                reqwest::Method::GET,
+                "/groups/Team/services/directory",
+                None,
+            )
+            .await,
+    )
+    .unwrap();
+    let mut forged = rule("own", "DELETE", "x");
+    forged.automatic = Some(AutomaticMark {
+        observation: root.clone(),
+        fingerprint: rule_fingerprint(&forged),
+    });
+    directory.rules.push(forged);
+    // And the mark of a created service, changed by the client.
+    let mut orders: Service = serde_json::from_value(
+        chain
+            .api(reqwest::Method::GET, "/groups/Team/services/Orders", None)
+            .await,
+    )
+    .unwrap();
+    let written = orders.automatic.clone();
+    orders.automatic.as_mut().unwrap().fingerprint = "0".repeat(64);
+    for (name, service) in [("directory", &directory), ("Orders", &orders)] {
+        chain
+            .api(
+                reqwest::Method::PUT,
+                &format!("/groups/Team/services/{name}"),
+                Some(serde_json::to_value(service).unwrap()),
+            )
+            .await;
+    }
+
+    let config = chain.config().await;
+    let find = |name: &str| config.services.iter().find(|s| s.name == name).unwrap();
+    assert_eq!(find("mine").automatic, None);
+    let own = find("directory")
+        .rules
+        .iter()
+        .find(|r| r.name == "own")
+        .unwrap();
+    assert_eq!(own.automatic, None);
+    assert_eq!(find("Orders").automatic, written);
+    let undone = undo(&mut (*config).clone(), &root);
+    assert!(!undone.services_removed.contains(&"mine".to_string()));
+}

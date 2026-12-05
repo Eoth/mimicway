@@ -1314,6 +1314,7 @@ async fn create_service(
     Json(mut service): Json<Service>,
 ) -> Result<(StatusCode, Json<Service>), AppError> {
     trim_service_name(&mut service);
+    crate::server::automatic::keep_written_marks(&mut service, None);
     if let Err(e) = validate_service(&service) {
         tracing::warn!(service = %service.name, field = %e.field, reason = %e.message, "service rejected");
         return Err(AppError::Validation(e.message));
@@ -1400,7 +1401,9 @@ async fn update_service_impl(
                 check_service_scope(&state, &user, cfg, service.group_name.as_deref())?;
             }
             check_service_slot(cfg, &service, Some((group.as_deref(), &name)))?;
-            cfg.services[index] = service.clone();
+            let mut kept = service.clone();
+            crate::server::automatic::keep_written_marks(&mut kept, Some(&cfg.services[index]));
+            cfg.services[index] = kept;
             Ok(())
         })
         .await

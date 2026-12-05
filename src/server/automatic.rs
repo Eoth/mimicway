@@ -83,6 +83,32 @@ pub fn intact_rule(rule: &Rule) -> bool {
         .is_some_and(|mark| mark.fingerprint == rule_fingerprint(rule))
 }
 
+/// What a service sent through the API may keep of the marks of automatic mode: those automatic mode already wrote in
+/// it, its own and each of its rules', as `stored` holds them (`None` for a service being created). A mark is what lets
+/// the undo of an observation delete a service or a rule, which only a super-admin may do otherwise: a client never
+/// writes one, it only keeps one through an edit, so that the fingerprint tells the change. A super-admin replacing the
+/// whole configuration (import, restore) writes what the file holds.
+pub fn keep_written_marks(sent: &mut Service, stored: Option<&Service>) {
+    sent.automatic = stored.and_then(|s| s.automatic.clone());
+    let written: Vec<&AutomaticMark> = stored
+        .map(|s| {
+            s.rules
+                .iter()
+                .filter_map(|r| r.automatic.as_ref())
+                .collect()
+        })
+        .unwrap_or_default();
+    for rule in &mut sent.rules {
+        if rule
+            .automatic
+            .as_ref()
+            .is_some_and(|m| !written.contains(&m))
+        {
+            rule.automatic = None;
+        }
+    }
+}
+
 /// The services of `config` that the automatic observation of `root` created: those of its group whose mark names it.
 /// Automatic mode creates in that group only; a mark in another group was written by someone else, through the API or
 /// the configuration file, and neither counts against the observation nor is undone by it.
