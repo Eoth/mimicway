@@ -498,7 +498,7 @@ async fn one_observation_creates_thirty_services_at_most_and_says_it_reached_the
 async fn a_target_outside_the_allowed_targets_gets_no_service_and_the_status_says_why() {
     let soap_asked = Arc::new(AtomicUsize::new(0));
     let soap = serve(super::tests::soap(soap_asked)).await;
-    let outside = "http://outside.invalid/ws/Elsewhere";
+    let outside = "http://192.0.2.1/ws/Elsewhere";
     let body = format!("<all><url>{soap}/ws/Orders</url><url>{outside}</url></all>");
     let directory = serve(axum::Router::new().route(
         "/all",
@@ -1360,4 +1360,56 @@ async fn a_creation_reads_the_owners_right_again_under_the_stores_lock() {
             "{who}"
         );
     }
+}
+
+#[tokio::test]
+async fn a_name_mimicway_cannot_resolve_gets_no_service() {
+    // Mimicway could not relay to it: the application, which may resolve it on its own network, keeps calling it
+    // directly.
+    let body = "<all><url>http://nowhere.invalid/ws/Orders</url></all>";
+    let directory = serve(axum::Router::new().route(
+        "/all",
+        axum::routing::get(move || async move { ([("content-type", "text/xml")], body) }),
+    ))
+    .await;
+    let config = serde_json::from_value(json!({
+        "services": [{
+            "name": "directory", "listen_path": "", "real_target_url": directory, "is_mocked": false,
+            "rewrite_directory_urls": false, "group_name": null, "wsdl_mode": "auto", "rules": []
+        }],
+        "groups": []
+    }))
+    .unwrap();
+    let data_dir = temp_data_dir("automatic-unresolved");
+    let state = test_state(&data_dir, config, auth_disabled()).await;
+    let root = serve(crate::server::build_router(state.clone(), &data_dir)).await;
+    let client = reqwest::Client::new();
+    client
+        .post(format!("{root}/api/services/directory/observe"))
+        .json(&json!({"mode": "automatic"}))
+        .send()
+        .await
+        .unwrap();
+    let got = client
+        .get(format!("{root}/directory/all"))
+        .send()
+        .await
+        .unwrap()
+        .text()
+        .await
+        .unwrap();
+    assert_eq!(got, body);
+    assert_eq!(state.store.snapshot().await.services.len(), 1);
+    let status: Vec<Value> = client
+        .get(format!("{root}/api/observation/status"))
+        .send()
+        .await
+        .unwrap()
+        .json()
+        .await
+        .unwrap();
+    assert_eq!(
+        status[0]["automatic"]["not_created"],
+        json!([{"target": "http://nowhere.invalid/ws/Orders", "reason": "unresolved"}])
+    );
 }

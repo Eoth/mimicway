@@ -233,6 +233,8 @@
         return t('the service form would refuse it');
       case 'local':
         return t('Mimicway itself, or an address of the machine it runs on');
+      case 'unresolved':
+        return t('a name Mimicway cannot resolve');
       default:
         return t('a limit of the configuration');
     }

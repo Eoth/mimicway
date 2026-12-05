@@ -136,6 +136,9 @@ pub enum NotCreated {
     /// Mimicway itself, a link-local or unspecified address, or, while Mimicway listens beyond this machine, a loopback
     /// address (`local_target`).
     Local,
+    /// A name Mimicway could not resolve within `LOOKUP_TIMEOUT`: it could not relay to it, and the application, which
+    /// may resolve it on its own network, keeps calling it directly.
+    Unresolved,
 }
 
 /// An address left without a service, with why.
@@ -477,9 +480,9 @@ const LOOKUP_TIMEOUT: std::time::Duration = std::time::Duration::from_secs(5);
 
 /// The judgement of a target before a service is created in front of it, once its spelling passed `local_target`: a
 /// name is looked up, and refused when one of its addresses is one `local_address` refuses (a public name can resolve to
-/// `127.0.0.1` or to a metadata endpoint); then `PROXY_ALLOWED_TARGETS` judges it, as for the service form. A name that
-/// does not resolve within `LOOKUP_TIMEOUT` is not refused for it: no address is known to judge. What a name resolves to
-/// later (a name changed on purpose) is judged at each connection by `PROXY_ALLOWED_TARGETS` only, when it is set.
+/// `127.0.0.1` or to a metadata endpoint), or when it gives no address within `LOOKUP_TIMEOUT`, since Mimicway could not
+/// relay to it; then `PROXY_ALLOWED_TARGETS` judges it, as for the service form. What a name resolves to later (a name
+/// changed on purpose) is judged at each connection by `PROXY_ALLOWED_TARGETS` only, when it is set.
 async fn judge_target(
     state: &AppState,
     draft: &Service,
@@ -493,10 +496,17 @@ async fn judge_target(
     {
         let to_mimicway = to_mimicway(&url, own, port);
         let lookup = tokio::net::lookup_host((name, url.port_or_known_default().unwrap_or(80)));
-        if let Ok(Ok(found)) = tokio::time::timeout(LOOKUP_TIMEOUT, lookup).await
-            && found
-                .map(|a| a.ip())
-                .any(|ip| local_address(ip, to_mimicway, local_only))
+        let found: Vec<std::net::IpAddr> = match tokio::time::timeout(LOOKUP_TIMEOUT, lookup).await
+        {
+            Ok(Ok(found)) => found.map(|a| a.ip()).collect(),
+            _ => Vec::new(),
+        };
+        if found.is_empty() {
+            return Err(NotCreated::Unresolved);
+        }
+        if found
+            .iter()
+            .any(|ip| local_address(*ip, to_mimicway, local_only))
         {
             return Err(NotCreated::Local);
         }
