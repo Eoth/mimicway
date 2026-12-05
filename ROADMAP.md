@@ -44,29 +44,7 @@ Items are gathered in **themes**: the items of a theme touch the same screens or
 4. The judges come before the lists above: E71, a test whose verdict comes from outside the code under test (mutations).
 5. An item that waits for a step of the maintainers, for a decision or for an upstream release holds neither its theme nor its release: what can be done is done, the wait is written in its **Progress**, and the work goes on.
 
-At the maintainers' request, templates in response headers then server-sent events came first, before the lists above; both are in the [changelog](CHANGELOG.md). So does [a chain of services, observed end to end](#asked-first-a-chain-of-services-observed-end-to-end), asked next.
-
-## Asked first: a chain of services, observed end to end
-
-A directory answers with the addresses of the services it knows, each address is a SOAP service, and the application calls them one after the other. Observing such a chain today stops at the first step. Tried on 2026-11-16 against a local directory and a local SOAP backend (version 0.5.0 plus `develop`): ten calls to four names of a directory, two of which give the same address, were answered "no field explains the responses" (now three rules, one of them accepting two names); nine calls to three operations of one SOAP endpoint, the same (now one suggestion per operation); an operation that repeats the reference of its request, or answers a block per item of a list, one rule per value seen (now one rule that reads them from the request); a call whose relay fails leaves a line in the request log and nothing of what was sent (now listed with its request and the reason, and its command copied replays it). These items make the chain work without a rule written by hand. What is said fixed above shipped in 0.5.1; the items below are what is left, and come before the releases.
-
-| Theme | Items, in order | Taken together because |
-|---|---|---|
-| The chain and its calls | U39 | the panel of observation and its list of backends, the same steps without a click |
-
-### U39. Observation that goes down the chain by itself
-
-Size L, split: the decision and the relay that points to Mimicway, then the services and rules created without a click
-
-**Why.** Even with every suggestion right, following a chain is a round of clicks at each step: create the services a directory names, observe each, refresh, accept each rule. And the services behind a directory only see traffic once the directory is mocked, so the chain cannot be observed in one run of the application.
-
-**What.** Observation is turned on in one of two modes. Manual is today's: nothing is created without a click. Automatic, chosen explicitly and said on the screen: as the traffic comes, Mimicway creates a proxy service in front of each address the responses name (the checks of the service form, `PROXY_ALLOWED_TARGETS` included, as the creation in one go does), observes it in the same mode, and saves the suggested rules of each observed service as soon as they are explained, replacing the rules it wrote itself when it knows more and never a rule the user changed. While a service is observed in automatic mode, the addresses it relays that a service of Mimicway stands in front of are replaced by that service's address, so that the application comes through Mimicway for the next step while the directory is still the real one; this is the one case where a relay changes a response, written in `decisions/` before the code, with what it buffers and its bounds. Switching to mock stays a click, one for the chain: Mimicway cannot know it has seen enough. Bounds on what one observation may create (services, rules), written next to the code and shown when reached.
-
-A service per address does not serve every rule: a suggested rule that answers any name by repeating the request's value (one rule for all the names of a directory) writes an address that only a service in front of the origin, or of the part of the path the names share, reaches. The decision says which services automatic mode creates for such a rule.
-
-**Done when.** One run of an application through a directory observed in automatic mode leaves, without a click, a proxy service per address, each observed, and rules for the directory and for every operation called, and one click then mocks the chain, which answers with the network cut (end-to-end test); in manual mode and for a proxy that is not observed, the relay judge still finds every response unchanged; a rule edited by the user survives the next automatic save.
-
-**Progress.** First part done (2026-11-28): [decision 4](decisions/0004-automatic-observation-rewrites-the-relayed-addresses.md) says the two modes, what the relay of automatic mode rewrites, holds and bounds, what it does with an echo rule (the per-value rules, no service in front of a whole origin), the bounds on what one observation creates, and how it is undone. Automatic mode is turned on through the API (`{"mode": "automatic"}`, by someone who may create a service in the group), and its relay replaces the addresses a service reaches as written (`src/server/suggestion/links/relay.rs`); the relay judge holds in manual mode, for a proxy not observed and in automatic mode for a response that names no such address, and the judge of the rewriting asks a real directory and real backends through the real router. Second part, steps 1 and 2 done (2026-12-02): the services created per address before the response is rewritten, through the checks of the service form, and observed in automatic mode as part of the same observation; the rules saved after each call kept and replaced (marked with their SHA-256 fingerprint), never over a place a user wrote or changed, the per-value rules for an echo whose address no service reaches; the bounds of 30 services and 100 rules, said by `GET /api/observation/status` with what was left out; switching the first service to manual mode stops the whole chain ([decision 4](decisions/0004-automatic-observation-rewrites-the-relayed-addresses.md), "What automatic mode creates and saves"). Judged by a real directory and a real SOAP backend: one run leaves a service per address and rules for every operation, and the chain mocked answers what the backends answered, with no request reaching them. Left: step 3, the panel's choice of mode, what it says, and its button for the undo action (`POST …/observe/undo`, done); step 4, the end-to-end test of the whole chain in a browser.
+At the maintainers' request, templates in response headers then server-sent events came first, before the lists above; both are in the [changelog](CHANGELOG.md). So does a chain of services observed end to end, asked next: what a user did by hand at each step (0.5.1), then observation that goes down the chain by itself (U39), both in the changelog.
 
 ## Release 0.6: approved at first sight
 
@@ -821,12 +799,12 @@ Defects and debts found on the way. They are taken by bundle: the items of a bun
 | Bundle | Items | Goes with |
 |---|---|---|
 | The judges | E71, E76, E77, E79; E49 waits for the maintainer | first, before the themes |
-| Where the relay goes | E62, E74 | "Bounded" (0.6) |
+| Where the relay goes | E62, E74, E81 | "Bounded" (0.6) |
 | Weight | E10 | "Lightest, with the proof" (0.6) |
 | Keyboard | E42, E47 | "Accessible" (0.6) |
 | Screen reader | E15, E43, E73 | "Accessible" (0.6) |
 | Forms and messages | E8, E12, E19, E21, E31, E32 | "Words anyone can read" (0.6) |
-| Proxy path and suggestions | E7, E34, E35, E36, E46, E59, E61, E64, E65, E66, E68, E70, E75, E48 | "Recorded, without personal data" (0.7) |
+| Proxy path and suggestions | E7, E34, E35, E36, E46, E59, E61, E64, E65, E66, E68, E70, E75, E48, E82 | "Recorded, without personal data" (0.7) |
 | Builders and rule engine | E2, E28, E45, and E9, E54 and E67 once decided | "Guided and explained" (0.7) |
 | Tests | E6, E11, E16 | the first theme that touches them |
 | Kafka and TCP | E3, E4 | "Protocols" (1.1) |
@@ -1267,7 +1245,7 @@ Size S
 
 **Why.** The weekly run of 2026-11-23 (on 8cde466) judged shards 0 and 2 in 4 h 46 and 5 h 41, and GitHub cancelled shards 1 and 3 at six hours, the limit of a job: half of the mutants of the gate's scope went unjudged, and nothing but the red "CI passed" said so. A week earlier the four shards took 3 h 35 to 4 h 53. `scripts/mutants-gate.sh` refuses a shard that holds more mutants than a job can judge, but counts mutants, not their time: a mutant that ends in a timeout costs several ordinary ones, and which of them grew that week is not measured yet. The same run had CodeQL (rust) red at its analysis step, green on every push since, its log not read.
 
-**What.** The shards fit in a job by what they cost, not only by their number: the gate measures the time of the last weekly run per file (or the mutants that end in a timeout) and the plan draws as many shards as needed; a shard that nears the limit says so in its job before it is cancelled. Read the log of that CodeQL failure, and ticket it if it is ours.
+**What.** The shards fit in a job by what they cost, not only by their number: the gate measures the time of the last weekly run per file (or the mutants that end in a timeout) and the plan draws as many shards as needed; a shard that nears the limit says so in its job before it is cancelled. Read the log of that CodeQL failure, and ticket it if it is ours. The weekly run of 2026-11-30 (run 46437926089, on 9ad1fb3) judged its four shards within the limit (4 h 56 to 5 h 17), but shard 1 ended red at its step "No surviving mutant": read its log (a survivor, then which file and which mutant) and fix or exclude it with its reason.
 
 **Done when.** The next weekly run judges every shard within the limit, and a shard made too long on purpose turns red with a sentence that says why, before six hours.
 
@@ -1300,4 +1278,24 @@ Size S
 **What.** Once the trust question is answered: reqwest 0.13 with `rustls` (or `rustls-no-provider`), the answer applied (`tls_certs_only` with the bundled list, or the store copied into the image and the security model updated), a test that relays to an HTTPS backend whose certificate a test authority signed and that fails when that authority is not trusted, and `cargo deny check` green.
 
 **Done when.** The relay and Keycloak reach an HTTPS backend in the image as they do on 0.12 (or as the answer says), the release rehearsal rebuilds identical bytes, and `cargo tree --locked -d` shows one tower-http once a reqwest release requires 0.7.
+
+### E81. A relay that comes back to Mimicway is not recognised
+
+Size S
+
+**Why.** Automatic observation refuses a service in front of a loopback address on Mimicway's port ([decision 4](decisions/0004-automatic-observation-rewrites-the-relayed-addresses.md)), but not in front of Mimicway's own address on another network: in a container (`BIND_ADDRESS=0.0.0.0`), a backend that names `http://172.17.0.2:7342/loop` (the container's bridge address) or `http://mimicway:7342/loop` (a Kubernetes service name) gets a service that relays to Mimicway itself, call after call, until the headers the proxy appends overflow. A service an editor writes by hand can do the same. Only `PROXY_ALLOWED_TARGETS` or an egress policy stops it today.
+
+**What.** The relay recognises a request that already went through this instance (a hop marker of its own, set by `forwarding_headers` and refused when it comes back) and answers it with an error that names the loop, whatever the address; the marker carries nothing a backend could use.
+
+**Done when.** A service whose target is the instance under another address answers an error that names the loop at the first hop back, in the proxy judge and through the real router, and a chain of two different instances still relays.
+
+### E82. The marks of automatic mode name their observation by the identity of its first service
+
+Size S
+
+**Why.** A mark names the observation by the (group, name) of the service automatic mode was turned on for. When that service is deleted or renamed and a later, unrelated service takes the same identity in the group, its own automatic observation counts the old chain against its bound of 30 and its undo removes the old chain. When the group is renamed, the marks keep the old group's name: what they mark falls out of both the bound and the undo.
+
+**What.** A mark follows a change of identity made through the API (a service or a group renamed rewrites the marks that name it, in the same change), and an observation started on an identity that marks already name says so in the panel before it counts them; or the mark names an observation by an identifier of its own, kept in the configuration. Decided before the code.
+
+**Done when.** Renaming the first service or its group keeps the chain undoable from the renamed service, and a new service that takes a freed identity neither counts nor undoes the old chain without the panel saying so.
 
