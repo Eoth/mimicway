@@ -59,7 +59,9 @@ fn find_closing_double_brace(chars: &[char], start: usize) -> Option<usize> {
         match chars[i] {
             '"' if paren_depth == 0 => in_quotes = !in_quotes,
             '(' if !in_quotes => paren_depth += 1,
-            ')' if !in_quotes => paren_depth = paren_depth.saturating_sub(1),
+            // No guard: a quote toggles only at depth 0 and `(` counts only outside quotes, so inside quotes the
+            // depth is 0, where `saturating_sub` leaves it.
+            ')' => paren_depth = paren_depth.saturating_sub(1),
             '}' if !in_quotes && i + 1 < chars.len() && chars[i + 1] == '}' && paren_depth == 0 => {
                 return Some(i);
             }
@@ -416,8 +418,6 @@ mod tests {
     // Equivalent mutants (cargo-mutants, excluded in .cargo/mutants.toml):
     // - `at + 1` replaced by `at * 1` in `eval_expression`: the pipes then start with the `|` itself, which
     //   `split_pipes` turns into an empty first pipe, and `apply_pipes` skips empty pipes.
-    // - the guard `!in_quotes` of `)` replaced by `true` in `find_closing_double_brace`: a quote toggles only at depth 0
-    //   and `(` counts only outside quotes, so the depth is 0 inside quotes, where `saturating_sub` leaves it at 0.
 
     use super::*;
 

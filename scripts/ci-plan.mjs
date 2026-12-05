@@ -213,9 +213,10 @@ export function planFor(event, files) {
 }
 
 // The mutants job judging every mutant of the gate's scope runs for hours, and a GitHub job stops at six: it is split
-// into this many shards, one job each. scripts/mutants-gate.sh fails a shard that holds more mutants than a job can
-// judge, the signal to raise this number.
-export const MUTANT_SHARDS = 4;
+// into this many shards, one job each. scripts/mutants-gate.sh draws what a shard can hold from what a mutant costs,
+// fails every shard at once with the number needed when the scope outgrows this one, and warns when a shard nears its
+// deadline: 1,235 mutants in December 2026, 155 a shard, about 3 h 15 at the slowest cost seen.
+export const MUTANT_SHARDS = 8;
 
 // The shards of the mutants job, each `k/n` as `cargo mutants --shard` reads it: the weekly or manual run, and a change
 // whose files are unknown, judge every mutant of the scope, in MUTANT_SHARDS jobs; a push or a pull request judges the

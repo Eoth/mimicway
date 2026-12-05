@@ -12,7 +12,9 @@
 # MUTANTS_IN_PLACE=1 mutates the checkout itself instead, one at a time, reusing its target/ (disposable checkouts
 # only: an interrupted run can leave a mutation in the file). MUTANTS_OUT keeps the report there (default: a temporary
 # directory). MUTANTS_SHARD=k/n judges only the k-th of n shares of the mutants (k from 0), one CI job each: the whole
-# scope takes hours, and a GitHub job stops at six.
+# scope takes hours, and a GitHub job stops at six. MUTANTS_DEADLINE (seconds, default 5 h 15 min) stops the judging
+# before GitHub does, and fails with what was judged; MUTANTS_SECONDS_EACH (default 75) is what a mutant is assumed to
+# cost when the gate checks that a job can judge its mutants before the deadline.
 #
 # A mutant that makes the tests run until the timeout counts as caught: an endless loop fails the suite too. One that
 # makes them allocate without end is stopped by a memory limit, and counts as caught as well.
@@ -26,30 +28,75 @@ SCOPE=(
   src/engine/json_pointer.rs src/engine/regex_cache.rs src/engine/proxy/targets.rs
 )
 
+# A failure is also an annotation of the GitHub job, which anyone reads without a token (its log needs one).
+fail() {
+  if [ -n "${GITHUB_ACTIONS:-}" ]; then echo "::error title=Mutation gate::$*"; else echo "$*" >&2; fi
+}
+warn() {
+  if [ -n "${GITHUB_ACTIONS:-}" ]; then echo "::warning title=Mutation gate::$*"; else echo "warning: $*" >&2; fi
+}
+note() {
+  if [ -n "${GITHUB_ACTIONS:-}" ]; then echo "::notice title=Mutation gate::$*"; else echo "$*"; fi
+}
+hm() { printf '%d h %02d min' $(($1 / 3600)) $(($1 % 3600 / 60)); }
+
 args=()
 for file in "${SCOPE[@]}"; do
   # A file renamed or split would otherwise give no mutant, and a green gate that judged nothing.
-  [ -f "$file" ] || { echo "$file, covered by the gate, does not exist: update SCOPE" >&2; exit 1; }
+  [ -f "$file" ] || { fail "$file, covered by the gate, does not exist: update SCOPE"; exit 1; }
   args+=(--file "$file")
 done
+
+# Every exclusion of .cargo/mutants.toml names mutants by file, function and mutation, never by line, and still matches
+# at least one of them: an exclusion anchored on a line number misses its mutant as soon as a line is added above it,
+# which then survives in the weekly run, and an exclusion that matches nothing hides whatever mutant comes to match it.
+all=$(cargo mutants --list --no-config "${args[@]}") || { fail "cargo-mutants could not list the mutants"; exit 1; }
+stale=0
+while IFS= read -r pattern; do
+  if [[ $pattern != *':\d+:\d+:'* ]]; then
+    fail "exclusion anchored on a line in .cargo/mutants.toml (write :\\d+:\\d+: instead): $pattern"
+    stale=1
+  elif ! grep -qP -- "$pattern" <<< "$all"; then
+    fail "exclusion of .cargo/mutants.toml that matches no mutant (code moved or changed): $pattern"
+    stale=1
+  fi
+done < <(sed -n "/^exclude_re = \[/,/^]/s/^ *'\(.*\)',\{0,1\} *$/\1/p" .cargo/mutants.toml)
+[ "$stale" = 0 ] || exit 1
+
+# What a CI job can judge: a GitHub job stops at six hours, the judging stops at the deadline (the job's setup and its
+# report fit in what is left). A mutant costs 75 s at most on a GitHub runner, the slowest weekly run seen (2026-11-23:
+# two shards of about 300 mutants cancelled at six hours; 57 to 62 s on 2026-11-30, 47 to 64 s on 2026-11-16), and a
+# job is planned to fill four fifths of the deadline: the rest absorbs a slower runner. Each run prints what its
+# mutants cost, and warns when they cost more than assumed.
+deadline=${MUTANTS_DEADLINE:-18900}
+seconds_each=${MUTANTS_SECONDS_EACH:-75}
+fits=$((deadline * 4 / 5 / seconds_each))
+scope_args=("${args[@]}")
 if [ $# -ge 1 ]; then args+=(--in-diff "$1"); fi
 if [ -n "${MUTANTS_SHARD:-}" ]; then
   # Round-robin, mutant i in share i % n: the mutants of one function, which may all hang until the timeout, spread
   # over the shares instead of making one of them the longest.
   args+=(--shard "$MUTANTS_SHARD" --sharding round-robin)
 fi
-if [ -n "${MUTANTS_SHARD:-}" ] || [ $# -ge 1 ]; then
-  # What a CI job judges: about 40 s a mutant, 400 of them take four and a half hours, and the job stops at six.
-  # Beyond, judging would end in a stopped job, with no verdict.
-  list=$(cargo mutants --list "${args[@]}") || { echo "cargo-mutants could not list the mutants to judge" >&2; exit 1; }
-  count=$(printf '%s' "$list" | grep -c '' || true)
-  if [ "$count" -gt 400 ]; then
-    echo "$count mutants to judge, more than the 400 a CI job can: raise MUTANT_SHARDS in scripts/ci-plan.mjs (weekly" \
-      "run), or push the change in smaller parts (diff)" >&2
+list=$(cargo mutants --list "${args[@]}") || { fail "cargo-mutants could not list the mutants to judge"; exit 1; }
+count=$(printf '%s' "$list" | grep -c '' || true)
+if [ -n "${MUTANTS_SHARD:-}" ]; then
+  # Every shard checks the whole weekly run: a scope grown too large fails in a minute, in every shard, with the number
+  # of shards it needs, instead of shards cancelled after six hours.
+  whole=$(cargo mutants --list "${scope_args[@]}" | grep -c '' || true)
+  shards=${MUTANTS_SHARD#*/}
+  needed=$(((whole + fits - 1) / fits))
+  if [ "$needed" -gt "$shards" ]; then
+    fail "$whole mutants at $seconds_each s each need $needed shards of $fits mutants at most to end within" \
+      "$(hm "$deadline"), and the weekly run has $shards: raise MUTANT_SHARDS in scripts/ci-plan.mjs to $needed or more"
     exit 1
   fi
-  echo "$count mutants to judge."
+elif [ $# -ge 1 ] && [ "$count" -gt "$fits" ]; then
+  fail "$count mutants in the lines this change touches, more than the $fits a CI job can judge within" \
+    "$(hm "$deadline") at $seconds_each s each: push the change in smaller parts"
+  exit 1
 fi
+echo "$count mutants to judge."
 if [ "${MUTANTS_IN_PLACE:-}" = 1 ]; then args+=(--in-place); else args+=(--jobs "${MUTANTS_JOBS:-1}"); fi
 out=${MUTANTS_OUT:-$(mktemp -d)}
 args+=(--output "$out")
@@ -60,31 +107,63 @@ args+=(--output "$out")
 # GitHub runner (16 GB), the whole job is stopped with it (exit code 143). Cargo runs each test binary through the
 # runner of its target. Not limited: the compiler, and a mutant that writes without end to the disk. prlimit makes the
 # gate Linux only.
-command -v prlimit > /dev/null || { echo "prlimit (util-linux) is missing: it limits the memory of the tests" >&2; exit 1; }
+command -v prlimit > /dev/null || { fail "prlimit (util-linux) is missing: it limits the memory of the tests"; exit 1; }
 host=$(rustc -vV | sed -n 's/^host: //p')
 export "CARGO_TARGET_$(echo "$host" | tr 'a-z.-' 'A-Z__')_RUNNER=prlimit --data=2147483648 --"
 
+# A CI job (a shard or a diff) stops judging at the deadline; a run of the whole scope by hand has none.
+limit=()
+if [ -n "${MUTANTS_SHARD:-}" ] || [ $# -ge 1 ]; then limit=(timeout --signal=INT --kill-after=300 "$deadline"); fi
+started=$SECONDS
 rc=0
-cargo mutants "${args[@]}" || rc=$?
+"${limit[@]}" cargo mutants "${args[@]}" || rc=$?
+elapsed=$((SECONDS - started))
+report="$out/mutants.out"
+lines_of() { cat "$@" 2> /dev/null | grep -c '' || true; }
+judged=$(lines_of "$report"/caught.txt "$report"/missed.txt "$report"/timeout.txt "$report"/unviable.txt)
+timed_out=$(lines_of "$report"/timeout.txt)
+missed="$report/missed.txt"
+# 124 (or 137 once killed): the deadline came first. What was judged still counts: its survivors are listed below.
+if [ "$rc" = 124 ] || [ "$rc" = 137 ]; then
+  fail "stopped at the deadline of $(hm "$deadline"), before GitHub cancels the job at six hours: $judged of $count" \
+    "mutants judged ($timed_out until their timeout); mutants cost more than the $seconds_each s assumed: raise" \
+    "MUTANT_SHARDS in scripts/ci-plan.mjs (weekly run) and MUTANTS_SECONDS_EACH, or push in smaller parts (diff)"
+  [ -s "$missed" ] && { echo "Surviving mutants among those judged:" >&2; sed 's/^/  /' "$missed" >&2; }
+  exit 1
+fi
 # 2: mutants missed, 3: mutants timed out (it wins over 2, so the missed list decides below). Anything else but 0 is a
 # baseline that fails or a diff that does not apply.
 case $rc in
   0 | 2 | 3) ;;
   *)
-    echo "cargo-mutants failed before judging the mutants (exit code $rc)" >&2
+    fail "cargo-mutants failed before judging the mutants (exit code $rc)"
     exit "$rc"
     ;;
 esac
+if [ "$judged" -gt 0 ]; then
+  each=$((elapsed / judged))
+  note "$judged mutants judged in $(hm "$elapsed"), $each s each ($timed_out until their timeout)"
+  # The signal before a stop: a job that fills more than four fifths of its deadline, or mutants that cost more than
+  # the shards were drawn for.
+  if [ -n "${limit[*]}" ] && [ $((elapsed * 5)) -gt $((deadline * 4)) ]; then
+    warn "this job took $(hm "$elapsed") of its $(hm "$deadline"): raise MUTANT_SHARDS in scripts/ci-plan.mjs before" \
+      "a slower week stops it"
+  fi
+  if [ -n "${limit[*]}" ] && [ "$each" -gt "$seconds_each" ]; then
+    warn "mutants cost $each s each here, more than the $seconds_each s the shards are drawn for: raise" \
+      "MUTANTS_SECONDS_EACH's default in scripts/mutants-gate.sh"
+  fi
+fi
 # A diff that touches none of the covered files ends before any report is written.
-missed="$out/mutants.out/missed.txt"
 if [ -s "$missed" ]; then
-  echo "Surviving mutants: catch each one with a test, or exclude it in .cargo/mutants.toml if it is equivalent:" >&2
+  fail "surviving mutants: catch each one with a test, or exclude it in .cargo/mutants.toml if it is equivalent:" \
+    "$(paste -sd ';' "$missed")"
   sed 's/^/  /' "$missed" >&2
   exit 1
 fi
 # Every covered file has mutants the tests catch: none caught on a full run means nothing was judged.
-if [ $# -eq 0 ] && [ ! -s "$out/mutants.out/caught.txt" ]; then
-  echo "No mutant was caught in the covered files: the gate judged nothing" >&2
+if [ $# -eq 0 ] && [ ! -s "$report/caught.txt" ]; then
+  fail "No mutant was caught in the covered files: the gate judged nothing"
   exit 1
 fi
 echo "No surviving mutant."
