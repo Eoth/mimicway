@@ -174,12 +174,19 @@ struct ServiceReport {
 pub struct AutomaticState {
     inner: Arc<Mutex<Inner>>,
     idle: Arc<tokio::sync::Notify>,
+    /// Told each time a relay releases the targets it judged (`Claim`).
+    released: Arc<tokio::sync::Notify>,
+    /// Names looked up by `judge_target` (tests).
+    #[cfg(test)]
+    lookups: Arc<std::sync::atomic::AtomicUsize>,
 }
 
 #[derive(Default)]
 struct Inner {
     pending: VecDeque<ServiceKey>,
     running: bool,
+    /// The addresses each observation is judging right now (`claim`): a relay leaves them to the one judging them.
+    judging: HashMap<ObservationRef, BTreeSet<String>>,
     observations: HashMap<ObservationRef, ObservationReport>,
     services: HashMap<ServiceKey, ServiceReport>,
 }
@@ -204,6 +211,12 @@ impl AutomaticState {
         self.retain(|g, n| !(g == group && n == name));
     }
 
+    /// Names looked up so far (tests).
+    #[cfg(test)]
+    pub fn lookups(&self) -> usize {
+        self.lookups.load(std::sync::atomic::Ordering::SeqCst)
+    }
+
     /// Waits until no save of rules is running or waiting (tests).
     pub async fn settled(&self) {
         loop {
@@ -215,6 +228,49 @@ impl AutomaticState {
                 }
             }
             notified.await;
+        }
+    }
+
+    /// Claims, for the observation of `root`, the targets of `wanted` that no other relay is judging and none has refused,
+    /// as long as the targets it judges stay within `room`; the claim ends when the returned guard is dropped.
+    fn claim(&self, root: &ObservationRef, wanted: Vec<String>, room: usize) -> Claim {
+        let mut inner = self.lock();
+        // Read again here: a relay that ended since this one started may have refused some of them.
+        let refused: BTreeSet<String> = inner
+            .observations
+            .get(root)
+            .map(|r| r.refused.iter().map(|r| r.target.clone()).collect())
+            .unwrap_or_default();
+        let judging = inner.judging.entry(root.clone()).or_default();
+        let mut claimed = Vec::new();
+        for target in wanted {
+            if judging.len() >= room {
+                break;
+            }
+            if !refused.contains(&target) && judging.insert(target.clone()) {
+                claimed.push(target);
+            }
+        }
+        Claim {
+            state: self.clone(),
+            root: root.clone(),
+            targets: claimed,
+        }
+    }
+
+    /// Waits until no relay of the observation of `root` judges any of `targets` any more.
+    async fn judged(&self, root: &ObservationRef, targets: &[String]) {
+        loop {
+            let released = self.released.notified();
+            let busy = self
+                .lock()
+                .judging
+                .get(root)
+                .is_some_and(|judging| targets.iter().any(|t| judging.contains(t)));
+            if !busy {
+                return;
+            }
+            released.await;
         }
     }
 
@@ -287,6 +343,29 @@ impl AutomaticState {
             rules_refused: service.refused,
             root,
         })
+    }
+}
+
+/// Targets one relay judges for an observation, released when it is dropped, whatever ends the relay.
+struct Claim {
+    state: AutomaticState,
+    root: ObservationRef,
+    targets: Vec<String>,
+}
+
+impl Drop for Claim {
+    fn drop(&mut self) {
+        let mut inner = self.state.lock();
+        if let Some(judging) = inner.judging.get_mut(&self.root) {
+            for target in &self.targets {
+                judging.remove(target);
+            }
+            if judging.is_empty() {
+                inner.judging.remove(&self.root);
+            }
+        }
+        drop(inner);
+        self.state.released.notify_waiters();
     }
 }
 
@@ -393,9 +472,24 @@ pub(crate) async fn cover_response(
         return;
     }
     // At most as many as the bound leaves room for, judged at once: a response waits for one lookup at most, not one
-    // per address, and an address past the room is tried by a later response if one of these is refused.
-    let beyond = candidates.len() > MAX_SERVICES_PER_OBSERVATION - created;
-    candidates.truncate(MAX_SERVICES_PER_OBSERVATION - created);
+    // per address, and an address past the room is tried by a later response if one of these is refused. An address
+    // another relay of the same observation is judging is left to it: relays at once look each name up once.
+    let wanted = candidates.len();
+    let claim = state.observation.automatic.claim(
+        &root,
+        candidates
+            .iter()
+            .map(|(d, _)| d.real_target_url.clone())
+            .collect(),
+        MAX_SERVICES_PER_OBSERVATION - created,
+    );
+    let left: Vec<String> = candidates
+        .iter()
+        .map(|(d, _)| d.real_target_url.clone())
+        .filter(|t| !claim.targets.contains(t))
+        .collect();
+    candidates.retain(|(d, _)| claim.targets.contains(&d.real_target_url));
+    let beyond = wanted > candidates.len();
     let verdicts = futures_util::future::join_all(
         candidates
             .iter()
@@ -421,9 +515,14 @@ pub(crate) async fn cover_response(
             Err(Stop::Ended) => return,
         }
     }
+    drop(claim);
     if beyond && created >= MAX_SERVICES_PER_OBSERVATION {
         state.observation.automatic.bound_reached(&root);
     }
+    // The targets left to another relay: once it is done, the service it created is there for this response's
+    // rewriting too. Bounded by the time one judgement takes.
+    let wait = state.observation.automatic.judged(&root, &left);
+    let _ = tokio::time::timeout(LOOKUP_TIMEOUT + std::time::Duration::from_secs(1), wait).await;
 }
 
 /// Whether automatic mode refuses a service in front of `target`, whatever `PROXY_ALLOWED_TARGETS` says (an address
@@ -495,6 +594,12 @@ async fn judge_target(
         && let Some(url::Host::Domain(name)) = url.host()
     {
         let to_mimicway = to_mimicway(&url, own, port);
+        #[cfg(test)]
+        state
+            .observation
+            .automatic
+            .lookups
+            .fetch_add(1, std::sync::atomic::Ordering::SeqCst);
         let lookup = tokio::net::lookup_host((name, url.port_or_known_default().unwrap_or(80)));
         let found: Vec<std::net::IpAddr> = match tokio::time::timeout(LOOKUP_TIMEOUT, lookup).await
         {

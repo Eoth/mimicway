@@ -1413,3 +1413,53 @@ async fn a_name_mimicway_cannot_resolve_gets_no_service() {
         json!([{"target": "http://nowhere.invalid/ws/Orders", "reason": "unresolved"}])
     );
 }
+
+#[tokio::test(flavor = "multi_thread", worker_threads = 4)]
+async fn relays_at_once_look_each_name_up_once_for_their_observation() {
+    let body: String = (0..5)
+        .map(|i| format!("<url>http://n{i}.nowhere.invalid/ws/S{i}</url>"))
+        .collect();
+    let body = format!("<all>{body}</all>");
+    let together = Arc::new(tokio::sync::Barrier::new(16));
+    let directory = serve(axum::Router::new().route(
+        "/all",
+        axum::routing::get(move || {
+            let body = body.clone();
+            let together = together.clone();
+            async move {
+                together.wait().await;
+                ([("content-type", "text/xml")], body)
+            }
+        }),
+    ))
+    .await;
+    let config = serde_json::from_value(json!({
+        "services": [{
+            "name": "directory", "listen_path": "", "real_target_url": directory, "is_mocked": false,
+            "rewrite_directory_urls": false, "group_name": null, "wsdl_mode": "auto", "rules": []
+        }],
+        "groups": []
+    }))
+    .unwrap();
+    let data_dir = temp_data_dir("automatic-lookups");
+    let state = test_state(&data_dir, config, auth_disabled()).await;
+    let root = serve(crate::server::build_router(state.clone(), &data_dir)).await;
+    let client = reqwest::Client::new();
+    client
+        .post(format!("{root}/api/services/directory/observe"))
+        .json(&json!({"mode": "automatic"}))
+        .send()
+        .await
+        .unwrap();
+    let calls: Vec<_> = (0..16)
+        .map(|_| {
+            let client = client.clone();
+            let url = format!("{root}/directory/all");
+            tokio::spawn(async move { client.get(url).send().await.unwrap().status() })
+        })
+        .collect();
+    for call in calls {
+        assert!(call.await.unwrap().is_success());
+    }
+    assert_eq!(state.observation.automatic.lookups(), 5);
+}
