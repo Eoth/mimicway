@@ -1311,3 +1311,53 @@ async fn what_an_observation_created_can_be_undone_after_its_first_service_is_go
     assert_eq!(undone["services_removed"], json!(["Orders"]));
     assert!(chain.config().await.services.is_empty());
 }
+
+#[tokio::test]
+async fn a_creation_reads_the_owners_right_again_under_the_stores_lock() {
+    // The owner is set on the switch directly, without the API's check and without a change of the configuration that
+    // `follow` would see: only the check of the creation, under the store's lock, stands between bob and the group.
+    let soap_asked = Arc::new(AtomicUsize::new(0));
+    let soap = serve(super::tests::soap(soap_asked)).await;
+    let body = format!("<all><url>{soap}/ws/Orders</url></all>");
+    let directory = serve(axum::Router::new().route(
+        "/all",
+        axum::routing::get(move || {
+            let body = body.clone();
+            async move { ([("content-type", "text/xml")], body) }
+        }),
+    ))
+    .await;
+    let config = serde_json::from_value(json!({
+        "services": [{
+            "name": "directory", "listen_path": "", "real_target_url": directory, "is_mocked": false,
+            "rewrite_directory_urls": false, "group_name": "Team", "wsdl_mode": "auto", "rules": []
+        }],
+        "groups": [{"name": "Team", "code": "team1", "admins": ["alice"], "members": ["bob"]}]
+    }))
+    .unwrap();
+    let data_dir = temp_data_dir("automatic-owner");
+    let state = test_state(&data_dir, config, auth_disabled()).await;
+    let root = serve(crate::server::build_router(state.clone(), &data_dir)).await;
+    let client = reqwest::Client::new();
+    for (who, created) in [("bob", 1), ("alice", 2)] {
+        state.observation.toggle.enable_by(
+            Some("Team"),
+            "directory",
+            ObservationMode::Automatic,
+            Some(crate::server::observation::Owner {
+                username: who.into(),
+                super_admin: false,
+            }),
+        );
+        client
+            .get(format!("{root}/team1/directory/all"))
+            .send()
+            .await
+            .unwrap();
+        assert_eq!(
+            state.store.snapshot().await.services.len(),
+            created,
+            "{who}"
+        );
+    }
+}

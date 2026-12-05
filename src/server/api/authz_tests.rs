@@ -672,15 +672,19 @@ async fn automatic_observation_returns_to_manual_when_its_owner_loses_the_right(
 #[tokio::test]
 async fn automatic_mode_creates_nothing_more_once_whoever_turned_it_on_loses_the_right() {
     let app = start().await;
-    let backend = serve(axum::Router::new().route(
-        "/all",
-        axum::routing::get(|| async {
+    let answer = |name: &'static str| {
+        axum::routing::get(move || async move {
             (
                 [("content-type", "text/xml")],
-                "<all><url>http://127.0.0.1:1/ws/Orders</url><url>http://127.0.0.1:1/ws/Stock</url></all>",
+                format!("<all><url>http://127.0.0.1:1/ws/{name}</url></all>"),
             )
-        }),
-    ))
+        })
+    };
+    let backend = serve(
+        axum::Router::new()
+            .route("/first", answer("Orders"))
+            .route("/second", answer("Stock")),
+    )
     .await;
     let billing = "/groups/team-a/services/billing";
     let mut proxy = service_json("billing", Some("team-a"));
@@ -697,6 +701,25 @@ async fn automatic_mode_creates_nothing_more_once_whoever_turned_it_on_loses_the
         .0,
         StatusCode::NO_CONTENT
     );
+    // With her right, her observation creates the service the backend names.
+    let call = |path: &'static str| {
+        let url = format!("{}/tmaaa/billing/{path}", app.root);
+        let client = app.client.clone();
+        async move { assert!(client.get(url).send().await.unwrap().status().is_success()) }
+    };
+    call("first").await;
+    let names = || async {
+        let (_, services) = app.get("root", "/services").await;
+        let mut names: Vec<String> = services
+            .as_array()
+            .unwrap()
+            .iter()
+            .map(|s| s["name"].as_str().unwrap().to_string())
+            .collect();
+        names.sort();
+        names
+    };
+    assert_eq!(names().await, vec!["Orders", "billing", "stock"]);
     // A super-admin takes the group's administration from alice: her automatic observation creates nothing more.
     assert_eq!(
         app.put(
@@ -708,21 +731,12 @@ async fn automatic_mode_creates_nothing_more_once_whoever_turned_it_on_loses_the
         .0,
         StatusCode::OK
     );
-    let resp = app
-        .client
-        .get(format!("{}/tmaaa/billing/all", app.root))
-        .send()
-        .await
-        .unwrap();
-    assert!(resp.status().is_success());
-    let (_, services) = app.get("root", "/services").await;
-    let names: Vec<&str> = services
-        .as_array()
-        .unwrap()
-        .iter()
-        .map(|s| s["name"].as_str().unwrap())
-        .collect();
-    assert_eq!(names, vec!["billing", "stock"], "nothing created");
+    call("second").await;
+    assert_eq!(
+        names().await,
+        vec!["Orders", "billing", "stock"],
+        "nothing more created"
+    );
     let (_, status) = app.get("root", "/observation/status").await;
     assert_eq!(status[0]["mode"], "manual");
 }
