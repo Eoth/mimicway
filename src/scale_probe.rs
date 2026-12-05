@@ -201,18 +201,21 @@ pub const FAMILIES: &[Family] = &[
         run: relay_addresses,
     },
     // Each address is decoded once for the routing, whatever the number of services: the count follows its length.
-    // 4n segments stay within the 2,048 bytes of an address read (`relay::MAX_RELAY_ADDRESS_LEN`).
+    // 4n segments of two bytes stay within the 2,048 bytes of an address read (`relay::MAX_RELAY_ADDRESS_LEN`), and are
+    // long enough for their cost to outweigh the reading of the 50 services, done once per response.
     Family {
         name: "relay-address-length",
-        n: 60,
+        n: 200,
         growth: Growth::Linear,
         about: "a relayed response of 50 addresses of n segments each, rewritten in automatic mode, reached by the last of 50 services",
         env: &[],
         run: relay_address_length,
     },
+    // The services are read once per response, and each address searched among them: at n = 100 the fixed cost of the
+    // 50 addresses outweighed that growth too much to show it.
     Family {
         name: "relay-services",
-        n: 100,
+        n: 300,
         growth: Growth::Linear,
         about: "a relayed response of 50 addresses rewritten in automatic mode, among n services that the last ones reach",
         env: &[],
@@ -620,12 +623,15 @@ fn relay_rewrite(config: &MockConfig, body: &str) {
         axum::http::header::CONTENT_TYPE,
         "text/xml".parse().unwrap(),
     )]);
+    // One reading of the services for both steps (the relay reads them twice, a cost that does not grow with the
+    // addresses and would only hide their growth).
+    let covers = links::Covers::from_config(config);
     if let Some(own) = &own {
         black_box(links::relay::uncovered_targets(
             axum::http::StatusCode::OK,
             &response_headers,
             Some(body.as_bytes()),
-            &links::Covers::from_config(config),
+            &covers,
             own,
             crate::server::automatic::MAX_SERVICES_PER_OBSERVATION,
         ));
@@ -634,7 +640,7 @@ fn relay_rewrite(config: &MockConfig, body: &str) {
         axum::http::StatusCode::OK,
         &mut response_headers,
         Some(body.as_bytes()),
-        &links::Covers::from_config(config),
+        &covers,
         own.as_ref(),
         usize::MAX,
     ));
