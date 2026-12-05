@@ -394,7 +394,7 @@
     </div>
     <p class="panel-hint">
       {t(
-        'Captures bounded copies of requests and responses while this service is a pure proxy, to suggest mock rules from calls actually observed. Never switched on automatically.',
+        'Captures bounded copies of requests and responses while this service is a pure proxy, to suggest mock rules from calls actually observed. Switched on by you only, or by the automatic mode of an observation for the services it creates.',
       )}
     </p>
     {#if !observing}

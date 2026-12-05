@@ -103,7 +103,8 @@ export function reorderRules(serviceName, groupName, order) {
   return request('PUT', servicePath(serviceName, groupName, '/rules/reorder'), { order });
 }
 
-// Observation of the proxied traffic of a service in proxy mode, turned on and off by the user, never automatically.
+// Observation of the proxied traffic of a service in proxy mode, turned on and off by the user (in automatic mode, the
+// server also turns it on for the services it creates).
 // getObservationStatus() lists every observed service the user can access (the server filters them); there is no
 // status endpoint for a single service, the component filters the list.
 // `mode` is "manual" (nothing created without a click) or "automatic" (decision 4: the relay sends the application

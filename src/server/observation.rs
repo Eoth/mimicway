@@ -2,10 +2,12 @@
 // (`server::suggestion`; see `intercept.rs::do_proxy` for where it plugs in). Two states, both in memory only,
 // never in the configuration:
 //
-// - `ObservationToggle`: which services a user is observing right now, and in which mode, turned on and off through
-//   the API, never automatically. Until someone turns it on for a service, its proxy stays pure streaming, at no extra
-//   cost. In manual mode the relayed traffic is never changed; in automatic mode the relay sends the application
-//   through Mimicway (`server::suggestion::links::relay`, decision 4).
+// - `ObservationToggle`: which services are observed right now, and in which mode: turned on and off by a user through
+//   the API, and turned on in automatic mode by automatic mode itself for each service it creates, as part of the
+//   user's observation, which it follows to manual mode. Until it is on for a service, its proxy stays pure streaming,
+//   at no extra cost. In manual mode the relayed traffic is never changed; in automatic mode the relay sends the
+//   application through Mimicway (`server::suggestion::links::relay`, decision 4) and `server::automatic` creates
+//   services and saves rules.
 // - `ObservationStore`: the exchanges (request and backend response) captured meanwhile, grouped by service, method,
 //   literal path and SOAP operation, bounded twice (number of endpoints, exchanges per endpoint) so memory never grows unbounded.
 //   Beside them, the relays that failed with their request (`FailedCall`), in a bounded list of their own: a failure never

@@ -361,7 +361,6 @@
   "Rule suggestions from real traffic": "Suggestions de règles à partir du trafic réel",
   "Stop observing": "Arrêter d'observer",
   "Observe this service": "Observer ce service",
-  "Captures bounded copies of requests and responses while this service is a pure proxy, to suggest mock rules from calls actually observed. Never switched on automatically.": "Capture bornée requête+réponse pendant que ce service est en mode proxy pur, pour proposer des règles de mock à partir d'appels réellement observés — jamais activé automatiquement.",
   "Refresh the suggestions": "Actualiser les suggestions",
   "No suggestion yet: call this service through the proxy several times, then refresh.": "Aucune suggestion pour l'instant — appelez ce service via le proxy plusieurs fois, puis actualisez.",
   "Varying responses observed ({0} calls, {1} distinct responses) but no field of the request tells them apart reliably: no rule suggested.": "Réponses variables observées ({0} appels, {1} réponses distinctes) mais aucun champ de la requête ne permet de les distinguer de façon fiable — aucune règle proposée.",
@@ -896,5 +895,6 @@
   "The {0} services of the chain are mocked.": "Les {0} services de la chaîne sont simulés.",
   "Removed: {0} services ({1}), {2} rules.": "Retirés : {0} services ({1}), {2} règles.",
   "Kept, changed by a user: {0} services ({1}), {2} rules.": "Gardés, modifiés par un utilisateur : {0} services ({1}), {2} règles.",
-  "Mimicway itself, or an address of the machine it runs on": "Mimicway lui-même, ou une adresse de la machine où il tourne"
+  "Mimicway itself, or an address of the machine it runs on": "Mimicway lui-même, ou une adresse de la machine où il tourne",
+  "Captures bounded copies of requests and responses while this service is a pure proxy, to suggest mock rules from calls actually observed. Switched on by you only, or by the automatic mode of an observation for the services it creates.": "Garde des copies bornées des requêtes et des réponses tant que ce service est un proxy pur, pour suggérer des règles de simulation à partir d'appels réellement observés. Activée par vous seulement, ou par le mode automatique d'une observation pour les services qu'il crée."
 }

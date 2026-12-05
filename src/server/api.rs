@@ -493,7 +493,8 @@ async fn get_logs(
 }
 
 // --------------- Traffic observation (service-level proxy) ---------------
-// Turned on and off by a user, never automatically, and only for a pure proxy (is_mocked=false), the one path that
+// Turned on and off by a user (automatic mode also turns it on for the services it creates, `server::automatic`), and
+// only for a pure proxy (is_mocked=false), the one path that
 // streams traffic without capturing it. In manual mode, same access rule as toggle and ping: a reversible action that
 // changes no stored configuration. Automatic mode changes what the relay answers and creates services (decision 4):
 // it asks for the right to create a service in the service's group, the check of `create_service`.
