@@ -8,9 +8,11 @@
 // second run sets `PROXY_ALLOWED_TARGETS` and names the backend `localhost`, which the list holds: the list's resolver
 // and its direct connections must change nothing either. Automatic mode replaces only the addresses a service of
 // Mimicway reaches (decision 4): some requests carry an address of another host, which the echo repeats in its body
-// and in `Location`, and no service reaches any address the echo holds, nor would automatic mode create one in front of
-// it (a whole origin, credentials, a `..` segment), so automatic mode must change nothing here either, `content-length`
-// and caching included, and the configuration must end as it started. Its replacements are judged by the tests of
+// and in `Location`, and no service reaches any address the echo holds. Automatic mode creates no service in front of
+// most of them (a whole origin, credentials, a `..` segment); in front of the one it would (`http://elsewhere.test/ws/
+// Orders`), the run with `PROXY_ALLOWED_TARGETS` sees it refused by the list, and the runs without a list carry its
+// `..` form instead. Automatic mode must change nothing here either, `content-length` and caching included, and the
+// configuration must end as it started. Its replacements are judged by the tests of
 // `server::suggestion::links::relay`, its creations by those of `server::automatic`.
 //
 // The only differences allowed come from `proxy.rs` and the router, never from a list of this test's own:
@@ -68,13 +70,17 @@ const HEADERS: &[&str] = &[
     "x-resp-vary",
 ];
 
-/// Addresses that no service of the judge reaches, and in front of which automatic mode creates no service (decision
-/// 4), carried by a request in `x-address` and `x-resp-location`.
+/// Addresses that no service of the judge reaches, carried by a request in `x-address` and `x-resp-location`. Automatic
+/// mode creates no service in front of the last three (decision 4); in front of the first it tries, which only the run
+/// with `PROXY_ALLOWED_TARGETS` refuses: the runs without a list send `ACTED_ON_WITHOUT_LIST` instead.
 const ADDRESSES: &[&str] = &[
+    ACTED_ON,
     "http://elsewhere.test/ws/../Orders",
     "https://other.invalid/",
     "http://user:pw@elsewhere.test/x?y=1",
 ];
+const ACTED_ON: &str = "http://elsewhere.test/ws/Orders";
+const ACTED_ON_WITHOUT_LIST: &str = "http://elsewhere.test/ws/./Orders";
 
 type Fields = BTreeMap<String, Vec<String>>;
 
@@ -302,6 +308,7 @@ struct Setup {
     /// The values of `vary` that the router's CORS layer adds to a response, read from the layer itself.
     layer_vary: Vec<String>,
     store: crate::store::MockStore,
+    listed: bool,
 }
 
 impl Setup {
@@ -367,6 +374,7 @@ impl Setup {
             mimicway,
             layer_vary,
             store,
+            listed,
         }
     }
 
@@ -394,6 +402,11 @@ impl Setup {
             req = req.header("x-echo-chunked", "1");
         }
         if let Some(address) = case.address {
+            let address = if address == ACTED_ON && !self.listed {
+                ACTED_ON_WITHOUT_LIST
+            } else {
+                address
+            };
             req = req
                 .header("x-address", address)
                 .header("x-resp-location", address);

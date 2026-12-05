@@ -121,7 +121,7 @@ The code is `src/server/automatic.rs`; what follows is what it holds to, beyond 
 
 ## Consequences
 
-- The relay judge holds, unchanged, in manual mode and for a proxy that is not observed; it also holds in automatic mode for every response that names no address a service reaches.
+- The relay judge holds, unchanged, in manual mode and for a proxy that is not observed; it also holds in automatic mode for every response in which no address is replaced: addresses no service reaches and in front of which automatic mode creates none, or creates none because `PROXY_ALLOWED_TARGETS` refuses it.
 - The [security model](../docs/en/security.md) says that a relay in automatic mode changes what it relays, and what; and that automatic mode creates services in front of addresses a backend named, to which Mimicway then connects when the application calls them through it (the application would have called them itself), within `PROXY_ALLOWED_TARGETS`.
 - The configuration file holds what automatic mode wrote: 30 services and 100 rules per service at most for one observation, within the configuration's caps.
 - A relayed response that held the real address of the next service now holds Mimicway's: an application that keeps addresses (a cache, a configuration it writes) keeps Mimicway's after automatic mode stops.

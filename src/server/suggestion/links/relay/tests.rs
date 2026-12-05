@@ -219,6 +219,9 @@ struct Setup {
     mimicway: String,
     observation: ObservationState,
     store: crate::store::MockStore,
+    /// Every address the directory was made to write, as the URL parser reads it, without its query or fragment: what a
+    /// service created by automatic mode may have as its target, and nothing else.
+    written: std::sync::Mutex<Vec<url::Url>>,
 }
 
 impl Setup {
@@ -300,6 +303,15 @@ impl Setup {
             mimicway,
             observation,
             store,
+            written: Default::default(),
+        }
+    }
+
+    fn remember(&self, named: &Named) {
+        if let Ok(mut url) = url::Url::parse(&self.address(named)) {
+            url.set_query(None);
+            url.set_fragment(None);
+            self.written.lock().unwrap().push(url);
         }
     }
 
@@ -433,7 +445,22 @@ impl Setup {
             .call(Some("Team"), "directory", kept[0].id)
             .unwrap();
         let response = detail.response.unwrap();
+        for part in parts {
+            if let Part::Address(named) = part {
+                self.remember(named);
+            }
+        }
+        self.remember(&location);
         let relays = self.relays().await;
+        for created in relays.iter().filter(|r| r.created) {
+            let target =
+                url::Url::parse(&format!("{}{}", created.origin, created.target_path)).unwrap();
+            prop_assert!(
+                self.written.lock().unwrap().contains(&target),
+                "{} was created for {target}, which the directory never wrote",
+                created.prefix
+            );
+        }
         prop_assert!(
             self.services.iter().filter(|s| s.relays).all(|s| relays
                 .iter()

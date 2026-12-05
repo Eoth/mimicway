@@ -668,3 +668,61 @@ async fn automatic_observation_returns_to_manual_when_its_owner_loses_the_right(
     let (_, status) = app.get("bob", "/observation/status").await;
     assert_eq!(status[0]["mode"], "automatic", "{status}");
 }
+
+#[tokio::test]
+async fn automatic_mode_creates_nothing_more_once_whoever_turned_it_on_loses_the_right() {
+    let app = start().await;
+    let backend = serve(axum::Router::new().route(
+        "/all",
+        axum::routing::get(|| async {
+            (
+                [("content-type", "text/xml")],
+                "<all><url>http://127.0.0.1:1/ws/Orders</url><url>http://127.0.0.1:1/ws/Stock</url></all>",
+            )
+        }),
+    ))
+    .await;
+    let billing = "/groups/team-a/services/billing";
+    let mut proxy = service_json("billing", Some("team-a"));
+    proxy["is_mocked"] = json!(false);
+    proxy["real_target_url"] = json!(backend);
+    assert_eq!(app.put("alice", billing, proxy).await.0, StatusCode::OK);
+    assert_eq!(
+        app.post(
+            "alice",
+            &format!("{billing}/observe"),
+            json!({"mode": "automatic"})
+        )
+        .await
+        .0,
+        StatusCode::NO_CONTENT
+    );
+    // A super-admin takes the group's administration from alice: her automatic observation creates nothing more.
+    assert_eq!(
+        app.put(
+            "root",
+            "/groups/team-a/members",
+            json!({"admins": [], "members": ["alice", "bob"]})
+        )
+        .await
+        .0,
+        StatusCode::OK
+    );
+    let resp = app
+        .client
+        .get(format!("{}/tmaaa/billing/all", app.root))
+        .send()
+        .await
+        .unwrap();
+    assert!(resp.status().is_success());
+    let (_, services) = app.get("root", "/services").await;
+    let names: Vec<&str> = services
+        .as_array()
+        .unwrap()
+        .iter()
+        .map(|s| s["name"].as_str().unwrap())
+        .collect();
+    assert_eq!(names, vec!["billing", "stock"], "nothing created");
+    let (_, status) = app.get("root", "/observation/status").await;
+    assert_eq!(status[0]["mode"], "manual");
+}

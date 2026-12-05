@@ -1056,3 +1056,66 @@ fn a_mark_written_in_another_group_neither_counts_against_an_observation_nor_is_
     assert_eq!(config.services.len(), 1);
     assert_eq!(config.services[0].name, "Forged");
 }
+
+#[tokio::test(flavor = "multi_thread", worker_threads = 4)]
+async fn relays_at_once_that_name_the_same_address_create_one_service() {
+    let soap_asked = Arc::new(AtomicUsize::new(0));
+    let soap = serve(super::tests::soap(soap_asked)).await;
+    let body = format!("<all><url>{soap}/ws/Same</url></all>");
+    // The directory answers the 16 calls together, so that their relays read the configuration before any of them
+    // creates the service.
+    let together = Arc::new(tokio::sync::Barrier::new(16));
+    let directory = serve(axum::Router::new().route(
+        "/one",
+        axum::routing::get(move || {
+            let body = body.clone();
+            let together = together.clone();
+            async move {
+                together.wait().await;
+                ([("content-type", "text/xml")], body)
+            }
+        }),
+    ))
+    .await;
+    let config = serde_json::from_value(json!({
+        "services": [{
+            "name": "directory", "listen_path": "", "real_target_url": directory, "is_mocked": false,
+            "rewrite_directory_urls": false, "group_name": null, "wsdl_mode": "auto", "rules": []
+        }],
+        "groups": []
+    }))
+    .unwrap();
+    let data_dir = temp_data_dir("automatic-at-once");
+    let state = test_state(&data_dir, config, auth_disabled()).await;
+    let root = serve(crate::server::build_router(state.clone(), &data_dir)).await;
+    let client = reqwest::Client::new();
+    client
+        .post(format!("{root}/api/services/directory/observe"))
+        .json(&json!({"mode": "automatic"}))
+        .send()
+        .await
+        .unwrap();
+    let calls: Vec<_> = (0..16)
+        .map(|_| {
+            let client = client.clone();
+            let url = format!("{root}/directory/one");
+            tokio::spawn(async move { client.get(url).send().await.unwrap().text().await.unwrap() })
+        })
+        .collect();
+    let mut bodies = Vec::new();
+    for call in calls {
+        bodies.push(call.await.unwrap());
+    }
+    let config = state.store.snapshot().await;
+    let targets: Vec<&str> = config
+        .services
+        .iter()
+        .filter(|s| s.automatic.is_some())
+        .map(|s| s.real_target_url.as_str())
+        .collect();
+    let same = format!("{soap}/ws/Same");
+    assert_eq!(targets, vec![same.as_str()]);
+    for body in bodies {
+        assert_eq!(body, format!("<all><url>{root}/Same</url></all>"));
+    }
+}
