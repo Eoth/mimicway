@@ -368,6 +368,7 @@ pub(crate) async fn cover_response(
         crate::settings::listen_port(),
         crate::settings::listens_on_this_machine_only(),
     );
+    let mut candidates = Vec::new();
     for (target, segment) in found {
         if refused.contains(&target) {
             continue;
@@ -379,25 +380,46 @@ pub(crate) async fn cover_response(
                 .refuse(&root, target, NotCreated::Local);
             continue;
         }
-        if created >= MAX_SERVICES_PER_OBSERVATION {
-            state.observation.automatic.bound_reached(&root);
-            return;
+        candidates.push((draft(target, &group), segment));
+    }
+    if candidates.is_empty() {
+        return;
+    }
+    if created >= MAX_SERVICES_PER_OBSERVATION {
+        state.observation.automatic.bound_reached(&root);
+        return;
+    }
+    // At most as many as the bound leaves room for, judged at once: a response waits for one lookup at most, not one
+    // per address, and an address past the room is tried by a later response if one of these is refused.
+    let beyond = candidates.len() > MAX_SERVICES_PER_OBSERVATION - created;
+    candidates.truncate(MAX_SERVICES_PER_OBSERVATION - created);
+    let verdicts = futures_util::future::join_all(
+        candidates
+            .iter()
+            .map(|(draft, _)| judge_target(state, draft, &own, port, local_only)),
+    )
+    .await;
+    for ((draft, segment), verdict) in candidates.into_iter().zip(verdicts) {
+        if let Err(reason) = verdict {
+            let target = draft.real_target_url;
+            state.observation.automatic.refuse(&root, target, reason);
+            continue;
         }
-        if let Err(stop) =
-            create_service(state, &group, &name, generation, &root, target, segment).await
-        {
-            match stop {
-                Stop::Bound => state.observation.automatic.bound_reached(&root),
-                Stop::Refused(target, reason) => {
-                    state.observation.automatic.refuse(&root, target, reason);
-                    continue;
-                }
-                Stop::Covered => continue,
-                Stop::Ended => {}
+        match create_service(state, &group, &name, generation, &root, draft, segment).await {
+            Ok(()) => created += 1,
+            Err(Stop::Bound) => {
+                state.observation.automatic.bound_reached(&root);
+                return;
             }
-            return;
+            Err(Stop::Refused(target, reason)) => {
+                state.observation.automatic.refuse(&root, target, reason);
+            }
+            Err(Stop::Covered) => {}
+            Err(Stop::Ended) => return,
         }
-        created += 1;
+    }
+    if beyond && created >= MAX_SERVICES_PER_OBSERVATION {
+        state.observation.automatic.bound_reached(&root);
     }
 }
 
@@ -415,30 +437,73 @@ fn local_target(target: &str, own: &OwnBase, port: u16, local_only: bool) -> boo
     let Ok(url) = url::Url::parse(target) else {
         return true;
     };
-    let own_port = url::Url::parse(own.as_str())
-        .ok()
-        .and_then(|u| u.port_or_known_default());
-    let to_mimicway = url
-        .port_or_known_default()
-        .is_some_and(|p| p == port || Some(p) == own_port);
-    let local = |ip: std::net::IpAddr| {
-        let ip = match ip {
-            std::net::IpAddr::V6(v6) => v6.to_ipv4_mapped().map_or(ip, std::net::IpAddr::V4),
-            v4 => v4,
-        };
-        if crate::engine::is_special(ip) {
-            return true;
-        }
-        (ip.is_loopback() || ip.is_unspecified()) && (to_mimicway || !local_only)
-    };
+    let to_mimicway = to_mimicway(&url, own, port);
     match url.host() {
-        Some(url::Host::Ipv4(ip)) => local(ip.into()),
-        Some(url::Host::Ipv6(ip)) => local(ip.into()),
+        Some(url::Host::Ipv4(ip)) => local_address(ip.into(), to_mimicway, local_only),
+        Some(url::Host::Ipv6(ip)) => local_address(ip.into(), to_mimicway, local_only),
         Some(url::Host::Domain(name)) => {
+            let name = name.trim_end_matches('.');
             (name == "localhost" || name.ends_with(".localhost")) && (to_mimicway || !local_only)
         }
         None => true,
     }
+}
+
+/// Whether `url` names the port Mimicway listens on (`port`) or the one the caller reached it at (`own`).
+fn to_mimicway(url: &url::Url, own: &OwnBase, port: u16) -> bool {
+    let own_port = url::Url::parse(own.as_str())
+        .ok()
+        .and_then(|u| u.port_or_known_default());
+    url.port_or_known_default()
+        .is_some_and(|p| p == port || Some(p) == own_port)
+}
+
+/// Whether an address, written or resolved, is one `local_target` refuses: link-local, unspecified or a metadata
+/// endpoint always; a loopback address on Mimicway's port (`to_mimicway`), or on any port once Mimicway listens beyond
+/// this machine (`local_only` false). An IPv4 address written as IPv6 is judged as itself.
+fn local_address(ip: std::net::IpAddr, to_mimicway: bool, local_only: bool) -> bool {
+    let ip = match ip {
+        std::net::IpAddr::V6(v6) => v6.to_ipv4_mapped().map_or(ip, std::net::IpAddr::V4),
+        v4 => v4,
+    };
+    if crate::engine::is_special(ip) {
+        return true;
+    }
+    (ip.is_loopback() || ip.is_unspecified()) && (to_mimicway || !local_only)
+}
+
+/// How long a name a backend wrote is looked up before a service is created in front of it.
+const LOOKUP_TIMEOUT: std::time::Duration = std::time::Duration::from_secs(5);
+
+/// The judgement of a target before a service is created in front of it, once its spelling passed `local_target`: a
+/// name is looked up, and refused when one of its addresses is one `local_address` refuses (a public name can resolve to
+/// `127.0.0.1` or to a metadata endpoint); then `PROXY_ALLOWED_TARGETS` judges it, as for the service form. A name that
+/// does not resolve within `LOOKUP_TIMEOUT` is not refused for it: no address is known to judge. What a name resolves to
+/// later (a name changed on purpose) is judged at each connection by `PROXY_ALLOWED_TARGETS` only, when it is set.
+async fn judge_target(
+    state: &AppState,
+    draft: &Service,
+    own: &OwnBase,
+    port: u16,
+    local_only: bool,
+) -> Result<(), NotCreated> {
+    let target = &draft.real_target_url;
+    if let Ok(url) = url::Url::parse(target)
+        && let Some(url::Host::Domain(name)) = url.host()
+    {
+        let to_mimicway = to_mimicway(&url, own, port);
+        let lookup = tokio::net::lookup_host((name, url.port_or_known_default().unwrap_or(80)));
+        if let Ok(Ok(found)) = tokio::time::timeout(LOOKUP_TIMEOUT, lookup).await
+            && found
+                .map(|a| a.ip())
+                .any(|ip| local_address(ip, to_mimicway, local_only))
+        {
+            return Err(NotCreated::Local);
+        }
+    }
+    crate::server::api::check_target(state, draft, None)
+        .await
+        .map_err(|_| NotCreated::Target)
 }
 
 /// Why `create_service` created nothing.
@@ -452,34 +517,33 @@ enum Stop {
     Refused(String, NotCreated),
 }
 
-/// Creates one service in front of `target` for the automatic observation of `root`, through the checks of
-/// `POST /api/services`, and observes it in automatic mode.
-async fn create_service(
-    state: &AppState,
-    group: &Option<String>,
-    name: &str,
-    generation: u64,
-    root: &ObservationRef,
-    target: String,
-    segment: String,
-) -> Result<(), Stop> {
-    let draft = Service {
+/// A proxy service of `group` in front of `target`, unnamed yet: what automatic mode creates.
+fn draft(target: String, group: &Option<String>) -> Service {
+    Service {
         name: String::new(),
         listen_path: String::new(),
-        real_target_url: target.clone(),
+        real_target_url: target,
         is_mocked: false,
         rewrite_directory_urls: false,
         group_name: group.clone(),
         wsdl_mode: WsdlMode::Auto,
         rules: Vec::new(),
         automatic: None,
-    };
-    if crate::server::api::check_target(state, &draft, None)
-        .await
-        .is_err()
-    {
-        return Err(Stop::Refused(target, NotCreated::Target));
     }
+}
+
+/// Creates the service `draft` (judged already, `judge_target`) for the automatic observation of `root`, through the
+/// checks of `POST /api/services` under the store's lock, and observes it in automatic mode.
+async fn create_service(
+    state: &AppState,
+    group: &Option<String>,
+    name: &str,
+    generation: u64,
+    root: &ObservationRef,
+    draft: Service,
+    segment: String,
+) -> Result<(), Stop> {
+    let target = draft.real_target_url.clone();
     let toggle = state.observation.toggle.clone();
     let mut owner = None;
     let mut created = String::new();

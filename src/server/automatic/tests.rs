@@ -1204,3 +1204,85 @@ async fn a_mark_sent_by_a_client_is_never_stored_only_the_one_automatic_mode_wro
     let undone = undo(&mut (*config).clone(), &root);
     assert!(!undone.services_removed.contains(&"mine".to_string()));
 }
+
+#[tokio::test]
+async fn a_name_that_resolves_to_mimicway_itself_gets_no_service_either() {
+    // `ip6-localhost` names `::1` in the hosts file of Debian and Ubuntu, the runners' system: a public name that
+    // resolves to a loopback address (`localtest.me`) would do the same through the network.
+    let resolved: Vec<std::net::SocketAddr> = tokio::net::lookup_host(("ip6-localhost", 80))
+        .await
+        .expect("this machine resolves ip6-localhost")
+        .collect();
+    assert!(
+        resolved.iter().all(|a| a.ip().is_loopback()),
+        "{resolved:?}"
+    );
+    let mimicway_port = Arc::new(std::sync::OnceLock::<u16>::new());
+    let port = mimicway_port.clone();
+    let directory = serve(axum::Router::new().route(
+        "/all",
+        axum::routing::get(move || {
+            let port = *port.get().unwrap();
+            async move {
+                (
+                    [("content-type", "text/xml")],
+                    format!("<all><url>http://ip6-localhost:{port}/loop</url><url>http://localhost.:{port}/dot</url></all>"),
+                )
+            }
+        }),
+    ))
+    .await;
+    let config = serde_json::from_value(json!({
+        "services": [{
+            "name": "directory", "listen_path": "", "real_target_url": directory, "is_mocked": false,
+            "rewrite_directory_urls": false, "group_name": null, "wsdl_mode": "auto", "rules": []
+        }],
+        "groups": []
+    }))
+    .unwrap();
+    let data_dir = temp_data_dir("automatic-resolved");
+    let state = test_state(&data_dir, config, auth_disabled()).await;
+    let root = serve(crate::server::build_router(state.clone(), &data_dir)).await;
+    mimicway_port
+        .set(root.rsplit(':').next().unwrap().parse().unwrap())
+        .unwrap();
+    let client = reqwest::Client::new();
+    client
+        .post(format!("{root}/api/services/directory/observe"))
+        .json(&json!({"mode": "automatic"}))
+        .send()
+        .await
+        .unwrap();
+    client
+        .get(format!("{root}/directory/all"))
+        .send()
+        .await
+        .unwrap();
+    assert_eq!(
+        state.store.snapshot().await.services.len(),
+        1,
+        "nothing created"
+    );
+}
+
+#[test]
+fn the_addresses_a_name_resolves_to_are_judged_like_written_addresses() {
+    let loopback: std::net::IpAddr = "127.0.0.1".parse().unwrap();
+    let metadata: std::net::IpAddr = "169.254.169.254".parse().unwrap();
+    let elsewhere: std::net::IpAddr = "10.0.0.5".parse().unwrap();
+    for (addresses, to_mimicway, on_this_machine_only, refused) in [
+        (vec![elsewhere], false, false, false),
+        (vec![elsewhere, metadata], false, true, true),
+        (vec![loopback], true, true, true),
+        (vec![loopback], false, true, false),
+        (vec![loopback], false, false, true),
+    ] {
+        assert_eq!(
+            addresses
+                .iter()
+                .any(|ip| local_address(*ip, to_mimicway, on_this_machine_only)),
+            refused,
+            "{addresses:?} {to_mimicway} {on_this_machine_only}"
+        );
+    }
+}
