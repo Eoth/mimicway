@@ -634,8 +634,8 @@ async fn judge_target(
             _ => Vec::new(),
         };
         // Without `PROXY_ALLOWED_TARGETS`, the relay goes through the HTTP proxy the environment names, if one.
-        let through_proxy =
-            state.proxy.allowed_targets().is_none() && crate::settings::http_proxy_named();
+        let through_proxy = state.proxy.allowed_targets().is_none()
+            && crate::settings::http_proxy_named(url.scheme());
         lookup_verdict(&found, to_mimicway, local_only, through_proxy)?;
     }
     crate::server::api::check_target(state, draft, None)

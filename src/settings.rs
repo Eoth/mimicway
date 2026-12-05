@@ -40,23 +40,26 @@ fn listens_on_this_machine_only_in(lookup: impl Fn(&str) -> Option<String>) -> b
         })
 }
 
-/// Whether the environment names an HTTP proxy for outbound connections (`HTTP_PROXY`, `HTTPS_PROXY`, `ALL_PROXY`, in
-/// either case), as the HTTP client of the relay reads them when no `PROXY_ALLOWED_TARGETS` list is set.
-pub fn http_proxy_named() -> bool {
-    http_proxy_named_in(env)
+/// Whether the environment names an HTTP proxy for an address of `scheme`, as the HTTP client of the relay reads the
+/// variables when no `PROXY_ALLOWED_TARGETS` list is set: `HTTP_PROXY` for `http`, `HTTPS_PROXY` for `https`,
+/// `ALL_PROXY` for both, in either case; `NO_PROXY=*` exempts every address. Another `NO_PROXY` exempts some hosts, which
+/// this does not judge: such a host counts as going through the proxy.
+pub fn http_proxy_named(scheme: &str) -> bool {
+    http_proxy_named_in(env, scheme)
 }
 
-fn http_proxy_named_in(lookup: impl Fn(&str) -> Option<String>) -> bool {
-    [
-        "HTTP_PROXY",
-        "http_proxy",
-        "HTTPS_PROXY",
-        "https_proxy",
-        "ALL_PROXY",
-        "all_proxy",
-    ]
-    .iter()
-    .any(|name| lookup(name).is_some_and(|v| !v.trim().is_empty()))
+fn http_proxy_named_in(lookup: impl Fn(&str) -> Option<String>, scheme: &str) -> bool {
+    let value = |name: &str| {
+        [name.to_string(), name.to_ascii_lowercase()]
+            .into_iter()
+            .find_map(|n| lookup(&n).filter(|v| !v.trim().is_empty()))
+    };
+    let named = match scheme {
+        "http" => value("HTTP_PROXY").is_some(),
+        "https" => value("HTTPS_PROXY").is_some(),
+        _ => false,
+    } || value("ALL_PROXY").is_some();
+    named && value("NO_PROXY").is_none_or(|v| v.trim() != "*")
 }
 
 /// A lookup that knows only `pairs`, for tests.
@@ -109,21 +112,40 @@ mod tests {
     }
 
     #[test]
-    fn an_http_proxy_is_named_by_any_of_the_variables_the_http_client_reads() {
-        assert!(!http_proxy_named_in(vars(&[])));
-        assert!(!http_proxy_named_in(vars(&[("HTTP_PROXY", " ")])));
-        for name in [
-            "HTTP_PROXY",
-            "http_proxy",
-            "HTTPS_PROXY",
-            "https_proxy",
-            "ALL_PROXY",
-            "all_proxy",
+    fn an_http_proxy_is_named_for_a_scheme_by_the_variables_the_http_client_reads() {
+        let proxy = "http://proxy.corp:3128";
+        assert!(!http_proxy_named_in(vars(&[]), "http"));
+        assert!(!http_proxy_named_in(vars(&[("HTTP_PROXY", " ")]), "http"));
+        for (name, http, https) in [
+            ("HTTP_PROXY", true, false),
+            ("http_proxy", true, false),
+            ("HTTPS_PROXY", false, true),
+            ("https_proxy", false, true),
+            ("ALL_PROXY", true, true),
+            ("all_proxy", true, true),
         ] {
-            assert!(
-                http_proxy_named_in(vars(&[(name, "http://proxy.corp:3128")])),
+            assert_eq!(
+                http_proxy_named_in(vars(&[(name, proxy)]), "http"),
+                http,
+                "{name}"
+            );
+            assert_eq!(
+                http_proxy_named_in(vars(&[(name, proxy)]), "https"),
+                https,
                 "{name}"
             );
         }
+        assert!(!http_proxy_named_in(
+            vars(&[("ALL_PROXY", proxy), ("NO_PROXY", "*")]),
+            "http"
+        ));
+        assert!(!http_proxy_named_in(
+            vars(&[("ALL_PROXY", proxy), ("no_proxy", " * ")]),
+            "https"
+        ));
+        assert!(http_proxy_named_in(
+            vars(&[("ALL_PROXY", proxy), ("NO_PROXY", "internal")]),
+            "http"
+        ));
     }
 }
