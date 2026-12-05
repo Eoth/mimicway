@@ -318,6 +318,9 @@ pub(crate) async fn cover_response(
     if refused.len() >= MAX_REFUSED_TARGETS {
         return;
     }
+    // Counted before any lookup or lock: once the bound is reached, an address is neither judged against
+    // `PROXY_ALLOWED_TARGETS` (a resolution of its name) nor tried under the store's lock.
+    let mut created = created_by(&config, &root).count();
     let headers = headers.clone();
     let scanned = own.clone();
     let found = tokio::task::spawn_blocking(move || {
@@ -348,6 +351,10 @@ pub(crate) async fn cover_response(
                 .refuse(&root, target, NotCreated::Local);
             continue;
         }
+        if created >= MAX_SERVICES_PER_OBSERVATION {
+            state.observation.automatic.bound_reached(&root);
+            return;
+        }
         if let Err(stop) =
             create_service(state, &group, &name, generation, &root, target, segment).await
         {
@@ -362,6 +369,7 @@ pub(crate) async fn cover_response(
             }
             return;
         }
+        created += 1;
     }
 }
 

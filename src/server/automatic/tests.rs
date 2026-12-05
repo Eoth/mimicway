@@ -945,3 +945,80 @@ fn a_loopback_target_is_refused_once_mimicway_listens_beyond_its_machine() {
         );
     }
 }
+
+#[tokio::test]
+async fn once_its_bound_is_reached_an_observation_tries_no_more_target() {
+    let soap_asked = Arc::new(AtomicUsize::new(0));
+    let soap = serve(super::tests::soap(soap_asked)).await;
+    let listing: String = (0..MAX_SERVICES_PER_OBSERVATION)
+        .map(|i| format!("<url>{soap}/ws/S{i}</url>"))
+        .collect();
+    let directory = serve(
+        axum::Router::new()
+            .route(
+                "/all",
+                axum::routing::get(move || {
+                    let listing = listing.clone();
+                    async move {
+                        (
+                            [("content-type", "text/xml")],
+                            format!("<all>{listing}</all>"),
+                        )
+                    }
+                }),
+            )
+            .route(
+                "/more",
+                axum::routing::get(|| async {
+                    (
+                        [("content-type", "text/xml")],
+                        "<all><url>http://outside.invalid/ws/More</url></all>",
+                    )
+                }),
+            ),
+    )
+    .await;
+    let config = serde_json::from_value(json!({
+        "services": [{
+            "name": "directory", "listen_path": "", "real_target_url": directory, "is_mocked": false,
+            "rewrite_directory_urls": false, "group_name": null, "wsdl_mode": "auto", "rules": []
+        }],
+        "groups": []
+    }))
+    .unwrap();
+    let data_dir = temp_data_dir("automatic-bound-tries");
+    let mut state = test_state(&data_dir, config, auth_disabled()).await;
+    state.proxy = crate::engine::ProxyClient::restricted(
+        crate::engine::AllowedTargets::parse("127.0.0.1").unwrap(),
+    );
+    let root = serve(crate::server::build_router(state.clone(), &data_dir)).await;
+    let client = reqwest::Client::new();
+    client
+        .post(format!("{root}/api/services/directory/observe"))
+        .json(&json!({"mode": "automatic"}))
+        .send()
+        .await
+        .unwrap();
+    for path in ["/directory/all", "/directory/more"] {
+        client.get(format!("{root}{path}")).send().await.unwrap();
+    }
+    let status: Vec<Value> = client
+        .get(format!("{root}/api/observation/status"))
+        .send()
+        .await
+        .unwrap()
+        .json()
+        .await
+        .unwrap();
+    let directory = status
+        .iter()
+        .find(|e| e["service_name"] == "directory")
+        .unwrap();
+    assert_eq!(directory["automatic"]["services_created"], 30);
+    assert_eq!(directory["automatic"]["services_bound_reached"], true);
+    assert_eq!(
+        directory["automatic"]["not_created"],
+        json!([]),
+        "the address past the bound was not judged against PROXY_ALLOWED_TARGETS"
+    );
+}
