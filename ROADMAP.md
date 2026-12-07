@@ -41,7 +41,7 @@ Items are gathered in **themes**: the items of a theme touch the same screens or
 1. The releases in the order above; inside a release, the themes in the order of its table; inside a theme, the items in the order listed. A theme is taken whole. An item of size L is split before it starts, and its parts follow each other.
 2. A defect that lets untrusted input exhaust memory or time, or that leaks a secret, passes before any theme.
 3. The [engineering backlog](#engineering-backlog) is taken by bundle, when a theme opens the same files or when a bundle unblocks it.
-4. The judges come before the lists above: E71, a test whose verdict comes from outside the code under test (mutations).
+4. The judges come before the lists above: the bundle "The judges" of the [engineering backlog](#engineering-backlog), tests whose verdict comes from outside the code under test.
 5. An item that waits for a step of the maintainers, for a decision or for an upstream release holds neither its theme nor its release: what can be done is done, the wait is written in its **Progress**, and the work goes on.
 
 At the maintainers' request, templates in response headers then server-sent events came first, before the lists above; both are in the [changelog](CHANGELOG.md). So does a chain of services observed end to end, asked next: what a user did by hand at each step (0.5.1), then observation that goes down the chain by itself (U39), both in the changelog.
@@ -798,7 +798,7 @@ Defects and debts found on the way. They are taken by bundle: the items of a bun
 
 | Bundle | Items | Goes with |
 |---|---|---|
-| The judges | E71, E76, E77, E79; E49 waits for the maintainer | first, before the themes |
+| The judges | E77; E49 waits for the maintainer | first, before the themes |
 | Where the relay goes | E62, E74, E81, E83 | "Bounded" (0.6) |
 | Weight | E10 | "Lightest, with the proof" (0.6) |
 | Keyboard | E42, E47 | "Accessible" (0.6) |
@@ -1189,16 +1189,6 @@ Size S
 
 **Done when.** A test that holds a relay between finding its service and reading the generation, deletes the service, creates it again with another target and observes it, finds nothing kept from that relay.
 
-### E71. The escapings of templates and scripts in the mutation gate
-
-Size S
-
-**Why.** `src/engine/escape.rs` (the pipes and script functions `xml_text`, `xml_attr`, `cdata`, `json_string`, `json_value`) came with 0.5.1, after the rest of `src/engine/` had joined the mutation gate (`scripts/mutants-gate.sh`): the weekly pass does not change it, and only the lines of a push are judged. A suggested rule is well formed for any value because of these functions.
-
-**What.** One whole pass of cargo-mutants on the file; each mutation that survives gets a test from a judge that generates its cases, or its reason in `.cargo/mutants.toml`; then the file joins `SCOPE`.
-
-**Done when.** A second pass leaves no survivor, and `SCOPE` names the file.
-
 ### E73. Element identifiers shared by two services or two groups
 
 Size S
@@ -1229,16 +1219,6 @@ Size S
 
 **Done when.** With authentication on, a member of one group reads the suggestions of a service that names an address a service of another group reaches, and finds neither that service nor its address in Mimicway (a test seen red on the current code).
 
-### E76. The interface's property tests draw a new seed at each run
-
-Size S
-
-**Why.** The fast-check properties of the interface (`frontend/src/tests/*.properties.test.js`) take a seed drawn at each run, where the Rust ones take theirs from `src/test_seed.rs`: the CI turns red on whatever commit draws a failing case, and the case is lost with the run. The Vitest test seen failing "1 time in 590 under load" since 2026-11-19 was one of them, and not a matter of load: on 2026-11-28 the local CI of two commits that changed nothing in the interface failed on `tpl-utils.properties.test.js` (XML, "fields written as a template read back as the same fields"), seeds -1445795299 and -1357413043, once in 12 runs by hand. The case, a fixed value with a pipe holding a line break (U+2028 shown as a space), is fixed and kept as a test (`template-help.test.js`); the way the properties draw their cases is not.
-
-**What.** Each property of the interface takes its seed from one place, as the Rust ones do, with a variable to explore others by hand, and a check that refuses a property without it (the counterpart of `scripts/proptest-seeds.test.mjs`).
-
-**Done when.** Every property of the interface replays the same cases at each run, and the check is red on a property added without its seed.
-
 ### E77. Two shards of the weekly mutation run stopped at six hours
 
 Size S
@@ -1260,16 +1240,6 @@ Size S
 **What.** Take the first rdkafka release whose librdkafka holds the fix (its `rdkafka-sys` changelog names the librdkafka version, whose changelog names #5695), seven days after its publication like any update, and measure the same two things again before keeping it.
 
 **Done when.** On the new release, with the broker down, the failed connections and the log lines of 20 s stay within twice those of 0.39.0, and the idle CPU of 60 s is not above that of 0.39.0; the numbers go in the commit message.
-
-### E79. The cross-site write rule judged by tower-http's CSRF layer
-
-Size S
-
-**Why.** The browser guard (`src/server/browser_guard.rs`) refuses a state-changing request to the management API that a browser marks as cross-site (`Sec-Fetch-Site`), or, without that header, whose `Origin` is neither the address called nor a listed origin: the scheme that Go 1.25 introduced. tower-http 0.7 ships an implementation of the same scheme (`CsrfLayer`), written by others. It does not replace the guard, which also scopes the rule to the management API (the services stay open to every origin), compares `Origin` with the host as an origin (`http://localhost` matches `Host: localhost:80`, which the layer, comparing bytes, would refuse), answers in the user's language and blocks DNS rebinding; but it can say, without us, whether the guard's rule refuses what it must. Today the rule is held by examples written by hand.
-
-**What.** A property test that generates requests to management routes (method, `Sec-Fetch-Site` or none, `Origin` or none, `Host`, listed origins) and requires the guard to refuse every request `CsrfLayer`, set with the same trusted origins, refuses; each case where the guard accepts what the layer refuses, or the other way round, is either a test failure or a difference listed with its reason in the test (known ones: a `Sec-Fetch-Site` value the guard does not know, or in capitals, which the layer refuses and the guard accepts; a host with its default port).
-
-**Done when.** The test runs in `cargo test` with a fixed seed, a hand mutation of the guard's rule (accepting `cross-site`, or ignoring `Origin` without `Sec-Fetch-Site`) turns it red, and its list of allowed differences is read in review.
 
 ### E80. reqwest 0.13 changes which certificates the relay trusts
 
