@@ -87,6 +87,11 @@ proptest = "1"
 # Encode the signing keys of the fake Keycloak realm of the authentication tests. Already in the dependency graph
 # through the HTTP stack (same version), so it adds nothing to build.
 base64 = "0.22"
+# The judge of the browser guard's cross-site write rule (src/server/browser_guard/csrf_judge.rs) runs tower-http's
+# CSRF layer, an implementation of the same scheme written by others, as a tower service. Both crates are already in
+# the dependency graph through axum; the feature is built for the tests only.
+tower-http = { version = "0.7", features = ["csrf"] }
+tower = { version = "0.5", features = ["util"] }
 
 [features]
 # Kafka messaging (consumer, publisher, message log). Off by default: without it, rdkafka is neither downloaded

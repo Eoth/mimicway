@@ -292,4 +292,6 @@ pub async fn management_api_guard(
 }
 
 #[cfg(test)]
+mod csrf_judge;
+#[cfg(test)]
 mod tests;
