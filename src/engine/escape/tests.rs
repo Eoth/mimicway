@@ -68,6 +68,39 @@ fn arb_text() -> impl Strategy<Value = String> {
     ]
 }
 
+/// Texts built from the pieces each escaping treats apart: the end of a CDATA section, the characters written
+/// otherwise, and whole JSON literals and numbers.
+fn arb_pieces() -> impl Strategy<Value = String> {
+    let piece = prop::sample::select(vec![
+        "]]>", "]]", "]", ">", "<", "&", "\"", "'", "\\", "\r", "\n", "\t", "\u{0}", "\u{1f}",
+        "\u{fffe}", "a", "é", "🙂",
+    ]);
+    prop_oneof![
+        prop::collection::vec(piece, 0..8).prop_map(|p| p.concat()),
+        arb_number(),
+        prop::sample::select(vec!["true", "false", "null"]).prop_map(str::to_string),
+    ]
+}
+
+/// Texts shaped like a JSON number, valid or not: a sign, digits, a fraction, an exponent, each of them well or badly
+/// written, and something after. Exponents keep at most two digits, so that serde_json, which refuses a number beyond
+/// the range of `f64`, judges every one.
+fn arb_number() -> impl Strategy<Value = String> {
+    let select = |pieces: Vec<&'static str>| prop::sample::select(pieces);
+    (
+        select(vec!["", "", "-", "+"]),
+        select(vec!["0", "7", "12", "305", "01", "00", ""]),
+        select(vec!["", "", ".", ".5", ".25", ".0", ".125", "..5"]),
+        select(vec![
+            "", "", "e", "E", "e+", "e-", "e5", "E+10", "e-07", "e+2",
+        ]),
+        select(vec!["", "", "", "x", ".", "e1", "-"]),
+    )
+        .prop_map(|(sign, int, fraction, exponent, after)| {
+            format!("{sign}{int}{fraction}{exponent}{after}")
+        })
+}
+
 #[test]
 fn every_character_each_escaping_writes_otherwise() {
     assert_eq!(
@@ -188,7 +221,13 @@ proptest! {
     }
 
     #[test]
-    fn the_length_is_said_before_the_text_is_built(text in arb_text()) {
+    fn a_json_number_is_what_serde_json_reads_as_a_number(text in arb_number()) {
+        let read = serde_json::from_str::<serde_json::Value>(&text);
+        prop_assert_eq!(is_json_number(&text), read.is_ok_and(|v| v.is_number()), "{:?}", text);
+    }
+
+    #[test]
+    fn the_length_is_said_before_the_text_is_built(text in prop_oneof![arb_text(), arb_pieces()]) {
         for escaping in ALL {
             prop_assert_eq!(escaping.escaped_len(&text), escaping.apply(&text).len());
         }
