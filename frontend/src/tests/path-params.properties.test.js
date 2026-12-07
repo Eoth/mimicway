@@ -2,6 +2,7 @@
 // pattern's {name} and :name segments, in order, once each, and nothing else.
 import { describe, it, expect } from 'vitest';
 import fc from 'fast-check';
+import { seeded } from './helpers/fast-check-seed.js';
 import { extractPathParamNames, combinePathParamNames } from '../lib/path-params.js';
 
 const name = fc.stringMatching(/^[A-Za-z_][A-Za-z0-9_]{0,8}$/);
@@ -20,6 +21,7 @@ describe('path-params properties', () => {
         const pattern = `/${segments.map((s) => s.text).join('/')}${trailingSlash ? '/' : ''}`;
         expect(extractPathParamNames(pattern)).toEqual(distinct(segments.map((s) => s.name).filter(Boolean)));
       }),
+      seeded(663214425),
     );
   });
 
@@ -30,6 +32,7 @@ describe('path-params properties', () => {
         expect(names).toEqual(distinct(names));
         for (const n of names) expect(n.length > 0 && !n.includes('/')).toBe(true);
       }),
+      seeded(-2097057910),
     );
   });
 
@@ -38,6 +41,7 @@ describe('path-params properties', () => {
       fc.property(fc.array(fc.string(), { maxLength: 4 }), (patterns) => {
         expect(combinePathParamNames(patterns)).toEqual(distinct(patterns.flatMap(extractPathParamNames)));
       }),
+      seeded(-2063758135),
     );
   });
 });

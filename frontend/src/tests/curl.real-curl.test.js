@@ -10,6 +10,7 @@
 // known and allowed: an empty query (`/x?`) leaves as none (`/x`), curl drops the `?`.
 import { describe, it, expect, beforeAll, afterAll } from 'vitest';
 import fc from 'fast-check';
+import { seeded } from './helpers/fast-check-seed.js';
 import { spawnSync, execFile } from 'node:child_process';
 import { promisify } from 'node:util';
 import net from 'node:net';
@@ -130,7 +131,7 @@ describe('the command of a kept call, sent by the real curl', () => {
         }
         expect(request.body.toString('utf8')).toBe(kept.request.body.text);
       }),
-      { numRuns: 120 },
+      seeded(323849999, { numRuns: 120 }),
     );
   }, 120000);
 });

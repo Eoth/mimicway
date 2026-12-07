@@ -1,5 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import fc from 'fast-check';
+import { seeded } from './helpers/fast-check-seed.js';
 import { highlightRhai } from '../lib/rhai-highlight.js';
 import { RHAI_KEYWORDS } from '../lib/rhai-functions.js';
 
@@ -45,7 +46,7 @@ describe('highlightRhai', () => {
           expect(pieces.every((p) => p.text.length > 0)).toBe(true);
         },
       ),
-      { numRuns: 2000 },
+      seeded(1083166922, { numRuns: 2000 }),
     );
   });
 

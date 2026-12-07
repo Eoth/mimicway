@@ -3,6 +3,7 @@
 // characters of its path, query, headers and body (quotes, newlines, $, backticks, backslashes, non-ASCII).
 import { describe, it, expect, beforeAll, afterAll } from 'vitest';
 import fc from 'fast-check';
+import { seeded } from './helpers/fast-check-seed.js';
 import { spawnSync } from 'node:child_process';
 import fs from 'node:fs';
 import os from 'node:os';
@@ -110,7 +111,7 @@ describe('the command of a kept call', () => {
             expect(argumentsReceived(shell, command)).toEqual(curlArgs(generated, origin));
           }
         }),
-        { numRuns: 150 },
+        seeded(1525823411, { numRuns: 150 }),
       );
     },
     SHELL_TIMEOUT_MS,
@@ -123,7 +124,7 @@ describe('the command of a kept call', () => {
         fc.property(text, (value) => {
           expect(argumentsReceived(shells[0], `curl ${shellArg(value)}`)).toEqual([value]);
         }),
-        { numRuns: 100 },
+        seeded(915459608, { numRuns: 100 }),
       );
       expect(shellArg('application/json')).toBe('application/json');
       expect(shellArg('')).toBe("''");
@@ -278,7 +279,7 @@ describe('what the command says', () => {
         if (command === null) return;
         for (const c of UNSAFE_SAMPLES) expect(command.includes(c), JSON.stringify(c)).toBe(false);
       }),
-      { numRuns: 500 },
+      seeded(1974875587, { numRuns: 500 }),
     );
   });
 

@@ -2,6 +2,7 @@
 // (src/engine/template/catalog_judge.rs): what these tests tie to the catalogue, the engine has judged.
 import { describe, it, expect } from 'vitest';
 import fc from 'fast-check';
+import { seeded } from './helpers/fast-check-seed.js';
 import catalog from '../lib/template-catalog.json';
 import {
   pipeOptions,
@@ -87,6 +88,7 @@ describe('expressions of a free text', () => {
           }
         }
       }),
+      seeded(981775908),
     );
   });
 });

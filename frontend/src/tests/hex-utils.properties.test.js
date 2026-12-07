@@ -2,6 +2,7 @@
 // trip on src/tcp/hex.rs: what the UI encodes, the server reads back as the same bytes.
 import { describe, it, expect } from 'vitest';
 import fc from 'fast-check';
+import { seeded } from './helpers/fast-check-seed.js';
 import { textToHex, hexToBytes, hexToTextOrNull, isValidHex } from '../lib/hex-utils.js';
 
 describe('hex-utils properties', () => {
@@ -13,6 +14,7 @@ describe('hex-utils properties', () => {
         expect(hex).toBe(hex.toLowerCase());
         expect(hexToTextOrNull(hex)).toBe(text);
       }),
+      seeded(864202343),
     );
   });
 
@@ -26,6 +28,7 @@ describe('hex-utils properties', () => {
           expect(Array.from(bytes, (b) => b.toString(16).padStart(2, '0')).join('')).toBe(text.toLowerCase());
         }
       }),
+      seeded(502387296),
     );
   });
 });

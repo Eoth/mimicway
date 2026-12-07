@@ -1,6 +1,7 @@
 import '@testing-library/jest-dom/vitest';
 import { expect, vi } from 'vitest';
 import { setLocale } from '../lib/i18n.svelte.js';
+import { refuseUnseeded } from './helpers/fast-check-seed.js';
 
 // The tests run as an en-US browser in UTC would, whatever the machine (machine-locale.test.js). Without a locale,
 // the interface formats dates in the browser's (intlLocale()), which Node takes from the machine: fr-FR on a French
@@ -26,6 +27,9 @@ for (const [type, methods] of [
 // rewording a translation breaks none of them. french.test.js shows the interface in French; l10n.test.js checks the
 // catalogues as a whole.
 await setLocale('en');
+
+// Every property test draws its cases from the seed written beside it (helpers/fast-check-seed.js says why).
+refuseUnseeded();
 
 // Any other test file that loads the French catalogue fails on its first use: switching to French there would assert
 // French texts again. The helper is imported here, not at the top, because vi.mock runs before the imports.

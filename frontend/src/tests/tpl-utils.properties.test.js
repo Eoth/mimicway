@@ -4,6 +4,7 @@
 // through the structured view and comes back different, or invalid.
 import { describe, it, expect } from 'vitest';
 import fc from 'fast-check';
+import { seeded } from './helpers/fast-check-seed.js';
 import {
   exampleJsonToFields,
   exampleXmlToFields,
@@ -108,6 +109,7 @@ describe('tpl-utils properties (JSON)', () => {
         expect(validateTemplateAsJson(template)).toBeNull();
         expect(templateToFields(template)).toEqual(fields);
       }),
+      seeded(1464593455),
     );
   });
 
@@ -118,6 +120,7 @@ describe('tpl-utils properties (JSON)', () => {
         expect(validateTemplateAsJson(template)).toBeNull();
         expect(JSON.parse(templateToTestJson(template))).toEqual(example);
       }),
+      seeded(-1116316420),
     );
   });
 
@@ -132,6 +135,7 @@ describe('tpl-utils properties (JSON)', () => {
             expect(error.message).toBe('The JSON must be an object to be shown in the guided view.');
         }
       }),
+      seeded(-658179903),
     );
   });
 });
@@ -239,6 +243,7 @@ describe('tpl-utils properties (XML)', () => {
           expect(parsed).toEqual({ rootTag, rootAttributes, fields });
         },
       ),
+      seeded(532086127),
     );
   });
 
@@ -249,6 +254,7 @@ describe('tpl-utils properties (XML)', () => {
         const { rootTag: root, rootAttributes, fields } = exampleXmlToFields(example);
         expect(tree(xmlFieldsToTemplate(fields, root, rootAttributes))).toEqual(tree(example));
       }),
+      seeded(-149043649),
     );
   });
 });
