@@ -428,3 +428,29 @@ fn xml_skeleton_describes_the_first_paths_of_the_document_that_fit() {
         "cut at MAX_SKELETON {cut}, whole {whole}"
     );
 }
+
+/// A backend's answer nests JSON values inside serde_json's private raw-value key, layer after layer
+/// (RUSTSEC-2026-0650): each layer stays under serde_json's depth limit of 128, and serde_json up to 1.0.156 let the
+/// layers add up until the stack overflowed, aborting the whole process. The answer fits in the default limit of an
+/// observed body (16 KiB), and is read on a stack the size of a tokio worker's (2 MiB): it is a document refused, no
+/// skeleton, and the process goes on.
+#[test]
+fn json_nested_through_the_raw_value_key_does_not_overflow_the_stack() {
+    let mut nested = "1".to_string();
+    for _ in 0..28 {
+        let text = format!("{}{nested}{}", "[".repeat(120), "]".repeat(120))
+            .replace('\\', "\\u005c")
+            .replace('"', "\\u0022");
+        nested = format!(r#"{{"$serde_json::private::RawValue":"{text}"}}"#);
+    }
+    assert!(nested.len() <= 16 * 1024, "{} bytes", nested.len());
+    let exchange = answer(200, "application/json", &nested);
+    assert!(!exchange.response_body_truncated);
+    let skeleton = std::thread::Builder::new()
+        .stack_size(2 * 1024 * 1024)
+        .spawn(move || shape(&exchange).skeleton)
+        .unwrap()
+        .join()
+        .unwrap();
+    assert_eq!(skeleton, "");
+}
