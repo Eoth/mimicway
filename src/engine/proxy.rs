@@ -601,6 +601,18 @@ pub(crate) fn target_url(target_base: &str, remaining_path: &str, query: Option<
     }
 }
 
+/// True when `url`, a target with a request's path appended (`target_url`), goes where the target says: the same
+/// scheme, host and port. With a target that names its host, the path, appended after a slash, can never change them;
+/// a target without a host (`http:`, `http:/`, saved before saving refused one) has no origin, and a path that starts
+/// with `//` would name the host itself.
+pub(crate) fn stays_on_target(target_base: &str, url: &str) -> bool {
+    let (Ok(target), Ok(url)) = (url::Url::parse(target_base), url::Url::parse(url)) else {
+        return false;
+    };
+    // An opaque origin (no host) is equal to no other.
+    target.origin() == url.origin()
+}
+
 /// Host and port of a URL for the TCP check: the URL's port, else 443 for https and 80 for anything else.
 fn parse_host_port(url: &str) -> Result<(url::Host<String>, u16), String> {
     let parsed = url::Url::parse(url).map_err(|e| crate::i18n::tr("invalid URL: {0}", &[&e]))?;
@@ -827,6 +839,88 @@ mod tests {
         assert_eq!(
             target_url("http://svc/ws/Orders", "/", None),
             "http://svc/ws/Orders/"
+        );
+    }
+
+    #[test]
+    fn a_target_without_a_host_never_lets_the_path_choose_one() {
+        for target in ["http:", "http:/", "https:", "HTTP:/"] {
+            let url = target_url(target, "//127.0.0.1:8080/x", None);
+            // The exploit: the path names the host.
+            let scheme = target.trim_end_matches(['/', ':']);
+            assert_eq!(url, format!("{scheme}://127.0.0.1:8080/x"));
+            assert!(!stays_on_target(target, &url), "{target} -> {url}");
+        }
+        assert!(stays_on_target(
+            "http://svc/",
+            &target_url("http://svc/", "//a", None)
+        ));
+        assert!(!stays_on_target("http://svc/", "http://other/x"));
+        assert!(!stays_on_target("http://svc/", "https://svc/x"));
+        assert!(!stays_on_target("http://svc:8080/", "http://svc:8081/x"));
+        assert!(!stays_on_target("http://svc/", "not a url"));
+    }
+
+    use proptest::prelude::{Strategy, prop};
+
+    /// The characters that end an authority or begin one, and what a target may hold after its host.
+    fn arb_target() -> impl Strategy<Value = String> {
+        (
+            prop::sample::select(vec!["http", "https", "HTTP"]),
+            prop::sample::select(vec!["://", ":/", ":", ":///", "://u@", "://u:p@", "//"]),
+            prop::sample::select(vec!["svc", "127.0.0.1", "[::1]", "", "a.b-c", "@", ":"]),
+            prop::sample::select(vec!["", ":8080", ":"]),
+            "[/a-z?#@:%.\\\\]{0,8}",
+        )
+            .prop_map(|(scheme, separator, host, port, rest)| {
+                format!("{scheme}{separator}{host}{port}{rest}")
+            })
+    }
+
+    proptest::proptest! {
+        #![proptest_config(crate::test_seed::config(4096, 0x6f6e_5f74_6172_6765))]
+
+        /// Whatever the path of a request, a target that saving accepts keeps the relay on its scheme, host and port,
+        /// read by the URL parser of the HTTP client: a path made of what ends an authority or begins one (`/`, `\`,
+        /// `@`, `:`, `?`, `#`, `%2f`) never names another host.
+        #[test]
+        fn a_path_never_takes_the_relay_off_a_target_that_saving_accepts(
+            target in arb_target(),
+            path in "/{0,3}[/a-z0-9@:?#%.\\\\]{0,12}",
+            query in proptest::option::of("[a-z=&/@:]{0,6}"),
+        ) {
+            let accepted = crate::server::validation::target_names_its_host(&target);
+            let url = target_url(&target, &path, query.as_deref());
+            if accepted {
+                let (base, relayed) = (url::Url::parse(&target).unwrap(), url::Url::parse(&url).unwrap());
+                let same = base.scheme() == relayed.scheme()
+                    && base.host_str() == relayed.host_str()
+                    && base.port_or_known_default() == relayed.port_or_known_default();
+                proptest::prop_assert!(same, "{} -> {}", target, url);
+                proptest::prop_assert!(stays_on_target(&target, &url), "{} -> {}", target, url);
+            }
+        }
+    }
+
+    #[test]
+    fn the_drawn_targets_fall_on_both_sides_of_the_rule() {
+        use proptest::strategy::ValueTree;
+        let mut runner = proptest::test_runner::TestRunner::new(crate::test_seed::config(
+            1,
+            0x6f6e_5f74_6172_6765,
+        ));
+        let (mut accepted, mut refused) = (0, 0);
+        for _ in 0..4096 {
+            let target = arb_target().new_tree(&mut runner).unwrap().current();
+            if crate::server::validation::target_names_its_host(&target) {
+                accepted += 1;
+            } else {
+                refused += 1;
+            }
+        }
+        assert!(
+            accepted >= 512 && refused >= 512,
+            "accepted {accepted}, refused {refused}"
         );
     }
 

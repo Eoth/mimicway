@@ -171,6 +171,26 @@ async fn do_proxy(
     };
     let proxy_path = path.strip_prefix(&prefix).unwrap_or(path);
     let target = crate::engine::target_url(&service.real_target_url, proxy_path, None);
+    // Saving refuses a target without a host; one saved before still answers, and never lets the path of the request
+    // choose where the relay goes.
+    if !crate::engine::stays_on_target(&service.real_target_url, &target) {
+        tracing::warn!(
+            service_key = %service.name, method = %method_str, path = %path,
+            context = %context, mode = "proxy-blocked",
+            "proxy refused: the target names no host"
+        );
+        let message = "The target of this service names no host, so the path of the request would choose where it \
+goes: the request was not forwarded. Save the service with a target that names its host (http://host:port/...).";
+        state.request_log.log_proxy(
+            service,
+            method_str,
+            path,
+            "(target without a host)",
+            StatusCode::BAD_GATEWAY.as_u16(),
+            captured,
+        );
+        return (StatusCode::BAD_GATEWAY, message).into_response();
+    }
     tracing::info!(
         service_key = %service.name,
         method = %method_str,
@@ -2033,5 +2053,64 @@ mod tests {
         let ok = reqwest::get(format!("{root}/svc/orders")).await.unwrap();
         assert_eq!(ok.text().await.unwrap(), "backend");
         assert_eq!(hits.load(Ordering::SeqCst), 1);
+    }
+
+    /// A target saved without a host (`http:`, `http:/`, before saving refused one) let the path of a request name the
+    /// host: `/open//127.0.0.1:<port>/x` reached `http://127.0.0.1:<port>/x`. The relay refuses it; a target that names
+    /// its host still receives a path that starts with `//` as written.
+    #[tokio::test]
+    async fn a_target_without_a_host_never_lets_the_caller_choose_where_the_relay_goes() {
+        use crate::server::test_support::{auth_disabled, serve, temp_data_dir, test_state};
+        use std::sync::Mutex;
+
+        let seen = std::sync::Arc::new(Mutex::new(Vec::<String>::new()));
+        let record = seen.clone();
+        let backend = axum::Router::new().fallback(move |uri: axum::http::Uri| {
+            record.lock().unwrap().push(uri.to_string());
+            async { "backend" }
+        });
+        let backend_url = serve(backend).await;
+        let backend_addr = backend_url.trim_start_matches("http://").to_string();
+        let proxy = |name: &str, target: &str| -> Service {
+            serde_json::from_value(serde_json::json!({
+                "name": name, "listen_path": "", "real_target_url": target,
+                "is_mocked": false, "rewrite_directory_urls": false, "group_name": null,
+                "wsdl_mode": "auto", "rules": []
+            }))
+            .unwrap()
+        };
+        let data_dir = temp_data_dir("target-without-host");
+        let config = crate::models::MockConfig {
+            services: vec![
+                proxy("open", "http:"),
+                proxy("slash", "http:/"),
+                proxy("named", &format!("{backend_url}/base/")),
+            ],
+            groups: vec![],
+        };
+        let state = test_state(&data_dir, config, auth_disabled()).await;
+        let request_log = state.request_log.clone();
+        let root = serve(crate::server::build_router(state, &data_dir)).await;
+
+        for name in ["open", "slash"] {
+            let resp = reqwest::get(format!("{root}/{name}//{backend_addr}/x"))
+                .await
+                .unwrap();
+            assert_eq!(resp.status().as_u16(), 502, "{name}");
+            assert!(
+                resp.text().await.unwrap().contains("names no host"),
+                "{name}"
+            );
+            assert_eq!(request_log.recent(1)[0].status, 502, "{name}");
+        }
+        assert!(
+            seen.lock().unwrap().is_empty(),
+            "{:?}",
+            seen.lock().unwrap()
+        );
+
+        let resp = reqwest::get(format!("{root}/named//a/b")).await.unwrap();
+        assert_eq!(resp.text().await.unwrap(), "backend");
+        assert_eq!(*seen.lock().unwrap(), ["/base//a/b"]);
     }
 }

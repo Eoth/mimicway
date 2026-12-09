@@ -51,6 +51,21 @@ pub fn is_internal_group_code(code: &str) -> bool {
     is_internal_route(&format!("/{code}/"))
 }
 
+/// True when `target` names the host the relay sends to, in its text and for the URL parser: `scheme://` then an
+/// authority whose host is not empty. The relay appends the request's path to the target as text (`target_url`):
+/// after `http:` or `http:/`, a path that starts with `//` would name the host itself. `http:///x` and `http:x`, which
+/// the parser reads as host `x`, are refused too: their text names none.
+pub fn target_names_its_host(target: &str) -> bool {
+    let target = target.trim();
+    let Some((_, rest)) = target.split_once("://") else {
+        return false;
+    };
+    let authority = rest.split(['/', '?', '#', '\\']).next().unwrap_or_default();
+    !authority.is_empty()
+        && url::Url::parse(target)
+            .is_ok_and(|url| url.host_str().is_some_and(|host| !host.is_empty()))
+}
+
 /// True for the management API (`/api` and everything under it, whatever the case), the only surface that
 /// requires a token when authentication is enabled. Matched by path segment, so a service named `apis` or
 /// `api-gateway` is not mistaken for it.
@@ -138,6 +153,18 @@ pub fn validate_service(service: &Service) -> Result<(), ValidationError> {
             "real_target_url",
             tr(
                 "A service without a target cannot be a direct proxy (is_mocked=false): switch the mock mode on or set a target.",
+                &[],
+            ),
+        );
+    }
+
+    if !service.real_target_url.trim().is_empty()
+        && !target_names_its_host(&service.real_target_url)
+    {
+        return error(
+            "real_target_url",
+            tr(
+                "The target must be an absolute address that names its host, such as http://host:port/path: without one, the path of each request would choose where it goes.",
                 &[],
             ),
         );
@@ -399,6 +426,55 @@ mod tests {
     fn accept_valid_service() {
         assert!(validate_service(&svc("insee", "/v4/sirene/{siret}")).is_ok());
         assert!(validate_service(&svc("users-api", "/v1/users/{id}")).is_ok());
+    }
+
+    /// The relay appends the request's path to the target as text: a target must name its host, in its text, for
+    /// the path never to name one. Each refused form is one a user may type or a file may hold; the URL parser (the
+    /// HTTP client's) reads a host in some of them (`http:///x`, `http:x`), which saving refuses all the same.
+    #[test]
+    fn a_target_is_saved_only_when_it_names_its_host() {
+        for target in [
+            "http:",
+            "http:/",
+            "https:",
+            "http:///x",
+            "http:x",
+            "http:/x",
+            "http://",
+            "http://user@/x",
+            "http://:8080/x",
+            "//svc/x",
+            "svc:8080",
+            "/relative",
+            "localhost:8080/x",
+        ] {
+            assert!(!target_names_its_host(target), "{target}");
+            let mut s = svc("relay", "/v1/*");
+            s.real_target_url = target.into();
+            let refused = validate_service(&s).unwrap_err();
+            assert_eq!(refused.field, "real_target_url", "{target}");
+            s.is_mocked = true;
+            assert!(
+                validate_service(&s).is_err(),
+                "{target}: mocked, its target still relays proxy rules"
+            );
+        }
+        for target in [
+            "http://svc",
+            "https://svc:8443/a/b",
+            "http://127.0.0.1:8080",
+            "http://[::1]:8080/x",
+            " http://svc/ ",
+            "http://u:p@svc/x",
+            "http://svc?x=1",
+            "http://svc#f",
+            "HTTP://SVC/",
+        ] {
+            assert!(target_names_its_host(target), "{target}");
+            let mut s = svc("relay", "/v1/*");
+            s.real_target_url = target.into();
+            assert!(validate_service(&s).is_ok(), "{target}");
+        }
     }
 
     #[test]

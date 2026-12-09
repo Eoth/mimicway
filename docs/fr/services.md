@@ -11,7 +11,7 @@ Sur l'écran d'accueil, **« + Ajouter un service »** ouvre un formulaire avec 
 - **Nom** : identifie le service et forme le premier segment de son URL (voir plus bas). Lettres, chiffres, tirets et tirets bas uniquement.
 - **Chemin d'écoute** (`listen_path`) : la partie de l'URL après le nom du service, par exemple `/v1/users/{id}`. Il peut contenir des paramètres entre accolades (`{id}`) que les réponses peuvent reprendre. Laissé vide, le service répond à **n'importe quel chemin** sous son nom.
 - **Service purement mocké** (interrupteur) : voir la section suivante.
-- **URL cible réelle** (`real_target_url`) : l'adresse du vrai backend, utilisée quand une requête est relayée en mode proxy (voir plus bas) et par le [test de disponibilité](availability-check.md).
+- **URL cible réelle** (`real_target_url`) : l'adresse du vrai backend, utilisée quand une requête est relayée en mode proxy (voir plus bas) et par le [test de disponibilité](availability-check.md). C'est une adresse absolue qui nomme son hôte (`http://hote:port/chemin`) : `localhost:8080`, `http:` ou `http:///x` sont refusés, car le chemin de chaque requête est ajouté à la cible et, sans hôte, choisirait où va la requête. Une cible enregistrée sans hôte avant cette règle n'est plus relayée (502) tant qu'elle n'est pas corrigée.
 - **Type de service** : REST (par défaut) ou SOAP ; voir la section plus bas.
 - **Groupe** (optionnel, proposé dès qu'un groupe existe) : rattache le service à un [groupe](groups.md).
 

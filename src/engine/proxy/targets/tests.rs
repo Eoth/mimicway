@@ -996,8 +996,9 @@ async fn the_relays_the_availability_check_and_saving_follow_the_list() {
         ("http://localhost:1/", resolves_to.as_str()),
         ("http://2130706433:1/", "127.0.0.1"),
         ("http://[::ffff:7f00:1]:1/", "[::ffff:7f00:1]"),
-        ("not a url", "cannot be read"),
     ];
+    // A target that names no host ("not a url") is refused before the list is read, whether the list is set or not
+    // (validate_service).
     for (new_target, said) in refused {
         let response = save(
             post.clone(),
