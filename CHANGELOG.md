@@ -14,6 +14,9 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/) and 
 - The released binaries and the image are built with Rust 1.100 (1.98 before) and Node.js 24 of 2026-11-11.
 - With `STATIC_DIR`, a file of the interface asked with a slash after its name (`/index.html/`) answers 404 instead of the file, and the files carry an `ETag` that a browser can revalidate. The interface built into the binary is served as before.
 
+### Fixed
+- A group's URL code never starts with `api` any more: Mimicway keeps the addresses that start with `/api` for itself, so no call ever reached the services of such a group, and nothing said so. Drawn codes avoid it, creating, renaming or importing a group with such a code is refused with a sentence that says why, and a group saved with one before keeps loading, its card on the groups page saying that its services cannot be reached, with a button that gives it a new code.
+
 ### Security
 - An answer of an observed backend that nests JSON values through serde_json's private raw-value key (RUSTSEC-2026-0650) no longer overflows the stack and stops Mimicway when the suggestions of that service are read: serde_json 1.0.157.
 - With authentication on, an access token signed by the realm's keys is refused when it names no issuer, when its issuer is not text, or when its header asks for an extension Mimicway does not understand (`crit`, RFC 7515). Each one passed before, provided the realm's own keys had signed it, which Keycloak never does for such a token: the checks are tightened, no known way to obtain one is closed. The JWT library moves to jsonwebtoken 12.

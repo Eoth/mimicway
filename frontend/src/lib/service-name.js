@@ -18,6 +18,20 @@ export const RESERVED_PATH_PREFIXES = [
   '/runtime-config.json',
 ];
 
+/**
+ * The start of a route of Mimicway that the address `/{segment}/...` would be taken for, in any case, or undefined:
+ * a service without a group is reached at `/{name}/...`, the services of a group at `/{code}/...`.
+ */
+export function internalRoutePrefix(segment) {
+  const address = `/${segment}/`.toLowerCase();
+  return RESERVED_PATH_PREFIXES.find((p) => address.startsWith(p));
+}
+
+/** True when no call can reach the services of a group with this URL code (is_internal_group_code on the server). */
+export function isInternalGroupCode(code) {
+  return internalRoutePrefix(code) !== undefined;
+}
+
 /** Why `name` cannot name a service, in the user's language, or null when the browser sees nothing against it. */
 export function validateServiceName(name) {
   const trimmed = name.trim();
@@ -31,8 +45,7 @@ export function validateServiceName(name) {
   if (!NAME_CHARSET.test(trimmed)) {
     return t('A service name can only contain letters, digits, dashes (-) and underscores (_).');
   }
-  const address = `/${trimmed}/`.toLowerCase();
-  const prefix = RESERVED_PATH_PREFIXES.find((p) => address.startsWith(p));
+  const prefix = internalRoutePrefix(trimmed);
   if (prefix) {
     return t(
       'A service name cannot start with "{0}": its address would be taken for a route of Mimicway.',

@@ -45,6 +45,12 @@ pub fn is_internal_route(path: &str) -> bool {
         .any(|prefix| lower == *prefix || lower.starts_with(prefix))
 }
 
+/// True when a group with this URL code could never be reached: its services sit under `/{code}/`, and a path that
+/// starts like an internal route (`/api…`, whatever the case) goes to Mimicway before any service is looked at.
+pub fn is_internal_group_code(code: &str) -> bool {
+    is_internal_route(&format!("/{code}/"))
+}
+
 /// True for the management API (`/api` and everything under it, whatever the case), the only surface that
 /// requires a token when authentication is enabled. Matched by path segment, so a service named `apis` or
 /// `api-gateway` is not mistaken for it.

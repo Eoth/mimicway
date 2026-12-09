@@ -1,11 +1,12 @@
 import { render, fireEvent, waitFor } from '@testing-library/svelte';
 import { describe, it, expect, vi, beforeEach } from 'vitest';
 import GroupManager from '../lib/components/GroupManager.svelte';
-import { getGroups, createGroup, updateService } from '../lib/api.js';
+import { getGroups, createGroup, updateGroup, updateService } from '../lib/api.js';
 
 vi.mock('../lib/api.js', () => ({
   getGroups: vi.fn(),
   createGroup: vi.fn(),
+  updateGroup: vi.fn(),
   deleteGroup: vi.fn(),
   updateGroupMembers: vi.fn(),
   updateService: vi.fn(),
@@ -143,5 +144,41 @@ describe('GroupManager - services with the same name in different groups', () =>
     const [name, group, payload] = updateService.mock.calls[0];
     expect([name, group]).toEqual(['users', null]);
     expect(payload.group_name).toBe('team-b');
+  });
+});
+
+describe('GroupManager - a group whose code is a route of Mimicway', () => {
+  beforeEach(() => {
+    vi.clearAllMocks();
+    getGroups.mockResolvedValue([
+      { name: 'legacy', code: 'apizz', admins: ['alice'], members: [] },
+      { name: 'team-a', code: 'tmaaa', admins: [], members: [] },
+    ]);
+  });
+
+  it('says that no call reaches its services, and the others say nothing', async () => {
+    const { findByTestId, queryByTestId } = render(GroupManager);
+    const warning = await findByTestId('group-manager-unreachable-legacy');
+    expect(warning).toHaveAttribute('role', 'alert');
+    expect(warning.textContent).toContain('/apizz');
+    expect(warning.textContent).toContain('/api ');
+    expect(queryByTestId('group-manager-unreachable-team-a')).toBeNull();
+  });
+
+  it('asks the server for a new code, then stops warning', async () => {
+    updateGroup.mockResolvedValue({ name: 'legacy', code: 'k2m81', admins: ['alice'], members: [] });
+    const onNotify = vi.fn();
+    const onGroupsChange = vi.fn();
+    const { findByTestId, queryByTestId, getByText } = render(GroupManager, { props: { onNotify, onGroupsChange } });
+    await fireEvent.click(await findByTestId('group-manager-new-code-button-legacy'));
+
+    await waitFor(() => expect(queryByTestId('group-manager-unreachable-legacy')).toBeNull());
+    expect(updateGroup).toHaveBeenCalledWith('legacy', { name: 'legacy', code: '', admins: ['alice'], members: [] });
+    expect(getByText('/k2m81')).toBeInTheDocument();
+    expect(onNotify).toHaveBeenCalledWith('The group "legacy" is now reached at /k2m81', 'success');
+    expect(onGroupsChange).toHaveBeenLastCalledWith([
+      { name: 'legacy', code: 'k2m81', admins: ['alice'], members: [] },
+      { name: 'team-a', code: 'tmaaa', admins: [], members: [] },
+    ]);
   });
 });

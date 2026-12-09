@@ -43,6 +43,7 @@
   "Service \"{0}\" refers to the group \"{1}\", which is not defined in this configuration.": "Le service \"{0}\" appartient au groupe \"{1}\", qui n'existe pas dans cette configuration.",
   "The backup file name is required.": "Le nom du fichier de sauvegarde est requis.",
   "The body of this request must be empty or name a mode, \"manual\" or \"automatic\".": "Le corps de cette requête doit être vide ou nommer un mode, « manual » ou « automatic ».",
+  "The code \"{0}\" cannot be used: the services of the group would be reached at \"/{0}/...\", and Mimicway keeps the addresses that start with \"/api\" for itself. Choose another code.": "Le code \"{0}\" ne peut pas être utilisé : les services du groupe seraient joints à l'adresse \"/{0}/...\", et Mimicway garde pour lui les adresses qui commencent par \"/api\". Choisissez un autre code.",
   "The code \"{0}\" is already used by another group.": "Le code \"{0}\" est deja utilise par un autre groupe.",
   "The code \"{0}\" is the name of the ungrouped service \"{1}\": choose another code.": "Le code \"{0}\" est le nom du service sans groupe \"{1}\" : choisissez un autre code.",
   "The group \"{0}\" cannot be deleted: its service \"{1}\" would lose its group, and an ungrouped service or a group code already has that name. Rename or delete one of them first.": "Le groupe \"{0}\" ne peut pas être supprimé : son service \"{1}\" perdrait son groupe, et un service sans groupe ou un code de groupe porte déjà ce nom. Renommez ou supprimez l'un des deux d'abord.",

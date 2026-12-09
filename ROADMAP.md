@@ -799,7 +799,7 @@ Defects and debts found on the way. They are taken by bundle: the items of a bun
 | Bundle | Items | Goes with |
 |---|---|---|
 | The judges | E49 waits for the maintainer | first, before the themes |
-| Where the relay goes | E62, E74, E81, E83 | "Bounded" (0.6) |
+| Where the relay goes | E62, E81, E83 | "Bounded" (0.6) |
 | Weight | E10 | "Lightest, with the proof" (0.6) |
 | Keyboard | E42, E47 | "Accessible" (0.6) |
 | Screen reader | E15, E43, E73 | "Accessible" (0.6) |
@@ -1198,16 +1198,6 @@ Size S
 **What.** Identifiers built from the pair (group, name), each part encoded so that two different pairs never give the same text, and a group named `ungrouped` kept apart from the services without a group.
 
 **Done when.** A unit test renders two services of one name in two groups and groups whose names differ only by a character turned into `_`, and finds every `id` of the page unique and every `aria-labelledby` and `aria-controls` pointing to its own element.
-
-### E74. A group code that starts with `api` hides every service of its group
-
-Size S
-
-**Why.** Saving a group accepts any code of five letters or digits (`check_group_identity`), `apizz` included, and so do the codes drawn for a new group. The interception leaves every path that starts with `/api` to Mimicway's interface and management API before it looks at any service (`is_internal_route`), so no call ever reaches a service of such a group: the user sees services that answer nothing, and the interface without a word. Suggested rules and the relay of automatic observation no longer send the application there (2026-11-28), but the services stay unreachable. Seen by the fresh review of the relay of automatic observation; there before it.
-
-**What.** Saving refuses a group code whose address in Mimicway would be an internal route, with a sentence that says why, as for a service name; codes drawn for a new group skip them; a configuration already holding one loads, and the group's page says that its services cannot be reached until its code changes.
-
-**Done when.** `apizz` is refused when a group is created, imported or renamed (a test seen red on the current code), the drawn codes never start like an internal route, and a stored group with such a code is shown with the warning.
 
 ### E75. Suggestions name the services of other groups
 

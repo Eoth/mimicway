@@ -1,7 +1,13 @@
 import { readFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { describe, it, expect } from 'vitest';
-import { RESERVED_NAMES, RESERVED_PATH_PREFIXES, NAME_CHARSET, validateServiceName } from '../lib/service-name.js';
+import {
+  RESERVED_NAMES,
+  RESERVED_PATH_PREFIXES,
+  NAME_CHARSET,
+  validateServiceName,
+  isInternalGroupCode,
+} from '../lib/service-name.js';
 
 // The server is the judge of a service name (src/server/validation.rs): the browser's checks, which spare a round trip
 // and say the reason next to the field, must refuse what it refuses. The reserved names and the allowed characters are
@@ -52,5 +58,25 @@ describe('the name of a service', () => {
     expect(validateServiceName('a/b')).toMatch(/separator/);
     expect(validateServiceName('a.b')).toMatch(/letters, digits/);
     expect(validateServiceName('  ')).toMatch(/required/);
+  });
+});
+
+describe('the URL code of a group', () => {
+  it('is unreachable exactly when its address starts like a route of the server, in any case', () => {
+    // The server refuses such a code (is_internal_group_code: is_internal_route of `/{code}/`), and the page of the
+    // groups warns about one saved before. A code is 5 letters or digits: every start a code can spell is tried, with
+    // each case and what may follow it.
+    const prefixes = rustList('RESERVED_PATH_PREFIXES');
+    const takenByRoute = (code) => prefixes.some((p) => `/${code}/`.toLowerCase().startsWith(p));
+    const codes = prefixes
+      .map((p) => p.slice(1).replace(/\/$/, ''))
+      .filter((start) => /^[a-z0-9]{1,5}$/i.test(start))
+      .flatMap((start) => [start.padEnd(5, 'z'), start.toUpperCase().padEnd(5, '0'), `z${start}`.padEnd(5, 'z')]);
+    codes.push('tmaaa', 'ab3f9', 'k2m81');
+    expect(codes.filter(takenByRoute).length).toBeGreaterThan(0);
+    expect(codes.filter((code) => !takenByRoute(code)).length).toBeGreaterThan(0);
+    for (const code of codes) {
+      expect(isInternalGroupCode(code), code).toBe(takenByRoute(code));
+    }
   });
 });

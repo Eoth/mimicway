@@ -45,5 +45,6 @@ When you expand a group and go edit one of its services, the group is still expa
 
 - No requirement: available in every installation.
 - A group name must be unique, ignoring case.
+- A group's URL code (the 5 letters or digits its services' addresses start with) never starts with `api`: Mimicway keeps the addresses that start with `/api` for itself. Drawn codes avoid it, and the API refuses such a code when a group is created, renamed or imported. A group saved with one before this rule still loads, but no call reaches its services: its card on the groups page says so, and **Give it a new code** draws another one.
 - Deleting a group leaves its services without a group. It is refused while one of them has the name of an ungrouped service or of a group code: rename or delete one of the two first.
 - Fine-grained rights (who sees what) only take effect when [authentication](authentication.md) is on; without it, everyone has full access.

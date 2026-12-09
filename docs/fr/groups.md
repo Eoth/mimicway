@@ -45,5 +45,6 @@ Quand vous dépliez un groupe puis allez modifier un de ses services, le groupe 
 
 - Aucun prérequis : disponible dans toutes les installations.
 - Un nom de groupe doit être unique, sans tenir compte des majuscules.
+- Le code URL d'un groupe (les 5 lettres ou chiffres par lesquels commencent les adresses de ses services) ne commence jamais par `api` : Mimicway garde pour lui les adresses qui commencent par `/api`. Les codes tirés l'évitent, et l'API refuse un tel code à la création, au renommage ou à l'import d'un groupe. Un groupe enregistré avec un tel code avant cette règle se charge toujours, mais aucun appel n'atteint ses services : sa carte, sur la page des groupes, le dit, et **Lui donner un nouveau code** en tire un autre.
 - Supprimer un groupe laisse ses services sans groupe. C'est refusé tant que l'un d'eux porte le nom d'un service sans groupe ou d'un code de groupe : renommez ou supprimez d'abord l'un des deux.
 - Les droits fins (qui voit quoi) ne s'appliquent que si l'[authentification](authentication.md) est activée ; sans elle, tout le monde a un accès complet.

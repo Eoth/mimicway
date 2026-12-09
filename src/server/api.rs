@@ -1724,7 +1724,8 @@ async fn get_group(
 
 /// Normalizes `group` (trimmed name, lowercase code, a generated code when none is given) and checks that it fits
 /// in `cfg`, the group currently named `replacing` excepted: a non-empty name and a 5-character alphanumeric code,
-/// both unique, and a code that no ungrouped service uses as its name (`/{code}/...` would route to both).
+/// both unique, a code whose address is not an internal route (`/api…` would reach none of its services), and a code
+/// that no ungrouped service uses as its name (`/{code}/...` would route to both).
 fn check_group_identity(
     cfg: &MockConfig,
     mut group: Group,
@@ -1758,6 +1759,12 @@ fn check_group_identity(
         return Err(AppError::Validation(tr(
             "A group code is exactly 5 letters or digits.",
             &[],
+        )));
+    }
+    if crate::server::validation::is_internal_group_code(&group.code) {
+        return Err(AppError::Validation(tr(
+            "The code \"{0}\" cannot be used: the services of the group would be reached at \"/{0}/...\", and Mimicway keeps the addresses that start with \"/api\" for itself. Choose another code.",
+            &[&group.code],
         )));
     }
     if others

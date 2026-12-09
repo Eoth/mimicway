@@ -278,3 +278,63 @@ async fn rules_stay_unique_within_a_service_through_an_import() {
         StatusCode::BAD_REQUEST
     );
 }
+
+/// Paths that start with `/api` go to Mimicway before any service is looked at: a group whose code starts so would
+/// hold services no call reaches. Creating, importing and renaming refuse such a code, whatever its case; a
+/// configuration that already holds one still loads, its group listed as it is.
+#[tokio::test]
+async fn a_group_code_whose_address_is_an_internal_route_is_refused() {
+    let app = start(MockConfig::empty()).await;
+    for code in ["apizz", "APIzz", "api00"] {
+        let created = serde_json::to_value(group("team-a", code)).unwrap();
+        assert_eq!(
+            app.send(reqwest::Method::POST, "/groups", Some(created))
+                .await,
+            StatusCode::BAD_REQUEST,
+            "created with {code}"
+        );
+        let imported = config_with(
+            vec![grouped("users", "team-a")],
+            vec![group("team-a", code)],
+        );
+        assert_eq!(
+            app.send(reqwest::Method::PUT, "/config", Some(imported))
+                .await,
+            StatusCode::BAD_REQUEST,
+            "imported with {code}"
+        );
+    }
+    assert!(app.config().await.groups.is_empty());
+
+    let created = serde_json::to_value(group("team-a", "tmaaa")).unwrap();
+    assert_eq!(
+        app.send(reqwest::Method::POST, "/groups", Some(created))
+            .await,
+        StatusCode::CREATED
+    );
+    let renamed = serde_json::to_value(group("team-b", "apizz")).unwrap();
+    assert_eq!(
+        app.send(reqwest::Method::PUT, "/groups/team-a", Some(renamed))
+            .await,
+        StatusCode::BAD_REQUEST
+    );
+    assert_eq!(app.config().await.groups[0].code, "tmaaa");
+
+    // Saved before the rule: it loads, and keeps its code until someone changes it.
+    let stored = start(MockConfig {
+        services: vec![grouped("users", "legacy")],
+        groups: vec![group("legacy", "apizz")],
+    })
+    .await;
+    let config = stored.config().await;
+    assert_eq!(config.groups[0].code, "apizz");
+    assert_eq!(config.services.len(), 1);
+    let renamed = serde_json::to_value(group("legacy", "lgcy1")).unwrap();
+    assert_eq!(
+        stored
+            .send(reqwest::Method::PUT, "/groups/legacy", Some(renamed))
+            .await,
+        StatusCode::OK,
+        "its code changed, the group is reachable again"
+    );
+}

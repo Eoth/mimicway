@@ -1,5 +1,6 @@
 <script>
-  import { getGroups, createGroup, deleteGroup, updateGroupMembers, updateService } from '../api.js';
+  import { getGroups, createGroup, updateGroup, deleteGroup, updateGroupMembers, updateService } from '../api.js';
+  import { internalRoutePrefix } from '../service-name.js';
   import ConfirmDialog from './ConfirmDialog.svelte';
   import RemovableList from './RemovableList.svelte';
   import FormField from './FormField.svelte';
@@ -73,6 +74,18 @@
         onServiceUpdate({ ...svc, group_name: null }, svc.group_name);
       }
       onNotify(t('Group "{0}" deleted, its services are now ungrouped', name), 'success');
+    } catch (e) {
+      onNotify(t('Error: {0}', e.message), 'error');
+    }
+  }
+
+  // A group saved before its code was checked may hold one that starts like a route of Mimicway (`/api…`): no call
+  // reaches its services. An empty code makes the server draw a new one, which never starts so.
+  async function drawNewCode(group) {
+    try {
+      const updated = await updateGroup(group.name, { ...group, code: '' });
+      setGroups(groups.map((g) => (g.name === group.name ? updated : g)));
+      onNotify(t('The group "{0}" is now reached at /{1}', updated.name, updated.code), 'success');
     } catch (e) {
       onNotify(t('Error: {0}', e.message), 'error');
     }
@@ -228,6 +241,7 @@
     <div class="group-list">
       {#each groups as group}
         {@const groupServices = servicesOfGroup(group.name)}
+        {@const internalPrefix = internalRoutePrefix(group.code)}
         <div class="group-card" data-testid="group-manager-card-{group.name}">
           <div class="group-header-row">
             <h3>{group.name}</h3>
@@ -252,6 +266,28 @@
               </button>
             </div>
           </div>
+
+          {#if internalPrefix}
+            <div class="callout callout-warning" role="alert" data-testid="group-manager-unreachable-{group.name}">
+              <p>
+                {t(
+                  '⚠ No call reaches the services of this group: their addresses start with /{0}, and Mimicway keeps the addresses that start with {1} for itself. They answer again once the group has another code.',
+                  group.code,
+                  internalPrefix.replace(/\/$/, ''),
+                )}
+              </p>
+              <div class="callout-actions">
+                <button
+                  type="button"
+                  class="btn btn-sm btn-primary"
+                  onclick={() => drawNewCode(group)}
+                  data-testid="group-manager-new-code-button-{group.name}"
+                >
+                  {t('Give it a new code')}
+                </button>
+              </div>
+            </div>
+          {/if}
 
           {#if groupServices.length > 0}
             <ul class="service-chips">
