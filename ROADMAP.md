@@ -798,7 +798,7 @@ Defects and debts found on the way. They are taken by bundle: the items of a bun
 
 | Bundle | Items | Goes with |
 |---|---|---|
-| The judges | E77; E49 waits for the maintainer | first, before the themes |
+| The judges | E49 waits for the maintainer | first, before the themes |
 | Where the relay goes | E62, E74, E81, E83 | "Bounded" (0.6) |
 | Weight | E10 | "Lightest, with the proof" (0.6) |
 | Keyboard | E42, E47 | "Accessible" (0.6) |
@@ -1218,18 +1218,6 @@ Size S
 **What.** Suggestions and backends named consider only the services the reader may see, or those of the observed service's group, as decision 4 does for the relay; a backend reached only by a service the reader may not see is listed as reached by none.
 
 **Done when.** With authentication on, a member of one group reads the suggestions of a service that names an address a service of another group reaches, and finds neither that service nor its address in Mimicway (a test seen red on the current code).
-
-### E77. Two shards of the weekly mutation run stopped at six hours
-
-Size S
-
-**Why.** The weekly run of 2026-11-23 (on 8cde466) judged shards 0 and 2 in 4 h 46 and 5 h 41, and GitHub cancelled shards 1 and 3 at six hours, the limit of a job: half of the mutants of the gate's scope went unjudged, and nothing but the red "CI passed" said so. A week earlier the four shards took 3 h 35 to 4 h 53. `scripts/mutants-gate.sh` refuses a shard that holds more mutants than a job can judge, but counts mutants, not their time: a mutant that ends in a timeout costs several ordinary ones, and which of them grew that week is not measured yet. The same run had CodeQL (rust) red at its analysis step, green on every push since, its log not read.
-
-**What.** The shards fit in a job by what they cost, not only by their number: the gate measures the time of the last weekly run per file (or the mutants that end in a timeout) and the plan draws as many shards as needed; a shard that nears the limit says so in its job before it is cancelled. Read the log of that CodeQL failure, and ticket it if it is ours. The weekly run of 2026-11-30 (run 46437926089, on 9ad1fb3) judged its four shards within the limit (4 h 56 to 5 h 17), but shard 1 ended red at its step "No surviving mutant": read its log (a survivor, then which file and which mutant) and fix or exclude it with its reason.
-
-**Progress.** The survivor of 2026-11-30 (shard 1, read from the job's annotations) was the guard `!in_quotes` of `)` in `find_closing_double_brace` (`src/engine/template.rs`), an equivalent mutant whose exclusion named its line: two lines added above it on 2026-11-17 moved it from 60 to 62, and it survived the weekly runs of 23/11 (shard 3, cancelled) and 30/11. The guard is gone (the depth is 0 inside quotes, the comment says why), and the gate refuses an exclusion that names a line or matches no mutant, at every run of the gate (each push that changes `src/` runs it). The gate now draws what a job can hold from what a mutant costs (75 s, the slowest weekly run seen; 57 to 62 s on 30/11), at four fifths of a deadline of 5 h 15: 201 mutants a job. Every shard checks the whole scope first and fails within a minute, with the number of shards needed, when it outgrows `MUTANT_SHARDS` (now 8: 1,235 mutants, 155 a shard); a shard or a diff stops judging at the deadline and fails with what it judged and its survivors; each job writes as an annotation its count, its time and its cost per mutant, and warns past four fifths of its deadline or above the assumed cost. The CodeQL failure of 23/11 was a connection timeout to api.github.com during its upload (GitHub's side, green on every run since): nothing of ours. Left: the weekly run of 2026-12-07.
-
-**Done when.** The next weekly run judges every shard within the limit, and a shard made too long on purpose turns red with a sentence that says why, before six hours.
 
 ### E78. The Kafka client 0.40 floods the log while the broker is down
 

@@ -13,7 +13,7 @@
 # only: an interrupted run can leave a mutation in the file). MUTANTS_OUT keeps the report there (default: a temporary
 # directory). MUTANTS_SHARD=k/n judges only the k-th of n shares of the mutants (k from 0), one CI job each: the whole
 # scope takes hours, and a GitHub job stops at six. MUTANTS_DEADLINE (seconds, default 5 h 15 min) stops the judging
-# before GitHub does, and fails with what was judged; MUTANTS_SECONDS_EACH (default 75) is what a mutant is assumed to
+# before GitHub does, and fails with what was judged; MUTANTS_SECONDS_EACH (default 100) is what a mutant is assumed to
 # cost when the gate checks that a job can judge its mutants before the deadline.
 #
 # A mutant that makes the tests run until the timeout counts as caught: an endless loop fails the suite too. One that
@@ -65,12 +65,12 @@ done < <(python3 -c 'import sys, tomllib; print(*tomllib.load(open(sys.argv[1], 
 [ "$stale" = 0 ] || exit 1
 
 # What a CI job can judge: a GitHub job stops at six hours, the judging stops at the deadline (the job's setup and its
-# report fit in what is left). A mutant costs 75 s at most on a GitHub runner, the slowest weekly run seen (2026-11-23:
-# two shards of about 300 mutants cancelled at six hours; 57 to 62 s on 2026-11-30, 47 to 64 s on 2026-11-16), and a
-# job is planned to fill four fifths of the deadline: the rest absorbs a slower runner. Each run prints what its
-# mutants cost, and warns when they cost more than assumed.
+# report fit in what is left). A mutant is taken to cost 100 s on a GitHub runner, above the slowest shard seen (92 s
+# on 2026-12-07, its eight shards at 63 to 92 s; 57 to 62 s on 2026-11-30, 47 to 64 s on 2026-11-16; 2026-11-23: two
+# shards of about 300 mutants cancelled at six hours), and a job is planned to fill four fifths of the deadline: the
+# rest absorbs a slower runner. Each run prints what its mutants cost, and warns when they cost more than assumed.
 deadline=${MUTANTS_DEADLINE:-18900}
-seconds_each=${MUTANTS_SECONDS_EACH:-75}
+seconds_each=${MUTANTS_SECONDS_EACH:-100}
 [[ $deadline =~ ^[0-9]+$ && $seconds_each =~ ^[1-9][0-9]*$ ]] || { fail "MUTANTS_DEADLINE and MUTANTS_SECONDS_EACH are seconds"; exit 1; }
 fits=$((deadline * 4 / 5 / seconds_each))
 [ "$fits" -ge 1 ] || { fail "a deadline of $deadline s holds no mutant at $seconds_each s each"; exit 1; }
