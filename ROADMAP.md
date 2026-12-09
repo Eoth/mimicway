@@ -71,9 +71,9 @@ Size S
 
 Size S
 
-**Why.** `serde_yaml` is no longer maintained, nor is `unsafe-libyaml`, which it brings, and `smartstring` (pulled in by the script engine) is flagged unmaintained: `deny.toml` and `osv-scanner.toml` currently tolerate both notices.
+**Why.** `serde_yaml` is no longer maintained, nor is `unsafe-libyaml`, which it brings: `deny.toml` and `osv-scanner.toml` tolerate its notice. (The notice that called `smartstring`, pulled in by the script engine, unmaintained was withdrawn on 2026-12-03, the crate having moved to Codeberg, and its exception dropped.)
 
-**What.** Move to a maintained YAML implementation, keeping the file format byte-compatible; follow Rhai's releases and drop the `smartstring` exception as soon as a release no longer depends on it.
+**What.** Move to a maintained YAML implementation, keeping the file format byte-compatible.
 
 **Done when.** `cargo deny check` passes with an empty `ignore` list.
 

@@ -4,11 +4,6 @@
 # most six months ahead, checked by scripts/check-exception-dates.mjs): past it, osv-scanner reports the advisory again.
 
 [[IgnoredVulns]]
-id = "RUSTSEC-2026-0249"
-ignoreUntil = 2027-04-30
-reason = "smartstring is unmaintained, with no known vulnerability; it is internal to rhai, the script engine, whose latest release still depends on it"
-
-[[IgnoredVulns]]
 id = "RUSTSEC-2024-0449"
 ignoreUntil = 2027-04-30
 reason = "unsafe-libyaml is unmaintained, with no known vulnerability; serde_yaml brings it, and only reads the configuration file Mimicway writes itself (imports go through JSON)"
