@@ -799,7 +799,7 @@ Defects and debts found on the way. They are taken by bundle: the items of a bun
 | Bundle | Items | Goes with |
 |---|---|---|
 | The judges | E49 waits for the maintainer | first, before the themes |
-| Where the relay goes | E81, E83 | "Bounded" (0.6) |
+| Where the relay goes | E81, E83, E84 | "Bounded" (0.6) |
 | Weight | E10 | "Lightest, with the proof" (0.6) |
 | Keyboard | E42, E47 | "Accessible" (0.6) |
 | Screen reader | E15, E43, E73 | "Accessible" (0.6) |
@@ -1248,3 +1248,13 @@ Size S
 **What.** A table of every cryptographic primitive Mimicway uses (algorithm, role, how long what it protects lives, exposure to a quantum computer), kept by a test that fails when `Cargo.lock` gains a cryptography crate the table does not name; a test that connects the relay to an HTTPS backend of a test authority and reads the key exchange group negotiated; then the provider choice for the HTTP client (aws-lc-rs through the reqwest 0.13 move of E80, or ring kept with the date at which the exception ends), with the size of the image and the reproducible build checked either way.
 
 **Done when.** The table and the lock test are green and red on a crate added without a line; the negotiated group is read in a test and is the hybrid one where the provider allows it, or the exception is written with its end condition; `cargo deny check`, the image size and the release rehearsal stay green.
+
+### E84. A target in a scheme the relay cannot speak is saved without a word
+
+Size S
+
+**Why.** Saving refuses a target that names no host (2026-12-10), but accepts any scheme: `ftp://svc`, `ws://svc`, `file://h/x`, `foo://svc`. The relay speaks HTTP and HTTPS only: for `ftp` and `ws` the HTTP client refuses the scheme at each call (502 without a reason), and for `file` or an unknown scheme, whose URL has no origin, the relay answers 502 saying the target "names no host", which is not what is wrong. None of them ever worked. Seen by the fresh review of E62.
+
+**What.** Saving refuses a target whose scheme is neither `http` nor `https`, with a sentence that says so (the API, the import and the service form alike); the relay's refusal for a stored one names the scheme.
+
+**Done when.** `ftp://svc`, `ws://svc` and `file://h/x` are refused when saved (a test seen red on the current code), `HTTP://svc` and `https://svc` still saved, and a stored `ftp://svc` answers a 502 whose body names the scheme.

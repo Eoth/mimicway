@@ -54,9 +54,12 @@ pub fn is_internal_group_code(code: &str) -> bool {
 /// True when `target` names the host the relay sends to, in its text and for the URL parser: `scheme://` then an
 /// authority whose host is not empty. The relay appends the request's path to the target as text (`target_url`):
 /// after `http:` or `http:/`, a path that starts with `//` would name the host itself. `http:///x` and `http:x`, which
-/// the parser reads as host `x`, are refused too: their text names none.
+/// the parser reads as host `x`, are refused too: their text names none. So is a target with spaces around it, which
+/// the relay would send with its path behind a space (`http://svc /x`, or `/%20/x` after `http://svc/ `).
 pub fn target_names_its_host(target: &str) -> bool {
-    let target = target.trim();
+    if target != target.trim() {
+        return false;
+    }
     let Some((_, rest)) = target.split_once("://") else {
         return false;
     };
@@ -429,7 +432,7 @@ mod tests {
     }
 
     /// The relay appends the request's path to the target as text: a target must name its host, in its text, for
-    /// the path never to name one. Each refused form is one a user may type or a file may hold; the URL parser (the
+    /// the path never to name one. Each refused form is one a user may type or a file may hold (the interface trims what is typed, the API and an import do not); the URL parser (the
     /// HTTP client's) reads a host in some of them (`http:///x`, `http:x`), which saving refuses all the same.
     #[test]
     fn a_target_is_saved_only_when_it_names_its_host() {
@@ -447,6 +450,9 @@ mod tests {
             "svc:8080",
             "/relative",
             "localhost:8080/x",
+            "http://\\x",
+            " http://svc/ ",
+            "http://svc ",
         ] {
             assert!(!target_names_its_host(target), "{target}");
             let mut s = svc("relay", "/v1/*");
@@ -464,7 +470,6 @@ mod tests {
             "https://svc:8443/a/b",
             "http://127.0.0.1:8080",
             "http://[::1]:8080/x",
-            " http://svc/ ",
             "http://u:p@svc/x",
             "http://svc?x=1",
             "http://svc#f",
