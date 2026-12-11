@@ -27,7 +27,7 @@ Items are gathered in **themes**: the items of a theme touch the same screens or
 | Release | What changes for the user | Themes |
 |---|---|---|
 | [0.6](#release-06-approved-at-first-sight) | A security team can approve it from one page, its weight is proved, and anyone can read its screens | Bounded · Proved · Scored · Lightest, with the proof · Accessible · Words anyone can read |
-| [0.7](#release-07-a-first-mock-without-writing-one) | A first mock comes from a file or from real traffic, never from a blank form | From what exists · Lists that follow their request · Recorded, without personal data · Guided and explained · Shared |
+| [0.7](#release-07-a-first-mock-without-writing-one) | A first mock comes from a file or from real traffic, never from a blank form | From what exists · Recorded, without personal data · Guided and explained · Shared |
 | [0.8](#release-08-mocks-that-behave-like-the-real-service) | Mocks remember, change with the situation, and fail like real services | State and data · Situations and time · Real failures and payloads |
 | [0.9](#release-09-tests-can-rely-on-it) | Automated tests drive it, assert on it, and keep its mocks in their repository | Assert and automate · The saved file · Shipped · See what happened |
 | [1.0](#release-10-shared-across-a-company) | One instance serves a whole company; its formats and its promises are frozen | Sign-in and traces · Deployed anywhere · Confined · Stated · Frozen formats |
@@ -220,7 +220,6 @@ Size S
 | Theme | Items, in order | Taken together because |
 |---|---|---|
 | From what exists | U1 (OpenAPI, then WSDL; its other readers come with C2), U8 | both fill the rule form from something that already exists |
-| Lists that follow their request | U41 | the suggestion that already writes one block per item |
 | Recorded, without personal data | U2, U15, U24 | one recording path, cleaned as it is written, with the fake data that replaces what it removes |
 | Guided and explained | U29, U18, U19, U28 | the first minute, then the same screens: home, rule list, request log |
 | Shared | U13 | export and packs |
@@ -338,16 +337,6 @@ Size S
 **What.** Export a service or a group; import it into another instance with a preview of conflicts. A small gallery of generic, ready-to-import packs in `examples/` (an OAuth2 provider, a payment flow, a CI toolchain).
 
 **Done when.** A group exported from one instance imports into another with its rules intact.
-
-### U41. A list answer whose fields follow from each item
-
-Size M
-
-**Why.** A suggested rule writes one block per item of the request when each block repeats values of its item. Real operations also answer fields that follow from the item without copying it: a status per type, a label per code. With one such field, nothing is suggested at all: three calls of a SOAP operation whose lines answer `ref` (copied) and `status` (`ACCEPTED` for type `a`, `REFUSED` for type `b`) end as an unexplained variance, where the same calls with a constant status give the list rule.
-
-**What.** For a field of the block that varies and repeats nothing, look for the field of the item that determines it in every block observed, and write that correspondence in the script as a table, each observed text entering it as a string literal. A field of the item explains a value only if its values were seen again, as for a condition: a reference that differs on every line determines everything and explains nothing. A value of that field never observed is never answered with the output of another: the answer names the field and the value that have no known output. The panel states the correspondence in words (`status` follows `type`: `a` gives `ACCEPTED`, `b` gives `REFUSED`) before the rule is used. A field that follows from two fields of the item, or is computed from them, stays unexplained.
-
-**Done when.** The calls above give one rule that, for a list never seen made of known types, answers what the model backend of `held_out.rs` answers, and replays the observed calls byte for byte; a reference unique to each line is never taken as the explaining field; an unknown type is said in the answer; both traffic observation guides describe it.
 
 ## Release 0.8: mocks that behave like the real service
 
