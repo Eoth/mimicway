@@ -24,6 +24,8 @@ MISSING=0
 
 step "1/6 - Rust toolchain"
 # rustup puts cargo in ~/.cargo/bin, which a shell opened before the install does not have on its PATH yet.
+# The file is written by rustup in the home directory, outside the repository: shellcheck cannot follow it.
+# shellcheck disable=SC1091
 source "$HOME/.cargo/env" 2>/dev/null || true
 RUST_VERSION=$(rustc --version 2>/dev/null | awk '{print $2}') || true
 if command -v cargo &>/dev/null && [ -n "$RUST_VERSION" ] && version_at_least "$RUST_VERSION" 1.85; then
@@ -43,6 +45,8 @@ if command -v apt-get &>/dev/null; then
     done
     if [ -n "$NEEDED" ]; then
         echo "  Installing:$NEEDED"
+        # NEEDED is a list of packages, split into words on purpose.
+        # shellcheck disable=SC2086
         sudo apt-get update -qq && sudo apt-get install -y -qq $NEEDED
         ok "Packages installed"
     else

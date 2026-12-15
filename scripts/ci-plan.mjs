@@ -124,7 +124,8 @@ const RULES = {
     /^\.github\/workflows\/release\.yml$/,
   ],
   kubernetes: [/^k8s\//, /^scripts\/check-k8s-defaults\.mjs$/],
-  workflows: [/^\.github\/workflows\//, /^\.github\/actions\//],
+  // Any shell script: the workflows job runs shellcheck on every one the repository tracks.
+  workflows: [/^\.github\/workflows\//, /^\.github\/actions\//, /\.sh$/],
   fuzz: [...RUST, ...FUZZING],
   // cargo-mutants on the engine files the gate covers (scripts/mutants-gate.sh), limited to the lines a change touches:
   // a change elsewhere in src/ may remove a test that caught a mutant, which the weekly run of the whole scope finds.

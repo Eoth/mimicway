@@ -806,7 +806,7 @@ Defects and debts found on the way. They are taken by bundle: the items of a bun
 | Forms and messages | E8, E12, E19, E21, E31, E32 | "Words anyone can read" (0.6) |
 | Proxy path and suggestions | E7, E34, E35, E36, E46, E59, E61, E64, E65, E66, E68, E70, E75, E48, E82 | "Recorded, without personal data" (0.7) |
 | Builders and rule engine | E2, E28, E45, and E9, E54 and E67 once decided | "Guided and explained" (0.7) |
-| Tests | E6, E11, E16 | the first theme that touches them |
+| Tests | E6, E11 | the first theme that touches them |
 | Kafka and TCP | E3, E4 | "Protocols" (1.1) |
 | Updates waiting on a release | E78, E80 | as soon as the release is out |
 
@@ -919,16 +919,6 @@ Size M
 **What.** Do the main tasks with NVDA on Windows and VoiceOver on macOS: create a service, write a rule with conditions and a templated response, test it against a captured request, read the request log. Fix what is announced wrong or not at all, and turn each fix into a test where the page can hold it (accessible names, roles, live regions).
 
 **Done when.** The main tasks can be done with a screen reader alone, and each fix has its test.
-
-### E16. Shell scripts checked like the workflows
-
-Size S
-
-**Why.** actionlint runs shellcheck on the shell steps of the workflows, but nothing checks `scripts/bootstrap-linux.sh`, which people run on their own machines. shellcheck 0.10.0 reports two findings in it, both at the info level: SC2086 on the package list given to apt-get, which has to be split into words, and SC1091 on the sourced cargo environment, which it cannot follow.
-
-**What.** Run shellcheck on the shell scripts of the repository in the workflows job, planned by `scripts/ci-plan.mjs` for a change of one of them (with its test), and fix each finding or silence it at its line with the reason.
-
-**Done when.** The CI fails on a shellcheck finding in a shell script of the repository, and the two findings of today are fixed or justified where they are.
 
 ### E19. A listen path check in the service form that refuses nothing
 

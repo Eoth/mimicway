@@ -417,6 +417,9 @@ jobs:
           echo "8aca8db96f1b94770f1b0d72b6dddcb1ebb8123cb3712530b08cc387b349a3d8  actionlint.tgz" | sha256sum -c -
           tar xzf actionlint.tgz actionlint
           ./actionlint -color
+      # Every shell script of the repository, including those people run on their own machines; a finding of any level fails.
+      - name: Lint the shell scripts
+        run: git ls-files -z -- '*.sh' | xargs -0 shellcheck
 
   codeql:
     name: CodeQL (${{ matrix.language }})

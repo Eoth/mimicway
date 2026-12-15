@@ -4,6 +4,7 @@
 // only when the checkout lacks it. Run with: node --test scripts/*.test.mjs
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
+import { execFileSync } from 'node:child_process';
 import { readFileSync, readdirSync } from 'node:fs';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
@@ -90,9 +91,14 @@ test('a change of documentation runs the always-on jobs only', () => {
 });
 
 test('a change of the API tour of the guide, or of the check that runs it, runs the Rust job too', () => {
-  for (const file of ['docs/en/api-tour.md', 'docs/fr/api-tour.md', 'scripts/check-api-tour.sh']) {
+  for (const file of ['docs/en/api-tour.md', 'docs/fr/api-tour.md']) {
     assert.deepEqual(planFor('push', [file]), { jobs: ['checks', 'secrets', 'rust'], codeql: [] }, file);
   }
+  // The check that runs the tour is a shell script, which the workflows job lints.
+  assert.deepEqual(planFor('push', ['scripts/check-api-tour.sh']), {
+    jobs: ['checks', 'secrets', 'rust', 'workflows'],
+    codeql: [],
+  });
   assert.deepEqual(jobsOf('push', ['README.md', 'docs/en/api-tour.png']), ['checks', 'secrets']);
 });
 
@@ -137,6 +143,17 @@ test('the Kubernetes manifests and the workflows run their own checks', () => {
     jobs: ['checks', 'secrets', 'reproducible', 'workflows', 'codeql'],
     codeql: ['actions'],
   });
+});
+
+test('a change of any shell script the repository tracks runs the workflows job, which lints them all', () => {
+  const scripts = execFileSync('git', ['ls-files', '-z', '--', '*.sh'], { encoding: 'utf8' })
+    .split('\0')
+    .filter(Boolean);
+  assert.ok(scripts.length > 0);
+  for (const file of scripts) {
+    assert.ok(jobsOf('push', [file]).includes('workflows'), file);
+  }
+  assert.ok(!jobsOf('push', ['scripts/check-doc-links.mjs']).includes('workflows'));
 });
 
 test('what decides how the release binary is built runs the two builds compared, the code it builds does not', () => {
