@@ -218,6 +218,38 @@ goes: the request was not forwarded. Save the service with a target that names i
         );
         return (StatusCode::BAD_GATEWAY, message).into_response();
     }
+    // A target that leads back to this service, under an address no check can know for Mimicway's own (a bridge
+    // address, a service name of a cluster), would relay the same call to itself until its headers overflow: the hop
+    // mark this service put on the request recognises it at the first hop back. The mark is the service's own, so that
+    // a chain of services of this instance still relays.
+    let relaying = crate::engine::RelayingService {
+        group: service.group_name.clone(),
+        name: service.name.clone(),
+    };
+    let arrival = req.uri().path_and_query().map_or("/", |pq| pq.as_str());
+    let outgoing =
+        crate::engine::target_url(&service.real_target_url, proxy_path, req.uri().query());
+    let came_back = state
+        .proxy
+        .came_back(&relaying, method_str, arrival, &outgoing, req.headers());
+    let mut req = req;
+    req.extensions_mut().insert(relaying);
+    if came_back {
+        tracing::warn!(
+            service_key = %service.name, method = %method_str, path = %path,
+            context = %context, mode = "proxy-blocked",
+            "proxy refused: the request came back to the service that relayed it"
+        );
+        state.request_log.log_proxy(
+            service,
+            method_str,
+            path,
+            "(relay loop)",
+            StatusCode::LOOP_DETECTED.as_u16(),
+            captured,
+        );
+        return (StatusCode::LOOP_DETECTED, crate::engine::RELAY_LOOP).into_response();
+    }
     tracing::info!(
         service_key = %service.name,
         method = %method_str,

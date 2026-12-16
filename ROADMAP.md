@@ -799,7 +799,7 @@ Defects and debts found on the way. They are taken by bundle: the items of a bun
 | Bundle | Items | Goes with |
 |---|---|---|
 | The judges | E49 waits for the maintainer | first, before the themes |
-| Where the relay goes | E81, E83, E85 | "Bounded" (0.6) |
+| Where the relay goes | E83, E85 | "Bounded" (0.6) |
 | Weight | E10 | "Lightest, with the proof" (0.6) |
 | Keyboard | E42, E47 | "Accessible" (0.6) |
 | Screen reader | E15, E43, E73 | "Accessible" (0.6) |
@@ -1208,16 +1208,6 @@ Size S
 **What.** Once the trust question is answered: reqwest 0.13 with `rustls` (or `rustls-no-provider`), the answer applied (`tls_certs_only` with the bundled list, or the store copied into the image and the security model updated), a test that relays to an HTTPS backend whose certificate a test authority signed and that fails when that authority is not trusted, and `cargo deny check` green.
 
 **Done when.** The relay and Keycloak reach an HTTPS backend in the image as they do on 0.12 (or as the answer says), the release rehearsal rebuilds identical bytes, and `cargo tree --locked -d` shows one tower-http once a reqwest release requires 0.7.
-
-### E81. A relay that comes back to Mimicway is not recognised
-
-Size S
-
-**Why.** Automatic observation refuses a service in front of a loopback address on Mimicway's port ([decision 4](decisions/0004-automatic-observation-rewrites-the-relayed-addresses.md)), but not in front of Mimicway's own address on another network: in a container (`BIND_ADDRESS=0.0.0.0`), a backend that names `http://172.17.0.2:7342/loop` (the container's bridge address) or `http://mimicway:7342/loop` (a Kubernetes service name) gets a service that relays to Mimicway itself, call after call, until the headers the proxy appends overflow. A service an editor writes by hand can do the same. Only `PROXY_ALLOWED_TARGETS` or an egress policy stops it today. The same marker would close the gaps automatic mode leaves to that list: a name that answers a public address when the service is created and Mimicway's own afterwards, and, behind an HTTP proxy, a name only the proxy resolves, or one `NO_PROXY` exempts without saying `*`, which automatic mode takes as going through the proxy and does not refuse for not resolving.
-
-**What.** The relay recognises a request that already went through this instance (a hop marker of its own, set by `forwarding_headers` and refused when it comes back) and answers it with an error that names the loop, whatever the address; the marker carries nothing a backend could use.
-
-**Done when.** A service whose target is the instance under another address answers an error that names the loop at the first hop back, in the proxy judge and through the real router, and a chain of two different instances still relays.
 
 ### E82. The marks of automatic mode name their observation by the identity of its first service
 

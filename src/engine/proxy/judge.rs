@@ -17,7 +17,8 @@
 //
 // The only differences allowed come from `proxy.rs` and the router, never from a list of this test's own:
 // - headers that `is_hop_by_hop` names, on both sides, which HTTP lets a proxy change (RFC 9110 §7.6.1);
-// - on the request, what `forwarding_headers` adds after the caller's own;
+// - on the request, what `forwarding_headers` adds after the caller's own, the hop mark of the relay's client included
+//   (a caller's own `mimicway-hop` values, as another instance would send, pass on unchanged before it);
 // - on the response, `SERVICE_RESPONSE_POLICY` and the CORS layer's `vary`, which the router appends to every service
 //   response after the backend's values (what the layer adds is read from the layer itself, served alone); `content-length` is compared as matching the body or not, the relayed echo being longer by what the
 //   relay adds.
@@ -58,6 +59,7 @@ const HEADERS: &[&str] = &[
     "content-type",
     "x-forwarded-for",
     "x-forwarded-host",
+    "mimicway-hop",
     "keep-alive",
     "proxy-authorization",
     "x-resp-set-cookie",
@@ -233,7 +235,7 @@ async fn echo(req: Request<Body>) -> Response<Body> {
 }
 
 /// What the backend reported receiving, read back from its body.
-#[derive(PartialEq)]
+#[derive(Clone, PartialEq)]
 struct Received {
     request_line: String,
     headers: Vec<(String, String)>,
@@ -285,14 +287,14 @@ impl std::fmt::Debug for Summary<'_> {
     }
 }
 
-#[derive(Debug, PartialEq)]
+#[derive(Clone, Debug, PartialEq)]
 enum Content {
     Echo(Received),
     /// A status without body (HEAD, 204, 304), or a body that is not an echo.
     Other(Vec<u8>),
 }
 
-#[derive(Debug, PartialEq)]
+#[derive(Clone, Debug, PartialEq)]
 struct Observed {
     status: u16,
     /// `content-length` is replaced by whether it matches the body: the relayed echo is longer by what the relay adds.
@@ -309,6 +311,8 @@ struct Setup {
     layer_vary: Vec<String>,
     store: crate::store::MockStore,
     listed: bool,
+    /// The relay's client, whose keys give the hop mark of each relayed request.
+    proxy: crate::engine::ProxyClient,
 }
 
 impl Setup {
@@ -361,6 +365,7 @@ impl Setup {
             .toggle
             .enable(None, "automatic", ObservationMode::Automatic);
         let store = state.store.clone();
+        let proxy = state.proxy.clone();
         let mimicway = serve(crate::server::build_router(state, &data_dir)).await;
         let client = reqwest::Client::builder()
             .redirect(reqwest::redirect::Policy::none())
@@ -375,6 +380,7 @@ impl Setup {
             layer_vary,
             store,
             listed,
+            proxy,
         }
     }
 
@@ -465,7 +471,7 @@ impl Setup {
     }
 
     /// The direct response, changed only as `proxy.rs` and the router say a relay may change it.
-    fn expected_relayed(&self, mut direct: Observed) -> Observed {
+    fn expected_relayed(&self, mut direct: Observed, mark: &str) -> Observed {
         let headers = &mut direct.headers;
         let mut append =
             |name: &str, value: String| headers.entry(name.into()).or_default().push(value);
@@ -476,7 +482,7 @@ impl Setup {
         }
         if let Content::Echo(received) = &mut direct.content {
             let host = self.mimicway.trim_start_matches("http://");
-            let mut added: Vec<_> = forwarding_headers(host)
+            let mut added: Vec<_> = forwarding_headers(host, mark)
                 .map(|(n, v)| (n.to_string(), v.to_string()))
                 .collect();
             // The backend lists names in order; the added values come after the caller's values of the same name.
@@ -500,14 +506,21 @@ impl Setup {
             true => self.direct.trim_end_matches('/'),
             false => self.direct.as_str(),
         };
+        let url = format!("{direct}{}", case.target);
         let direct = self.send(direct, case).await?;
         prop_assert_eq!(
             direct.status,
             case.status,
             "the backend itself did not answer as asked"
         );
-        let expected = self.expected_relayed(direct);
         for service in ["relay", "observed", "automatic", "ruled"] {
+            // Each service marks what it relays with its own mark.
+            let relaying = crate::engine::RelayingService {
+                group: None,
+                name: service.into(),
+            };
+            let mark = self.proxy.hop_mark(&relaying, case.method, &url);
+            let expected = self.expected_relayed(direct.clone(), &mark);
             let relayed = self
                 .send(&format!("{}/{service}", self.mimicway), case)
                 .await?;
@@ -551,4 +564,237 @@ fn every_relay_answers_what_the_backend_answers_for_a_target_that_is_an_origin_o
 #[test]
 fn every_relay_answers_the_same_when_the_list_holds_its_target() {
     judge(true, "", CASES_WITH_LIST, SEED ^ 1);
+}
+
+// ---------------------------------------------------------------------------------------------------------------
+// A relay that comes back to its instance
+
+/// The services of one instance, all relaying to `target(name)`: in proxy mode, observed in manual and in automatic
+/// mode, and mocked with a `proxy` rule for each method, as the judge above.
+async fn instance(
+    listener: tokio::net::TcpListener,
+    target: impl Fn(&str) -> String,
+) -> (String, crate::server::request_log::RequestLog) {
+    let rules: Vec<_> = METHODS
+        .iter()
+        .map(|m| {
+            serde_json::json!({
+                "name": format!("relay-{m}"), "method": m, "sub_path": null, "action": "proxy",
+                "script": null, "conditions": {"all_of": [], "any_of": []},
+                "response": {"status": 200, "headers": [], "body": []}
+            })
+        })
+        .collect();
+    let service = |name: &str, mocked: bool, rules: &[serde_json::Value]| {
+        serde_json::json!({
+            "name": name, "listen_path": "", "real_target_url": target(name), "is_mocked": mocked,
+            "rewrite_directory_urls": false, "group_name": null, "wsdl_mode": "mock", "rules": rules
+        })
+    };
+    let config = serde_json::from_value(serde_json::json!({
+        "services": [
+            service("relay", false, &[]), service("observed", false, &[]), service("automatic", false, &[]),
+            service("ruled", true, &rules)
+        ],
+        "groups": []
+    }))
+    .unwrap();
+    let data_dir = temp_data_dir("relay-loop");
+    let state = test_state(&data_dir, config, auth_disabled()).await;
+    use crate::server::observation::ObservationMode;
+    state
+        .observation
+        .toggle
+        .enable(None, "observed", ObservationMode::Manual);
+    state
+        .observation
+        .toggle
+        .enable(None, "automatic", ObservationMode::Automatic);
+    let log = state.request_log.clone();
+    let port = listener.local_addr().unwrap().port();
+    let app = crate::server::build_router(state, &data_dir);
+    tokio::spawn(async move { axum::serve(listener, app).await.unwrap() });
+    (format!("http://127.0.0.1:{port}"), log)
+}
+
+/// A service whose target is its own instance under another address (`localhost` for `127.0.0.1`, as a bridge address
+/// or a cluster's service name would be), each way Mimicway relays: the first hop back answers 508 with a body that
+/// names the loop, and the caller gets it through the first relay. The target appends a segment, so that each hop
+/// would send a longer path: the mark of what came back is recognised, not only a request repeated as it was.
+#[tokio::test]
+async fn a_relay_that_comes_back_to_its_instance_is_refused_at_the_first_hop_back() {
+    let listener = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
+    let port = listener.local_addr().unwrap().port();
+    let (mimicway, log) = instance(listener, |name| {
+        format!("http://localhost:{port}/{name}/again")
+    })
+    .await;
+    let client = reqwest::Client::builder().no_proxy().build().unwrap();
+    for name in ["relay", "observed", "automatic", "ruled"] {
+        for method in ["GET", "POST"] {
+            let resp = client
+                .request(method.parse().unwrap(), format!("{mimicway}/{name}/x?q=1"))
+                .send()
+                .await
+                .unwrap();
+            assert_eq!(resp.status().as_u16(), 508, "{method} {name}");
+            assert_eq!(
+                resp.text().await.unwrap(),
+                crate::engine::RELAY_LOOP,
+                "{method} {name}"
+            );
+            // The relay that refused, then the first one, which handed its answer back.
+            let recent = log.recent(2);
+            assert_eq!(recent[0].status, 508, "{method} {name}");
+            assert_eq!(recent[1].status, 508, "{method} {name}");
+        }
+    }
+}
+
+/// Two instances in a chain relay as before, each adding its mark after the one before; two instances that relay to
+/// each other are refused when the request comes round to a service again: as it left it, or under another path that
+/// the service would relay as it did the first time.
+#[tokio::test]
+async fn a_chain_of_two_instances_relays_and_a_round_between_them_is_refused() {
+    let backend = serve(axum::Router::new().fallback(echo)).await;
+    let behind = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
+    let (second, _) = instance(behind, |_| backend.clone()).await;
+    let front = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
+    let (first, _) = instance(front, |name| format!("{second}/{name}")).await;
+    let client = reqwest::Client::builder().no_proxy().build().unwrap();
+    for name in ["relay", "observed", "automatic", "ruled"] {
+        let resp = client
+            .get(format!("{first}/{name}/x"))
+            .send()
+            .await
+            .unwrap();
+        assert_eq!(resp.status().as_u16(), 200, "{name}");
+        let received = Received::parse(&resp.bytes().await.unwrap()).unwrap();
+        assert_eq!(received.request_line, "GET /x", "{name}");
+        let marks: Vec<_> = received
+            .headers
+            .iter()
+            .filter(|(n, _)| n == crate::engine::HOP_HEADER)
+            .map(|(_, v)| v.clone())
+            .collect();
+        assert_eq!(marks.len(), 2, "{name}: {marks:?}");
+        assert_ne!(marks[0], marks[1], "{name}");
+    }
+
+    // Each instance's services relay to the other's service of the same name.
+    let a = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
+    let b = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
+    let (a_port, b_port) = (
+        a.local_addr().unwrap().port(),
+        b.local_addr().unwrap().port(),
+    );
+    let (a_url, _) = instance(a, |name| format!("http://localhost:{b_port}/{name}")).await;
+    instance(b, |name| format!("http://localhost:{a_port}/{name}")).await;
+    for name in ["relay", "observed", "automatic", "ruled"] {
+        let resp = client
+            .get(format!("{a_url}/{name}/x"))
+            .send()
+            .await
+            .unwrap();
+        assert_eq!(resp.status().as_u16(), 508, "{name}");
+        assert_eq!(
+            resp.text().await.unwrap(),
+            crate::engine::RELAY_LOOP,
+            "{name}"
+        );
+    }
+
+    // The request goes round under paths that change from one service to the next (`/relay/x`, then `/observed/x`):
+    // known when a service is about to send again what it sent before, by the mark of what it would send.
+    let a = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
+    let b = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
+    let (a_port, b_port) = (
+        a.local_addr().unwrap().port(),
+        b.local_addr().unwrap().port(),
+    );
+    let (a_url, _) = instance(a, |_| format!("http://localhost:{b_port}/relay")).await;
+    instance(b, |_| format!("http://localhost:{a_port}/observed")).await;
+    let resp = client.get(format!("{a_url}/relay/x")).send().await.unwrap();
+    assert_eq!(resp.status().as_u16(), 508);
+    assert_eq!(resp.text().await.unwrap(), crate::engine::RELAY_LOOP);
+}
+
+/// A backend that calls Mimicway in turn, at `{mimicway}{prefix}{its own path}`, passing on every header it received
+/// (as a gateway or a service that forwards its caller's headers does), and answers what Mimicway answered.
+async fn passing_on(mimicway: String, prefix: &'static str) -> String {
+    let client = reqwest::Client::builder().no_proxy().build().unwrap();
+    serve(axum::Router::new().fallback(move |req: Request<Body>| {
+        let (client, mimicway) = (client.clone(), mimicway.clone());
+        async move {
+            let (parts, body) = req.into_parts();
+            let body = axum::body::to_bytes(body, usize::MAX).await.unwrap();
+            let mut call = client.request(
+                parts.method.clone(),
+                format!("{mimicway}{prefix}{}", parts.uri),
+            );
+            for (name, value) in &parts.headers {
+                if !matches!(name.as_str(), "host" | "content-length") {
+                    call = call.header(name, value);
+                }
+            }
+            let resp = call.body(body).send().await.unwrap();
+            let status = resp.status();
+            Response::builder()
+                .status(status)
+                .body(Body::from(resp.bytes().await.unwrap()))
+                .unwrap()
+        }
+    }))
+    .await
+}
+
+/// Services of one instance in a chain, through a backend that passes the marks on, relay: the second service is
+/// reached with the very path the first one sent (`/orders/42`), or relays the very path the first one sent
+/// (`/graphql`), and neither is the service that relayed it.
+#[tokio::test]
+async fn services_of_one_instance_in_a_chain_relay_through_a_backend_that_passes_the_marks_on() {
+    let backend = serve(axum::Router::new().fallback(echo)).await;
+    let listener = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
+    let mimicway = format!("http://127.0.0.1:{}", listener.local_addr().unwrap().port());
+    let gateway = passing_on(mimicway.clone(), "").await;
+    let shipping = passing_on(mimicway.clone(), "/shipping").await;
+    let service = |name: &str, target: &str| {
+        serde_json::json!({
+            "name": name, "listen_path": "", "real_target_url": target, "is_mocked": false,
+            "rewrite_directory_urls": false, "group_name": null, "wsdl_mode": "auto", "rules": []
+        })
+    };
+    let config = serde_json::from_value(serde_json::json!({
+        "services": [
+            service("front", &gateway), service("orders", &backend),
+            service("billing", &shipping), service("shipping", &backend)
+        ],
+        "groups": []
+    }))
+    .unwrap();
+    let data_dir = temp_data_dir("relay-chain-one-instance");
+    let state = test_state(&data_dir, config, auth_disabled()).await;
+    let app = crate::server::build_router(state, &data_dir);
+    tokio::spawn(async move { axum::serve(listener, app).await.unwrap() });
+
+    let client = reqwest::Client::builder().no_proxy().build().unwrap();
+    for (method, path, received) in [
+        ("GET", "/front/orders/42", "GET /42"),
+        ("POST", "/billing/graphql", "POST /graphql"),
+    ] {
+        let resp = client
+            .request(method.parse().unwrap(), format!("{mimicway}{path}"))
+            .send()
+            .await
+            .unwrap();
+        assert_eq!(resp.status().as_u16(), 200, "{path}");
+        let echo = Received::parse(&resp.bytes().await.unwrap()).unwrap();
+        assert_eq!(echo.request_line, received, "{path}");
+        let marks = echo
+            .headers
+            .iter()
+            .filter(|(n, _)| n == crate::engine::HOP_HEADER)
+            .count();
+        assert_eq!(marks, 2, "{path}");
+    }
 }

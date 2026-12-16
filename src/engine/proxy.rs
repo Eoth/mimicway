@@ -37,7 +37,34 @@ pub struct ProxyClient {
     client: Client,
     /// `PROXY_ALLOWED_TARGETS` when set (decision 3); `None` allows every target.
     targets: Option<Arc<AllowedTargets>>,
+    /// The keys of the hop marks this client puts on what it sends (`hop_mark`), drawn when it is built: another
+    /// instance, or another client, never computes the same marks.
+    hops: std::hash::RandomState,
 }
+
+/// The header in which each relay marks the request it sends on (`ProxyClient::hop_mark`), after the marks of the
+/// relays before it, which it passes on as they came.
+pub const HOP_HEADER: &str = "mimicway-hop";
+
+/// The service that relays a request (group name and name), which `do_proxy` puts in the request's extensions for its
+/// hop mark (`ProxyClient::hop_mark`). A request without one is marked as relayed by a service without a name.
+#[derive(Clone, Debug, Default, PartialEq, Eq)]
+pub struct RelayingService {
+    pub group: Option<String>,
+    pub name: String,
+}
+
+impl RelayingService {
+    fn of(extensions: &axum::http::Extensions) -> Self {
+        extensions.get::<Self>().cloned().unwrap_or_default()
+    }
+}
+
+/// The body of a relay refused because the request came back to the instance that relayed it. Written in English, like
+/// every response of a service.
+pub const RELAY_LOOP: &str = "This request came back to the service of Mimicway that relayed it: the target of this \
+service leads back to it, under this address or another one, and relaying it again would loop. The request was not \
+forwarded. Point the target at the real backend.";
 
 /// What a relay answers instead of the backend's response.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -215,7 +242,53 @@ impl ProxyClient {
         Self {
             client: builder.build().expect("reqwest client"),
             targets,
+            hops: std::hash::RandomState::new(),
         }
+    }
+
+    /// The mark this client puts on a request that `service` relays with `method` to `url`: a hash of the service, the
+    /// method, and the path and query sent, keyed by keys drawn when the client was built. Sixteen hexadecimal digits
+    /// that name neither the instance, nor the service, nor the target, nor the caller.
+    pub fn hop_mark(&self, service: &RelayingService, method: &str, url: &str) -> String {
+        use std::hash::BuildHasher;
+        let sent = url::Url::parse(url)
+            .map(|u| u[url::Position::BeforePath..url::Position::AfterQuery].to_owned())
+            .unwrap_or_else(|_| url.to_owned());
+        let key = (
+            service.group.as_deref(),
+            service.name.as_str(),
+            method,
+            sent.as_str(),
+        );
+        format!("{:016x}", self.hops.hash_one(key))
+    }
+
+    /// True when a request that `service` is about to relay to `url` is one it relayed itself: it carries the mark of
+    /// its own method, path and query (`arrival`, as received), so it came straight back to this service, under
+    /// whatever address; or the mark of the request it would send now, so it went round other relays and comes back
+    /// the same. Another instance, or another service of this one, never computes the same marks: a chain of them
+    /// relays, even through a backend that passes on every header it receives.
+    pub fn came_back(
+        &self,
+        service: &RelayingService,
+        method: &str,
+        arrival: &str,
+        url: &str,
+        headers: &axum::http::HeaderMap,
+    ) -> bool {
+        let marks: Vec<&str> = headers
+            .get_all(HOP_HEADER)
+            .iter()
+            .filter_map(|value| value.to_str().ok())
+            .flat_map(|value| value.split(',').map(str::trim))
+            .collect();
+        if marks.is_empty() {
+            return false;
+        }
+        // The arrival is a path and query, which the URL parser reads only after an origin.
+        let came = self.hop_mark(service, method, &format!("http://h{arrival}"));
+        let going = self.hop_mark(service, method, url);
+        marks.iter().any(|mark| *mark == came || *mark == going)
     }
 
     /// The list this client connects within, if any.
@@ -343,7 +416,12 @@ impl ProxyClient {
             }
         }
 
-        for (name, value) in forwarding_headers(&original_host) {
+        let mark = self.hop_mark(
+            &RelayingService::of(&parts.extensions),
+            parts.method.as_str(),
+            &url,
+        );
+        for (name, value) in forwarding_headers(&original_host, &mark) {
             builder = builder.header(name, value);
         }
 
@@ -464,7 +542,12 @@ impl ProxyClient {
                 request_headers.insert(name_str.to_string(), v.to_string());
             }
         }
-        for (name, value) in forwarding_headers(&original_host) {
+        let mark = self.hop_mark(
+            &RelayingService::of(&parts.extensions),
+            parts.method.as_str(),
+            &url,
+        );
+        for (name, value) in forwarding_headers(&original_host, &mark) {
             builder = builder.header(name, value);
         }
 
@@ -644,10 +727,14 @@ fn upstream_error_status(e: &reqwest::Error) -> StatusCode {
 }
 
 /// What the relay adds to the request it sends on, after the caller's own headers of the same name: where the caller
-/// reached Mimicway, which the backend cannot see otherwise.
-fn forwarding_headers(original_host: &str) -> impl Iterator<Item = (&'static str, &str)> {
+/// reached Mimicway, which the backend cannot see otherwise, and the hop mark of this request (`hop_mark`).
+fn forwarding_headers<'a>(
+    original_host: &'a str,
+    mark: &'a str,
+) -> impl Iterator<Item = (&'static str, &'a str)> {
     let host = (!original_host.is_empty()).then_some(("x-forwarded-host", original_host));
-    host.into_iter().chain([("x-forwarded-proto", "http")])
+    host.into_iter()
+        .chain([("x-forwarded-proto", "http"), (HOP_HEADER, mark)])
 }
 
 fn is_hop_by_hop(name: &str) -> bool {
@@ -977,6 +1064,118 @@ mod tests {
             spoken >= 32 && refused >= 32,
             "spoken {spoken}, refused {refused}"
         );
+    }
+
+    /// A hop mark is sixteen hexadecimal digits of a keyed hash: two clients (two instances) never give the same one
+    /// for a request, and one client gives one mark per method, path and query, whatever the origin and fragment.
+    #[test]
+    fn a_hop_mark_names_nothing_and_differs_from_one_client_to_the_next() {
+        let (one, other) = (ProxyClient::new(), ProxyClient::new());
+        let svc = RelayingService {
+            group: Some("shop".into()),
+            name: "orders".into(),
+        };
+        let mark = one.hop_mark(&svc, "GET", "http://svc:8080/orders/42?q=1#f");
+        assert_eq!(mark.len(), 16);
+        assert!(mark.bytes().all(|b| b.is_ascii_hexdigit()), "{mark}");
+        assert_eq!(
+            mark,
+            one.hop_mark(&svc, "GET", "https://elsewhere/orders/42?q=1")
+        );
+        assert_ne!(
+            mark,
+            other.hop_mark(&svc, "GET", "http://svc:8080/orders/42?q=1")
+        );
+        assert_ne!(
+            mark,
+            one.hop_mark(&svc, "POST", "http://svc:8080/orders/42?q=1")
+        );
+        assert_ne!(
+            mark,
+            one.hop_mark(&svc, "GET", "http://svc:8080/orders/42?q=2")
+        );
+        assert_ne!(mark, one.hop_mark(&svc, "GET", "http://svc:8080/orders/42"));
+        // Another service of the same instance, by its name or its group, marks the same request otherwise.
+        for (group, name) in [
+            (Some("shop"), "billing"),
+            (None, "orders"),
+            (Some("other"), "orders"),
+        ] {
+            let service = RelayingService {
+                group: group.map(str::to_owned),
+                name: name.into(),
+            };
+            assert_ne!(
+                mark,
+                one.hop_mark(&service, "GET", "http://svc:8080/orders/42?q=1")
+            );
+        }
+    }
+
+    /// The marks are read from every `mimicway-hop` line, and from values an intermediary folded into one with commas;
+    /// a value that is not text, or no mark at all, is not a loop.
+    #[test]
+    fn a_request_comes_back_when_any_of_its_marks_is_this_clients() {
+        let client = ProxyClient::new();
+        let svc = RelayingService::default();
+        let url = "http://svc/back/x?q=1";
+        let mark = client.hop_mark(&svc, "GET", url);
+        let headers = |values: &[&[u8]]| {
+            let mut map = axum::http::HeaderMap::new();
+            for value in values {
+                map.append(
+                    HOP_HEADER,
+                    axum::http::HeaderValue::from_bytes(value).unwrap(),
+                );
+            }
+            map
+        };
+        let came = |values: &[&[u8]]| {
+            client.came_back(
+                &svc,
+                "GET",
+                "/back/x?q=1",
+                "http://other/y",
+                &headers(values),
+            )
+        };
+        assert!(came(&[mark.as_bytes()]));
+        assert!(came(&[b"0123456789abcdef", mark.as_bytes()]));
+        assert!(came(&[format!("0123456789abcdef, {mark}").as_bytes()]));
+        assert!(came(&[format!("{mark} ,x").as_bytes()]));
+        assert!(!came(&[]));
+        assert!(!came(&[b"0123456789abcdef", b"\xff"]));
+        assert!(!came(&[&[0xff, b'a']]));
+        // Another method, or the same mark from another client, is another request.
+        assert!(!client.came_back(
+            &svc,
+            "POST",
+            "/back/x?q=1",
+            "http://other/y",
+            &headers(&[mark.as_bytes()])
+        ));
+        assert!(!ProxyClient::new().came_back(
+            &svc,
+            "GET",
+            "/back/x?q=1",
+            "http://other/y",
+            &headers(&[mark.as_bytes()])
+        ));
+        // Another service of the same instance, reached with the same path through a backend that passes the mark on,
+        // is not the one that relayed it.
+        let other = RelayingService {
+            group: None,
+            name: "other".into(),
+        };
+        assert!(!client.came_back(
+            &other,
+            "GET",
+            "/back/x?q=1",
+            url,
+            &headers(&[mark.as_bytes()])
+        ));
+        // What it would send now carries the mark: it went round and comes back the same.
+        assert!(client.came_back(&svc, "GET", "/elsewhere", url, &headers(&[mark.as_bytes()])));
     }
 
     use crate::server::test_support::capture_one_raw_request;
