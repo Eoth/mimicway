@@ -924,6 +924,61 @@ mod tests {
         );
     }
 
+    /// Schemes the relay's HTTP client speaks or refuses: the usual ones, those that look like them, and any the URL
+    /// grammar allows.
+    fn arb_scheme() -> impl Strategy<Value = String> {
+        proptest::prop_oneof![
+            prop::sample::select(vec![
+                "http", "https", "HTTP", "hTTps", "ftp", "ws", "wss", "file", "data", "foo",
+                "httpx", "http+s", "shttp", "git",
+            ])
+            .prop_map(str::to_owned),
+            "[a-zA-Z][a-zA-Z0-9+.-]{0,5}",
+        ]
+    }
+
+    /// Saving accepts a target exactly when the relay's own HTTP client would send to it: a target in a scheme the
+    /// client refuses (`ftp`, `ws`, `file`, `foo`…) is refused when saved, and one it speaks is saved. Judged by the
+    /// client itself, on a local port where nothing listens: a refused scheme fails before any connection (a builder
+    /// error), a spoken one fails to connect.
+    #[tokio::test]
+    async fn saving_accepts_a_scheme_exactly_when_the_relay_client_speaks_it() {
+        use proptest::strategy::ValueTree;
+        let mut runner = proptest::test_runner::TestRunner::new(crate::test_seed::config(
+            1,
+            0x7363_6865_6d65_7321,
+        ));
+        let client = ProxyClient::new().client;
+        let port = crate::test_ports::reserve_port();
+        let (mut spoken, mut refused) = (0, 0);
+        for _ in 0..512 {
+            let scheme = arb_scheme().new_tree(&mut runner).unwrap().current();
+            let target = format!("{scheme}://127.0.0.1:{port}/x");
+            let service: crate::models::Service = serde_json::from_value(serde_json::json!({
+                "name": "relay", "listen_path": "", "real_target_url": target,
+                "is_mocked": false, "rewrite_directory_urls": false, "group_name": null,
+                "wsdl_mode": "auto", "rules": []
+            }))
+            .unwrap();
+            let saved = crate::server::validation::validate_service(&service).is_ok();
+            let speaks = match client.get(&target).send().await {
+                Ok(_) => true,
+                Err(e) => !e.is_builder(),
+            };
+            assert_eq!(saved, speaks, "{target}");
+            if speaks {
+                spoken += 1;
+            } else {
+                refused += 1;
+            }
+        }
+        // About 73 spoken and 439 refused are expected: 32 on each side leaves room for any seed explored by hand.
+        assert!(
+            spoken >= 32 && refused >= 32,
+            "spoken {spoken}, refused {refused}"
+        );
+    }
+
     use crate::server::test_support::capture_one_raw_request;
 
     #[tokio::test]

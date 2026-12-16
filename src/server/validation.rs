@@ -69,6 +69,18 @@ pub fn target_names_its_host(target: &str) -> bool {
             .is_ok_and(|url| url.host_str().is_some_and(|host| !host.is_empty()))
 }
 
+/// The schemes the relay speaks: its HTTP client refuses any other before sending anything, so a target in another
+/// scheme never reached its backend.
+const RELAYED_SCHEMES: [&str; 2] = ["http", "https"];
+
+/// The scheme of `target` as the URL parser reads it (in lower case), when the relay cannot speak it: `ftp`, `ws`,
+/// `file`, `foo`. `None` for `http`, `https` and a target the parser does not read, which `target_names_its_host`
+/// refuses on its own.
+pub fn unrelayed_scheme(target: &str) -> Option<String> {
+    let url = url::Url::parse(target).ok()?;
+    (!RELAYED_SCHEMES.contains(&url.scheme())).then(|| url.scheme().to_owned())
+}
+
 /// True for the management API (`/api` and everything under it, whatever the case), the only surface that
 /// requires a token when authentication is enabled. Matched by path segment, so a service named `apis` or
 /// `api-gateway` is not mistaken for it.
@@ -169,6 +181,16 @@ pub fn validate_service(service: &Service) -> Result<(), ValidationError> {
             tr(
                 "The target must be an absolute address that names its host, such as http://host:port/path: without one, the path of each request would choose where it goes.",
                 &[],
+            ),
+        );
+    }
+
+    if let Some(scheme) = unrelayed_scheme(&service.real_target_url) {
+        return error(
+            "real_target_url",
+            tr(
+                "The relay speaks HTTP and HTTPS only: a target that starts with {0}:// would never be reached. Write it with http:// or https://.",
+                &[&scheme],
             ),
         );
     }
@@ -476,6 +498,43 @@ mod tests {
             "HTTP://SVC/",
         ] {
             assert!(target_names_its_host(target), "{target}");
+            let mut s = svc("relay", "/v1/*");
+            s.real_target_url = target.into();
+            assert!(validate_service(&s).is_ok(), "{target}");
+        }
+    }
+
+    /// The relay speaks HTTP and HTTPS only; a target in another scheme names its host but never reached it, and
+    /// saving says which scheme is wrong. The rule against the HTTP client itself is judged in `engine::proxy`.
+    #[test]
+    fn a_target_is_saved_only_in_a_scheme_the_relay_speaks() {
+        for (target, scheme) in [
+            ("ftp://svc", "ftp"),
+            ("ws://svc", "ws"),
+            ("wss://svc:8443/x", "wss"),
+            ("file://h/x", "file"),
+            ("foo://svc", "foo"),
+            ("FTP://svc/", "ftp"),
+        ] {
+            assert!(target_names_its_host(target), "{target}");
+            assert_eq!(unrelayed_scheme(target).as_deref(), Some(scheme));
+            let mut s = svc("relay", "/v1/*");
+            s.real_target_url = target.into();
+            let refused = validate_service(&s).unwrap_err();
+            assert_eq!(refused.field, "real_target_url", "{target}");
+            assert!(
+                refused.message.contains(&format!("{scheme}://")),
+                "{target}: {}",
+                refused.message
+            );
+            s.is_mocked = true;
+            assert!(
+                validate_service(&s).is_err(),
+                "{target}: mocked, its target still relays proxy rules"
+            );
+        }
+        for target in ["HTTP://svc", "https://svc", "Https://svc:8443/a"] {
+            assert_eq!(unrelayed_scheme(target), None, "{target}");
             let mut s = svc("relay", "/v1/*");
             s.real_target_url = target.into();
             assert!(validate_service(&s).is_ok(), "{target}");

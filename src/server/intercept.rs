@@ -171,6 +171,33 @@ async fn do_proxy(
     };
     let proxy_path = path.strip_prefix(&prefix).unwrap_or(path);
     let target = crate::engine::target_url(&service.real_target_url, proxy_path, None);
+    // Saving refuses a target in a scheme the HTTP client does not speak; one saved before says which scheme is wrong,
+    // where the client would answer 502 without a reason, or the check below say the target names no host. As when
+    // saving, a target that names no host gets the host's reason: the parser reads `localhost:8080` as the scheme
+    // `localhost`, which the text does not start with.
+    if let Some(scheme) = crate::server::validation::target_names_its_host(&service.real_target_url)
+        .then(|| crate::server::validation::unrelayed_scheme(&service.real_target_url))
+        .flatten()
+    {
+        tracing::warn!(
+            service_key = %service.name, method = %method_str, path = %path,
+            context = %context, mode = "proxy-blocked", scheme = %scheme,
+            "proxy refused: the relay does not speak the scheme of the target"
+        );
+        let message = format!(
+            "The target of this service starts with {scheme}://, and the relay speaks HTTP and HTTPS only: the request \
+was not forwarded. Save the service with a target that starts with http:// or https://."
+        );
+        state.request_log.log_proxy(
+            service,
+            method_str,
+            path,
+            "(target in a scheme the relay does not speak)",
+            StatusCode::BAD_GATEWAY.as_u16(),
+            captured,
+        );
+        return (StatusCode::BAD_GATEWAY, message).into_response();
+    }
     // Saving refuses a target without a host; one saved before still answers, and never lets the path of the request
     // choose where the relay goes.
     if !crate::engine::stays_on_target(&service.real_target_url, &target) {
@@ -2112,5 +2139,63 @@ mod tests {
         let resp = reqwest::get(format!("{root}/named//a/b")).await.unwrap();
         assert_eq!(resp.text().await.unwrap(), "backend");
         assert_eq!(*seen.lock().unwrap(), ["/base//a/b"]);
+    }
+
+    /// A target saved in a scheme the relay does not speak, before saving refused one, answers a 502 that names the
+    /// scheme, through a service in proxy mode and through a proxy rule alike; the call is logged. A target that names
+    /// no host keeps the host's reason, whatever scheme the URL parser reads in it.
+    #[tokio::test]
+    async fn a_target_in_a_scheme_the_relay_does_not_speak_answers_a_502_that_names_it() {
+        use crate::server::test_support::{auth_disabled, serve, temp_data_dir, test_state};
+
+        let proxy = |name: &str, target: &str, rules: serde_json::Value| -> Service {
+            serde_json::from_value(serde_json::json!({
+                "name": name, "listen_path": "", "real_target_url": target,
+                "is_mocked": !rules.as_array().unwrap().is_empty(), "rewrite_directory_urls": false,
+                "group_name": null, "wsdl_mode": "auto", "rules": rules
+            }))
+            .unwrap()
+        };
+        let rule = serde_json::json!([{
+            "name": "relay", "method": "GET", "sub_path": null, "action": "proxy", "script": null,
+            "conditions": {"all_of": [], "any_of": []},
+            "response": {"status": 200, "headers": [], "body": []}
+        }]);
+        let data_dir = temp_data_dir("target-scheme");
+        let config = crate::models::MockConfig {
+            services: vec![
+                proxy("ftp", "ftp://svc", serde_json::json!([])),
+                proxy("ws", "ws://svc/x", serde_json::json!([])),
+                proxy("file", "file://h/x", serde_json::json!([])),
+                proxy("foo", "foo://svc", rule),
+                proxy("bare", "localhost:8080/x", serde_json::json!([])),
+            ],
+            groups: vec![],
+        };
+        let state = test_state(&data_dir, config, auth_disabled()).await;
+        let request_log = state.request_log.clone();
+        let root = serve(crate::server::build_router(state, &data_dir)).await;
+
+        for (name, scheme) in [
+            ("ftp", "ftp"),
+            ("ws", "ws"),
+            ("file", "file"),
+            ("foo", "foo"),
+        ] {
+            let resp = reqwest::get(format!("{root}/{name}/a")).await.unwrap();
+            assert_eq!(resp.status().as_u16(), 502, "{name}");
+            let body = resp.text().await.unwrap();
+            assert!(
+                body.contains(&format!("starts with {scheme}://")),
+                "{name}: {body}"
+            );
+            assert!(!body.contains("names no host"), "{name}: {body}");
+            assert_eq!(request_log.recent(1)[0].status, 502, "{name}");
+        }
+        // The parser reads `localhost` as its scheme; the text names no host, which is what is wrong.
+        let resp = reqwest::get(format!("{root}/bare/a")).await.unwrap();
+        assert_eq!(resp.status().as_u16(), 502);
+        let body = resp.text().await.unwrap();
+        assert!(body.contains("names no host"), "{body}");
     }
 }
