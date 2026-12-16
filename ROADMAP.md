@@ -799,7 +799,7 @@ Defects and debts found on the way. They are taken by bundle: the items of a bun
 | Bundle | Items | Goes with |
 |---|---|---|
 | The judges | E49 waits for the maintainer | first, before the themes |
-| Where the relay goes | E83, E85 | "Bounded" (0.6) |
+| Where the relay goes | E83, E85, E86 | "Bounded" (0.6) |
 | Weight | E10 | "Lightest, with the proof" (0.6) |
 | Keyboard | E42, E47 | "Accessible" (0.6) |
 | Screen reader | E15, E43, E73 | "Accessible" (0.6) |
@@ -1238,3 +1238,14 @@ Size S
 **What.** The availability check gives a target the relay refuses (a scheme it does not speak, no host) its own result that says why, without opening a connection, and the interface shows it in plain words.
 
 **Done when.** A stored `ftp://svc` and `localhost:8080` show the reason in the availability check and no connection is attempted (a test seen red on the current code), and `http://` and `https://` targets are probed as before.
+
+### E86. A round between two services of one instance whose path grows is not recognised
+
+Size S
+
+**Why.** Each service marks what it relays with a mark of its own (`mimicway-hop`), and refuses a request that comes back to it with the path it sent, or about to leave with a path it sent before. Two services of one instance whose targets lead to each other under another address of Mimicway, each adding a segment (`/b/1`, then `/a/1/…`), never see the same path twice: the round goes on until the headers overflow, as before the mark. A mark of the instance alone caught it at the first hop back, but refused chains of services through a backend that passes every header on (seen by the fresh review of E81). Behind several replicas, each one has its own keys, so a growing loop between them is not recognised either.
+
+**What.** Recognise a round whose path grows without refusing a legitimate chain: for instance a second mark per hop, of the instance alone, used only when the arrival is exactly what this instance sent; or a bound on the number of this instance's marks a request may carry, with its reason written.
+
+**Done when.** Two services of one instance relaying to each other with growing paths answer an error that names the loop within a bounded number of hops, in the proxy judge, and the chain tests of E81 (through a backend that passes the marks on) still relay.
+
