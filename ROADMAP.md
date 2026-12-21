@@ -799,7 +799,7 @@ Defects and debts found on the way. They are taken by bundle: the items of a bun
 | Bundle | Items | Goes with |
 |---|---|---|
 | The judges | E49 waits for the maintainer | first, before the themes |
-| Where the relay goes | E83, E86 | "Bounded" (0.6) |
+| Where the relay goes | E83 | "Bounded" (0.6) |
 | Weight | E10 | "Lightest, with the proof" (0.6) |
 | Keyboard | E42, E47 | "Accessible" (0.6) |
 | Screen reader | E15, E43, E73 | "Accessible" (0.6) |
@@ -1228,14 +1228,3 @@ Size S
 **What.** A table of every cryptographic primitive Mimicway uses (algorithm, role, how long what it protects lives, exposure to a quantum computer), kept by a test that fails when `Cargo.lock` gains a cryptography crate the table does not name; a test that connects the relay to an HTTPS backend of a test authority and reads the key exchange group negotiated; then the provider choice for the HTTP client (aws-lc-rs through the reqwest 0.13 move of E80, or ring kept with the date at which the exception ends), with the size of the image and the reproducible build checked either way.
 
 **Done when.** The table and the lock test are green and red on a crate added without a line; the negotiated group is read in a test and is the hybrid one where the provider allows it, or the exception is written with its end condition; `cargo deny check`, the image size and the release rehearsal stay green.
-
-### E86. A round between two services of one instance whose path grows is not recognised
-
-Size S
-
-**Why.** Each service marks what it relays with a mark of its own (`mimicway-hop`), and refuses a request that comes back to it with the path it sent, or about to leave with a path it sent before. Two services of one instance whose targets lead to each other under another address of Mimicway, each adding a segment (`/b/1`, then `/a/1/…`), never see the same path twice: the round goes on until the headers overflow, as before the mark. A mark of the instance alone caught it at the first hop back, but refused chains of services through a backend that passes every header on (seen by the fresh review of E81). Behind several replicas, each one has its own keys, so a growing loop between them is not recognised either.
-
-**What.** Recognise a round whose path grows without refusing a legitimate chain: for instance a second mark per hop, of the instance alone, used only when the arrival is exactly what this instance sent; or a bound on the number of this instance's marks a request may carry, with its reason written.
-
-**Done when.** Two services of one instance relaying to each other with growing paths answer an error that names the loop within a bounded number of hops, in the proxy judge, and the chain tests of E81 (through a backend that passes the marks on) still relay.
-

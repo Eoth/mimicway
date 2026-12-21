@@ -208,7 +208,8 @@ request was not forwarded. Save the service with a target that names its host (h
     // A target that leads back to this service, under an address no check can know for Mimicway's own (a bridge
     // address, a service name of a cluster), would relay the same call to itself until its headers overflow: the hop
     // mark this service put on the request recognises it at the first hop back. The mark is the service's own, so that
-    // a chain of services of this instance still relays.
+    // a chain of services of this instance still relays; a round whose path grows from one service to the next is
+    // recognised by the number of relays the request went through.
     let relaying = crate::engine::RelayingService {
         group: service.group_name.clone(),
         name: service.name.clone(),
@@ -216,16 +217,17 @@ request was not forwarded. Save the service with a target that names its host (h
     let arrival = req.uri().path_and_query().map_or("/", |pq| pq.as_str());
     let outgoing =
         crate::engine::target_url(&service.real_target_url, proxy_path, req.uri().query());
-    let came_back = state
-        .proxy
-        .came_back(&relaying, method_str, arrival, &outgoing, req.headers());
+    let relay_loop =
+        state
+            .proxy
+            .relay_loop(&relaying, method_str, arrival, &outgoing, req.headers());
     let mut req = req;
     req.extensions_mut().insert(relaying);
-    if came_back {
+    if let Some(message) = relay_loop {
         tracing::warn!(
             service_key = %service.name, method = %method_str, path = %path,
             context = %context, mode = "proxy-blocked",
-            "proxy refused: the request came back to the service that relayed it"
+            "proxy refused: the request is in a relay loop"
         );
         state.request_log.log_proxy(
             service,
@@ -235,7 +237,7 @@ request was not forwarded. Save the service with a target that names its host (h
             StatusCode::LOOP_DETECTED.as_u16(),
             captured,
         );
-        return (StatusCode::LOOP_DETECTED, crate::engine::RELAY_LOOP).into_response();
+        return (StatusCode::LOOP_DETECTED, message).into_response();
     }
     tracing::info!(
         service_key = %service.name,

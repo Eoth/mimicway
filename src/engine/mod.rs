@@ -15,7 +15,7 @@ pub use matcher::{MatchEngine, RequestData};
 pub(crate) use proxy::is_special;
 pub use proxy::{
     AllowedTargets, CapturedRequestRaw, FailureCause, HOP_HEADER, PingStatus, ProxyClient,
-    ProxyError, REFUSED_TARGET, RELAY_LOOP, RelayingService,
+    ProxyError, REFUSED_TARGET, RelayingService,
 };
 pub(crate) use proxy::{TargetRefusal, target_refusal, target_url};
 pub use renderer::{ChaosMode, TemplateRenderer, apply_chaos_and_render};

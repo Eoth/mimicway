@@ -74,6 +74,29 @@ pub const RELAY_LOOP: &str = "This request came back to the service of Mimicway 
 service leads back to it, under this address or another one, and relaying it again would loop. The request was not \
 forwarded. Point the target at the real backend.";
 
+/// The most relays a request goes through, this Mimicway's and any other's: one that arrives with this many marks is
+/// refused. A round whose path grows at each turn never shows a service the path it sent, nor, between replicas, a
+/// mark it knows; it only shows its length. The bound is above any chain of services built on purpose, and low enough
+/// for the answer to name the loop: each relay adds three headers, and a server that reads a hundred at most (hyper,
+/// Mimicway's own) would answer a 431 that names nothing after some thirty relays, sooner when the caller sends many.
+pub const MAX_HOPS: usize = 16;
+
+/// The body of a relay refused because the request already went through `MAX_HOPS` of them.
+pub const RELAY_TOO_LONG: &str = "This request already went through 16 relays of Mimicway, the most it accepts: \
+services whose targets lead to each other relay it in a loop. The request was not forwarded. Point the targets of these \
+services at the real backends.";
+
+/// The hop marks a request carries, from every `mimicway-hop` line and from values an intermediary folded into one
+/// with commas.
+fn hop_marks(headers: &axum::http::HeaderMap) -> impl Iterator<Item = &str> {
+    headers
+        .get_all(HOP_HEADER)
+        .iter()
+        .filter_map(|value| value.to_str().ok())
+        .flat_map(|value| value.split(',').map(str::trim))
+        .filter(|mark| !mark.is_empty())
+}
+
 /// What a relay answers instead of the backend's response.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum ProxyError {
@@ -271,12 +294,31 @@ impl ProxyClient {
         format!("{:016x}", self.hops.hash_one(key))
     }
 
+    /// Why a request that `service` is about to relay to `url` is in a loop, as the body of the answer that refuses it:
+    /// it came back to this service (`came_back`), or it went through as many relays as a request may (`MAX_HOPS`).
+    pub fn relay_loop(
+        &self,
+        service: &RelayingService,
+        method: &str,
+        arrival: &str,
+        url: &str,
+        headers: &axum::http::HeaderMap,
+    ) -> Option<&'static str> {
+        if self.came_back(service, method, arrival, url, headers) {
+            Some(RELAY_LOOP)
+        } else if hop_marks(headers).count() >= MAX_HOPS {
+            Some(RELAY_TOO_LONG)
+        } else {
+            None
+        }
+    }
+
     /// True when a request that `service` is about to relay to `url` is one it relayed itself: it carries the mark of
     /// its own method, path and query (`arrival`, as received), so it came straight back to this service, under
     /// whatever address; or the mark of the request it would send now, so it went round other relays and comes back
     /// the same. Another instance, or another service of this one, never computes the same marks: a chain of them
     /// relays, even through a backend that passes on every header it receives.
-    pub fn came_back(
+    fn came_back(
         &self,
         service: &RelayingService,
         method: &str,
@@ -284,19 +326,13 @@ impl ProxyClient {
         url: &str,
         headers: &axum::http::HeaderMap,
     ) -> bool {
-        let marks: Vec<&str> = headers
-            .get_all(HOP_HEADER)
-            .iter()
-            .filter_map(|value| value.to_str().ok())
-            .flat_map(|value| value.split(',').map(str::trim))
-            .collect();
-        if marks.is_empty() {
+        if hop_marks(headers).next().is_none() {
             return false;
         }
         // The arrival is a path and query, which the URL parser reads only after an origin.
         let came = self.hop_mark(service, method, &format!("http://h{arrival}"));
         let going = self.hop_mark(service, method, url);
-        marks.iter().any(|mark| *mark == came || *mark == going)
+        hop_marks(headers).any(|mark| mark == came || mark == going)
     }
 
     /// The list this client connects within, if any.
@@ -1111,6 +1147,42 @@ mod tests {
             spoken >= 32 && refused >= 32,
             "spoken {spoken}, refused {refused}"
         );
+    }
+
+    /// The marks are counted one by one, on lines of their own or folded with commas, whoever put them; the sentence
+    /// names the bound it applies.
+    #[test]
+    fn a_request_is_in_a_loop_once_it_went_through_as_many_relays_as_one_may() {
+        let client = ProxyClient::new();
+        let judged = |lines: usize, folded: usize| {
+            let mut headers = axum::http::HeaderMap::new();
+            for i in 0..lines {
+                headers.append(HOP_HEADER, format!("{i:016x}").parse().unwrap());
+            }
+            let values: Vec<_> = (0..folded).map(|i| format!("f{i:015x}")).collect();
+            // An empty element, which a list may hold (RFC 9110 §5.6.1), is no mark.
+            headers.append(
+                HOP_HEADER,
+                format!("{},, ", values.join(", ")).parse().unwrap(),
+            );
+            client.relay_loop(
+                &RelayingService::default(),
+                "GET",
+                "/a/x",
+                "http://svc/x",
+                &headers,
+            )
+        };
+        for folded in [0, 1, 7, MAX_HOPS - 1] {
+            assert_eq!(judged(MAX_HOPS - 1 - folded, folded), None, "{folded}");
+            assert_eq!(
+                judged(MAX_HOPS - folded, folded),
+                Some(RELAY_TOO_LONG),
+                "{folded}"
+            );
+        }
+        assert_eq!(judged(0, 100), Some(RELAY_TOO_LONG));
+        assert!(RELAY_TOO_LONG.contains(&format!("through {MAX_HOPS} relays")));
     }
 
     /// A hop mark is sixteen hexadecimal digits of a keyed hash: two clients (two instances) never give the same one

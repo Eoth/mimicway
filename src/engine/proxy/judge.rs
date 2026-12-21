@@ -640,7 +640,7 @@ async fn a_relay_that_comes_back_to_its_instance_is_refused_at_the_first_hop_bac
             assert_eq!(resp.status().as_u16(), 508, "{method} {name}");
             assert_eq!(
                 resp.text().await.unwrap(),
-                crate::engine::RELAY_LOOP,
+                super::RELAY_LOOP,
                 "{method} {name}"
             );
             // The relay that refused, then the first one, which handed its answer back.
@@ -697,11 +697,7 @@ async fn a_chain_of_two_instances_relays_and_a_round_between_them_is_refused() {
             .await
             .unwrap();
         assert_eq!(resp.status().as_u16(), 508, "{name}");
-        assert_eq!(
-            resp.text().await.unwrap(),
-            crate::engine::RELAY_LOOP,
-            "{name}"
-        );
+        assert_eq!(resp.text().await.unwrap(), super::RELAY_LOOP, "{name}");
     }
 
     // The request goes round under paths that change from one service to the next (`/relay/x`, then `/observed/x`):
@@ -716,7 +712,7 @@ async fn a_chain_of_two_instances_relays_and_a_round_between_them_is_refused() {
     instance(b, |_| format!("http://localhost:{a_port}/observed")).await;
     let resp = client.get(format!("{a_url}/relay/x")).send().await.unwrap();
     assert_eq!(resp.status().as_u16(), 508);
-    assert_eq!(resp.text().await.unwrap(), crate::engine::RELAY_LOOP);
+    assert_eq!(resp.text().await.unwrap(), super::RELAY_LOOP);
 }
 
 /// A backend that calls Mimicway in turn, at `{mimicway}{prefix}{its own path}`, passing on every header it received
@@ -797,4 +793,131 @@ async fn services_of_one_instance_in_a_chain_relay_through_a_backend_that_passes
             .count();
         assert_eq!(marks, 2, "{path}");
     }
+}
+
+/// An instance whose services, in proxy mode and outside any group, are the given (name, target) pairs, each way a
+/// relay goes: `way` is `relay`, `observed`, `automatic` or `ruled`, as in `instance`.
+async fn instance_of(
+    listener: tokio::net::TcpListener,
+    way: &str,
+    services: &[(String, String)],
+) -> (String, crate::server::request_log::RequestLog) {
+    use crate::server::observation::ObservationMode;
+    let rule = serde_json::json!({
+        "name": "relay", "method": "GET", "sub_path": null, "action": "proxy", "script": null,
+        "conditions": {"all_of": [], "any_of": []},
+        "response": {"status": 200, "headers": [], "body": []}
+    });
+    let ruled = way == "ruled";
+    let rules = if ruled { vec![rule] } else { vec![] };
+    let services_json: Vec<_> = services
+        .iter()
+        .map(|(name, target)| {
+            serde_json::json!({
+                "name": name, "listen_path": "", "real_target_url": target, "is_mocked": ruled,
+                "rewrite_directory_urls": false, "group_name": null, "wsdl_mode": "mock", "rules": rules
+            })
+        })
+        .collect();
+    let config =
+        serde_json::from_value(serde_json::json!({"services": services_json, "groups": []}))
+            .unwrap();
+    let data_dir = temp_data_dir("relay-round");
+    let state = test_state(&data_dir, config, auth_disabled()).await;
+    for (name, _) in services {
+        match way {
+            "observed" => state
+                .observation
+                .toggle
+                .enable(None, name, ObservationMode::Manual),
+            "automatic" => state
+                .observation
+                .toggle
+                .enable(None, name, ObservationMode::Automatic),
+            _ => {}
+        }
+    }
+    let log = state.request_log.clone();
+    let port = listener.local_addr().unwrap().port();
+    let app = crate::server::build_router(state, &data_dir);
+    tokio::spawn(async move { axum::serve(listener, app).await.unwrap() });
+    (format!("http://127.0.0.1:{port}"), log)
+}
+
+/// Services whose targets lead to each other, each adding a segment, never see the same path twice. The round stops
+/// after `MAX_HOPS` relays with a sentence that names the loop: between two and three services of one instance, each way
+/// Mimicway relays, and between replicas, each with keys of its own (two instances of the same services, each sending
+/// to the other, as a balancer that alternates does).
+#[tokio::test]
+async fn a_round_whose_path_grows_is_refused_after_a_bounded_number_of_relays() {
+    let client = reqwest::Client::builder().no_proxy().build().unwrap();
+    for way in ["relay", "observed", "automatic", "ruled"] {
+        for services in [2, 3] {
+            for replicas in [1, 2] {
+                let mut listeners = Vec::new();
+                for _ in 0..replicas {
+                    listeners.push(tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap());
+                }
+                let ports: Vec<_> = listeners
+                    .iter()
+                    .map(|l| l.local_addr().unwrap().port())
+                    .collect();
+                let mut started = Vec::new();
+                for (i, listener) in listeners.into_iter().enumerate() {
+                    let next = ports[(i + 1) % replicas];
+                    let round: Vec<_> = (0..services)
+                        .map(|s| {
+                            let to = (s + 1) % services;
+                            (format!("s{s}"), format!("http://localhost:{next}/s{to}/1"))
+                        })
+                        .collect();
+                    started.push(instance_of(listener, way, &round).await);
+                }
+                let what = format!("{way}, {services} services, {replicas} replicas");
+                let url = format!("{}/s0/x", started[0].0);
+                let resp = client.get(url).send().await.unwrap();
+                assert_eq!(resp.status().as_u16(), 508, "{what}");
+                assert_eq!(resp.text().await.unwrap(), super::RELAY_TOO_LONG, "{what}");
+                // The relays, then the one that refused.
+                let calls: usize = started.iter().map(|(_, log)| log.recent(200).len()).sum();
+                assert_eq!(calls, super::MAX_HOPS + 1, "{what}");
+            }
+        }
+    }
+}
+
+/// A chain of as many services as a request may go through relays to its backend, each adding its mark; with one more,
+/// the last is refused.
+#[tokio::test]
+async fn a_chain_of_services_relays_up_to_the_bound() {
+    let backend = serve(axum::Router::new().fallback(echo)).await;
+    let client = reqwest::Client::builder().no_proxy().build().unwrap();
+    let listener = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
+    let port = listener.local_addr().unwrap().port();
+    let chain: Vec<_> = (0..=super::MAX_HOPS)
+        .map(|i| match i {
+            0 => ("s0".to_owned(), backend.clone()),
+            _ => (
+                format!("s{i}"),
+                format!("http://localhost:{port}/s{}", i - 1),
+            ),
+        })
+        .collect();
+    let (mimicway, _) = instance_of(listener, "relay", &chain).await;
+    let call = |services: usize| client.get(format!("{mimicway}/s{}/x", services - 1)).send();
+
+    let resp = call(super::MAX_HOPS).await.unwrap();
+    assert_eq!(resp.status().as_u16(), 200);
+    let received = Received::parse(&resp.bytes().await.unwrap()).unwrap();
+    assert_eq!(received.request_line, "GET /x");
+    let marks = received
+        .headers
+        .iter()
+        .filter(|(n, _)| n == crate::engine::HOP_HEADER)
+        .count();
+    assert_eq!(marks, super::MAX_HOPS);
+
+    let resp = call(super::MAX_HOPS + 1).await.unwrap();
+    assert_eq!(resp.status().as_u16(), 508);
+    assert_eq!(resp.text().await.unwrap(), super::RELAY_TOO_LONG);
 }
