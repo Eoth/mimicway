@@ -35,6 +35,20 @@ test('the example service answers with its path parameter', async ({ page, reque
   expect(json.meta.timestamp).toBeGreaterThan(1700000000000);
 });
 
+test('Escape works even before the configuration menu sends its toggle event', async ({ page }) => {
+  await page.goto('/');
+  const trigger = page.getByTestId('app-configuration');
+  // Keep the actions in one browser task so the native toggle event cannot run between them.
+  await trigger.evaluate((summary) => {
+    summary.click();
+    const action = summary.parentElement.querySelector('button');
+    action.focus();
+    action.dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape', bubbles: true }));
+  });
+  await expect(trigger).toBeFocused();
+  await expect(page.getByTestId('app-export-button')).toBeHidden();
+});
+
 test('export downloads a valid JSON file', async ({ page, request }) => {
   await request.post(`${API}/services`, { data: validService('export-test') });
 

@@ -17,6 +17,7 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/) and 
 - With `STATIC_DIR`, a file of the interface asked with a slash after its name (`/index.html/`) answers 404 instead of the file, and the files carry an `ETag` that a browser can revalidate. The interface built into the binary is served as before.
 
 ### Fixed
+- Escape returns focus to Configuration even if pressed immediately after opening the menu.
 - The Rhai suggestion list leaves the form controls below it clear, including when a wider font wraps the help text onto extra lines.
 - Arrow keys keep the selected Rhai suggestion in view, even when wrapping from the first to the last. Tab reaches the list and leaves it again. Long signatures and descriptions wrap on narrow screens.
 - Tab reaches the selected response format once. Arrow keys move through the six formats, and a change that could discard a draft focuses Cancel first. A pasted sample survives folding the response before analysis. The status and headers sit side by side where space allows and stack on small screens.

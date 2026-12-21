@@ -306,29 +306,18 @@
   let configuration = $state(null);
   let configurationOpen = $state(false);
 
+  // The browser changes details.open immediately and sends toggle in a later task. The next
+  // keystroke or outside click can arrive first. Only the screen audit needs the toggle marker.
   function closeConfiguration() {
-    configurationOpen = false;
-    configuration?.querySelector('summary').focus();
+    if (!configuration?.open) return;
+    configuration.open = false;
+    configuration.querySelector('summary').focus();
   }
 
-  // Tab can leave the disclosure in either direction. Only Escape and choosing an action return focus to its trigger.
-  $effect(() => {
-    if (!configurationOpen) return;
-    function leave(event) {
-      if (!configuration?.contains(event.target)) configurationOpen = false;
-    }
-    function escape(event) {
-      if (event.key === 'Escape') closeConfiguration();
-    }
-    document.addEventListener('keydown', escape);
-    document.addEventListener('focusin', leave);
-    document.addEventListener('pointerdown', leave);
-    return () => {
-      document.removeEventListener('keydown', escape);
-      document.removeEventListener('focusin', leave);
-      document.removeEventListener('pointerdown', leave);
-    };
-  });
+  // Tab and outside clicks leave focus on their destination.
+  function leaveConfiguration(event) {
+    if (configuration?.open && !configuration.contains(event.target)) configuration.open = false;
+  }
 
   let fileInput = $state(null);
   let importPending = $state(null);
@@ -454,7 +443,7 @@
       type="button"
       class="btn btn-sm btn-outline"
       onclick={() => {
-        if (configurationOpen) closeConfiguration();
+        closeConfiguration();
         view = 'messaging';
       }}
       title={t('Kafka message log')}
@@ -468,7 +457,7 @@
       type="button"
       class="btn btn-sm btn-outline"
       onclick={() => {
-        if (configurationOpen) closeConfiguration();
+        closeConfiguration();
         view = 'tcp';
       }}
       title={t('Raw TCP mock')}
@@ -517,6 +506,14 @@
   {/if}
 {/snippet}
 
+<svelte:document
+  onkeydown={(event) => {
+    if (event.key === 'Escape') closeConfiguration();
+  }}
+  onfocusin={leaveConfiguration}
+  onpointerdown={leaveConfiguration}
+/>
+
 <a href="#main-content" class="sr-only skip-link">{t('Skip to main content')}</a>
 
 {#if loading}
@@ -549,7 +546,7 @@
           {t('Groups')}
         </button>
         {#if !narrow.current}{@render secondaryActions()}{/if}
-        <details bind:this={configuration} bind:open={configurationOpen}>
+        <details bind:this={configuration} ontoggle={(event) => (configurationOpen = event.currentTarget.open)}>
           <summary class="btn btn-sm btn-outline configuration-toggle" data-testid="app-configuration">
             {narrow.current ? t('Menu') : t('Configuration')}
           </summary>
