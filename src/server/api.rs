@@ -1577,9 +1577,10 @@ async fn ping_service_impl(
     // Keyed by group and name, like the services: two services of the same name in two groups have their own
     // targets. The unit separator cannot appear in a group or service name.
     let cache_key = format!("{}\u{1f}{name}", group.as_deref().unwrap_or(""));
-    if let Some(cached) = state
-        .ping_cache
-        .get_fresh(&cache_key, crate::server::ping::PING_TTL_MS)
+    if let Some(cached) =
+        state
+            .ping_cache
+            .get_fresh(&cache_key, &target_url, crate::server::ping::PING_TTL_MS)
     {
         return Ok(Json(cached));
     }
@@ -1587,7 +1588,9 @@ async fn ping_service_impl(
     let status = state.proxy.ping(&target_url).await;
     // A refusal opened no connection, so asking again costs nothing; its reason is in the language of who asked.
     if !status.refused {
-        state.ping_cache.set(&cache_key, status.clone());
+        state
+            .ping_cache
+            .set(&cache_key, &target_url, status.clone());
     }
     Ok(Json(status))
 }

@@ -971,6 +971,44 @@ async fn the_availability_check_refuses_exactly_the_targets_the_relay_refuses() 
     assert!(probed >= 50 && no_host >= 50 && scheme >= 20, "{counts:?}");
 }
 
+/// Through the server: a second check within the cache's two minutes reuses the first result, unless the target of the
+/// service changed in between, or the first was a refusal, which opened no connection.
+#[tokio::test]
+async fn a_changed_target_is_checked_again_at_once() {
+    let backend = Listener::bind("127.0.0.1:0").await.unwrap();
+    let open = format!("http://127.0.0.1:{}", backend.port);
+    let closed = format!("http://127.0.0.1:{}", crate::test_ports::reserve_port());
+    let mimicway = server(
+        ProxyClient::new(),
+        vec![service("moved", &closed, false, false)],
+    )
+    .await;
+    let http = reqwest::Client::builder().no_proxy().build().unwrap();
+    let check = || async {
+        let asked = http.post(format!("{mimicway}/api/services/moved/ping"));
+        let ping: serde_json::Value = asked.send().await.unwrap().json().await.unwrap();
+        ping["reachable"] == true
+    };
+    assert!(!check().await);
+    let saved = http
+        .put(format!("{mimicway}/api/services/moved"))
+        .json(&service("moved", &open, false, false))
+        .send();
+    assert_eq!(saved.await.unwrap().status(), 200);
+    assert_eq!(reached(&backend, 1, check()).await, (true, 1));
+    assert_eq!(reached(&backend, 0, check()).await, (true, 0));
+
+    let refusing = server_with("10.0.0.0/8", vec![service("moved", &open, false, false)]).await;
+    for language in ["en", "fr"] {
+        let asked = http
+            .post(format!("{refusing}/api/services/moved/ping"))
+            .header("accept-language", language);
+        let ping: serde_json::Value = asked.send().await.unwrap().json().await.unwrap();
+        let said = ping["error"].as_str().unwrap();
+        assert_eq!(said.starts_with("L'hôte"), language == "fr", "{said}");
+    }
+}
+
 #[tokio::test]
 async fn the_relays_the_availability_check_and_saving_follow_the_list() {
     let backend = Listener::bind("127.0.0.1:0").await.unwrap();

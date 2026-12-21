@@ -26,7 +26,7 @@ This is deliberate: the check must never have a side effect on the real backend 
 | Refused | Mimicway relays nothing to this target, so the check opened no connection: the target names no host, starts with something other than `http://` or `https://` (a configuration file or a backup may hold one, saving refuses it), or is outside the allowed targets. The reason is written under the status |
 | Expired | The last result is more than 2 minutes old: run the check again for a fresh one |
 
-Clicking again within 2 minutes of a check reuses its result without opening a new connection. A refusal is judged again at each click.
+Clicking again within 2 minutes of a check reuses its result without opening a new connection. A refusal, or a target changed since, is judged again at once.
 
 ## Requirements and limits
 

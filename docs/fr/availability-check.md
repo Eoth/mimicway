@@ -26,7 +26,7 @@ C'est voulu : le test ne doit jamais avoir d'effet de bord sur le vrai backend (
 | Refusée | Mimicway ne relaie rien vers cette cible, et le test n'a donc ouvert aucune connexion : la cible ne nomme pas d'hôte, commence par autre chose que `http://` ou `https://` (un fichier de configuration ou une sauvegarde peut en contenir une, l'enregistrement la refuse), ou n'est pas parmi les cibles permises. La raison est écrite sous l'état |
 | Expiré | Le dernier résultat a plus de 2 minutes : relancez le test pour un résultat à jour |
 
-Un nouveau clic dans les 2 minutes qui suivent un test reprend son résultat sans ouvrir de nouvelle connexion. Un refus est jugé de nouveau à chaque clic.
+Un nouveau clic dans les 2 minutes qui suivent un test reprend son résultat sans ouvrir de nouvelle connexion. Un refus, ou une cible changée depuis, est jugé de nouveau aussitôt.
 
 ## Prérequis et limites
 

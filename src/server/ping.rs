@@ -2,7 +2,8 @@
 // only), kept in memory per service and never saved with the configuration.
 //
 // The check runs when a user asks for it, never in the background: a repeated click within PING_TTL_MS gets the
-// cached result instead of a new connection, so the network cost follows actual use.
+// cached result instead of a new connection, so the network cost follows actual use. A result belongs to the target it
+// was read from: a service whose target changed is checked again.
 use crate::engine::PingStatus;
 use std::collections::HashMap;
 use std::sync::{Arc, RwLock};
@@ -18,7 +19,8 @@ fn now_ms() -> u64 {
 
 #[derive(Clone)]
 pub struct PingCache {
-    entries: Arc<RwLock<HashMap<String, PingStatus>>>,
+    /// The target checked and its result, by service.
+    entries: Arc<RwLock<HashMap<String, (String, PingStatus)>>>,
 }
 
 impl Default for PingCache {
@@ -34,19 +36,19 @@ impl PingCache {
         }
     }
 
-    pub fn get_fresh(&self, service_name: &str, ttl_ms: u64) -> Option<PingStatus> {
+    pub fn get_fresh(&self, service_name: &str, target: &str, ttl_ms: u64) -> Option<PingStatus> {
         let entries = self.entries.read().unwrap();
-        let status = entries.get(service_name)?;
-        if now_ms().saturating_sub(status.checked_at) < ttl_ms {
+        let (checked, status) = entries.get(service_name)?;
+        if checked == target && now_ms().saturating_sub(status.checked_at) < ttl_ms {
             Some(status.clone())
         } else {
             None
         }
     }
 
-    pub fn set(&self, service_name: &str, status: PingStatus) {
+    pub fn set(&self, service_name: &str, target: &str, status: PingStatus) {
         let mut entries = self.entries.write().unwrap();
-        entries.insert(service_name.to_string(), status);
+        entries.insert(service_name.to_string(), (target.to_string(), status));
     }
 }
 
@@ -59,6 +61,7 @@ mod tests {
         let cache = PingCache::new();
         cache.set(
             "svc-a",
+            "http://a",
             PingStatus {
                 reachable: true,
                 refused: false,
@@ -66,7 +69,7 @@ mod tests {
                 error: None,
             },
         );
-        let got = cache.get_fresh("svc-a", PING_TTL_MS);
+        let got = cache.get_fresh("svc-a", "http://a", PING_TTL_MS);
         assert!(got.is_some());
         assert!(got.unwrap().reachable);
     }
@@ -76,6 +79,7 @@ mod tests {
         let cache = PingCache::new();
         cache.set(
             "svc-a",
+            "http://a",
             PingStatus {
                 reachable: true,
                 refused: false,
@@ -83,13 +87,31 @@ mod tests {
                 error: None,
             },
         );
-        assert!(cache.get_fresh("svc-a", 100).is_none());
+        assert!(cache.get_fresh("svc-a", "http://a", 100).is_none());
     }
 
     #[test]
     fn unknown_service_returns_none() {
         let cache = PingCache::new();
-        assert!(cache.get_fresh("unknown", PING_TTL_MS).is_none());
+        assert!(
+            cache
+                .get_fresh("unknown", "http://a", PING_TTL_MS)
+                .is_none()
+        );
+    }
+
+    #[test]
+    fn a_result_is_not_given_for_another_target_of_the_service() {
+        let cache = PingCache::new();
+        let reachable = PingStatus {
+            reachable: true,
+            refused: false,
+            checked_at: now_ms(),
+            error: None,
+        };
+        cache.set("svc-a", "http://a", reachable);
+        assert!(cache.get_fresh("svc-a", "http://b", PING_TTL_MS).is_none());
+        assert!(cache.get_fresh("svc-a", "http://a", PING_TTL_MS).is_some());
     }
 
     #[test]
@@ -97,6 +119,7 @@ mod tests {
         let cache = PingCache::new();
         cache.set(
             "svc-a",
+            "http://a",
             PingStatus {
                 reachable: false,
                 refused: false,
@@ -106,6 +129,7 @@ mod tests {
         );
         cache.set(
             "svc-a",
+            "http://a",
             PingStatus {
                 reachable: true,
                 refused: false,
@@ -113,7 +137,7 @@ mod tests {
                 error: None,
             },
         );
-        let got = cache.get_fresh("svc-a", PING_TTL_MS).unwrap();
+        let got = cache.get_fresh("svc-a", "http://a", PING_TTL_MS).unwrap();
         assert!(got.reachable);
         assert!(got.error.is_none());
     }
