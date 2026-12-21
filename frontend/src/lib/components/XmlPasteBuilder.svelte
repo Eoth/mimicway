@@ -20,7 +20,7 @@
   // startParsed, rootTag and rootAttributes: the parent holds them (rebuilt from a saved template by
   // templateToXmlFields in RuleResponseSection.svelte, or kept from the other view). Read once, when the component is
   // created (untrack), as in JsonPasteBuilder.svelte; each change of the root goes back through onRootChange, since
-  // this component is unmounted whenever the response section is folded or the view changes.
+  // this component is unmounted whenever the view changes.
   let {
     fields = [],
     startParsed = false,
@@ -33,6 +33,9 @@
   let pasteInput = $state('');
   let parseError = $state('');
   let parsed = $state(untrack(() => startParsed));
+  export function hasDraft() {
+    return !parsed && pasteInput.trim() !== '';
+  }
   let rootTag = $state(untrack(() => initialRootTag));
   let rootAttributes = $state(untrack(() => initialRootAttributes));
 

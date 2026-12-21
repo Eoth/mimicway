@@ -38,7 +38,7 @@ npm run design:preview     # every token and shared class of the design system, 
 
 ## Response editor modes
 
-The rule form offers five **formats**: JSON, XML, Text, Advanced template, Empty (204). JSON and XML each have two internal modes (`responseMode`) that are never shown as two buttons: a format starts *by example* (`json-paste`, `xml-paste`) and "Edit in detail" reveals the full editor (`json-guided`, `xml-guided`) on the same fields, without conversion.
+The rule form offers six **formats**. Use the arrow keys to select JSON, XML, Text, Advanced template, Event stream or Empty (204). JSON and XML each have two internal modes (`responseMode`) that are never shown as two buttons: a format starts *by example* (`json-paste`, `xml-paste`) and "Edit in detail" reveals the full editor (`json-guided`, `xml-guided`) on the same fields, without conversion.
 
 | `responseMode` | What it edits |
 |---|---|
@@ -48,6 +48,7 @@ The rule form offers five **formats**: JSON, XML, Text, Advanced template, Empty
 | `xml-guided` | The full XML structure; produces a template |
 | `text` | Free text; produces a literal body |
 | `advanced` | The raw template (`{{path.siret \| first(9)}}`) |
+| `events` | A sequence of server-sent events |
 | `empty` | No body (204) |
 
 `Rule.response_mode` stores the mode with the rule, so the same view opens again (`RuleResponseSection.svelte`, `computeInitialEditorState()`).

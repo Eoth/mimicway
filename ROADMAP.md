@@ -791,7 +791,7 @@ Defects and debts found on the way. They are taken by bundle: the items of a bun
 | The judges | E49 waits for the maintainer | first, before the themes |
 | Where the relay goes | E83 | "Bounded" (0.6) |
 | Weight | E10 | "Lightest, with the proof" (0.6) |
-| Keyboard | E42, E47 | "Accessible" (0.6) |
+| Keyboard | E47 | "Accessible" (0.6) |
 | Screen reader | E15, E43, E73 | "Accessible" (0.6) |
 | Forms and messages | E8, E12, E19, E21, E31, E32 | "Words anyone can read" (0.6) |
 | Proxy path and suggestions | E7, E34, E35, E36, E46, E59, E61, E64, E65, E66, E68, E70, E75, E48, E82 | "Recorded, without personal data" (0.7) |
@@ -989,16 +989,6 @@ Size S
 **What.** On a stop signal, held responses end at once: a chaos delay answers as if it had elapsed, and an event stream is cut as if its rule said so, so that the drain takes the time of the real work only. A chaos delay gets an upper bound checked when the rule is saved, like the delays of a stream.
 
 **Done when.** A test stops a server holding an open stream and a long chaos delay, and sees it drain and flush within a second; a chaos delay past its bound is refused when saved.
-
-### E42. Arrow keys in the response format selector
-
-Size S
-
-**Why.** The response format selector is a `role="radiogroup"` (`frontend/src/lib/components/RuleResponseSection.svelte`) made of buttons: each one is a tab stop, and the arrow keys do nothing, while a radio group is expected to move its selection with them (WAI-ARIA radio group pattern, RGAA criterion 7.1).
-
-**What.** One tab stop for the group, the arrow keys moving and selecting, like native radios, with the mode change still asking before it discards the edited response.
-
-**Done when.** A component test and an end-to-end test choose every format with the arrow keys alone, and the change of mode still asks for confirmation when the response was edited.
 
 ### E43. The raw TCP mock screen seen in a browser
 

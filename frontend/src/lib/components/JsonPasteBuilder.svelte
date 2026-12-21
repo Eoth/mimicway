@@ -13,7 +13,7 @@
   // RuleResponseSection.svelte, or kept from the other view), so the list of fields shows instead of the paste area.
   // Read once, when the component is created (untrack): a later change of this prop must not open or close the paste
   // area behind the user's back. `arrayRoot` likewise: the parent keeps whether the sample was an array, since this
-  // component is unmounted whenever the response section is folded or the view changes.
+  // component is unmounted whenever the view changes.
   let {
     fields = [],
     startParsed = false,
@@ -25,6 +25,9 @@
   let pasteInput = $state('');
   let parseError = $state('');
   let parsed = $state(untrack(() => startParsed));
+  export function hasDraft() {
+    return !parsed && pasteInput.trim() !== '';
+  }
   let isArrayRoot = $state(untrack(() => arrayRoot));
 
   // Folding of 'object' fields, the only nested type this view renders (an array field shows an "array" badge only).

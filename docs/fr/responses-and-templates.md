@@ -6,9 +6,11 @@ Quand une [règle](matching-rules.md) matche, Mimicway produit une réponse : un
 
 ## Choisir un format, puis un niveau de détail
 
-Le corps se construit en deux temps : d'abord un **format** (JSON, XML, Texte, Template avancé, ou Vide (204)), puis, pour JSON et XML seulement, un **niveau d'édition** (par l'exemple, ou en détail). Ces niveaux **ne sont pas deux modes à choisir d'emblée** : vous commencez toujours par l'exemple (coller un échantillon), et **« Modifier en détail (structure complète) → »** révèle, sur les *mêmes* données, tout ce que propose le niveau détaillé, sans rien perdre de ce que vous avez déjà saisi.
+Appuyez sur **Tab** pour atteindre le format sélectionné. Les flèches permettent de choisir entre JSON, XML, Texte, Modèle avancé, Flux d’événements et Vide (204). Si le changement risque d’effacer votre saisie, **Annuler** est sélectionné par défaut. Appuyez sur **Entrée** pour garder votre brouillon ou sur **Tab** puis **Entrée** pour confirmer le changement.
 
-![Sélecteur de format (JSON/XML/Texte/Template avancé/Vide) avec la vue JSON par l'exemple en dessous](screenshots/response-json-by-example.png)
+Pour le JSON et le XML, commencez par coller un exemple et lancez son analyse. Choisissez **Modifier en détail** pour modifier la structure des mêmes champs. Vous pouvez replier la réponse sans perdre un exemple encore à analyser.
+
+![Les six formats de réponse avec JSON sélectionné et les champs issus de l’exemple](screenshots/response-json-by-example.png)
 
 ### 1. Par l'exemple : coller une réponse existante
 

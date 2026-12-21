@@ -9,7 +9,7 @@
   //
   // RuleForm reads getPayload() and validate() through bind:this: getPayload() for every rule, validate() for a mock
   // rule only.
-  import { untrack } from 'svelte';
+  import { tick, untrack } from 'svelte';
   import JsonResponseBuilder from './JsonResponseBuilder.svelte';
   import JsonPasteBuilder from './JsonPasteBuilder.svelte';
   import XmlResponseBuilder from './XmlResponseBuilder.svelte';
@@ -345,15 +345,44 @@
   let pendingMode = $state(null);
   let modeKey = $state(0);
   let pendingConvMessage = $state('');
+  let modeSelector = $state(null);
+  let cancelButton = $state(null);
+  let pasteBuilder = $state(null);
+  const formats = $derived([
+    ['json', t('JSON')],
+    ['xml', t('XML')],
+    ['text', t('Text')],
+    ['advanced', t('Advanced template')],
+    ['events', t('Event stream')],
+    ['empty', t('Empty (204)')],
+  ]);
+  const selectedFormat = $derived(formatOfMode(responseMode));
+  const pendingLabel = $derived(formats.find(([value]) => value === formatOfMode(pendingMode))?.[1]);
+
+  function moveFormat(event, index) {
+    if (event.altKey || event.ctrlKey || event.metaKey || event.shiftKey) return;
+    const step = { ArrowRight: 1, ArrowDown: 1, ArrowLeft: -1, ArrowUp: -1 }[event.key];
+    if (!step) return;
+    event.preventDefault();
+    selectFormat(formats[(index + step + formats.length) % formats.length][0]);
+  }
+
+  // The keyed block replaces the buttons. Focus the new selection, or the safe choice if conversion needs consent.
+  async function restoreFormatFocus() {
+    await tick();
+    if (pendingMode) cancelButton?.focus();
+    else modeSelector?.querySelector('[aria-checked="true"]')?.focus();
+  }
 
   function requestModeSwitch(newMode) {
     if (newMode === responseMode) return;
-    const hasContent = currentModeHasContent();
-    if (!hasContent) {
+    pendingMode = null;
+    const draft = pasteBuilder?.hasDraft();
+    if (!draft && !currentModeHasContent()) {
       applyModeSwitch(newMode);
       return;
     }
-    const convResult = tryConvert(responseMode, newMode);
+    const convResult = draft ? { ok: false } : tryConvert(responseMode, newMode);
     if (convResult.ok) {
       applyModeSwitch(newMode, convResult);
       return;
@@ -368,6 +397,7 @@
       applyModeSwitch(pendingMode);
       pendingMode = null;
       pendingConvMessage = '';
+      restoreFormatFocus();
     }
   }
 
@@ -375,6 +405,7 @@
     pendingMode = null;
     pendingConvMessage = '';
     modeKey++;
+    restoreFormatFocus();
   }
 
   function applyModeSwitch(newMode, convResult) {
@@ -427,9 +458,13 @@
   function selectFormat(fmt) {
     // Already this format (by example or in detail): a second click on its button must not reset the structure being
     // built.
-    if (formatOfMode(responseMode) === fmt) return;
+    if (selectedFormat === fmt) {
+      if (pendingMode) cancelModeSwitch();
+      return;
+    }
     const target = fmt === 'json' ? 'json-paste' : fmt === 'xml' ? 'xml-paste' : fmt;
     requestModeSwitch(target);
+    restoreFormatFocus();
   }
 
   function currentModeHasContent() {
@@ -803,21 +838,22 @@
       </button>
     </legend>
 
-    {#if responseOpen}
+    <div hidden={!responseOpen}>
       {#key modeKey}
         <!--
       One button per format. JSON and XML each have two views, by example and in detail: the "Edit in detail" button
       below switches between them (revealDetailMode), so the selector stays a single row.
     -->
-        <div class="mode-selector" role="radiogroup" aria-label={t('Response format')}>
-          {#each [['json', t('JSON')], ['xml', t('XML')], ['text', t('Text')], ['advanced', t('Advanced template')], ['events', t('Event stream')], ['empty', t('Empty (204)')]] as [val, label]}
+        <div bind:this={modeSelector} class="mode-selector" role="radiogroup" aria-label={t('Response format')}>
+          {#each formats as [val, label], index}
             <button
               type="button"
               class="mode-btn"
-              class:mode-active={formatOfMode(responseMode) === val}
+              tabindex={selectedFormat === val ? 0 : -1}
+              onkeydown={(event) => moveFormat(event, index)}
               onclick={() => selectFormat(val)}
               role="radio"
-              aria-checked={formatOfMode(responseMode) === val}
+              aria-checked={selectedFormat === val}
               data-testid="rule-form-mode-button-{val}"
             >
               {label}
@@ -828,8 +864,20 @@
 
       {#if pendingMode}
         <div class="callout callout-warning" role="alert">
-          <p>{pendingConvMessage || t('Switching to the "{0}" mode may lose data.', pendingMode)}</p>
+          <p id="format-warning">
+            {pendingConvMessage || t('Switching to the "{0}" mode may lose data.', pendingLabel)}
+          </p>
           <div class="callout-actions">
+            <button
+              type="button"
+              class="btn btn-sm btn-secondary"
+              aria-describedby="format-warning"
+              bind:this={cancelButton}
+              onclick={cancelModeSwitch}
+              data-testid="rule-form-mode-switch-cancel-button"
+            >
+              {t('Cancel')}
+            </button>
             <button
               type="button"
               class="btn btn-sm btn-primary"
@@ -838,21 +886,13 @@
             >
               {t('Switch anyway')}
             </button>
-            <button
-              type="button"
-              class="btn btn-sm btn-secondary"
-              onclick={cancelModeSwitch}
-              data-testid="rule-form-mode-switch-cancel-button"
-            >
-              {t('Cancel')}
-            </button>
           </div>
         </div>
       {/if}
 
       {#if responseMode !== 'empty'}
-        <div class="form-row">
-          <div class="form-field" style="max-width:8rem">
+        <div class="response-metadata">
+          <div class="form-field">
             <label for="resp-status">{t('HTTP status')}</label>
             <input
               id="resp-status"
@@ -863,66 +903,66 @@
               data-testid="rule-form-status-input"
             />
           </div>
-        </div>
-
-        <div class="sub-section">
-          <strong>{t('Headers')}</strong>
-          {#each respHeaders as hdr, idx}
-            <div class="header-row">
-              <input
-                type="text"
-                bind:value={hdr.name}
-                placeholder="Content-Type"
-                aria-label={t('Name of the header {0}', idx + 1)}
-                list="dl-header-names"
-                autocomplete="off"
-                data-testid="rule-form-header-name-input-{idx}"
-              />
-              <input
-                type="text"
-                bind:value={hdr.value}
-                placeholder="application/json"
-                aria-label={t('Value of the header {0}', idx + 1)}
-                list={hdr.name?.toLowerCase() === 'content-type' ? 'dl-content-types' : undefined}
-                autocomplete="off"
-                data-testid="rule-form-header-value-input-{idx}"
-              />
-              <button
-                type="button"
-                class="btn-icon btn-icon-s btn-delete"
-                onclick={() => removeHeader(idx)}
-                aria-label={t('Delete the header')}
-                data-testid="rule-form-remove-header-button-{idx}"
-              >
-                &#10005;
-              </button>
-            </div>
-          {/each}
-          <datalist id="dl-header-names">
-            {#each commonHeaders as h}<option value={h}></option>{/each}
-          </datalist>
-          <datalist id="dl-content-types">
-            {#each commonContentTypes as ct}<option value={ct}></option>{/each}
-          </datalist>
-          <button
-            type="button"
-            class="btn btn-sm btn-outline"
-            onclick={addHeader}
-            data-testid="rule-form-add-header-button"
-          >
-            {t('+ Header')}
-          </button>
-          {#if responseMode === 'json-guided' || responseMode === 'json-paste'}
-            <span class="field-hint">{t('Content-Type: application/json is added automatically.')}</span>
-          {:else if responseMode === 'events'}
-            <span class="field-hint">{t('Content-Type: text/event-stream is added automatically.')}</span>
-          {/if}
+          <div class="response-headers">
+            <strong>{t('Headers')}</strong>
+            {#each respHeaders as hdr, idx}
+              <div class="header-row">
+                <input
+                  type="text"
+                  bind:value={hdr.name}
+                  placeholder="Content-Type"
+                  aria-label={t('Name of the header {0}', idx + 1)}
+                  list="dl-header-names"
+                  autocomplete="off"
+                  data-testid="rule-form-header-name-input-{idx}"
+                />
+                <input
+                  type="text"
+                  bind:value={hdr.value}
+                  placeholder="application/json"
+                  aria-label={t('Value of the header {0}', idx + 1)}
+                  list={hdr.name?.toLowerCase() === 'content-type' ? 'dl-content-types' : undefined}
+                  autocomplete="off"
+                  data-testid="rule-form-header-value-input-{idx}"
+                />
+                <button
+                  type="button"
+                  class="btn-icon btn-icon-s btn-delete"
+                  onclick={() => removeHeader(idx)}
+                  aria-label={t('Delete the header')}
+                  data-testid="rule-form-remove-header-button-{idx}"
+                >
+                  &#10005;
+                </button>
+              </div>
+            {/each}
+            <datalist id="dl-header-names">
+              {#each commonHeaders as h}<option value={h}></option>{/each}
+            </datalist>
+            <datalist id="dl-content-types">
+              {#each commonContentTypes as ct}<option value={ct}></option>{/each}
+            </datalist>
+            <button
+              type="button"
+              class="btn btn-sm btn-outline"
+              onclick={addHeader}
+              data-testid="rule-form-add-header-button"
+            >
+              {t('+ Header')}
+            </button>
+            {#if responseMode === 'json-guided' || responseMode === 'json-paste'}
+              <span class="field-hint">{t('Content-Type: application/json is added automatically.')}</span>
+            {:else if responseMode === 'events'}
+              <span class="field-hint">{t('Content-Type: text/event-stream is added automatically.')}</span>
+            {/if}
+          </div>
         </div>
       {/if}
 
       {#if responseMode === 'json-paste'}
         <div class="sub-section">
           <JsonPasteBuilder
+            bind:this={pasteBuilder}
             fields={jsonPasteFields}
             startParsed={jsonPasteFields.length > 0}
             arrayRoot={jsonArrayRoot}
@@ -953,6 +993,7 @@
       {:else if responseMode === 'xml-paste'}
         <div class="sub-section">
           <XmlPasteBuilder
+            bind:this={pasteBuilder}
             fields={xmlPasteFields}
             rootTag={xmlRootTag}
             rootAttributes={xmlRootAttributes}
@@ -1248,7 +1289,7 @@
           </span>
         {/if}
       </div>
-    {/if}
+    </div>
   </fieldset>
 {/if}
 
@@ -1284,10 +1325,40 @@
   .mode-btn:hover {
     border-color: var(--color-primary);
   }
-  .mode-btn.mode-active {
+  .mode-btn[aria-checked='true'] {
     border-color: var(--color-primary);
     background: var(--color-selected);
     font-weight: var(--weight-strong);
+  }
+  .mode-btn[aria-checked='true']::before {
+    content: '';
+    display: inline-block;
+    width: var(--space-2);
+    height: var(--space-2);
+    margin-right: var(--space-1-5);
+    border-radius: var(--radius-round);
+    background: currentColor;
+  }
+  .response-metadata {
+    display: grid;
+    grid-template-columns: 8rem minmax(0, 1fr);
+    gap: var(--space-4);
+  }
+  .response-headers strong {
+    display: block;
+    margin-bottom: var(--space-1);
+  }
+  @media (max-width: 40rem) {
+    .response-metadata {
+      grid-template-columns: minmax(0, 1fr);
+      gap: var(--space-1);
+    }
+    .header-row {
+      flex-wrap: wrap;
+    }
+    .header-row input:first-child {
+      flex-basis: 100%;
+    }
   }
 
   .open-detail-button,

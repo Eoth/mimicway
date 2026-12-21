@@ -466,6 +466,41 @@ describe('RuleForm: reopening a rule shows the view that built it', () => {
 // One button per format: JSON and XML each have two views, by example and in detail, and the "Edit in detail" button
 // switches between them, so the format selector stays a single row.
 describe('RuleForm: one button per format, two views for JSON and XML', () => {
+  it('moves a single tab stop with all four arrows, including across both ends', async () => {
+    const { getByTestId } = render(RuleForm);
+    const button = (format) => getByTestId(`rule-form-mode-button-${format}`);
+    button('json').focus();
+    for (const [key, format] of [
+      ['ArrowLeft', 'empty'],
+      ['ArrowDown', 'json'],
+      ['ArrowRight', 'xml'],
+      ['ArrowRight', 'text'],
+      ['ArrowDown', 'advanced'],
+      ['ArrowRight', 'events'],
+      ['ArrowUp', 'advanced'],
+    ]) {
+      await fireEvent.keyDown(document.activeElement, { key });
+      expect(button(format)).toHaveFocus();
+      expect(button(format)).toHaveAttribute('aria-checked', 'true');
+      const buttons = button(format).parentElement.querySelectorAll('button');
+      expect([...buttons].filter((b) => b.tabIndex === 0)).toEqual([button(format)]);
+    }
+  });
+
+  it('keeps an unparsed example when folding or cancelling a format change', async () => {
+    const { getByTestId } = render(RuleForm);
+    const sample = getByTestId('json-paste-builder-textarea');
+    await setInput(sample, '{"draft":');
+    const fold = getByTestId('rule-form-response-toggle-button');
+    await fireEvent.click(fold);
+    await fireEvent.click(fold);
+    expect(getByTestId('json-paste-builder-textarea')).toHaveValue('{"draft":');
+    await fireEvent.keyDown(getByTestId('rule-form-mode-button-json'), { key: 'ArrowRight' });
+    await fireEvent.click(getByTestId('rule-form-mode-switch-cancel-button'));
+    expect(getByTestId('rule-form-mode-button-json')).toHaveFocus();
+    expect(sample).toHaveValue('{"draft":');
+  });
+
   it('shows six format buttons: JSON, XML, Text, Advanced template, Event stream and Empty', () => {
     const { container } = render(RuleForm);
     const buttons = container.querySelectorAll('[data-testid^="rule-form-mode-button-"]');

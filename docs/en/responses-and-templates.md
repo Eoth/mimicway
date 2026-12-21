@@ -6,9 +6,11 @@ Once a [rule](matching-rules.md) matches, Mimicway produces a response: an HTTP 
 
 ## Pick a format, then a level of detail
 
-The body is built in two steps: first a **format** (JSON, XML, Text, Advanced template, or Empty (204)), then, for JSON and XML only, an **editing level** (by example, or in detail). These levels are **not two modes to choose up front**: you always start by example (paste a sample), and **"Edit in detail (full structure) →"** reveals, on the *same* data, everything the detailed level offers, without losing anything you already entered.
+Press **Tab** to focus the selected format. The arrow keys move between JSON, XML, Text, Advanced template, Event stream and Empty (204). If a change could lose your work, **Cancel** gets focus first. Press **Enter** to keep your draft, or **Tab** then **Enter** to confirm the switch.
 
-![Format selector (JSON/XML/Text/Advanced template/Empty) with the JSON by-example view below](screenshots/response-json-by-example.png)
+JSON and XML start with an example. Paste a sample and analyse it. Choose **Edit in detail** to change the structure of the same fields. Folding the response keeps a sample you have yet to analyse.
+
+![The six response formats with JSON selected and a sample broken down into fields](screenshots/response-json-by-example.png)
 
 ### 1. By example: paste an existing response
 

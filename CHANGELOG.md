@@ -16,6 +16,7 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/) and 
 - With `STATIC_DIR`, a file of the interface asked with a slash after its name (`/index.html/`) answers 404 instead of the file, and the files carry an `ETag` that a browser can revalidate. The interface built into the binary is served as before.
 
 ### Fixed
+- Tab reaches the selected response format once. Arrow keys move through the six formats, and a change that could discard a draft focuses Cancel first. A pasted sample survives folding the response before analysis. The status and headers sit side by side where space allows and stack on small screens.
 - The availability check of a service no longer probes a target the relay refuses. A target with no host or in a scheme other than `http` or `https` (`ftp://svc`, `localhost:8080`), saved before saving refused one or read from a configuration file, was tried on port 80 and could show as reachable while every call answered 502. It now shows "Refused" with the reason, and no connection is opened; a target outside `PROXY_ALLOWED_TARGETS` shows the same way, where the page said only "Unreachable".
 - On a service card, the label "Availability" ("Disponibilité") is no longer covered by its value on a narrow screen.
 - A suggested rule is never conditioned on the `Mimicway-Hop` header of an observed call: the marks change when Mimicway restarts, and the rule would have stopped matching.
