@@ -41,6 +41,7 @@
     if (loading) return 'testing';
     if (!status) return 'unknown';
     if (isExpired) return 'expired';
+    if (status.refused) return 'refused';
     return status.reachable ? 'reachable' : 'unreachable';
   });
 
@@ -54,6 +55,8 @@
         return t('Reachable');
       case 'unreachable':
         return t('Unreachable');
+      case 'refused':
+        return t('Refused');
       default:
         return t('Not tested');
     }
@@ -81,7 +84,12 @@
   {#if error}
     <span class="ping-error" role="alert" data-testid="url-health-badge-error-{serviceName}">{error}</span>
   {/if}
-  {#if status && !isExpired && !status.reachable}
+  {#if status && !isExpired && status.refused}
+    <p class="ping-warning" role="alert" data-testid="url-health-badge-refused-{serviceName}">
+      {t('Mimicway relays nothing to this target, and did not try to reach it.')}
+      {status.error}
+    </p>
+  {:else if status && !isExpired && !status.reachable}
     <p class="ping-warning" role="alert" data-testid="url-health-badge-warning-{serviceName}">
       {t(
         'Only the mock mode can be used for this service while its target is unreachable (network test only: a TCP connection, no application call).',

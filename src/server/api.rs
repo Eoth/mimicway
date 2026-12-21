@@ -1585,7 +1585,10 @@ async fn ping_service_impl(
     }
 
     let status = state.proxy.ping(&target_url).await;
-    state.ping_cache.set(&cache_key, status.clone());
+    // A refusal opened no connection, so asking again costs nothing; its reason is in the language of who asked.
+    if !status.refused {
+        state.ping_cache.set(&cache_key, status.clone());
+    }
     Ok(Json(status))
 }
 

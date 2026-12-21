@@ -23,13 +23,14 @@ This is deliberate: the check must never have a side effect on the real backend 
 | Testing… | The network check is running |
 | Reachable | The connection succeeded |
 | Unreachable | The connection failed (backend down, wrong address, firewall…) |
+| Refused | Mimicway relays nothing to this target, so the check opened no connection: the target names no host, starts with something other than `http://` or `https://` (a configuration file or a backup may hold one, saving refuses it), or is outside the allowed targets. The reason is written under the status |
 | Expired | The last result is more than 2 minutes old: run the check again for a fresh one |
 
-Clicking again within 2 minutes of a check reuses its result without opening a new connection.
+Clicking again within 2 minutes of a check reuses its result without opening a new connection. A refusal is judged again at each click.
 
 ## Requirements and limits
 
 - No requirement: available in every installation.
 - Only offered when the service has a `real_target_url`.
-- When the administrator lists the allowed targets (`PROXY_ALLOWED_TARGETS`), a target outside the list is reported unreachable with that reason, and no connection is opened ([security model](security.md#where-the-proxy-may-connect)).
+- When the administrator lists the allowed targets (`PROXY_ALLOWED_TARGETS`), a target outside the list is reported refused with that reason, and no connection is opened ([security model](security.md#where-the-proxy-may-connect)).
 - The result is **not saved** with the service: it is a temporary status, cleared when Mimicway restarts.

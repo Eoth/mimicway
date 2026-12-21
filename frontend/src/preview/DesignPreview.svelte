@@ -139,6 +139,7 @@
           <span class="badge-pill badge-testing">Testing</span>
           <span class="badge-pill badge-reachable">Reachable</span>
           <span class="badge-pill badge-unreachable">Unreachable</span>
+          <span class="badge-pill badge-refused">Refused</span>
           <span class="badge-pill badge-expired">Expired</span>
         </div>
         <div class="row">

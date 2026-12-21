@@ -41,6 +41,20 @@ describe('UrlHealthBadge', () => {
     expect(getByText(/^Only the mock mode can be used for this service/)).toBeInTheDocument();
   });
 
+  it('shows "Refused" and the reason when the relay refuses the target, without calling it unreachable', async () => {
+    const reason = 'The relay speaks HTTP and HTTPS only: a target that starts with ftp:// would never be reached.';
+    pingService.mockResolvedValue({ reachable: false, refused: true, checked_at: Date.now(), error: reason });
+    const { getByText, queryByText, getByRole } = render(UrlHealthBadge, { props: { serviceName: 'svc-f' } });
+
+    await fireEvent.click(getByText('Test the target (network only)'));
+
+    await waitFor(() => expect(getByText('Refused')).toBeInTheDocument());
+    expect(getByRole('alert')).toHaveTextContent(reason);
+    expect(getByRole('alert')).toHaveTextContent('did not try to reach it');
+    expect(queryByText('Unreachable')).toBeNull();
+    expect(queryByText(/^Only the mock mode can be used/)).toBeNull();
+  });
+
   it('shows the error when the call fails', async () => {
     pingService.mockRejectedValue(new Error('502 Bad Gateway'));
     const { getByText } = render(UrlHealthBadge, { props: { serviceName: 'svc-c' } });

@@ -21,8 +21,16 @@ const PING_TIMEOUT: Duration = Duration::from_secs(3);
 #[derive(Debug, Clone, Serialize)]
 pub struct PingStatus {
     pub reachable: bool,
+    /// The relay sends nothing to this target, so no connection was opened to it either; `error` says why.
+    pub refused: bool,
     pub checked_at: u64,
     pub error: Option<String>,
+}
+
+/// Why `ProxyClient::ping_connect` opened no connection: the list of allowed targets, or the network.
+enum PingFailure {
+    Refused(String),
+    Unreachable(String),
 }
 
 pub fn now_ms() -> u64 {
@@ -328,40 +336,48 @@ impl ProxyClient {
         ProxyError::Upstream(status)
     }
 
-    /// Opens a TCP connection to the target's host and port (the URL's port, else 443 for https and 80 otherwise) and
-    /// closes it. Nothing else: no HTTP request, no TLS handshake, no call to any route of the backend, so the answer
-    /// says whether the socket opened in time, not whether the API works.
+    /// Opens a TCP connection to the target's host and port (the URL's port, else its scheme's) and closes it. Nothing
+    /// else: no HTTP request, no TLS handshake, no call to any route of the backend, so the answer says whether the
+    /// socket opened in time, not whether the API works. A target the relay refuses (`target_refusal`,
+    /// `PROXY_ALLOWED_TARGETS`) is not connected to, and the answer says so.
     pub async fn ping(&self, url: &str) -> PingStatus {
-        let unreachable = |error: String| PingStatus {
+        let failed = |refused: bool, error: String| PingStatus {
             reachable: false,
+            refused,
             checked_at: now_ms(),
             error: Some(error),
         };
-        let (host, port) = match parse_host_port(url) {
-            Ok(hp) => hp,
-            Err(e) => return unreachable(e),
+        // Judged as the relay of a call to `/` would be.
+        if let Some(refusal) = target_refusal(url, &target_url(url, "/", None)) {
+            return failed(true, refusal.message());
+        }
+        let Some((host, port)) = host_and_port(url) else {
+            return failed(true, TargetRefusal::NoHost.message());
         };
 
         match tokio::time::timeout(PING_TIMEOUT, self.ping_connect(&host, port)).await {
             Ok(Ok(())) => PingStatus {
                 reachable: true,
+                refused: false,
                 checked_at: now_ms(),
                 error: None,
             },
-            Ok(Err(e)) => unreachable(e),
-            Err(_elapsed) => unreachable(crate::i18n::tr(
-                "no answer after {0} s",
-                &[&PING_TIMEOUT.as_secs()],
-            )),
+            Ok(Err(PingFailure::Refused(e))) => failed(true, e),
+            Ok(Err(PingFailure::Unreachable(e))) => failed(false, e),
+            Err(_elapsed) => failed(
+                false,
+                crate::i18n::tr("no answer after {0} s", &[&PING_TIMEOUT.as_secs()]),
+            ),
         }
     }
 
     /// Opens and drops one TCP connection, to the addresses the list admits when there is one.
-    async fn ping_connect(&self, host: &url::Host<String>, port: u16) -> Result<(), String> {
+    async fn ping_connect(&self, host: &url::Host<String>, port: u16) -> Result<(), PingFailure> {
+        let unreachable = |e: std::io::Error| PingFailure::Unreachable(e.to_string());
         let addresses: Vec<SocketAddr> = match (&self.targets, host) {
             (Some(targets), host) => match targets.connectable(borrowed(host), port).await {
                 Ok(addresses) => addresses,
-                Err(targets::Blocked::Unresolved(e)) => return Err(e.to_string()),
+                Err(targets::Blocked::Unresolved(e)) => return Err(unreachable(e)),
                 Err(targets::Blocked::Refused(addresses)) => {
                     let objection = match addresses.is_empty() {
                         true => Objection::Outside {
@@ -372,20 +388,20 @@ impl ProxyClient {
                             addresses,
                         },
                     };
-                    return Err(objection.message());
+                    return Err(PingFailure::Refused(objection.message()));
                 }
             },
             (None, url::Host::Ipv4(address)) => vec![SocketAddr::new((*address).into(), port)],
             (None, url::Host::Ipv6(address)) => vec![SocketAddr::new((*address).into(), port)],
             (None, url::Host::Domain(name)) => tokio::net::lookup_host((name.as_str(), port))
                 .await
-                .map_err(|e| e.to_string())?
+                .map_err(unreachable)?
                 .collect(),
         };
         tokio::net::TcpStream::connect(&addresses[..])
             .await
             .map(drop)
-            .map_err(|e| e.to_string())
+            .map_err(unreachable)
     }
 
     pub async fn forward(
@@ -684,6 +700,45 @@ pub(crate) fn target_url(target_base: &str, remaining_path: &str, query: Option<
     }
 }
 
+/// Why the relay sends nothing to a target, whatever the list of allowed targets says.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub(crate) enum TargetRefusal {
+    /// The text of the target names no host: the path of the request would choose where it goes.
+    NoHost,
+    /// The target names its host, in a scheme the HTTP client does not speak.
+    Scheme(String),
+}
+
+impl TargetRefusal {
+    /// For people, in the language of the request: the sentences with which saving refuses the same targets.
+    fn message(&self) -> String {
+        use crate::i18n::tr;
+        match self {
+            TargetRefusal::NoHost => tr(
+                "The target must be an absolute address that names its host, such as http://host:port/path: without one, the path of each request would choose where it goes.",
+                &[],
+            ),
+            TargetRefusal::Scheme(scheme) => tr(
+                "The relay speaks HTTP and HTTPS only: a target that starts with {0}:// would never be reached. Write it with http:// or https://.",
+                &[scheme],
+            ),
+        }
+    }
+}
+
+/// Why the relay does not send a request to `url`, a target with the request's path appended (`target_url`); the one
+/// rule of the relay and of the availability check. Saving refuses these targets, but a configuration file or a backup
+/// is not checked when it is read. As when saving, a target that names no host gets the host's reason: the parser
+/// reads `localhost:8080` as the scheme `localhost`, which the text does not start with.
+pub(crate) fn target_refusal(target_base: &str, url: &str) -> Option<TargetRefusal> {
+    use crate::server::validation::{target_names_its_host, unrelayed_scheme};
+    match unrelayed_scheme(target_base) {
+        Some(scheme) if target_names_its_host(target_base) => Some(TargetRefusal::Scheme(scheme)),
+        Some(_) => Some(TargetRefusal::NoHost),
+        None => (!stays_on_target(target_base, url)).then_some(TargetRefusal::NoHost),
+    }
+}
+
 /// True when `url`, a target with a request's path appended (`target_url`), goes where the target says: the same
 /// scheme, host and port. With a target that names its host, the path, appended after a slash, can never change them;
 /// a target without a host (`http:`, `http:/`, saved before saving refused one) has no origin, and a path that starts
@@ -696,17 +751,10 @@ pub(crate) fn stays_on_target(target_base: &str, url: &str) -> bool {
     target.origin() == url.origin()
 }
 
-/// Host and port of a URL for the TCP check: the URL's port, else 443 for https and 80 for anything else.
-fn parse_host_port(url: &str) -> Result<(url::Host<String>, u16), String> {
-    let parsed = url::Url::parse(url).map_err(|e| crate::i18n::tr("invalid URL: {0}", &[&e]))?;
-    let host = parsed
-        .host()
-        .ok_or_else(|| crate::i18n::tr("URL without a host", &[]))?
-        .to_owned();
-    let port = parsed
-        .port()
-        .unwrap_or(if parsed.scheme() == "https" { 443 } else { 80 });
-    Ok((host, port))
+/// Host and port of a URL for the TCP check: the URL's port, else the one of its scheme (443 for https, 80 for http).
+fn host_and_port(url: &str) -> Option<(url::Host<String>, u16)> {
+    let parsed = url::Url::parse(url).ok()?;
+    Some((parsed.host()?.to_owned(), parsed.port_or_known_default()?))
 }
 
 fn borrowed(host: &url::Host<String>) -> url::Host<&str> {
@@ -860,40 +908,39 @@ mod tests {
     #[test]
     fn ping_never_issues_http_request() {
         // Parsing only, no network I/O: resolving the host and port never sends a request.
-        let (host, port) =
-            parse_host_port("http://example.invalid:1234/some/business/path").unwrap();
+        let (host, port) = host_and_port("http://example.invalid:1234/some/business/path").unwrap();
         assert_eq!(host, url::Host::Domain("example.invalid".to_string()));
         assert_eq!(port, 1234);
     }
 
     #[test]
-    fn parse_host_port_explicit_port() {
+    fn host_and_port_explicit_port() {
         assert_eq!(
-            parse_host_port("http://svc.default.svc:9090").unwrap(),
+            host_and_port("http://svc.default.svc:9090").unwrap(),
             (url::Host::Domain("svc.default.svc".to_string()), 9090)
         );
     }
 
     #[test]
-    fn parse_host_port_defaults_http_80() {
+    fn host_and_port_defaults_http_80() {
         assert_eq!(
-            parse_host_port("http://svc.default.svc").unwrap(),
+            host_and_port("http://svc.default.svc").unwrap(),
             (url::Host::Domain("svc.default.svc".to_string()), 80)
         );
     }
 
     #[test]
-    fn parse_host_port_defaults_https_443() {
+    fn host_and_port_defaults_https_443() {
         assert_eq!(
-            parse_host_port("https://secure.example.com").unwrap(),
+            host_and_port("https://secure.example.com").unwrap(),
             (url::Host::Domain("secure.example.com".to_string()), 443)
         );
     }
 
     #[test]
-    fn parse_host_port_invalid_url_errors() {
-        assert!(parse_host_port("not a url at all").is_err());
-        assert!(parse_host_port("").is_err());
+    fn host_and_port_of_no_url_is_none() {
+        assert!(host_and_port("not a url at all").is_none());
+        assert!(host_and_port("").is_none());
     }
 
     #[test]

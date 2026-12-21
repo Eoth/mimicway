@@ -441,7 +441,8 @@ code {
   background: var(--color-success);
   color: var(--color-on-success);
 }
-.badge-unreachable {
+.badge-unreachable,
+.badge-refused {
   background: var(--color-danger);
   color: var(--color-on-danger);
 }

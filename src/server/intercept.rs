@@ -171,48 +171,35 @@ async fn do_proxy(
     };
     let proxy_path = path.strip_prefix(&prefix).unwrap_or(path);
     let target = crate::engine::target_url(&service.real_target_url, proxy_path, None);
-    // Saving refuses a target in a scheme the HTTP client does not speak; one saved before says which scheme is wrong,
-    // where the client would answer 502 without a reason, or the check below say the target names no host. As when
-    // saving, a target that names no host gets the host's reason: the parser reads `localhost:8080` as the scheme
-    // `localhost`, which the text does not start with.
-    if let Some(scheme) = crate::server::validation::target_names_its_host(&service.real_target_url)
-        .then(|| crate::server::validation::unrelayed_scheme(&service.real_target_url))
-        .flatten()
-    {
+    // Saving refuses these targets; one saved before gets an answer that says what is wrong, where the HTTP client would
+    // answer 502 without a reason, and never lets the path of the request choose where the relay goes.
+    if let Some(refusal) = crate::engine::target_refusal(&service.real_target_url, &target) {
+        use crate::engine::TargetRefusal;
+        let (logged, message) = match refusal {
+            TargetRefusal::Scheme(scheme) => (
+                "(target in a scheme the relay does not speak)",
+                format!(
+                    "The target of this service starts with {scheme}://, and the relay speaks HTTP and HTTPS only: the \
+request was not forwarded. Save the service with a target that starts with http:// or https://."
+                ),
+            ),
+            TargetRefusal::NoHost => (
+                "(target without a host)",
+                "The target of this service names no host, so the path of the request would choose where it goes: the \
+request was not forwarded. Save the service with a target that names its host (http://host:port/...)."
+                    .to_owned(),
+            ),
+        };
         tracing::warn!(
             service_key = %service.name, method = %method_str, path = %path,
-            context = %context, mode = "proxy-blocked", scheme = %scheme,
-            "proxy refused: the relay does not speak the scheme of the target"
-        );
-        let message = format!(
-            "The target of this service starts with {scheme}://, and the relay speaks HTTP and HTTPS only: the request \
-was not forwarded. Save the service with a target that starts with http:// or https://."
+            context = %context, mode = "proxy-blocked", reason = logged,
+            "proxy refused: the relay cannot send to this target"
         );
         state.request_log.log_proxy(
             service,
             method_str,
             path,
-            "(target in a scheme the relay does not speak)",
-            StatusCode::BAD_GATEWAY.as_u16(),
-            captured,
-        );
-        return (StatusCode::BAD_GATEWAY, message).into_response();
-    }
-    // Saving refuses a target without a host; one saved before still answers, and never lets the path of the request
-    // choose where the relay goes.
-    if !crate::engine::stays_on_target(&service.real_target_url, &target) {
-        tracing::warn!(
-            service_key = %service.name, method = %method_str, path = %path,
-            context = %context, mode = "proxy-blocked",
-            "proxy refused: the target names no host"
-        );
-        let message = "The target of this service names no host, so the path of the request would choose where it \
-goes: the request was not forwarded. Save the service with a target that names its host (http://host:port/...).";
-        state.request_log.log_proxy(
-            service,
-            method_str,
-            path,
-            "(target without a host)",
+            logged,
             StatusCode::BAD_GATEWAY.as_u16(),
             captured,
         );

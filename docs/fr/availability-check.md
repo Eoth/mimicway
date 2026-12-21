@@ -23,13 +23,14 @@ C'est voulu : le test ne doit jamais avoir d'effet de bord sur le vrai backend (
 | Test en cours… | La vérification réseau est en cours |
 | Accessible | La connexion a réussi |
 | Inaccessible | La connexion a échoué (backend arrêté, mauvaise adresse, pare-feu…) |
+| Refusée | Mimicway ne relaie rien vers cette cible, et le test n'a donc ouvert aucune connexion : la cible ne nomme pas d'hôte, commence par autre chose que `http://` ou `https://` (un fichier de configuration ou une sauvegarde peut en contenir une, l'enregistrement la refuse), ou n'est pas parmi les cibles permises. La raison est écrite sous l'état |
 | Expiré | Le dernier résultat a plus de 2 minutes : relancez le test pour un résultat à jour |
 
-Un nouveau clic dans les 2 minutes qui suivent un test reprend son résultat sans ouvrir de nouvelle connexion.
+Un nouveau clic dans les 2 minutes qui suivent un test reprend son résultat sans ouvrir de nouvelle connexion. Un refus est jugé de nouveau à chaque clic.
 
 ## Prérequis et limites
 
 - Aucun prérequis : disponible dans toutes les installations.
 - Proposé seulement quand le service a une `real_target_url`.
-- Quand l'administrateur liste les cibles permises (`PROXY_ALLOWED_TARGETS`), une cible hors de la liste est donnée injoignable avec cette raison, et aucune connexion n'est ouverte ([modèle de sécurité](security.md#où-le-proxy-peut-se-connecter)).
+- Quand l'administrateur liste les cibles permises (`PROXY_ALLOWED_TARGETS`), une cible hors de la liste est donnée refusée avec cette raison, et aucune connexion n'est ouverte ([modèle de sécurité](security.md#où-le-proxy-peut-se-connecter)).
 - Le résultat n'est **pas enregistré** avec le service : c'est un état temporaire, effacé au redémarrage de Mimicway.

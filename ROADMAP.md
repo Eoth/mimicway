@@ -799,7 +799,7 @@ Defects and debts found on the way. They are taken by bundle: the items of a bun
 | Bundle | Items | Goes with |
 |---|---|---|
 | The judges | E49 waits for the maintainer | first, before the themes |
-| Where the relay goes | E83, E85, E86 | "Bounded" (0.6) |
+| Where the relay goes | E83, E86 | "Bounded" (0.6) |
 | Weight | E10 | "Lightest, with the proof" (0.6) |
 | Keyboard | E42, E47 | "Accessible" (0.6) |
 | Screen reader | E15, E43, E73 | "Accessible" (0.6) |
@@ -1228,16 +1228,6 @@ Size S
 **What.** A table of every cryptographic primitive Mimicway uses (algorithm, role, how long what it protects lives, exposure to a quantum computer), kept by a test that fails when `Cargo.lock` gains a cryptography crate the table does not name; a test that connects the relay to an HTTPS backend of a test authority and reads the key exchange group negotiated; then the provider choice for the HTTP client (aws-lc-rs through the reqwest 0.13 move of E80, or ring kept with the date at which the exception ends), with the size of the image and the reproducible build checked either way.
 
 **Done when.** The table and the lock test are green and red on a crate added without a line; the negotiated group is read in a test and is the hybrid one where the provider allows it, or the exception is written with its end condition; `cargo deny check`, the image size and the release rehearsal stay green.
-
-### E85. The availability check calls a target the relay refuses reachable
-
-Size S
-
-**Why.** Saving refuses a target in a scheme other than `http` or `https` (E84), but a service saved with one before, or loaded from a configuration file or a backup, which are not checked when read, is still probed by the availability check: `parse_host_port` (`src/engine/proxy.rs`) takes any scheme and falls back to port 80, a port the URL parser drops when it is the scheme's default included (`ftp://svc:21` is probed on 80). Such a service can show as reachable while every relay answers 502. Seen by the fresh review of E84.
-
-**What.** The availability check gives a target the relay refuses (a scheme it does not speak, no host) its own result that says why, without opening a connection, and the interface shows it in plain words.
-
-**Done when.** A stored `ftp://svc` and `localhost:8080` show the reason in the availability check and no connection is attempted (a test seen red on the current code), and `http://` and `https://` targets are probed as before.
 
 ### E86. A round between two services of one instance whose path grows is not recognised
 

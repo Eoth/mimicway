@@ -789,8 +789,9 @@ async fn judge_spellings(listener: &Listener, families: &[Named]) {
                 );
             }
             let (pinged, connections) =
-                reached(listener, due, async { client.ping(&url).await.reachable }).await;
-            assert_eq!((pinged, connections), (admitted, due), "ping of {what}");
+                reached(listener, due, async { client.ping(&url).await }).await;
+            let pinged = (pinged.reachable, pinged.refused, connections);
+            assert_eq!(pinged, (admitted, !admitted, due), "ping of {what}");
             expected_total += 2 * due;
             let targets = client.allowed_targets().unwrap();
             assert_eq!(targets.check(&url).await.is_ok(), admitted, "saving {what}");
@@ -844,6 +845,7 @@ async fn a_link_local_address_is_refused_before_connecting() {
         let ping = client.ping(url).await;
         assert!(
             !ping.reachable
+                && ping.refused
                 && ping
                     .error
                     .as_deref()
@@ -887,18 +889,86 @@ fn service(name: &str, target: &str, mocked: bool, proxy_rule: bool) -> serde_js
 }
 
 async fn server_with(list_text: &str, services: Vec<serde_json::Value>) -> String {
+    server(ProxyClient::restricted(list(list_text)), services).await
+}
+
+async fn server(proxy: ProxyClient, services: Vec<serde_json::Value>) -> String {
     use crate::server::test_support::{auth_disabled, serve, temp_data_dir, test_state};
     let config =
         serde_json::from_value(serde_json::json!({"services": services, "groups": []})).unwrap();
     let data_dir = temp_data_dir("proxy-targets");
     let mut state = test_state(&data_dir, config, auth_disabled()).await;
-    state.proxy = ProxyClient::restricted(list(list_text));
+    state.proxy = proxy;
     state.observation.toggle.enable(
         None,
         "observed",
         crate::server::observation::ObservationMode::Manual,
     );
     serve(crate::server::build_router(state, &data_dir)).await
+}
+
+/// Without a list, the availability check opens a connection exactly where the relay of a call does, and calls refused
+/// exactly the targets the relay answers its own 502 for, with the reason the relay gives. The relay itself is the
+/// judge, through the server, on targets that a configuration file may hold though saving refuses them: every scheme,
+/// separator, space around and end of the table, all to one listening port.
+#[tokio::test]
+async fn the_availability_check_refuses_exactly_the_targets_the_relay_refuses() {
+    let backend = Listener::bind("127.0.0.1:0").await.unwrap();
+    let at = format!("127.0.0.1:{}", backend.port);
+    let mut targets = vec![
+        "http:".to_owned(),
+        "http:/".to_owned(),
+        "not a url".to_owned(),
+        at.clone(),
+        format!("localhost:{}", backend.port),
+        format!("//{at}/x"),
+    ];
+    for scheme in ["http", "https", "HTTP", "ftp", "ws", "wss", "file", "foo"] {
+        for separator in ["://", ":/", ":", ":///"] {
+            for (before, after) in [("", ""), (" ", ""), ("", " ")] {
+                for end in ["", "/", "/x", "?q=1", "#f"] {
+                    targets.push(format!("{before}{scheme}{separator}{at}{end}{after}"));
+                }
+            }
+        }
+    }
+    let services = targets
+        .iter()
+        .enumerate()
+        .map(|(i, target)| service(&format!("s{i}"), target, false, false))
+        .collect();
+    let mimicway = server(ProxyClient::new(), services).await;
+    let http = reqwest::Client::builder().no_proxy().build().unwrap();
+    let (mut probed, mut no_host, mut scheme) = (0, 0, 0);
+    for (i, target) in targets.iter().enumerate() {
+        let before = backend.count();
+        let relayed = http.get(format!("{mimicway}/s{i}/")).send().await.unwrap();
+        let answer = relayed.text().await.unwrap();
+        // The HTTP client hands its answer back after the listener counted its connection.
+        let sent = backend.count() - before;
+        let asked = http.post(format!("{mimicway}/api/services/s{i}/ping"));
+        let (ping, pinged) = reached(&backend, sent.min(1), asked.send()).await;
+        let ping: serde_json::Value = ping.unwrap().json().await.unwrap();
+        let reason = ping["error"].as_str().unwrap_or_default();
+        assert_eq!(pinged, sent.min(1), "{target:?}: {ping} / {answer}");
+        assert_eq!(ping["reachable"], sent > 0, "{target:?}: {ping}");
+        assert_eq!(ping["refused"], sent == 0, "{target:?}: {ping}");
+        if sent > 0 {
+            probed += 1;
+        } else if answer.contains("names no host") {
+            assert!(reason.contains("names its host"), "{target:?}: {ping}");
+            no_host += 1;
+        } else {
+            assert!(
+                answer.contains("HTTP and HTTPS only"),
+                "{target:?}: {answer:?}"
+            );
+            assert!(reason.contains("HTTP and HTTPS only"), "{target:?}: {ping}");
+            scheme += 1;
+        }
+    }
+    let counts = (probed, no_host, scheme);
+    assert!(probed >= 50 && no_host >= 50 && scheme >= 20, "{counts:?}");
 }
 
 #[tokio::test]
@@ -947,6 +1017,7 @@ async fn the_relays_the_availability_check_and_saving_follow_the_list() {
     .await;
     let ping: serde_json::Value = ping.unwrap().json().await.unwrap();
     assert_eq!(ping["reachable"], false);
+    assert_eq!(ping["refused"], true);
     let resolves_to = localhost_resolves_to().await;
     assert!(
         ping["error"].as_str().unwrap().contains(&resolves_to),

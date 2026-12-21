@@ -61,6 +61,7 @@ mod tests {
             "svc-a",
             PingStatus {
                 reachable: true,
+                refused: false,
                 checked_at: now_ms(),
                 error: None,
             },
@@ -77,6 +78,7 @@ mod tests {
             "svc-a",
             PingStatus {
                 reachable: true,
+                refused: false,
                 checked_at: now_ms() - 500,
                 error: None,
             },
@@ -97,6 +99,7 @@ mod tests {
             "svc-a",
             PingStatus {
                 reachable: false,
+                refused: false,
                 checked_at: now_ms(),
                 error: Some("boom".into()),
             },
@@ -105,6 +108,7 @@ mod tests {
             "svc-a",
             PingStatus {
                 reachable: true,
+                refused: false,
                 checked_at: now_ms(),
                 error: None,
             },

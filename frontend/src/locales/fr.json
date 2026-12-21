@@ -95,6 +95,8 @@
   "Expired": "Expiré",
   "Reachable": "Accessible",
   "Unreachable": "Inaccessible",
+  "Refused": "Refusée",
+  "Mimicway relays nothing to this target, and did not try to reach it.": "Mimicway ne relaie rien vers cette cible, et n'a pas essayé de la joindre.",
   "Not tested": "Non testé",
   "Test the target (network only)": "Tester la cible (reseau uniquement)",
   "Only the mock mode can be used for this service while its target is unreachable (network test only: a TCP connection, no application call).": "Seul le mode mock est utilisable pour ce service tant que la cible n'est pas accessible (test reseau uniquement — connexion TCP, pas d'appel applicatif).",
