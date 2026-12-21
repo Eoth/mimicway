@@ -7,12 +7,23 @@ const API = `${ROOT}/api`;
 // Every screen fits its window, from a desktop to a 320 px screen (WCAG 1.4.10), in both themes and both languages,
 // with a request log that holds a path of 300 characters: nothing scrolls sideways, neither the page nor a box inside
 // it (a long value is cut or wrapped on its line, whole in its details), and the button each screen names (details,
-// close, "Configure") stays wholly shown, neither past the window's scroll bar nor cut by a box.
+// close, "Configure") stays wholly shown, neither past the window's scroll bar nor cut by a box, and no value covers the
+// end of its label.
 
 // Scroll bars take room at narrow widths: this file keeps them, which a launch option does for a whole file only.
 test.use({ launchOptions: { ignoreDefaultArgs: ['--hide-scrollbars'] } });
 
 const WIDTHS = [1280, 768, 320];
+
+// The labels of the details lists (`dt`) whose text is wider than their box: the value beside them covers it, though
+// nothing scrolls.
+const coveredLabels = (page) =>
+  page.evaluate(() =>
+    [...document.querySelectorAll('dt')]
+      .filter((dt) => dt.offsetParent && dt.scrollWidth > dt.clientWidth)
+      .map((dt) => `label "${dt.textContent.trim()}" is ${dt.scrollWidth} px wide in ${dt.clientWidth} px`),
+  );
+
 const LONG_ID = 'x'.repeat(300 - '/narrow-svc/customers//orders'.length);
 const LONG_PATH = `/narrow-svc/customers/${LONG_ID}/orders`;
 
@@ -249,6 +260,7 @@ test.describe('Every screen fits its window, down to 320 px', () => {
         if ((await group.getAttribute('aria-expanded')) === 'false') await group.click();
         const inView = await reach(page);
         for (const p of await sidewaysScrolls(page)) problems.push(`${name}: ${p}`);
+        for (const p of await coveredLabels(page)) problems.push(`${name}: ${p}`);
         if (inView) {
           for (const p of await notWhollyShown(page, inView)) problems.push(`${name}: not wholly shown, ${p}`);
         }

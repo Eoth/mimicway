@@ -248,10 +248,13 @@
   dt {
     font-weight: var(--weight-medium);
     color: var(--color-text-muted);
-    min-width: 4rem;
+    /* Never narrower than its text, which the value beside it would cover. */
+    flex: none;
+    min-width: 6rem;
   }
   dd {
     margin: 0;
+    min-width: 0;
   }
 
   code {
