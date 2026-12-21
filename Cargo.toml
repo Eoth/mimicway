@@ -16,7 +16,7 @@ members = ["alloc"]
 mimicway-alloc = { path = "alloc", version = "0.1.0" }
 
 # Web framework async
-axum = { version = "0.8", features = ["macros"] }
+axum = "0.8"
 tokio = { version = "1", features = ["rt-multi-thread", "macros", "signal", "net", "time"] }
 
 # HTTP client for proxy forwarding
@@ -48,7 +48,7 @@ tracing = "0.1"
 tracing-subscriber = { version = "0.3", features = ["env-filter"] }
 
 # UUID v4 generation
-uuid = { version = "1", features = ["v4", "fast-rng"] }
+uuid = { version = "1", features = ["v4"] }
 
 # HTTP types
 http = "1"
