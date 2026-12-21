@@ -2,7 +2,7 @@
   // Rhai script editor with a light completion of the language's keywords and Mimicway's native functions. Both lists
   // live in ../rhai-functions.js, whose functions also feed the help under the main script (RuleResponseSection.svelte).
   //
-  // A plain <textarea> with a list placed under it, without following the caret's pixel position: the UI has no code
+  // A plain <textarea> with a suggestion list, without following the caret's pixel position: the UI has no code
   // editor (CodeMirror, Monaco), and adding one for this alone would be out of proportion.
   //
   // Colors: the textarea's text is transparent over a colored copy of it (../rhai-highlight.js), a <pre> hidden from
@@ -131,34 +131,34 @@
   onblur={finishPress}
 />
 
-<div class="rhai-editor">
-  <!-- A final line break shows no line in a <pre>: the space after it keeps the copy as tall as the text. -->
-  <pre
-    class="rhai-highlight"
-    aria-hidden="true"
-    bind:this={highlightEl}
-    data-testid="rhai-script-editor-colors-{id}">{#each pieces as piece}{#if piece.kind}<span class="rhai-{piece.kind}"
-          >{piece.text}</span
-        >{:else}{piece.text}{/if}{/each}{' '}</pre>
-  <textarea
-    bind:this={textareaEl}
-    {id}
-    {value}
-    oninput={handleInput}
-    onkeydown={handleKeydown}
-    onblur={handleBlur}
-    onscroll={followScroll}
-    {rows}
-    class="script-textarea"
-    {placeholder}
-    aria-describedby={ariaDescribedby}
-    aria-autocomplete="list"
-    aria-controls={showSuggestions ? listboxId : undefined}
-    aria-activedescendant={activeId}
-    data-testid="rhai-script-editor-textarea-{id}"></textarea>
-</div>
-{#if showSuggestions}
-  <div class="rhai-panel">
+<div class="rhai-layout">
+  <div class="rhai-editor">
+    <!-- A final line break shows no line in a <pre>: the space after it keeps the copy as tall as the text. -->
+    <pre
+      class="rhai-highlight"
+      aria-hidden="true"
+      bind:this={highlightEl}
+      data-testid="rhai-script-editor-colors-{id}">{#each pieces as piece}{#if piece.kind}<span
+            class="rhai-{piece.kind}">{piece.text}</span
+          >{:else}{piece.text}{/if}{/each}{' '}</pre>
+    <textarea
+      bind:this={textareaEl}
+      {id}
+      {value}
+      oninput={handleInput}
+      onkeydown={handleKeydown}
+      onblur={handleBlur}
+      onscroll={followScroll}
+      {rows}
+      class="script-textarea"
+      {placeholder}
+      aria-describedby={ariaDescribedby}
+      aria-autocomplete="list"
+      aria-controls={showSuggestions ? listboxId : undefined}
+      aria-activedescendant={activeId}
+      data-testid="rhai-script-editor-textarea-{id}"></textarea>
+  </div>
+  {#if showSuggestions}
     <ul
       bind:this={listbox}
       class="rhai-suggestions"
@@ -189,8 +189,8 @@
         </li>
       {/each}
     </ul>
-  </div>
-{/if}
+  {/if}
+</div>
 
 <style>
   .rhai-editor {
@@ -270,17 +270,7 @@
     }
   }
 
-  /* Let the floating list reserve its own height. The controls below it can wrap differently
-     with every font, language and zoom level. */
-  .rhai-panel {
-    display: flow-root;
-  }
-
   .rhai-suggestions {
-    position: relative;
-    float: left;
-    width: 100%;
-    z-index: var(--z-popover);
     margin: var(--space-1) 0 0;
     padding: var(--space-1);
     list-style: none;
@@ -321,13 +311,30 @@
     color: var(--color-text-muted);
   }
 
-  /* Use the form padding for long signatures and leave room for the editor. */
-  @media (max-width: 30rem) {
-    .rhai-panel {
-      margin-inline: calc(-1 * var(--space-8));
+  /* A second column keeps the form still. The editor sets the row height even for a long list. */
+  @media (min-width: 64rem) {
+    .rhai-layout {
+      display: grid;
+      grid-auto-flow: column;
+      grid-auto-columns: minmax(0, 1fr);
+      gap: var(--space-3);
+    }
+
+    .script-textarea {
+      min-height: 14rem;
     }
 
     .rhai-suggestions {
+      contain: size;
+      margin: var(--space-1) 0;
+      max-height: none;
+    }
+  }
+
+  /* On small screens the list takes its own row so controls stay clear regardless of text wrapping. */
+  @media (max-width: 30rem) {
+    .rhai-suggestions {
+      margin-inline: calc(-1 * var(--space-8));
       max-height: min(20rem, 60vh);
     }
   }

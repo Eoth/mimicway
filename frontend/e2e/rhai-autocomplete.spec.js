@@ -155,6 +155,27 @@ for (const [width, height, language] of [
   });
 }
 
+test('autocompletion: opening and closing the list keep the desktop form in place', async ({ page }) => {
+  await page.setViewportSize({ width: 1280, height: 720 });
+  await openAddRuleForm(page);
+  await page.getByTestId('toggle-switch-rule-script').click();
+  const editor = page.locator('#rule-script');
+  const validate = page.getByTestId('rule-form-validate-script-button-rule-script');
+  await editor.click();
+  const positions = async () => ({
+    scroll: await page.evaluate(() => window.scrollY),
+    editorTop: (await editor.boundingBox()).y,
+    validate: await validate.boundingBox(),
+  });
+  const before = await positions();
+  await page.keyboard.press('Control+Space');
+  await expect(page.getByRole('listbox')).toBeInViewport({ ratio: 0.99 });
+  expect(await positions()).toEqual(before);
+  await page.keyboard.press('Escape');
+  await expect(page.getByRole('listbox')).toBeHidden();
+  expect(await positions()).toEqual(before);
+});
+
 // The font changes how the French help wraps. A fully covered target can escape axe, so also
 // check the first control below the editor and click it without letting Playwright retry.
 test('autocompletion: the list leaves the validation button clear and stable during a click', async ({ page }) => {
