@@ -69,4 +69,6 @@ The unit tests run in English and assert the English texts. `src/tests/french.te
 
 ## Accessibility
 
-Built to WCAG 2.1 AA (RGAA): skip link, visible labels, `aria-describedby` on hints and errors, `role="switch"` and `role="radio"` where they apply, `role="alert"` notifications, visible focus, 4.5:1 contrast in both themes, keyboard alternatives to drag and drop.
+Designed for WCAG 2.2 AA: skip link, visible labels, `aria-describedby` on hints and errors, `role="switch"` and `role="radio"` where they apply, `role="alert"` notifications, visible focus, 4.5:1 contrast in both themes, keyboard alternatives to drag and drop.
+
+The browser suite runs the WCAG A and AA rules available in axe-core through 2.2. Keyboard tests cover focus and interaction separately. A conformance assessment also needs manual checks with assistive technology.

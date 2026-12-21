@@ -1,4 +1,4 @@
-// Accessibility of every screen the suite reaches, judged by axe-core with the WCAG 2.1 A and AA rules. Every spec
+// Accessibility of every screen the suite reaches, judged by axe-core with the WCAG 2.2 A and AA rules. Every spec
 // takes `test` and `expect` from here, not from Playwright (scripts/e2e-fixtures.test.mjs checks it), so the screens
 // come from the suite itself: an init script watches the page, and once it has been still for a moment, the screen it
 // shows (the view, `data-view` of <main>, the forms, the states marked `data-a11y-state` and the dialogs open) is
@@ -23,7 +23,8 @@ import { EXCEPTIONS } from './a11y-exceptions.mjs';
 
 export { expect };
 
-const TAGS = ['wcag2a', 'wcag2aa', 'wcag21a', 'wcag21aa'];
+const TAGS = ['wcag2a', 'wcag2aa', 'wcag21a', 'wcag21aa', 'wcag22a', 'wcag22aa'];
+export const auditScreen = (page) => new AxeBuilder({ page }).withTags(TAGS).analyze();
 const STILL_MS = 50;
 const THEMES = ['light', 'dark'];
 const LANGUAGES = ['en', 'fr'];
@@ -45,7 +46,7 @@ function watchScreens(stillMs) {
     const forms = [...new Set([...document.querySelectorAll('main form')].map((f) => f.classList[0] || 'form'))].sort();
     // A state of the view that shows other controls (the compact list of services) is a screen of its own too.
     const states = [
-      ...new Set([...document.querySelectorAll('main [data-a11y-state]')].map((e) => e.dataset.a11yState)),
+      ...new Set([...document.querySelectorAll('[data-a11y-state]')].map((e) => e.dataset.a11yState)),
     ].sort();
     return [view, ...forms, ...states, ...dialogs].join(' + ');
   };
@@ -99,7 +100,7 @@ async function judge(page, screen, lang, violations) {
       { timeout: 2000 },
     )
     .catch(() => {});
-  const results = await new AxeBuilder({ page }).withTags(TAGS).analyze();
+  const results = await auditScreen(page);
   seen.add(id);
   const view = screen.split(' + ')[0];
   for (const violation of results.violations) {
@@ -189,7 +190,7 @@ export const test = base.extend({
           .slice(0, 5)
           .map((node) => `    ${node.target.join(' ')}: ${node.failureSummary.split('\n').join(' ')}`),
       ]);
-      throw new Error(`Accessibility violations (WCAG 2.1 A and AA, axe-core):\n${lines.join('\n')}`);
+      throw new Error(`Accessibility violations (WCAG 2.2 A and AA, axe-core):\n${lines.join('\n')}`);
     }
   },
 });

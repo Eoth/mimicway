@@ -54,7 +54,7 @@ At the maintainers' request, templates in response headers then server-sent even
 | Proved | T13, T15 | the proof a security team asks for, and the page that holds it |
 | Scored | R10, R16, R17, R18 | the public scores; most of what is left waits for the maintainer's own steps |
 | Lightest, with the proof | E10 (in the backlog), G1, G2 | one measuring job, its budgets |
-| Accessible | T20, then the keyboard bundle and the screen reader bundle | the same judge and the same screens |
+| Accessible | The keyboard bundle and the screen reader bundle | the same judge and the same screens |
 | Words anyone can read | R12, R13, R14, R9, then the forms and messages bundle | the same screens and catalogues, one regeneration of the screenshots |
 
 ### T6. Rate limits
@@ -164,16 +164,6 @@ Size S
 **What.** A file of budgets read by CI, for what gives the same figure on every run: bytes of the release binary per target, bytes of the image, bytes of the interface sent at first load (E10), memory at rest with a stated margin, wake-ups per minute at rest (none: no timer, counted over a minute), and a start followed by the reference calls of G1 inside 32 MiB, the memory the Kubernetes manifests request. Time has no budget: its growth is judged by the scale test ([decision 2](decisions/0002-performance-is-judged-by-growth.md)). A budget is lowered when the measure drops, and raised only with a line in the changelog that says what the user gets for it, or the security update that needs it. Build settings for size (`opt-level`, `panic`, `codegen-units`) are tried once, each family of the scale test counted before and after as that decision asks, and kept only if no count worsens: size is not bought with time.
 
 **Done when.** A change that adds 1 % to the binary without raising its budget is red in CI, and the binary answers the reference calls inside 32 MiB.
-
-### T20. The accessibility judge reads WCAG 2.2
-
-Size S
-
-**Why.** The end-to-end suite judges every screen it reaches with axe-core, on the rules of WCAG 2.0 and 2.1 only (`frontend/e2e/fixtures.mjs`), while the interface is built for 2.2: target size, focus not hidden and the other criteria of 2.2 that a tool can check are not checked.
-
-**What.** Add the 2.2 rule sets (`wcag22a`, `wcag22aa`) to the judge, fix what it then reports, or record it as a dated exception with its item.
-
-**Done when.** The suite is green with the 2.2 rule sets on, and a target made too small on purpose turns it red (seen once).
 
 ### R12. Readable condition labels in the rule form
 
