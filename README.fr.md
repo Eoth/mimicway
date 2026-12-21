@@ -117,7 +117,7 @@ La barre du haut garde les boutons Logs et Groupes à portée de main. Ouvrez **
 | Groupes | Préfixe d'URL commun, administrateurs et membres par groupe | [Groupes](docs/fr/groups.md) |
 | Règles de correspondance | Méthode, sous-chemin, conditions sur le chemin, la query, les en-têtes, le JSON, le XML/XPath, le formulaire ; ET/OU | [Règles de correspondance](docs/fr/matching-rules.md) |
 | Réponses | Templates dans les corps et les en-têtes, constructeur visuel JSON/XML, données factices, mode Chaos (latence, taux d'erreur), server-sent events (délais, marque de fin, flux coupé) | [Réponses et templates](docs/fr/responses-and-templates.md) |
-| Scripts | Un script Rhai en bac à sable par règle, valeurs déterministes par graine, dates, aides JSON/XML | [Scripts Rhai](docs/fr/rhai-scripts.md) |
+| Scripts | Un script Rhai en bac à sable par règle, autocomplétion au clavier, valeurs déterministes par graine, dates, aides JSON/XML | [Scripts Rhai](docs/fr/rhai-scripts.md) |
 | Testeur de règle et conflits | Rejouer un brouillon de règle contre une requête capturée avec un verdict par condition ; avertissement quand une nouvelle règle en chevauche une autre | [Testeur de règle](docs/fr/rule-tester-and-conflicts.md) |
 | Journal des requêtes | Les 200 dernières requêtes : mode, règle correspondante (ou aucune), statut, et la requête capturée pour le testeur de règle | [Journal des requêtes](docs/fr/request-log.md) |
 | Observation de trafic | Observer un service relayé et transformer ce qu'il renvoie vraiment en règles | [Observation de trafic](docs/fr/traffic-observation.md) |

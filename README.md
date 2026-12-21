@@ -117,7 +117,7 @@ The top bar keeps Logs and Groups in reach. Open **Configuration** for import, e
 | Groups | Shared URL prefix, per-group admins and members | [Groups](docs/en/groups.md) |
 | Matching rules | Method, sub-path, conditions on path, query, headers, JSON, XML/XPath, form; AND/OR | [Matching rules](docs/en/matching-rules.md) |
 | Responses | Templates in bodies and headers, visual JSON/XML builder, fake data, chaos mode (latency, error rate), server-sent events (delays, end marker, cut stream) | [Responses and templates](docs/en/responses-and-templates.md) |
-| Scripts | A sandboxed Rhai script per rule, deterministic values per seed, dates, JSON/XML helpers | [Rhai scripts](docs/en/rhai-scripts.md) |
+| Scripts | A sandboxed Rhai script per rule, keyboard completion, deterministic values per seed, dates, JSON/XML helpers | [Rhai scripts](docs/en/rhai-scripts.md) |
 | Rule tester and conflicts | Replay a draft rule against a captured request with a per-condition verdict; warning when a new rule overlaps another | [Rule tester](docs/en/rule-tester-and-conflicts.md) |
 | Request log | The last 200 requests: mode, matching rule (or none), status, and the captured request for the rule tester | [Request log](docs/en/request-log.md) |
 | Traffic observation | Watch a proxied service and turn what it really returns into rules | [Traffic observation](docs/en/traffic-observation.md) |

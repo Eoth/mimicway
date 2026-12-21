@@ -56,6 +56,10 @@ Comme les fonctions ci-dessous, ces 4 accès apparaissent dans l'autocomplétion
 
 L'éditeur liste ces fonctions dès que vous commencez à taper leur nom (ou avec `Ctrl+Espace` pour la liste complète), avec leur signature et leur description : inutile de retenir ce tableau. Il liste d'abord les mots-clés du langage (`let`, `if`, `else`, `for`, `while`, `switch`, `fn`, `return`, `try`…) : en choisir un insère son squelette avec la partie à remplacer sélectionnée (`if condition { }` sélectionne `condition`), ou le curseur dans son bloc.
 
+Utilisez `↓` et `↑` pour parcourir les suggestions sans déplacer le curseur. Appuyez sur `Entrée` pour insérer la suggestion encadrée ou sur `Échap` pour fermer la liste sans modifier le script.
+
+Quand la liste est ouverte, `Tab` y place le focus. Vous pouvez alors choisir avec `Entrée` ou `Espace`, revenir au script avec `Maj+Tab` ou passer au contrôle suivant avec `Tab`.
+
 ![Autocomplétion des fonctions Rhai pendant la frappe dans l'éditeur](screenshots/rhai-autocompletion.png)
 
 ## Quand un script échoue

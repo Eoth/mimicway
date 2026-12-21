@@ -54,7 +54,7 @@ At the maintainers' request, templates in response headers then server-sent even
 | Proved | T13, T15 | the proof a security team asks for, and the page that holds it |
 | Scored | R10, R16, R17, R18 | the public scores; most of what is left waits for the maintainer's own steps |
 | Lightest, with the proof | E10 (in the backlog), G1, G2 | one measuring job, its budgets |
-| Accessible | The keyboard bundle and the screen reader bundle | the same judge and the same screens |
+| Accessible | The screen reader bundle | the same judge and the same screens |
 | Words anyone can read | R12, R13, R9, then the forms and messages bundle | the same screens and catalogues, one regeneration of the screenshots |
 
 ### T6. Rate limits
@@ -781,7 +781,6 @@ Defects and debts found on the way. They are taken by bundle: the items of a bun
 | The judges | E49 waits for the maintainer | first, before the themes |
 | Where the relay goes | E83 | "Bounded" (0.6) |
 | Weight | E10 | "Lightest, with the proof" (0.6) |
-| Keyboard | E47 | "Accessible" (0.6) |
 | Screen reader | E15, E43, E73 | "Accessible" (0.6) |
 | Forms and messages | E8, E12, E19, E21, E31, E32 | "Words anyone can read" (0.6) |
 | Proxy path and suggestions | E7, E34, E35, E36, E46, E59, E61, E64, E65, E66, E68, E70, E75, E48, E82 | "Recorded, without personal data" (0.7) |
@@ -1009,16 +1008,6 @@ Size S
 **What.** Only CORS preflights are answered by the layer; any other `OPTIONS` goes to the service, mocked or forwarded, and its response gets the same CORS headers as any other service response.
 
 **Done when.** A rule on `OPTIONS` answers a request without `Access-Control-Request-Method`, a preflight to a service is still answered as today, and the proxy judge (`src/engine/proxy/judge.rs`) generates `OPTIONS` again and passes.
-
-### E47. Keyboard access to the suggestion list of the script editor
-
-Size S
-
-**Why.** axe-core, run live on the rule form, reported the suggestion list of the script editor (`#rule-script-rhai-suggestions`) as a scrollable region that the keyboard cannot reach (`scrollable-region-focusable`, WCAG 2.1.1). The list follows the combobox pattern (the focus stays in the editor, the arrow keys move the active option), which the rule does not account for; whether a long list scrolls to the active option, and whether every option can be reached, was never checked. The accessibility check of the end-to-end suite judges copies of still screens, where the list, shown only while the editor has the focus, never appears.
-
-**What.** A keyboard test that opens a list longer than its height and goes through every option with the arrow keys, each one scrolled into view; then either the list made reachable as axe-core asks, or the rule set aside for this element in `frontend/e2e/a11y-exceptions.json` with the reason, if the test shows the keyboard reaches everything.
-
-**Done when.** The keyboard test passes in the CI, and axe-core run on the open list reports nothing that is not explained.
 
 ### E48. The proxy judge on requests that carry an `Origin`
 

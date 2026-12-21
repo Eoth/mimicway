@@ -50,6 +50,19 @@ describe('RhaiScriptEditor: completion of the Rhai functions', () => {
     expect(getAllByRole('option')).toHaveLength(RHAI_KEYWORDS.length + RHAI_FUNCTIONS.length);
   });
 
+  it('leaves navigation and confirmation to the input method while composing', async () => {
+    const { getByRole } = render(RhaiScriptEditorHarness, { props: { id: 'sc' } });
+    const textarea = getByRole('textbox');
+    await typeAtEnd(textarea, 'seed');
+    const first = getByRole('option', { selected: true });
+
+    for (const key of ['ArrowDown', 'Enter', 'Escape']) {
+      expect(await fireEvent.keyDown(textarea, { key, isComposing: true })).toBe(true);
+      expect(getByRole('option', { selected: true })).toBe(first);
+      expect(textarea.value).toBe('seed');
+    }
+  });
+
   it('Escape closes the list of suggestions', async () => {
     const { container, queryByRole } = render(RhaiScriptEditorHarness, { props: { id: 'sc' } });
     const textarea = container.querySelector('#sc');

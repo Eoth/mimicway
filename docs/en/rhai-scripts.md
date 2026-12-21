@@ -56,6 +56,10 @@ Like the functions below, these 4 accesses appear in the editor's autocompletion
 
 The editor lists these functions as soon as you start typing their name (or with `Ctrl+Space` for the full list), with their signature and description: no need to memorize this table. It lists the keywords of the language first (`let`, `if`, `else`, `for`, `while`, `switch`, `fn`, `return`, `try`…): picking one inserts its skeleton with the part to replace selected (`if condition { }` selects `condition`), or the caret inside its block.
 
+Use `↓` and `↑` to browse suggestions without moving the caret. Press `Enter` to insert the outlined suggestion or `Escape` to close the list without changing the script.
+
+While the list is open, `Tab` moves focus into it. You can then choose with `Enter` or `Space`, return to the script with `Shift+Tab` or move to the next control with `Tab`.
+
 ![Autocompletion of Rhai functions while typing in the editor](screenshots/rhai-autocompletion.png)
 
 ## When a script fails

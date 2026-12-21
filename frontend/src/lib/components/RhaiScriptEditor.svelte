@@ -9,9 +9,8 @@
   // assistive technologies that takes the same box, font and wrapping, and follows its scroll. Typing, selecting and
   // the caret stay those of the textarea. In forced colors the copy is hidden and the textarea shows its own text.
   //
-  // Accessibility: DOM focus stays on the <textarea>, whose implicit "textbox" role supports aria-autocomplete and
-  // aria-activedescendant (no explicit role="combobox" needed). The highlighted suggestion is announced through
-  // aria-activedescendant, which points to its option in the listbox, never by moving focus.
+  // Arrows work from the editor without moving the caret. Tab also reaches the scrollable list as a single stop.
+  // Both controls refer to the same active option so the keyboard and assistive technology follow the same choice.
   import { tick, untrack } from 'svelte';
   import { filterRhaiSuggestions, tokenAtCursor, computeInsertSelection } from '../rhai-functions.js';
   import { highlightRhai } from '../rhai-highlight.js';
@@ -21,12 +20,14 @@
 
   let textareaEl = $state(null);
   let highlightEl = $state(null);
+  let listbox = $state(null);
   let showSuggestions = $state(false);
   let suggestions = $state([]);
   let activeIndex = $state(0);
 
   // Read once (untrack): each script slot passes a constant `id`, so an instance never sees it change.
   const listboxId = untrack(() => `${id}-rhai-suggestions`);
+  const activeId = $derived(showSuggestions ? `${listboxId}-opt-${activeIndex}` : undefined);
 
   const pieces = $derived(highlightRhai(value));
 
@@ -48,8 +49,17 @@
       return;
     }
     suggestions = matches;
-    activeIndex = 0;
     showSuggestions = true;
+    activate(0, true);
+  }
+
+  // Filtering can replace the whole list, even when the index stays at zero. Wait for the new options.
+  async function activate(index, revealList = false) {
+    activeIndex = index;
+    await tick();
+    const nearest = { block: 'nearest', inline: 'nearest' };
+    if (revealList) listbox?.scrollIntoView?.(nearest);
+    listbox?.children[activeIndex]?.scrollIntoView?.(nearest);
   }
 
   function handleInput(e) {
@@ -61,7 +71,8 @@
   function handleKeydown(e) {
     // Ctrl+Space opens the completion even before anything is typed (the whole list), or filtered by the word under
     // the caret.
-    if (e.ctrlKey && e.code === 'Space') {
+    if (e.isComposing) return;
+    if (e.currentTarget === textareaEl && e.ctrlKey && e.code === 'Space') {
       e.preventDefault();
       openSuggestionsFor(value, e.target.selectionStart, { allowEmpty: true });
       return;
@@ -69,21 +80,22 @@
     if (!showSuggestions) return;
     if (e.key === 'ArrowDown') {
       e.preventDefault();
-      activeIndex = (activeIndex + 1) % suggestions.length;
+      activate((activeIndex + 1) % suggestions.length);
     } else if (e.key === 'ArrowUp') {
       e.preventDefault();
-      activeIndex = (activeIndex - 1 + suggestions.length) % suggestions.length;
-    } else if (e.key === 'Enter') {
+      activate((activeIndex - 1 + suggestions.length) % suggestions.length);
+    } else if (e.key === 'Enter' || (e.currentTarget === listbox && e.key === ' ')) {
       e.preventDefault();
       selectSuggestion(suggestions[activeIndex]);
     } else if (e.key === 'Escape') {
       e.preventDefault();
       showSuggestions = false;
+      textareaEl.focus();
     }
   }
 
-  function handleBlur() {
-    showSuggestions = false;
+  function handleBlur(event) {
+    if (event.relatedTarget !== textareaEl && event.relatedTarget !== listbox) showSuggestions = false;
   }
 
   async function selectSuggestion(fn) {
@@ -126,13 +138,18 @@
     aria-describedby={ariaDescribedby}
     aria-autocomplete="list"
     aria-controls={showSuggestions ? listboxId : undefined}
-    aria-activedescendant={showSuggestions ? `${listboxId}-opt-${activeIndex}` : undefined}
+    aria-activedescendant={activeId}
     data-testid="rhai-script-editor-textarea-{id}"></textarea>
   {#if showSuggestions}
     <ul
+      bind:this={listbox}
       class="rhai-suggestions"
       id={listboxId}
       role="listbox"
+      tabindex="0"
+      onkeydown={handleKeydown}
+      onblur={handleBlur}
+      aria-activedescendant={activeId}
       aria-label={t('Rhai keywords and functions')}
       data-testid="rhai-script-editor-suggestions-{id}"
     >
@@ -142,12 +159,11 @@
           role="option"
           aria-selected={i === activeIndex}
           class="rhai-suggestion"
-          class:active={i === activeIndex}
           onmousedown={(e) => {
             e.preventDefault();
             selectSuggestion(fn);
           }}
-          onmouseenter={() => (activeIndex = i)}
+          onmousemove={() => (activeIndex = i)}
           data-testid="rhai-script-editor-suggestion-{id}-{fn.name}"
         >
           <code class="rhai-suggestion-sig">{fn.signature}</code>
@@ -245,13 +261,13 @@
     margin: var(--space-1) 0 0;
     padding: var(--space-1);
     list-style: none;
-    max-height: 14rem;
+    max-height: min(14rem, 50vh);
     overflow-y: auto;
+    overflow-wrap: anywhere;
     background: var(--color-surface);
     border: var(--line-thin) solid var(--color-border);
     border-radius: var(--radius-m);
     box-shadow: var(--shadow-popover);
-    max-width: 100%;
     box-sizing: border-box;
   }
 
@@ -264,9 +280,10 @@
     cursor: pointer;
   }
 
-  .rhai-suggestion.active,
-  .rhai-suggestion:hover {
+  .rhai-suggestion[aria-selected='true'] {
     background: var(--color-selected);
+    outline: var(--line-thick) solid var(--color-primary);
+    outline-offset: calc(-1 * var(--line-thick));
   }
 
   .rhai-suggestion-sig {
@@ -281,9 +298,13 @@
     color: var(--color-text-muted);
   }
 
+  /* Use the form padding for long signatures. As lines get wider, taper the height from 20rem to 18rem
+     so the popup leaves room for the form buttons. Keep at least 40% of the viewport for the editor. */
   @media (max-width: 30rem) {
     .rhai-suggestions {
-      max-height: 10rem;
+      left: calc(-1 * var(--space-8));
+      right: calc(-1 * var(--space-8));
+      max-height: min(20rem, 60vh, calc(48rem - 100vw));
     }
   }
 </style>

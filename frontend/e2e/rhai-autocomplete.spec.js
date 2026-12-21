@@ -1,8 +1,10 @@
-import { test, expect } from './fixtures.mjs';
+import { auditScreen, test, expect } from './fixtures.mjs';
 import { docsScreenshot } from './docs-screenshot.js';
 import { openAddRuleForm, validService } from './rule-form-helpers.js';
 
 const API = 'http://localhost:7342/api';
+
+test.use({ launchOptions: { ignoreDefaultArgs: ['--hide-scrollbars'] } });
 
 test.beforeEach(async ({ request }) => {
   await request.delete(`${API}/config/reset`);
@@ -61,18 +63,137 @@ test('autocompletion: Escape closes the list and inserts nothing', async ({ page
   await expect(scriptField).toHaveValue('uuid');
 });
 
-test('autocompletion: Ctrl+Space opens the list with nothing typed', async ({ page }) => {
+test('autocompletion: filtering after wrapping to the last option resets the selection', async ({ page }) => {
+  const { editor, list } = await openFullList(page);
+  await page.keyboard.press('ArrowUp');
+  expect(await list.evaluate((el) => el.scrollTop)).toBeGreaterThan(0);
+  await page.keyboard.type('seed');
+  const first = list.getByRole('option').first();
+  await expect(first).toContainText('seeded_int');
+  await expect(first).toHaveAttribute('aria-selected', 'true');
+  await expect(first).toBeInViewport({ ratio: 1 });
+  await page.keyboard.press('Tab');
+  await page.keyboard.press('Space');
+  await expect(editor).toBeFocused();
+  await expect(editor).toHaveValue(/^seeded_int\(/);
+});
+
+// Read the boxes directly. A Playwright action on an option could scroll it into view itself.
+function readSelection(list) {
+  const selected = list.querySelectorAll('[aria-selected="true"]');
+  const box = selected[0].getBoundingClientRect();
+  const top = list.getBoundingClientRect().top + list.clientTop;
+  const left = list.getBoundingClientRect().left + list.clientLeft;
+  return {
+    selected: selected[0].id,
+    count: selected.length,
+    announced: document.activeElement.getAttribute('aria-activedescendant'),
+    // Scroll positions round to CSS pixels while text can have fractional line heights.
+    fullyVisible:
+      box.top >= Math.max(0, top) - 1 &&
+      box.bottom <= Math.min(innerHeight, top + list.clientHeight) + 1 &&
+      box.left >= Math.max(0, left) - 1 &&
+      box.right <= Math.min(innerWidth, left + list.clientWidth) + 1,
+  };
+}
+
+async function openFullList(page, language = 'en') {
   await openAddRuleForm(page);
-  await page.locator('input#rule-name').fill('ac-rule-ctrlspace');
-  await page.getByRole('switch', { name: 'Custom script' }).click();
+  if (language === 'fr') {
+    await page.getByTestId('app-configuration').click();
+    await page.getByTestId('app-language-select').selectOption(language);
+    await expect(page.locator('html')).toHaveAttribute('lang', language);
+    await page.keyboard.press('Escape');
+  }
+  await page.getByTestId('toggle-switch-rule-script').click();
+  const editor = page.locator('#rule-script');
+  await editor.click();
+  await page.keyboard.press('Control+Space');
+  const list = page.getByRole('listbox');
+  await expect(list).toBeVisible();
+  expect(await list.evaluate((el) => el.scrollHeight > el.clientHeight)).toBe(true);
+  return { editor, list };
+}
 
-  const scriptField = page.locator('#rule-script');
-  await scriptField.click();
-  await scriptField.press('Control+ ');
+for (const [width, height, language] of [
+  [1280, 720, 'en'],
+  [320, 568, 'fr'],
+]) {
+  test(`autocompletion: every option is visible in both directions at ${width}px (${language})`, async ({ page }) => {
+    await page.setViewportSize({ width, height });
+    const { editor, list } = await openFullList(page, language);
+    await expect(list).toBeInViewport({ ratio: 0.99 });
+    await expect(editor).toBeInViewport({ ratio: 0.99 });
+    const ids = await list.getByRole('option').evaluateAll((items) => items.map((item) => item.id));
+    expect(new Set(ids).size).toBe(ids.length);
+    await expect(editor).toHaveAttribute('aria-controls', await list.getAttribute('id'));
+    expect(await list.evaluate((el) => el.scrollWidth - el.clientWidth)).toBe(0);
+    const check = async (id) => {
+      await expect(editor).toBeFocused();
+      expect(await list.evaluate(readSelection), id).toEqual({
+        selected: id,
+        count: 1,
+        announced: id,
+        fullyVisible: true,
+      });
+    };
+    await check(ids[0]);
+    for (const id of [...ids.slice(1), ids[0]]) {
+      await page.keyboard.press('ArrowDown');
+      await check(id);
+    }
+    for (const id of ids.reverse()) {
+      await page.keyboard.press('ArrowUp');
+      await check(id);
+    }
+    await expect(editor).toBeInViewport({ ratio: 0.99 });
+    await page.keyboard.press('Escape');
+    await expect(list).toBeHidden();
+    await expect(editor).toHaveValue('');
+    await expect(editor).not.toHaveAttribute('aria-activedescendant');
+  });
+}
 
-  const options = page.getByRole('option');
-  await expect(options).not.toHaveCount(0);
-  await expect(await options.count()).toBeGreaterThan(5);
+// Run axe last on the live page. A snapshot can miss the popup when the editor loses focus.
+for (const width of [1280, 480, 360, 340]) {
+  test(`autocompletion: axe checks the open list with focus in the editor at ${width}px`, async ({ page }) => {
+    await page.setViewportSize({ width, height: 720 });
+    const { editor, list } = await openFullList(page, width === 1280 ? 'en' : 'fr');
+    const { violations } = await auditScreen(page);
+    await expect(editor).toBeFocused();
+    await expect(list).toBeVisible();
+    expect(violations.map(({ id, nodes }) => [id, nodes.map((node) => node.target)])).toEqual([]);
+  });
+}
+
+test('autocompletion: Tab reaches and leaves the list, Escape and Enter return to the caret', async ({ page }) => {
+  const { editor, list } = await openFullList(page);
+  await page.keyboard.press('Tab');
+  await expect(list).toBeFocused();
+  await page.keyboard.press('Shift+Tab');
+  await expect(editor).toBeFocused();
+  await expect(list).toBeVisible();
+  await page.keyboard.press('Tab');
+  await page.keyboard.press('ArrowUp');
+  const last = await list.getByRole('option').last().getAttribute('id');
+  expect(await list.evaluate(readSelection)).toEqual({ selected: last, count: 1, announced: last, fullyVisible: true });
+  await page.keyboard.press('Escape');
+  await expect(editor).toBeFocused();
+  await expect(editor).toHaveValue('');
+  await page.keyboard.type('seeded_');
+  await page.keyboard.press('Tab');
+  await page.keyboard.press('ArrowDown');
+  await page.keyboard.press('Enter');
+  await expect(editor).toBeFocused();
+  await expect(editor).toHaveValue('seeded_pick(seed, ["a", "b"])');
+  await page.keyboard.type('other');
+  await expect(editor).toHaveValue('seeded_pick(other)');
+  await editor.fill('');
+  await page.keyboard.press('Control+Space');
+  await page.keyboard.press('Tab');
+  await page.keyboard.press('Tab');
+  await expect(list).toBeHidden();
+  await expect(page.getByTestId('rule-form-validate-script-button-rule-script')).toBeFocused();
 });
 
 test('a function inserted by autocompletion is saved as inserted', async ({ page, request }) => {
