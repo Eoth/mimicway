@@ -11,15 +11,26 @@
   let status = $state(null);
   let loading = $state(false);
   let error = $state('');
-  let nowTick = $state(Date.now());
+  let isExpired = $state(false);
 
-  // Every 15 s, recomputes the display only (no request), so that the badge does not keep showing "Reachable" once the
-  // server's cached result has expired.
+  // A cached result may already be partway through its lifetime. Only its expiry changes the display.
   $effect(() => {
-    const id = setInterval(() => {
-      nowTick = Date.now();
-    }, 15_000);
-    return () => clearInterval(id);
+    if (!status) return;
+    const deadline = status.checked_at + PING_TTL_MS;
+    let timer;
+    function schedule() {
+      clearTimeout(timer);
+      const remaining = deadline - Date.now();
+      isExpired = remaining <= 0;
+      if (remaining <= 0) document.removeEventListener('visibilitychange', schedule);
+      else if (!document.hidden) timer = setTimeout(schedule, remaining);
+    }
+    document.addEventListener('visibilitychange', schedule);
+    schedule();
+    return () => {
+      clearTimeout(timer);
+      document.removeEventListener('visibilitychange', schedule);
+    };
   });
 
   async function handleTest() {
@@ -27,15 +38,12 @@
     error = '';
     try {
       status = await pingService(serviceName, groupName);
-      nowTick = Date.now();
     } catch (e) {
       error = e.message;
     } finally {
       loading = false;
     }
   }
-
-  let isExpired = $derived(!!status && nowTick - status.checked_at >= PING_TTL_MS);
 
   let state = $derived(() => {
     if (loading) return 'testing';

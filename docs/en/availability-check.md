@@ -28,6 +28,8 @@ This is deliberate: the check must never have a side effect on the real backend 
 
 Clicking again within 2 minutes of a check reuses its result without opening a new connection. A refusal, or a target changed since, is judged again at once.
 
+The badge updates when the result expires. While the tab is hidden, the countdown pauses and the badge checks the original expiry time when you return. This never repeats the network test.
+
 ## Requirements and limits
 
 - No requirement: available in every installation.

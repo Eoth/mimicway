@@ -12,6 +12,7 @@ vi.mock('../lib/api.js', () => ({
 // A failed assertion skips the end of its test: real timers come back here, not there, so that the next tests
 // never run on fake ones.
 afterEach(() => {
+  vi.restoreAllMocks();
   vi.useRealTimers();
 });
 
@@ -84,6 +85,36 @@ describe('UrlHealthBadge', () => {
 });
 
 describe('UrlHealthBadge: the lifetime of a result', () => {
+  it('schedules nothing before a test, only the remaining lifetime afterwards, and nothing once expired', async () => {
+    vi.useFakeTimers();
+    const { getByText } = render(UrlHealthBadge, { props: { serviceName: 'cached' } });
+    expect(vi.getTimerCount()).toBe(0);
+    pingService.mockResolvedValue({ reachable: true, checked_at: Date.now() - 119_500 });
+    await fireEvent.click(getByText('Test the target (network only)'));
+    await vi.advanceTimersByTimeAsync(499);
+    expect(getByText('Reachable')).toBeInTheDocument();
+    await vi.advanceTimersByTimeAsync(1);
+    expect(getByText('Expired')).toBeInTheDocument();
+    expect(vi.getTimerCount()).toBe(0);
+  });
+
+  it('stops work while hidden and checks the deadline on return without another request', async () => {
+    vi.useFakeTimers();
+    const hidden = vi.spyOn(document, 'hidden', 'get').mockReturnValue(false);
+    const { getByText } = render(UrlHealthBadge, { props: { serviceName: 'background' } });
+    pingService.mockClear().mockResolvedValue({ reachable: true, checked_at: Date.now() });
+    await fireEvent.click(getByText('Test the target (network only)'));
+    hidden.mockReturnValue(true);
+    await fireEvent(document, new Event('visibilitychange'));
+    await vi.advanceTimersByTimeAsync(0);
+    expect(vi.getTimerCount()).toBe(0);
+    await vi.advanceTimersByTimeAsync(121_000);
+    hidden.mockReturnValue(false);
+    await fireEvent(document, new Event('visibilitychange'));
+    expect(getByText('Expired')).toBeInTheDocument();
+    expect(pingService).toHaveBeenCalledTimes(1);
+  });
+
   it('expires a result when the server forgets it (PING_TTL_MS of src/server/ping.rs)', () => {
     const constant = (file, pattern) =>
       Number(readFileSync(join(__dirname, file), 'utf8').match(pattern)[1].replaceAll('_', ''));

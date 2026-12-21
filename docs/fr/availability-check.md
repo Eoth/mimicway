@@ -28,6 +28,8 @@ C'est voulu : le test ne doit jamais avoir d'effet de bord sur le vrai backend (
 
 Un nouveau clic dans les 2 minutes qui suivent un test reprend son résultat sans ouvrir de nouvelle connexion. Un refus, ou une cible changée depuis, est jugé de nouveau aussitôt.
 
+L’indicateur se met à jour à l’expiration du résultat. Si vous masquez l’onglet, il attend votre retour pour vérifier l’heure d’expiration initiale. Il ne relance jamais le test réseau tout seul.
+
 ## Prérequis et limites
 
 - Aucun prérequis : disponible dans toutes les installations.
