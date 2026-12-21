@@ -45,7 +45,7 @@ pub fn min_samples() -> usize {
 }
 
 /// Request headers never used to tell responses apart: they change from call to call by nature (timestamps,
-/// correlation and tracing ids, credentials, the length of the body), not because of a decision of the backend. A
+/// correlation and tracing ids, credentials, the length of the body, the hop marks of Mimicway's relays), not because of a decision of the backend. A
 /// condition on them could fit the sample perfectly and still be useless or harmful (a rule conditioned on a token
 /// never matches again, one on a length breaks as soon as a value in the body changes).
 const NOISY_HEADERS: &[&str] = &[
@@ -59,6 +59,7 @@ const NOISY_HEADERS: &[&str] = &[
     "cookie",
     "set-cookie",
     "user-agent",
+    crate::engine::HOP_HEADER,
 ];
 
 /// A suggested rule: the unconditional one (no variance observed, or a response that repeats a request value), or one

@@ -252,6 +252,20 @@ fn noisy_headers_are_never_used_as_discriminator() {
 }
 
 #[test]
+fn a_hop_mark_is_never_used_as_discriminator() {
+    // Two calls relayed by another service, each sent twice: the marks tell them apart perfectly, until Mimicway
+    // restarts and draws new keys.
+    let obs = vec![
+        exchange_with_header(200, "ok", ("mimicway-hop", "a25fd454e21b1e08")),
+        exchange_with_header(200, "ok", ("mimicway-hop", "a25fd454e21b1e08")),
+        exchange_with_header(500, "err", ("mimicway-hop", "0123456789abcdef")),
+        exchange_with_header(500, "err", ("mimicway-hop", "0123456789abcdef")),
+    ];
+    let suggestion = suggest("GET", "/status", &obs).unwrap();
+    assert!(matches!(suggestion, Suggestion::VarianceUnexplained { .. }));
+}
+
+#[test]
 fn unexplainable_variance_suggests_nothing_actionable() {
     // The same request (no field varies) with different responses: nothing explains the variance, so never freeze an
     // unconditional rule on the first response seen.
