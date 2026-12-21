@@ -105,7 +105,11 @@ const configure = (page) => page.getByTestId('service-card-configure-button-narr
 
 // Each screen, reached from the service list. Returns the selector of what must stay wholly in view, if any.
 const screens = {
-  'the service list': async () => null,
+  'the service list': async () => '.service-card dd code',
+  'the configuration actions': async (page) => {
+    await page.getByTestId('app-configuration').click();
+    return '.configuration-actions > button';
+  },
   'a service page': async (page) => {
     await configure(page);
     await expect(page.getByTestId('rule-list-item-narrow-get')).toBeVisible();
@@ -136,11 +140,15 @@ const screens = {
     return '[data-testid="request-log-detail-modal-close-button"]';
   },
   'the Kafka messages': async (page) => {
+    if (!(await page.getByTestId('app-nav-messaging-button').isVisible()))
+      await page.getByTestId('app-configuration').click();
     await page.getByTestId('app-nav-messaging-button').click();
     await expect(page.getByTestId('messaging-log-row-0')).toContainText(LONG_TOPIC.slice(0, 12));
     return '[data-testid^="messaging-log-detail-button-"]';
   },
   'the TCP mock': async (page) => {
+    if (!(await page.getByTestId('app-nav-tcp-button').isVisible()))
+      await page.getByTestId('app-configuration').click();
     await page.getByTestId('app-nav-tcp-button').click();
     await page.getByTestId('tcp-manager-add-button').click();
     await expect(page.getByTestId('tcp-manager-form')).toBeVisible();
@@ -152,6 +160,7 @@ const screens = {
     return null;
   },
   'the backups': async (page) => {
+    await page.getByTestId('app-configuration').click();
     await page.getByTestId('app-nav-backups-button').click();
     await expect(page.getByTestId('backup-manager-back-button')).toBeVisible();
     return null;

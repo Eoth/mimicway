@@ -111,10 +111,9 @@ test.describe('Auth: the files of the interface load without a token (AUTH_ENABL
     );
     await page.route('**/api/services', (route) => route.fulfill({ json: [] }));
     await page.route('**/api/groups', (route) => route.fulfill({ json: [] }));
-    // What a server built without the optional features answers to a valid token; the stub token would get 401,
-    // which signs the user out.
-    await page.route('**/api/messaging/status', (route) => route.fulfill({ status: 404, body: '' }));
-    await page.route('**/api/tcp/status', (route) => route.fulfill({ status: 404, body: '' }));
+    // Include both optional features to exercise the longest navigation bar.
+    await page.route('**/api/messaging/status', (route) => route.fulfill({ json: { available: true } }));
+    await page.route('**/api/tcp/status', (route) => route.fulfill({ json: {} }));
     // Asked once signed in, for the foot of the page.
     await page.route('**/api/version', (route) => route.fulfill({ json: { version: '1.2.3' } }));
 
@@ -126,7 +125,27 @@ test.describe('Auth: the files of the interface load without a token (AUTH_ENABL
     await loginAnswered;
 
     await expect(page.locator('[data-testid="app-user-badge"]')).toContainText('alice');
-    await expect(page.locator('[data-testid="app-reset-button"]')).toBeVisible();
+    for (const language of ['fr', 'en']) {
+      await page.setViewportSize({ width: 1280, height: 720 });
+      await page.getByTestId('app-language-select').selectOption(language);
+      await expect(page.locator('html')).toHaveAttribute('lang', language);
+      const header = page.locator('header.app-header');
+      for (const width of [1280, 360, 320]) {
+        await page.setViewportSize({ width, height: 720 });
+        await expect(page.getByTestId('app-configuration')).toHaveText(width === 1280 ? 'Configuration' : 'Menu');
+        const height = await header.evaluate((h) => h.offsetHeight);
+        expect(height, `${language}, ${width}px`).toBeLessThanOrEqual(width === 1280 ? 64 : 104);
+      }
+    }
+    await page.setViewportSize({ width: 1280, height: 720 });
+    const configuration = page.getByTestId('app-configuration');
+    await configuration.press('Enter');
+    await expect(page.getByTestId('app-reset-button')).toBeVisible();
+    await page.keyboard.press('Tab');
+    await expect(page.getByTestId('app-export-button')).toBeFocused();
+    await page.keyboard.press('Escape');
+    await expect(configuration).toBeFocused();
+    await expect(page.getByTestId('app-reset-button')).toBeHidden();
     // Still signed in once the interface has settled.
     await page.waitForLoadState('networkidle');
     await expect(page.locator('[data-testid="app-user-badge"]')).toContainText('alice');

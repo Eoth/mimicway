@@ -2,13 +2,13 @@
 
 # Administration : import, export, réinitialisation, mode sombre
 
-Quelques fonctionnalités qui portent sur l'ensemble, depuis la barre de navigation en haut de l'interface.
+Ouvrez **Configuration** en haut de la page pour exporter, importer, restaurer une sauvegarde ou réinitialiser l’instance selon vos droits. Sur petit écran, ouvrez **Menu**. Vous y trouverez aussi la langue et le thème. La touche **Échap** referme le menu.
 
 ## Export : enregistrer toute la configuration dans un fichier
 
 **« Export »** télécharge un fichier qui contient toute la configuration actuelle (tous les services, groupes et règles) : pratique pour partager une configuration avec un collègue, la versionner, ou en garder une copie avant un changement risqué.
 
-![Le bouton Export dans la barre de navigation](screenshots/administration-export-button.png)
+![Le bouton Export dans le menu Configuration](screenshots/administration-export-button.png)
 
 ## Import : charger une configuration depuis un fichier
 

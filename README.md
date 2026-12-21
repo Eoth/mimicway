@@ -109,6 +109,8 @@ Open <http://localhost:7342>. On an empty instance, the home screen's **Load an 
 
 ## Features
 
+The top bar keeps Logs and Groups in reach. Open **Configuration** for import, export and backups. On narrow screens, use **Menu** for these actions, language and theme.
+
 | Area | What you get | Guide |
 |---|---|---|
 | Services and routing | URL namespace per service, REST or SOAP (WSDL requests can bypass the mock) | [Services](docs/en/services.md) |

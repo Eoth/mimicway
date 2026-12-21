@@ -19,7 +19,7 @@ The exact rights of each endpoint are listed in the [reviewer guide](../../REVIE
 
 ![The navigation bar once logged in, with the user name badge](screenshots/authentication-user-badge.png)
 
-Once logged in, the user name shows as a badge in the navigation bar; here the user is also a super-admin, hence the "Reset" button next to the badge.
+After sign-in, the navigation bar shows your username. Super-admins can open **Configuration** to find **Reset**. On a narrow screen, **Menu** contains the username and the actions available to that user.
 
 ## Requirements and limits
 

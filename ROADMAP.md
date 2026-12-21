@@ -55,7 +55,7 @@ At the maintainers' request, templates in response headers then server-sent even
 | Scored | R10, R16, R17, R18 | the public scores; most of what is left waits for the maintainer's own steps |
 | Lightest, with the proof | E10 (in the backlog), G1, G2 | one measuring job, its budgets |
 | Accessible | The keyboard bundle and the screen reader bundle | the same judge and the same screens |
-| Words anyone can read | R12, R13, R14, R9, then the forms and messages bundle | the same screens and catalogues, one regeneration of the screenshots |
+| Words anyone can read | R12, R13, R9, then the forms and messages bundle | the same screens and catalogues, one regeneration of the screenshots |
 
 ### T6. Rate limits
 
@@ -184,16 +184,6 @@ Size S
 **What.** Scroll to the top when the main screen changes (list, service page, logs, groups, backups, Kafka, TCP), and bring the list back to where it was when the user returns to it, as the expanded groups already are.
 
 **Done when.** An end-to-end test opens a service from below the fold and finds its page at the top, then goes back and finds the list where it left it.
-
-### R14. A header that fits in every language
-
-Size S
-
-**Why.** At 1280 px the navigation bar wraps onto two lines as soon as it holds more than the basic actions: in English for a signed-in super-admin (user badge, "Log out" and "Reset", see `docs/en/screenshots/authentication-user-badge.png`), in French already for a signed-in user or with the Kafka button (`docs/fr/screenshots/group-members.png`, `kafka-message-log.png`). Every language longer than English makes it worse.
-
-**What.** Make the header hold on one line at common desktop widths whatever the language: shorter labels, icons with an accessible name for the secondary actions, or a menu for the rare ones (import, export, backups), chosen from a mock-up in both languages.
-
-**Done when.** An end-to-end test measures the header at 1280 px in English and French, signed in as a super-admin, and finds a single line in both.
 
 ### R9. Polish the French catalogues
 

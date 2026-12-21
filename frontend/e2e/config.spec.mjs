@@ -40,6 +40,7 @@ test('export downloads a valid JSON file', async ({ page, request }) => {
 
   await page.goto('/');
   await page.waitForLoadState('networkidle');
+  await page.getByTestId('app-configuration').click();
   await docsScreenshot(page, 'administration-export-button.png', '[data-testid="app-export-button"]');
 
   const [download] = await Promise.all([
@@ -161,6 +162,7 @@ test('reset unlocks only once its keyword is typed, then removes every service',
 
   await page.goto('/');
   await page.waitForLoadState('networkidle');
+  await page.getByTestId('app-configuration').click();
   await page.getByTestId('app-reset-button').click();
   const keyword = page.getByTestId('confirm-dialog-keyword-input');
   const confirm = page.getByTestId('confirm-dialog-confirm-button');

@@ -7,6 +7,7 @@
     "navLogsButton": "[data-testid=\"app-nav-logs-button\"]",
     "navMessagingButton": "[data-testid=\"app-nav-messaging-button\"]",
     "navGroupsButton": "[data-testid=\"app-nav-groups-button\"]",
+    "configuration": "[data-testid=\"app-configuration\"]",
     "exportButton": "[data-testid=\"app-export-button\"]",
     "importButton": "[data-testid=\"app-import-button\"]",
     "navBackupsButton": "[data-testid=\"app-nav-backups-button\"]",

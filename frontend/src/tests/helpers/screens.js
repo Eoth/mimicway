@@ -2,7 +2,7 @@
 // pseudo-locale test (l10n.test.js) proves on them that no visible word escapes t; the French test shows them in
 // French. One list, so that both cover the same states of the interface.
 import { fireEvent, waitFor } from '@testing-library/svelte';
-import { expect, vi } from 'vitest';
+import { expect } from 'vitest';
 
 export const group = { name: 'g1', code: 'c0d3e', admins: ['u1'], members: ['u2'] };
 export const proxied = {
@@ -79,10 +79,9 @@ const logs = [
 
 /**
  * Gives the API client, mocked by the test file with `vi.mock('../lib/api.js')` (every function becomes a `vi.fn()`),
- * the answers the screens show, and jsdom the media query the theme reads.
+ * the answers the screens show.
  */
 export function answerApi(api) {
-  window.matchMedia = window.matchMedia || vi.fn().mockReturnValue({ matches: false });
   api.getAuthStatus.mockResolvedValue({ enabled: false, show_reset_button: true });
   api.getMessagingStatus.mockResolvedValue({ available: true });
   api.getTcpStatus.mockResolvedValue([{ name: 't1', listen_port: 9000, listening: true, error: null }]);

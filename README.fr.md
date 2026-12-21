@@ -109,6 +109,8 @@ Ouvrez <http://localhost:7342>. Sur une instance vide, le bouton **Charger un ex
 
 ## Fonctionnalités
 
+La barre du haut garde les boutons Logs et Groupes à portée de main. Ouvrez **Configuration** pour importer, exporter ou accéder aux sauvegardes. Sur petit écran, **Menu** regroupe ces actions, la langue et le thème.
+
 | Domaine | Ce que vous obtenez | Guide |
 |---|---|---|
 | Services et routage | Espace d'URL par service, REST ou SOAP (les requêtes WSDL peuvent contourner le mock) | [Services](docs/fr/services.md) |

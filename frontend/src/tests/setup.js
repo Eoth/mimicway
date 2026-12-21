@@ -3,6 +3,11 @@ import { expect, vi } from 'vitest';
 import { setLocale } from '../lib/i18n.svelte.js';
 import { refuseUnseeded } from './helpers/fast-check-seed.js';
 
+// jsdom does not implement media queries. Use the wide, light layout here. Playwright exercises real breakpoints.
+if (typeof window !== 'undefined') {
+  window.matchMedia ??= (media) => Object.assign(new window.EventTarget(), { media, matches: false });
+}
+
 // The tests run as an en-US browser in UTC would, whatever the machine (machine-locale.test.js). Without a locale,
 // the interface formats dates in the browser's (intlLocale()), which Node takes from the machine: fr-FR on a French
 // developer's machine, en-US on a CI runner, so a test could pass on one and fail on the other.

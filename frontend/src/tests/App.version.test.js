@@ -24,7 +24,6 @@ describe('App: the foot of the page shows the version of the server', () => {
     api.getServices.mockResolvedValue([]);
     api.getGroups.mockResolvedValue([]);
     api.getAuthStatus.mockResolvedValue({ enabled: false, show_reset_button: false });
-    window.matchMedia = window.matchMedia || vi.fn().mockReturnValue({ matches: false });
   });
 
   it('shows the version the server gives', async () => {

@@ -79,6 +79,7 @@ test.describe('Config backups & restore', () => {
 
     await page.goto('/');
     await page.waitForLoadState('networkidle');
+    await page.getByTestId('app-configuration').click();
     await page.getByText('Backups', { exact: true }).click();
     await expect(page.getByRole('heading', { name: 'Configuration backups' })).toBeVisible();
 
@@ -107,6 +108,7 @@ test.describe('Config backups & restore', () => {
 
     await page.goto('/');
     await page.waitForLoadState('networkidle');
+    await page.getByTestId('app-configuration').click();
     await page.getByText('Backups', { exact: true }).click();
     await expect(page.getByRole('heading', { name: 'Configuration backups' })).toBeVisible();
 

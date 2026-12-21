@@ -19,7 +19,7 @@ Les droits exacts de chaque point d'accès sont listés dans le [guide du relect
 
 ![La barre de navigation une fois connecté, avec le badge du nom d'utilisateur](screenshots/authentication-user-badge.png)
 
-Une fois connecté, le nom d'utilisateur s'affiche en badge dans la barre de navigation ; ici, l'utilisateur est aussi super-admin, d'où le bouton « Reset » à côté du badge.
+Après la connexion, la barre de navigation affiche votre nom. Les super-administrateurs peuvent ouvrir **Configuration** pour accéder à **Reset**. Sur petit écran, **Menu** regroupe le nom et les actions disponibles pour ce compte.
 
 ## Prérequis et limites
 

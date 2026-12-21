@@ -24,7 +24,6 @@ describe('App: the Kafka message log button follows the `messaging-kafka` featur
     api.getServices.mockResolvedValue([]);
     api.getGroups.mockResolvedValue([]);
     api.getAuthStatus.mockResolvedValue({ enabled: false, show_reset_button: false });
-    window.matchMedia = window.matchMedia || vi.fn().mockReturnValue({ matches: false });
   });
 
   it('hides the button when /api/messaging/status answers 404 (binary built without the feature)', async () => {

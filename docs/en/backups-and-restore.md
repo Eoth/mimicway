@@ -16,7 +16,7 @@ Only the most recent backups are kept (`BACKUP_MAX_COUNT`, 5 by default): older 
 
 ## Restoring a backup
 
-**"Backups"** in the navigation bar lists every available backup with its date and size, and restores one **in a click**.
+Open **Configuration** (or **Menu** on a narrow screen), then **Backups**. Each backup has a date, size and restore button.
 
 ![The list of backups with a restore button](screenshots/backups-list.png)
 

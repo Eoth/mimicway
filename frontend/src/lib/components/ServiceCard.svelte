@@ -253,8 +253,17 @@
     min-width: 6rem;
   }
   dd {
+    overflow-wrap: anywhere;
     margin: 0;
     min-width: 0;
+  }
+
+  @media (max-width: 30rem) {
+    .detail-row {
+      flex-direction: column;
+      gap: var(--space-0-5);
+      margin-bottom: var(--space-2);
+    }
   }
 
   code {

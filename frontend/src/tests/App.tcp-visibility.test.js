@@ -26,7 +26,6 @@ describe('App: the raw TCP mock button follows the `tcp-mock` feature', () => {
     api.getGroups.mockResolvedValue([]);
     api.getAuthStatus.mockResolvedValue({ enabled: false, show_reset_button: false });
     api.getMessagingStatus.mockRejectedValue(new Error('404 Not Found'));
-    window.matchMedia = window.matchMedia || vi.fn().mockReturnValue({ matches: false });
   });
 
   it('hides the button when /api/tcp/status answers 404 (binary built without the feature)', async () => {

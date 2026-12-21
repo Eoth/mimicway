@@ -16,7 +16,7 @@ Seules les sauvegardes les plus récentes sont conservées (`BACKUP_MAX_COUNT`, 
 
 ## Restaurer une sauvegarde
 
-**« Sauvegardes »** dans la barre de navigation liste toutes les sauvegardes disponibles avec leur date et leur taille, et en restaure une **en un clic**.
+Ouvrez **Configuration** (ou **Menu** sur petit écran), puis **Sauvegardes**. Chaque sauvegarde indique sa date et sa taille et propose un bouton de restauration.
 
 ![La liste des sauvegardes avec un bouton de restauration](screenshots/backups-list.png)
 

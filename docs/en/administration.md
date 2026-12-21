@@ -2,13 +2,13 @@
 
 # Administration: import, export, reset, dark mode
 
-A few features that apply to everything, from the navigation bar at the top of the interface.
+Open **Configuration** in the top bar to export, import, restore a backup or reset the instance, depending on your permissions. On narrow screens, open **Menu** instead. It also contains language and theme settings. Press **Escape** to close it.
 
 ## Export: save the whole configuration to a file
 
 **"Export"** downloads a file holding the whole current configuration (every service, group and rule): handy to share a configuration with a colleague, version it, or keep a copy before a risky change.
 
-![The Export button in the navigation bar](screenshots/administration-export-button.png)
+![The Export button in the Configuration menu](screenshots/administration-export-button.png)
 
 ## Import: load a configuration from a file
 

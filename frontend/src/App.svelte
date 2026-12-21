@@ -1,4 +1,5 @@
 <script>
+  import { MediaQuery } from 'svelte/reactivity';
   import { withoutMarks } from './lib/automatic-marks.js';
   import {
     getServices,
@@ -301,6 +302,34 @@
     }
   }
 
+  const narrow = new MediaQuery('(max-width: 48rem)');
+  let configuration = $state(null);
+  let configurationOpen = $state(false);
+
+  function closeConfiguration() {
+    configurationOpen = false;
+    configuration?.querySelector('summary').focus();
+  }
+
+  // Tab can leave the disclosure in either direction. Only Escape and choosing an action return focus to its trigger.
+  $effect(() => {
+    if (!configurationOpen) return;
+    function leave(event) {
+      if (!configuration?.contains(event.target)) configurationOpen = false;
+    }
+    function escape(event) {
+      if (event.key === 'Escape') closeConfiguration();
+    }
+    document.addEventListener('keydown', escape);
+    document.addEventListener('focusin', leave);
+    document.addEventListener('pointerdown', leave);
+    return () => {
+      document.removeEventListener('keydown', escape);
+      document.removeEventListener('focusin', leave);
+      document.removeEventListener('pointerdown', leave);
+    };
+  });
+
   let fileInput = $state(null);
   let importPending = $state(null);
   async function importConfig() {
@@ -419,6 +448,75 @@
   let availableGroupsList = $derived(groups.map((g) => ({ name: g.name, code: g.code })));
 </script>
 
+{#snippet secondaryActions()}
+  {#if messagingAvailable}
+    <button
+      type="button"
+      class="btn btn-sm btn-outline"
+      onclick={() => {
+        if (configurationOpen) closeConfiguration();
+        view = 'messaging';
+      }}
+      title={t('Kafka message log')}
+      data-testid="app-nav-messaging-button"
+    >
+      {t('Kafka messages')}
+    </button>
+  {/if}
+  {#if tcpAvailable}
+    <button
+      type="button"
+      class="btn btn-sm btn-outline"
+      onclick={() => {
+        if (configurationOpen) closeConfiguration();
+        view = 'tcp';
+      }}
+      title={t('Raw TCP mock')}
+      data-testid="app-nav-tcp-button"
+    >
+      {t('TCP mock')}
+    </button>
+  {/if}
+  <label class="sr-only" for="app-language-select">{t('Language')}</label>
+  <select
+    id="app-language-select"
+    class="language-select"
+    value={getLocale()}
+    onchange={(e) => setLocale(e.currentTarget.value)}
+    data-testid="app-language-select"
+  >
+    {#each LOCALES as locale (locale.code)}
+      <option value={locale.code}>{locale.label}</option>
+    {/each}
+  </select>
+  <button
+    type="button"
+    class="btn btn-sm btn-outline"
+    onclick={() => (darkMode = !darkMode)}
+    title={darkMode ? t('Light mode') : t('Dark mode')}
+    aria-label={darkMode ? t('Switch to light mode') : t('Switch to dark mode')}
+    data-testid="app-theme-toggle-button"
+  >
+    {darkMode ? t('Light') : t('Dark')}
+  </button>
+  {#if auth.enabled}
+    <span class="user-badge" title={auth.isSuperAdmin ? t('Super-admin') : t('User')} data-testid="app-user-badge">
+      {auth.username}
+    </span>
+    <button
+      type="button"
+      class="btn btn-sm btn-outline"
+      onclick={() => {
+        configurationOpen = false;
+        handleLogout();
+      }}
+      data-testid="app-logout-button"
+    >
+      {t('Log out')}
+    </button>
+  {/if}
+{/snippet}
+
 <a href="#main-content" class="sr-only skip-link">{t('Skip to main content')}</a>
 
 {#if loading}
@@ -431,7 +529,6 @@
       <button type="button" class="app-title-btn" onclick={handleBack} data-testid="app-title-button">
         <h1 class="app-title">Mimicway</h1>
       </button>
-      <p class="app-subtitle">{t('Smart mock & proxy')}</p>
       <div class="header-actions">
         <button
           type="button"
@@ -442,28 +539,6 @@
         >
           {t('Logs')}
         </button>
-        {#if messagingAvailable}
-          <button
-            type="button"
-            class="btn btn-sm btn-outline"
-            onclick={() => (view = 'messaging')}
-            title={t('Kafka message log')}
-            data-testid="app-nav-messaging-button"
-          >
-            {t('Kafka messages')}
-          </button>
-        {/if}
-        {#if tcpAvailable}
-          <button
-            type="button"
-            class="btn btn-sm btn-outline"
-            onclick={() => (view = 'tcp')}
-            title={t('Raw TCP mock')}
-            data-testid="app-nav-tcp-button"
-          >
-            {t('TCP mock')}
-          </button>
-        {/if}
         <button
           type="button"
           class="btn btn-sm btn-outline"
@@ -473,80 +548,67 @@
         >
           {t('Groups')}
         </button>
-        <button
-          type="button"
-          class="btn btn-sm btn-outline"
-          onclick={exportConfig}
-          title={t('Download the configuration')}
-          data-testid="app-export-button"
-        >
-          {t('Export')}
-        </button>
-        <button
-          type="button"
-          class="btn btn-sm btn-outline"
-          onclick={importConfig}
-          title={t('Load a configuration')}
-          data-testid="app-import-button"
-        >
-          {t('Import')}
-        </button>
-        {#if canRestoreBackups}
-          <button
-            type="button"
-            class="btn btn-sm btn-outline"
-            onclick={() => (view = 'backups')}
-            title={t('Restore a configuration backup')}
-            data-testid="app-nav-backups-button"
-          >
-            {t('Backups')}
-          </button>
-        {/if}
-        {#if canShowReset}
-          <button
-            type="button"
-            class="btn btn-sm btn-outline btn-danger-outline"
-            onclick={() => (resetPending = true)}
-            title={t('Remove every service')}
-            data-testid="app-reset-button"
-          >
-            {t('Reset')}
-          </button>
-        {/if}
-        <label class="sr-only" for="app-language-select">{t('Language')}</label>
-        <select
-          id="app-language-select"
-          class="language-select"
-          value={getLocale()}
-          onchange={(e) => setLocale(e.currentTarget.value)}
-          data-testid="app-language-select"
-        >
-          {#each LOCALES as locale (locale.code)}
-            <option value={locale.code}>{locale.label}</option>
-          {/each}
-        </select>
-        <button
-          type="button"
-          class="btn btn-sm btn-outline"
-          onclick={() => (darkMode = !darkMode)}
-          title={darkMode ? t('Light mode') : t('Dark mode')}
-          aria-label={darkMode ? t('Switch to light mode') : t('Switch to dark mode')}
-          data-testid="app-theme-toggle-button"
-        >
-          {darkMode ? t('Light') : t('Dark')}
-        </button>
-        {#if auth.enabled}
-          <span
-            class="user-badge"
-            title={auth.isSuperAdmin ? t('Super-admin') : t('User')}
-            data-testid="app-user-badge"
-          >
-            {auth.username}
-          </span>
-          <button type="button" class="btn btn-sm btn-outline" onclick={handleLogout} data-testid="app-logout-button">
-            {t('Log out')}
-          </button>
-        {/if}
+        {#if !narrow.current}{@render secondaryActions()}{/if}
+        <details bind:this={configuration} bind:open={configurationOpen}>
+          <summary class="btn btn-sm btn-outline configuration-toggle" data-testid="app-configuration">
+            {narrow.current ? t('Menu') : t('Configuration')}
+          </summary>
+          <div class="configuration-actions" data-a11y-state={configurationOpen ? 'configuration' : undefined}>
+            <button
+              type="button"
+              class="btn btn-sm btn-outline"
+              onclick={() => {
+                closeConfiguration();
+                exportConfig();
+              }}
+              title={t('Download the configuration')}
+              data-testid="app-export-button"
+            >
+              {t('Export')}
+            </button>
+            <button
+              type="button"
+              class="btn btn-sm btn-outline"
+              onclick={() => {
+                closeConfiguration();
+                importConfig();
+              }}
+              title={t('Load a configuration')}
+              data-testid="app-import-button"
+            >
+              {t('Import')}
+            </button>
+            {#if canRestoreBackups}
+              <button
+                type="button"
+                class="btn btn-sm btn-outline"
+                onclick={() => {
+                  closeConfiguration();
+                  view = 'backups';
+                }}
+                title={t('Restore a configuration backup')}
+                data-testid="app-nav-backups-button"
+              >
+                {t('Backups')}
+              </button>
+            {/if}
+            {#if canShowReset}
+              <button
+                type="button"
+                class="btn btn-sm btn-outline btn-danger-outline"
+                onclick={() => {
+                  closeConfiguration();
+                  resetPending = true;
+                }}
+                title={t('Remove every service')}
+                data-testid="app-reset-button"
+              >
+                {t('Reset')}
+              </button>
+            {/if}
+            {#if narrow.current}{@render secondaryActions()}{/if}
+          </div>
+        </details>
         <input
           type="file"
           accept=".json"
@@ -750,11 +812,12 @@
     padding: var(--space-3) var(--space-6);
   }
   .header-content {
-    max-width: 60rem;
+    position: relative;
+    max-width: 74rem;
     margin: 0 auto;
     display: flex;
-    align-items: baseline;
-    gap: var(--space-4);
+    align-items: center;
+    gap: var(--space-2);
     flex-wrap: wrap;
   }
   .header-actions {
@@ -784,15 +847,54 @@
     border-left: var(--line-stem) dashed var(--color-mock);
     vertical-align: -0.05em;
   }
-  .app-subtitle {
-    margin: 0;
-    color: var(--color-text-muted);
-    font-size: var(--text-m);
+  .configuration-toggle::after {
+    content: '';
+    border-right: var(--line-thick) solid currentColor;
+    border-bottom: var(--line-thick) solid currentColor;
+    width: var(--space-1-5);
+    height: var(--space-1-5);
+    transform: rotate(45deg);
+  }
+  details[open] .configuration-toggle::after {
+    transform: rotate(225deg);
+  }
+  .configuration-actions {
+    position: absolute;
+    top: calc(100% + var(--space-2));
+    right: 0;
+    z-index: var(--z-popover);
+    display: grid;
+    gap: var(--space-2);
+    padding: var(--space-3);
+    width: min(15rem, 100%);
+    border: var(--line-thin) solid var(--color-border);
+    border-radius: var(--radius-m);
+    background: var(--color-surface);
+    box-shadow: var(--shadow-popover);
+  }
+  @media (max-width: 48rem) {
+    .app-header {
+      padding: var(--space-2) var(--space-3);
+    }
+    .header-actions {
+      gap: var(--space-2);
+    }
+    .configuration-actions {
+      grid-template-columns: repeat(2, minmax(0, 1fr));
+      width: min(22rem, 100%);
+      overflow-wrap: anywhere;
+    }
   }
   .app-main {
     max-width: 60rem;
     margin: var(--space-6) auto;
     padding: 0 var(--space-6);
+  }
+  @media (max-width: 48rem) {
+    .app-main {
+      padding: 0 var(--space-3);
+      margin-top: var(--space-4);
+    }
   }
   /* The line of the header is for the actions: what would send them to a second line stands here. */
   .app-footer {
@@ -889,6 +991,8 @@
   }
 
   .user-badge {
+    overflow-wrap: anywhere;
+    max-width: 100%;
     font-size: var(--text-s);
     font-weight: var(--weight-strong);
     color: var(--color-primary);

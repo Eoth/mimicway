@@ -23,7 +23,6 @@ describe('App: the reset button follows SHOW_RESET_BUTTON', () => {
     vi.clearAllMocks();
     api.getServices.mockResolvedValue([]);
     api.getGroups.mockResolvedValue([]);
-    window.matchMedia = window.matchMedia || vi.fn().mockReturnValue({ matches: false });
   });
 
   it('hides the reset button when authentication is off and `show_reset_button` is false', async () => {
@@ -50,7 +49,6 @@ describe('App: the backups view is offered to whoever may restore one', () => {
     logout();
     api.getServices.mockResolvedValue([]);
     api.getGroups.mockResolvedValue([]);
-    window.matchMedia = window.matchMedia || vi.fn().mockReturnValue({ matches: false });
   });
 
   async function renderSignedIn(isSuperAdmin) {
