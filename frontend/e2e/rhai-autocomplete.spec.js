@@ -1,6 +1,7 @@
 import { auditScreen, test, expect } from './fixtures.mjs';
 import { docsScreenshot } from './docs-screenshot.js';
 import { openAddRuleForm, validService } from './rule-form-helpers.js';
+import { useSystemFont } from './system-font.js';
 
 const API = 'http://localhost:7342/api';
 
@@ -154,15 +155,50 @@ for (const [width, height, language] of [
   });
 }
 
+// The font changes how the French help wraps. A fully covered target can escape axe, so also
+// check the first control below the editor and click it without letting Playwright retry.
+test('autocompletion: the list leaves the validation button clear and stable during a click', async ({ page }) => {
+  await page.setViewportSize({ width: 340, height: 720 });
+  const { list } = await openFullList(page, 'fr');
+  const validate = page.getByTestId('rule-form-validate-script-button-rule-script');
+  await validate.scrollIntoViewIfNeeded();
+  const popup = await list.boundingBox();
+  const button = await validate.boundingBox();
+  expect(popup.y + popup.height).toBeLessThanOrEqual(button.y);
+  await page.mouse.move(button.x + button.width / 2, button.y + button.height / 2);
+  await page.mouse.down();
+  expect(await validate.boundingBox()).toEqual(button);
+  await page.mouse.up();
+  await expect(list).toBeHidden();
+  await expect(page.getByTestId('rule-form-script-invalid-rule-script')).toBeVisible();
+});
+
+test.describe('touch input', () => {
+  test.use({ hasTouch: true });
+
+  test('autocompletion: the first tap on the validation button reaches it', async ({ page }) => {
+    await page.setViewportSize({ width: 340, height: 720 });
+    const { list } = await openFullList(page, 'fr');
+    await page.getByTestId('rule-form-validate-script-button-rule-script').tap();
+    await expect(list).toBeHidden();
+    await expect(page.getByTestId('rule-form-script-invalid-rule-script')).toBeVisible();
+  });
+});
+
 // Run axe last on the live page. A snapshot can miss the popup when the editor loses focus.
-for (const width of [1280, 480, 360, 340]) {
-  test(`autocompletion: axe checks the open list with focus in the editor at ${width}px`, async ({ page }) => {
+for (const [width, font] of [[1280], [480], [360], [340], [340, 'DejaVu Sans']]) {
+  test(`autocompletion: axe checks the open list with focus in the editor at ${width}px${font ? ` (${font})` : ''}`, async ({
+    page,
+  }) => {
     await page.setViewportSize({ width, height: 720 });
+    if (font) await useSystemFont(page, font);
     const { editor, list } = await openFullList(page, width === 1280 ? 'en' : 'fr');
     const { violations } = await auditScreen(page);
     await expect(editor).toBeFocused();
     await expect(list).toBeVisible();
-    expect(violations.map(({ id, nodes }) => [id, nodes.map((node) => node.target)])).toEqual([]);
+    expect(
+      violations.map(({ id, nodes }) => [id, nodes.map(({ target, failureSummary }) => ({ target, failureSummary }))]),
+    ).toEqual([]);
   });
 }
 

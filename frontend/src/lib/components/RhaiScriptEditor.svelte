@@ -22,6 +22,7 @@
   let highlightEl = $state(null);
   let listbox = $state(null);
   let showSuggestions = $state(false);
+  let pressing = false;
   let suggestions = $state([]);
   let activeIndex = $state(0);
 
@@ -95,7 +96,15 @@
   }
 
   function handleBlur(event) {
-    if (event.relatedTarget !== textareaEl && event.relatedTarget !== listbox) showSuggestions = false;
+    if (!pressing && event.relatedTarget !== textareaEl && event.relatedTarget !== listbox) showSuggestions = false;
+  }
+
+  // Keep the panel in place between mousedown (which moves focus) and mouseup (which picks the
+  // click target). On touchscreens both events can follow pointerup. Tab still closes it on blur.
+  function finishPress() {
+    if (!pressing) return;
+    pressing = false;
+    if (document.activeElement !== textareaEl && document.activeElement !== listbox) showSuggestions = false;
   }
 
   async function selectSuggestion(fn) {
@@ -114,6 +123,13 @@
     el.setSelectionRange(start + sel.start, start + sel.end);
   }
 </script>
+
+<svelte:window
+  onmousedowncapture={() => (pressing = showSuggestions)}
+  onmouseupcapture={finishPress}
+  onpointercancel={finishPress}
+  onblur={finishPress}
+/>
 
 <div class="rhai-editor">
   <!-- A final line break shows no line in a <pre>: the space after it keeps the copy as tall as the text. -->
@@ -140,7 +156,9 @@
     aria-controls={showSuggestions ? listboxId : undefined}
     aria-activedescendant={activeId}
     data-testid="rhai-script-editor-textarea-{id}"></textarea>
-  {#if showSuggestions}
+</div>
+{#if showSuggestions}
+  <div class="rhai-panel">
     <ul
       bind:this={listbox}
       class="rhai-suggestions"
@@ -171,8 +189,8 @@
         </li>
       {/each}
     </ul>
-  {/if}
-</div>
+  </div>
+{/if}
 
 <style>
   .rhai-editor {
@@ -252,11 +270,16 @@
     }
   }
 
+  /* Let the floating list reserve its own height. The controls below it can wrap differently
+     with every font, language and zoom level. */
+  .rhai-panel {
+    display: flow-root;
+  }
+
   .rhai-suggestions {
-    position: absolute;
-    top: 100%;
-    left: 0;
-    right: 0;
+    position: relative;
+    float: left;
+    width: 100%;
     z-index: var(--z-popover);
     margin: var(--space-1) 0 0;
     padding: var(--space-1);
@@ -298,13 +321,14 @@
     color: var(--color-text-muted);
   }
 
-  /* Use the form padding for long signatures. As lines get wider, taper the height from 20rem to 18rem
-     so the popup leaves room for the form buttons. Keep at least 40% of the viewport for the editor. */
+  /* Use the form padding for long signatures and leave room for the editor. */
   @media (max-width: 30rem) {
+    .rhai-panel {
+      margin-inline: calc(-1 * var(--space-8));
+    }
+
     .rhai-suggestions {
-      left: calc(-1 * var(--space-8));
-      right: calc(-1 * var(--space-8));
-      max-height: min(20rem, 60vh, calc(48rem - 100vw));
+      max-height: min(20rem, 60vh);
     }
   }
 </style>
