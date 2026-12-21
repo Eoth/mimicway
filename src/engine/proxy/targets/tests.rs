@@ -907,8 +907,8 @@ async fn server(proxy: ProxyClient, services: Vec<serde_json::Value>) -> String 
     serve(crate::server::build_router(state, &data_dir)).await
 }
 
-/// Without a list, the availability check opens a connection exactly where the relay of a call does, and calls refused
-/// exactly the targets the relay answers its own 502 for, with the reason the relay gives. The relay itself is the
+/// Without a list, the availability check opens a connection exactly where the relay of a call to `/` does, and calls
+/// refused exactly the targets the relay answers its own 502 for, with the reason the relay gives. The relay itself is the
 /// judge, through the server, on targets that a configuration file may hold though saving refuses them: every scheme,
 /// separator, space around and end of the table, all to one listening port.
 #[tokio::test]

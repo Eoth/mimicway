@@ -75,16 +75,16 @@ service leads back to it, under this address or another one, and relaying it aga
 forwarded. Point the target at the real backend.";
 
 /// The most relays a request goes through, this Mimicway's and any other's: one that arrives with this many marks is
-/// refused. A round whose path grows at each turn never shows a service the path it sent, nor, between replicas, a
-/// mark it knows; it only shows its length. The bound is above any chain of services built on purpose, and low enough
-/// for the answer to name the loop: each relay adds three headers, and a server that reads a hundred at most (hyper,
-/// Mimicway's own) would answer a 431 that names nothing after some thirty relays, sooner when the caller sends many.
+/// refused. A round whose path grows at each turn never shows a service the path it sent; it only shows its length.
+/// The bound is above any chain of services built on purpose, and low enough for the answer to name the loop: each
+/// relay adds three headers, and a server that reads a hundred at most (hyper, Mimicway's own) would answer a 431 that
+/// names nothing after some thirty relays, sooner when the caller sends many.
 pub const MAX_HOPS: usize = 16;
 
 /// The body of a relay refused because the request already went through `MAX_HOPS` of them.
 pub const RELAY_TOO_LONG: &str = "This request already went through 16 relays of Mimicway, the most it accepts: \
-services whose targets lead to each other relay it in a loop. The request was not forwarded. Point the targets of these \
-services at the real backends.";
+services whose targets lead to each other probably relay it in a loop. The request was not forwarded. Point the \
+targets of these services at the real backends.";
 
 /// The hop marks a request carries, from every `mimicway-hop` line and from values an intermediary folded into one
 /// with commas.
@@ -383,7 +383,8 @@ impl ProxyClient {
             checked_at: now_ms(),
             error: Some(error),
         };
-        // Judged as the relay of a call to `/` would be.
+        // Judged as the relay of a call to `/` would be: with a space after its host, a target saved before saving
+        // refused one still answers calls to the service's own address, where nothing is appended, and no other.
         if let Some(refusal) = target_refusal(url, &target_url(url, "/", None)) {
             return failed(true, refusal.message());
         }
@@ -864,12 +865,43 @@ mod tests {
         );
     }
 
+    /// A failure of the network (a closed port, a name that does not resolve, no answer in time) is no refusal, with
+    /// a list that admits the target or without one.
     #[tokio::test]
-    async fn ping_unreachable_host_returns_unreachable() {
-        let client = ProxyClient::new();
-        let status = client.ping("http://127.0.0.1:1").await;
-        assert!(!status.reachable);
-        assert!(status.error.is_some());
+    async fn a_target_the_network_does_not_reach_is_unreachable_and_not_refused() {
+        // A socket whose queue is full: the kernel drops further connections, which wait until their timeout.
+        let socket = tokio::net::TcpSocket::new_v4().unwrap();
+        socket.bind("127.0.0.1:0".parse().unwrap()).unwrap();
+        let silent = socket.listen(1).unwrap();
+        let address = silent.local_addr().unwrap();
+        let mut queued = Vec::new();
+        while let Ok(Ok(stream)) = tokio::time::timeout(
+            Duration::from_millis(200),
+            tokio::net::TcpStream::connect(address),
+        )
+        .await
+        {
+            queued.push(stream);
+            assert!(queued.len() < 64, "the queue never fills");
+        }
+        let listed = AllowedTargets::parse("127.0.0.1, *.invalid").unwrap();
+        for client in [ProxyClient::new(), ProxyClient::restricted(listed)] {
+            let silent_url = format!("http://{address}");
+            let (closed, unknown, silent) = tokio::join!(
+                client.ping("http://127.0.0.1:1"),
+                client.ping("http://nowhere.invalid"),
+                client.ping(&silent_url),
+            );
+            for (what, status) in [
+                ("closed", closed),
+                ("unknown", unknown),
+                ("silent", silent.clone()),
+            ] {
+                assert!(!status.reachable && !status.refused, "{what}: {status:?}");
+                assert!(status.error.is_some(), "{what}");
+            }
+            assert_eq!(silent.error.as_deref(), Some("no answer after 3 s"));
+        }
     }
 
     #[tokio::test]
@@ -1182,6 +1214,15 @@ mod tests {
             );
         }
         assert_eq!(judged(0, 100), Some(RELAY_TOO_LONG));
+        // A request that came back says so, however many relays it went through.
+        let svc = RelayingService::default();
+        let mut headers = axum::http::HeaderMap::new();
+        for _ in 0..MAX_HOPS {
+            let mark = client.hop_mark(&svc, "GET", "http://svc/a/x");
+            headers.append(HOP_HEADER, mark.parse().unwrap());
+        }
+        let said = client.relay_loop(&svc, "GET", "/a/x", "http://svc/x", &headers);
+        assert_eq!(said, Some(RELAY_LOOP));
         assert!(RELAY_TOO_LONG.contains(&format!("through {MAX_HOPS} relays")));
     }
 

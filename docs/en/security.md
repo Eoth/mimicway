@@ -25,7 +25,7 @@ There is no other one: no telemetry, no update check, no hard-coded host. Outbou
 
 | Flow | Trigger | Destination | Bounds |
 |---|---|---|---|
-| Availability ping | A user clicks "test the target" | `real_target_url` of that service, within `PROXY_ALLOWED_TARGETS` when set | TCP connection only, no HTTP request, no TLS handshake; 3 s timeout; result cached 2 minutes |
+| Availability ping | A user clicks "test the target" | `real_target_url` of that service, within `PROXY_ALLOWED_TARGETS` when set | TCP connection only, no HTTP request, no TLS handshake; none at all to a target the relay refuses; 3 s timeout; result cached 2 minutes, a refusal excepted |
 | Proxy | A request matches a service in proxy mode, or a rule with `action: proxy` | `real_target_url` of that service, never another host, within `PROXY_ALLOWED_TARGETS` when set; with that list unset, through the HTTP proxy that `HTTP_PROXY`, `HTTPS_PROXY` or `ALL_PROXY` names, if the operator sets one | 10 s to connect, 120 s of silence at most (`PROXY_READ_TIMEOUT_SECS`); redirects are not followed; paths with `.`/`..` segments are refused before forwarding |
 | Target lookup | Saving a new or changed proxy target while `PROXY_ALLOWED_TARGETS` is set | The system's DNS resolver, for the target's name | 5 s; no connection to the target |
 | Keycloak | `AUTH_ENABLED=true` only | `KEYCLOAK_URL` | Login, token refresh, realm key set (cached 5 minutes); 5 s to connect, 10 s overall |
@@ -40,7 +40,7 @@ The list applies to the addresses a connection really uses ([decision 3](../../d
 - A name that a name or subdomains entry matches may connect to the addresses it resolves to; a name that no entry matches, only to those an address or range entry holds.
 - Link-local addresses (`169.254.0.0/16`, where most clouds serve their metadata, and `fe80::/10`), unspecified ones (`0.0.0.0`, which Linux connects to the machine itself, and `::`) and the metadata endpoints of AWS over IPv6 (`fd00:ec2::254`) and of Alibaba Cloud (`100.100.100.200`) are admitted only by an entry inside their own range (`169.254.169.254`, `169.254.0.0/16`, `fd00:ec2::254`): a listed name that resolves there is refused, and `0.0.0.0/0` or `fd00::/8` does not open them. It does admit loopback addresses (`127.0.0.1`, the machine's own services): list narrower ranges to keep those out.
 - An IPv4 address written in IPv6 (`::ffff:a.b.c.d`) is judged as that IPv4 address.
-- A refused relay answers 502 with a sentence that names `PROXY_ALLOWED_TARGETS`, and is written in the request log; a refused availability check reports the target unreachable, with the reason.
+- A refused relay answers 502 with a sentence that names `PROXY_ALLOWED_TARGETS`, and is written in the request log; a refused availability check says "Refused", with the reason.
 - Saving refuses a new or changed target outside the list (creating a service, changing its target, importing a configuration), and says why, once the editor's right to save the service is checked (a user without it learns nothing of where a name resolves); a name that no entry matches and that does not resolve is refused too, since nothing proves it inside. A target already stored is judged at each connection, not when its service is saved again.
 - With the list set, the relay connects directly: `HTTP_PROXY`, `HTTPS_PROXY` and `ALL_PROXY` are ignored, so that the address judged is the address connected. Redirects are never followed.
 
