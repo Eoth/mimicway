@@ -45,48 +45,38 @@ describe('ServiceForm validation', () => {
     expect(getByRole('alert')).toHaveTextContent('The name "index.html" is reserved by Mimicway');
   });
 
-  it('accepts an empty listen_path (catch-all)', async () => {
-    const onSave = vi.fn().mockResolvedValue({});
+  it.each(['', '/', '/*', '/v1/users/*'])('saves the listen path "%s" under the service name', async (path) => {
+    const onSave = vi.fn();
     const { getByLabelText, container } = render(ServiceForm, { props: { onSave } });
 
     await setInput(getByLabelText('Service name'), 'my-svc');
-    await setInput(getByLabelText('Listen path (optional)'), '');
+    await setInput(getByLabelText('Listen path (optional)'), path);
     await setInput(getByLabelText('Real target URL'), 'http://backend:8080');
     await submitForm(container);
-    expect(onSave).toHaveBeenCalled();
+    expect(onSave).toHaveBeenCalledWith(expect.objectContaining({ name: 'my-svc', listen_path: path }));
   });
 
-  it('accepts the listen_path "/" (catch-all)', async () => {
-    const onSave = vi.fn().mockResolvedValue({});
-    const { getByLabelText, container } = render(ServiceForm, { props: { onSave } });
+  it('flags the name that would reach an internal route and keeps the same path under a valid name', async () => {
+    const onSave = vi.fn();
+    const { getByLabelText, getByRole, queryByRole, container } = render(ServiceForm, { props: { onSave } });
+    const name = getByLabelText('Service name');
 
-    await setInput(getByLabelText('Service name'), 'my-svc');
-    await setInput(getByLabelText('Listen path (optional)'), '/');
+    await setInput(name, 'Api-orders');
+    await setInput(getByLabelText('Listen path (optional)'), '/api/config');
     await setInput(getByLabelText('Real target URL'), 'http://backend:8080');
     await submitForm(container);
-    expect(onSave).toHaveBeenCalled();
-  });
 
-  it('accepts the listen_path "/*" (explicit catch-all)', async () => {
-    const onSave = vi.fn().mockResolvedValue({});
-    const { getByLabelText, container } = render(ServiceForm, { props: { onSave } });
+    expect(onSave).not.toHaveBeenCalled();
+    expect(getByRole('alert')).toHaveTextContent('A service name cannot start with "api"');
+    expect(name).toHaveAccessibleDescription(/cannot start with "api"/);
+    expect(name).toBeInvalid();
+    expect(name).toHaveFocus();
 
-    await setInput(getByLabelText('Service name'), 'my-svc');
-    await setInput(getByLabelText('Listen path (optional)'), '/*');
-    await setInput(getByLabelText('Real target URL'), 'http://backend:8080');
+    await setInput(name, 'orders');
+    expect(queryByRole('alert')).not.toBeInTheDocument();
+    expect(name).toBeValid();
     await submitForm(container);
-    expect(onSave).toHaveBeenCalled();
-  });
-
-  it('accepts a listen_path with a sub-path', async () => {
-    const onSave = vi.fn().mockResolvedValue({});
-    const { getByLabelText, container } = render(ServiceForm, { props: { onSave } });
-
-    await setInput(getByLabelText('Service name'), 'my-svc');
-    await setInput(getByLabelText('Listen path (optional)'), '/v1/users/*');
-    await setInput(getByLabelText('Real target URL'), 'http://backend:8080');
-    await submitForm(container);
-    expect(onSave).toHaveBeenCalled();
+    expect(onSave).toHaveBeenCalledWith(expect.objectContaining({ name: 'orders', listen_path: '/api/config' }));
   });
 
   it('rejects a name with a /', async () => {

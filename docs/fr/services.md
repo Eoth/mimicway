@@ -98,3 +98,4 @@ La liste des services a un champ de recherche qui filtre par nom, chemin, URL ou
 - Aucun prérequis : disponible dans toutes les installations.
 - Un nom de service doit être unique **dans son périmètre** (sans groupe, ou dans un groupe). Deux services du même nom dans deux groupes sont autorisés et distingués partout dans l'interface.
 - Certains noms sont réservés par Mimicway lui-même (`api`, `auth`, `assets`, `index.html`, `favicon.ico`, `runtime-config.json`) et ne peuvent pas nommer un service, pour qu'ils ne masquent jamais l'interface.
+- Mimicway réserve aussi tous les noms de service qui commencent par `api`, en majuscules ou en minuscules. Si le formulaire refuse `Api-commandes`, choisissez `commandes`. Vous pouvez garder `/api/config` comme chemin d'écoute pour répondre sur `/commandes/api/config`.

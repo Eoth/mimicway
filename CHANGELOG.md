@@ -17,6 +17,7 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/) and 
 - With `STATIC_DIR`, a file of the interface asked with a slash after its name (`/index.html/`) answers 404 instead of the file, and the files carry an `ETag` that a browser can revalidate. The interface built into the binary is served as before.
 
 ### Fixed
+- When a service name conflicts with an internal route, the form focuses the name field and links the error to it for screen readers. Correcting the name clears the error and keeps the listen path.
 - Escape returns focus to Configuration even if pressed immediately after opening the menu.
 - The Rhai suggestion list leaves the form controls below it clear, including when a wider font wraps the help text onto extra lines.
 - Arrow keys keep the selected Rhai suggestion in view, even when wrapping from the first to the last. Tab reaches the list and leaves it again. Long signatures and descriptions wrap on narrow screens.

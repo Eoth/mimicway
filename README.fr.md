@@ -350,6 +350,7 @@ L'anglais est la langue source : chaque message est écrit une fois, en anglais,
 | Symptôme | Solution |
 |---|---|
 | Un mock répond 404 | L'URL doit commencer par le nom du service (`/{name}/...`), et par le code du groupe pour un service groupé. La page du service affiche l'URL exacte. |
+| Le formulaire refuse un nom qui commence par `api` | Choisissez un [nom de service](docs/fr/services.md) comme `commandes`. Le chemin d'écoute peut commencer par `/api`. |
 | Une méthode ou un sous-chemin n'est pas simulé | Les méthodes appartiennent aux règles : ajoutez une règle pour cette méthode et ce sous-chemin. |
 | L'interface affiche une page blanche | Le binaire a été construit avant l'interface : construisez l'interface, puis à nouveau le binaire, ou pointez `STATIC_DIR` sur `frontend/dist` (un chemin absolu sous Windows). Le journal de démarrage indique d'où vient l'interface. |
 | Le port 7342 est déjà utilisé | Fixez `PORT`, ou arrêtez l'autre processus. |

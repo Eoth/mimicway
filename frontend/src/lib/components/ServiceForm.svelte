@@ -1,6 +1,6 @@
 <script>
   import { keepMark } from '../automatic-marks.js';
-  import { untrack } from 'svelte';
+  import { tick, untrack } from 'svelte';
   import FormField from './FormField.svelte';
   import ToggleSwitch from './ToggleSwitch.svelte';
   import { buildServiceTestUrl } from '../service-url.js';
@@ -42,9 +42,10 @@
   let saving = $state(false);
   let error = $state('');
 
-  function validatePath(_p) {
-    return null;
-  }
+  // The server checks /{name}/{listen_path}. Only the name can put that address under an internal route.
+  let nameInput;
+  let submitted = $state(false);
+  let nameError = $derived(submitted ? validateServiceName(name) : null);
 
   // Unchecking shows the target field again with its previous value: checking the box hides realTargetUrl but never
   // clears it. A field that never held a value starts from 'http://', as for a new service.
@@ -91,15 +92,10 @@
     pendingPurelyMockedWarning = false;
     pendingPayload = null;
 
-    const nameErr = validateServiceName(name);
-    if (nameErr) {
-      error = nameErr;
-      return;
-    }
-
-    const pathErr = validatePath(listenPath);
-    if (pathErr) {
-      error = pathErr;
+    submitted = true;
+    if (nameError) {
+      await tick();
+      nameInput?.focus();
       return;
     }
 
@@ -143,15 +139,22 @@
     <div class="form-error" role="alert" aria-live="assertive" data-testid="service-form-error">{error}</div>
   {/if}
 
-  <FormField id="svc-name" label={t('Service name')} hint={t('Unique identifier, also the URL prefix: /{name}/...')}>
-    {#snippet children({ id, describedBy })}
+  <FormField
+    id="svc-name"
+    label={t('Service name')}
+    hint={t('Unique identifier, also the URL prefix: /{name}/...')}
+    error={nameError}
+  >
+    {#snippet children({ id, describedBy, invalid })}
       <input
         {id}
         type="text"
+        bind:this={nameInput}
         bind:value={name}
         required
         disabled={isEdit}
         placeholder={t('e.g. users-service')}
+        aria-invalid={invalid}
         aria-describedby={describedBy}
         data-testid="service-form-name-input"
       />

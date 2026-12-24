@@ -350,6 +350,7 @@ English is the source language: every message is written once, in English, in th
 | Symptom | Fix |
 |---|---|
 | A mock answers 404 | The URL must start with the service name (`/{name}/...`), and with the group code for a grouped service. The service page shows the exact URL. |
+| The form refuses a name starting with `api` | Choose a [service name](docs/en/services.md) such as `orders`. The listen path can still start with `/api`. |
 | A method or sub-path is not mocked | Methods belong to rules: add a rule for that method and sub-path. |
 | The UI shows a blank page | The binary was built before the UI: build the UI, then the binary again, or point `STATIC_DIR` to `frontend/dist` (an absolute path on Windows). The startup log says where the UI comes from. |
 | Port 7342 already in use | Set `PORT`, or stop the other process. |

@@ -782,7 +782,7 @@ Defects and debts found on the way. They are taken by bundle: the items of a bun
 | Where the relay goes | E83 | "Bounded" (0.6) |
 | Weight | E10 | "Lightest, with the proof" (0.6) |
 | Screen reader | E15, E43, E73 | "Accessible" (0.6) |
-| Forms and messages | E8, E12, E19, E21, E31, E32 | "Words anyone can read" (0.6) |
+| Forms and messages | E8, E12, E21, E31, E32 | "Words anyone can read" (0.6) |
 | Proxy path and suggestions | E7, E34, E35, E36, E46, E59, E61, E64, E65, E66, E68, E70, E75, E48, E82 | "Recorded, without personal data" (0.7) |
 | Builders and rule engine | E2, E28, E45, and E9, E54 and E67 once decided | "Guided and explained" (0.7) |
 | Tests | E6, E11 | the first theme that touches them |
@@ -898,16 +898,6 @@ Size M
 **What.** Do the main tasks with NVDA on Windows and VoiceOver on macOS: create a service, write a rule with conditions and a templated response, test it against a captured request, read the request log. Fix what is announced wrong or not at all, and turn each fix into a test where the page can hold it (accessible names, roles, live regions).
 
 **Done when.** The main tasks can be done with a screen reader alone, and each fix has its test.
-
-### E19. A listen path check in the service form that refuses nothing
-
-Size S
-
-**Why.** `validatePath` in `ServiceForm.svelte` always returns `null`: the form looks as if it checks the listen path, and its four unit tests on the listen path can only show that a form is saved, never that a path is refused. The server already refuses the one invalid case, a pattern that would hit an internal route of Mimicway (`src/server/validation.rs`).
-
-**What.** Remove the stub and its call, or make it refuse what the server refuses, so that the form says it before a round trip; the four tests then say which one it is.
-
-**Done when.** No check in the form returns a constant, and a listen path the server refuses is shown as an error on the form, with a unit test that fails without it.
 
 ### E21. Feature buttons that follow the signed-in user
 

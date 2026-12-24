@@ -98,3 +98,4 @@ Beside the search, **Compact view** shows each service on one line: its name, wh
 - No requirement: available in every installation.
 - A service name must be unique **within its scope** (no group, or one group). Two services with the same name in two groups are allowed and told apart everywhere in the interface.
 - Some names are reserved by Mimicway itself (`api`, `auth`, `assets`, `index.html`, `favicon.ico`, `runtime-config.json`) and cannot name a service, so that they never hide the interface.
+- Mimicway also reserves every service name starting with `api`, in any case. If the form flags `Api-orders`, change the name to `orders`. You can keep `/api/config` as the listen path to serve `/orders/api/config`.
