@@ -5,6 +5,35 @@ use crate::server::validation::validate_service;
 use serde_json::{Value, json};
 use std::collections::HashMap;
 
+/// The time this thread has worked, where Linux tells it, which another build running beside does not lengthen; the time
+/// gone by elsewhere.
+struct Worked {
+    before: Option<std::time::Duration>,
+    at: std::time::Instant,
+}
+
+impl Worked {
+    fn start() -> Self {
+        Self {
+            before: Self::on_a_processor(),
+            at: std::time::Instant::now(),
+        }
+    }
+
+    fn on_a_processor() -> Option<std::time::Duration> {
+        let said = std::fs::read_to_string("/proc/thread-self/schedstat").ok()?;
+        let nanoseconds = said.split(' ').next()?.parse().ok()?;
+        Some(std::time::Duration::from_nanos(nanoseconds))
+    }
+
+    fn so_far(&self) -> std::time::Duration {
+        match (self.before, Self::on_a_processor()) {
+            (Some(before), Some(now)) => now - before,
+            _ => self.at.elapsed(),
+        }
+    }
+}
+
 fn document(paths: Value) -> String {
     json!({ "openapi": "3.0.3", "info": { "title": "Shop API" }, "paths": paths }).to_string()
 }
@@ -252,10 +281,10 @@ fn a_document_that_unfolds_past_the_limit_is_refused_as_it_is_read() {
         let below = vec![format!("*l{}", level - 1); 10].join(", ");
         yaml.push_str(&format!("l{level}: &l{level} [{below}]\n"));
     }
-    let started = std::time::Instant::now();
+    let started = Worked::start();
     let refusal = read(&yaml).unwrap_err();
     assert!(!refusal.is_empty());
-    assert!(started.elapsed().as_secs() < 60, "{:?}", started.elapsed());
+    assert!(started.so_far().as_secs() < 60, "{:?}", started.so_far());
 }
 
 /// A document of `count` paths, whose answers all have the schema `S0`.
@@ -278,7 +307,7 @@ fn what_the_references_of_a_document_unfold_to_is_bounded() {
         })
         .chain([("S60".to_string(), json!({ "type": "string" }))])
         .collect();
-    let started = std::time::Instant::now();
+    let started = Worked::start();
     let draft = read(&sharing(Value::Object(schemas), 900)).unwrap();
     assert_eq!(draft.service.rules.len(), 900);
     assert!(draft.service.rules.iter().all(|rule| body(rule).is_empty()));
@@ -291,7 +320,7 @@ fn what_the_references_of_a_document_unfold_to_is_bounded() {
         json!({ "S0": { "type": "array", "minItems": 1000, "items": { "type": "string" } } });
     let refusal = read(&sharing(list, 900)).unwrap_err();
     assert_eq!(refusal, document::too_large());
-    assert!(started.elapsed().as_secs() < 60, "{:?}", started.elapsed());
+    assert!(started.so_far().as_secs() < 60, "{:?}", started.so_far());
 }
 
 #[test]
@@ -362,15 +391,16 @@ fn slow_ones(documents: Vec<(&'static str, String)>) -> Vec<(&'static str, std::
     let mut slow = Vec::new();
     for (what, text) in documents {
         assert!(text.len() < 2 * 1024 * 1024, "{what}: {}", text.len());
-        let started = std::time::Instant::now();
+        let started = Worked::start();
         let read = read(&text);
-        let took = started.elapsed();
+        let took = started.so_far();
         println!(
             "{what}: {took:?} {:?}",
             read.as_ref().map(|d| d.service.rules.len())
         );
-        // A few seconds at most in a build without optimizations, some fifteen times slower than the one shipped.
-        if took.as_secs() >= 30 {
+        // Twenty seconds at most in a build without optimizations, on a slow core whose other half works too; the build
+        // shipped is some fifteen times faster. What is paid for each repetition takes many minutes.
+        if took.as_secs() >= 60 {
             slow.push((what, took));
         }
         if let Ok(draft) = read {
