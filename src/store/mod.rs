@@ -344,7 +344,7 @@ impl MockStore {
         } else {
             let empty = MockConfig::empty();
             let yaml =
-                serde_yaml::to_string(&empty).map_err(|e| StoreError::Yaml(e.to_string()))?;
+                yaml_serde::to_string(&empty).map_err(|e| StoreError::Yaml(e.to_string()))?;
             Self::write_to_disk(&file, &yaml)?;
             (empty, yaml.len())
         };
@@ -370,7 +370,7 @@ impl MockStore {
     /// start or to restore over a configuration nobody can then fix from the interface.
     fn parse(content: &str) -> Result<MockConfig, StoreError> {
         let mut config: MockConfig =
-            serde_yaml::from_str(content).map_err(|e| StoreError::Yaml(e.to_string()))?;
+            yaml_serde::from_str(content).map_err(|e| StoreError::Yaml(e.to_string()))?;
         for (group, old, new) in config.rename_duplicate_services() {
             tracing::warn!(group = group.as_deref().unwrap_or(""), service = %old, renamed_to = %new, "two services had the same name in the same group: the second one is renamed");
         }
@@ -421,7 +421,7 @@ impl MockStore {
         if **guard == empty && !self.writer.last_write_failed() {
             return Ok(());
         }
-        let yaml = serde_yaml::to_string(&empty).map_err(|e| StoreError::Yaml(e.to_string()))?;
+        let yaml = yaml_serde::to_string(&empty).map_err(|e| StoreError::Yaml(e.to_string()))?;
         let dirs = BackupDirs::open(&self.root, &self.path)?;
         Self::purge_expired_protected_backups(&dirs.protected)?;
         if let Some(file) = &dirs.config_file {
@@ -625,7 +625,7 @@ impl MockStore {
         when: BackupWhen,
         capped: Capped,
     ) -> Result<String, StoreError> {
-        let yaml = serde_yaml::to_string(config).map_err(|e| StoreError::Yaml(e.to_string()))?;
+        let yaml = yaml_serde::to_string(config).map_err(|e| StoreError::Yaml(e.to_string()))?;
         if capped == Capped::Yes
             && let Some(refusal) = self
                 .quotas
@@ -937,7 +937,7 @@ mod tests {
         let dir = temp_dir();
         let file = MockStore::config_file(&dir);
         let cfg = sample_config();
-        let yaml = serde_yaml::to_string(&cfg).unwrap();
+        let yaml = yaml_serde::to_string(&cfg).unwrap();
         std::fs::write(&file, &yaml).unwrap();
 
         let store = MockStore::load_or_init(&dir).await.unwrap();
@@ -951,7 +951,7 @@ mod tests {
     async fn load_refuses_code_in_a_removed_script_block_and_leaves_the_file_as_it_was() {
         let dir = temp_dir();
         let file = MockStore::config_file(&dir);
-        let mut yaml = serde_yaml::to_string(&sample_config()).unwrap();
+        let mut yaml = yaml_serde::to_string(&sample_config()).unwrap();
         yaml = yaml.replace(
             "  script: null\n",
             "  script: null\n    pre_script: '1 + 1'\n",
@@ -978,7 +978,7 @@ mod tests {
         store.flush().await;
 
         let on_disk: MockConfig =
-            serde_yaml::from_str(&std::fs::read_to_string(MockStore::config_file(&dir)).unwrap())
+            yaml_serde::from_str(&std::fs::read_to_string(MockStore::config_file(&dir)).unwrap())
                 .unwrap();
         assert_eq!(on_disk.services.len(), 1);
 
@@ -1019,7 +1019,7 @@ mod tests {
         // write-behind: wait for the queued disk write before reading the file.
         store.flush().await;
         let on_disk: MockConfig =
-            serde_yaml::from_str(&std::fs::read_to_string(MockStore::config_file(&dir)).unwrap())
+            yaml_serde::from_str(&std::fs::read_to_string(MockStore::config_file(&dir)).unwrap())
                 .unwrap();
         assert_eq!(on_disk, *updated);
         std::fs::remove_dir_all(&dir).ok();
@@ -1077,7 +1077,7 @@ mod tests {
 
     /// A data directory whose configuration file holds `sample_config()`, and a store loaded from it.
     async fn store_on_sample(dir: &Path) -> (MockStore, String) {
-        let yaml = serde_yaml::to_string(&sample_config()).unwrap();
+        let yaml = yaml_serde::to_string(&sample_config()).unwrap();
         std::fs::write(MockStore::config_file(dir), &yaml).unwrap();
         (MockStore::load_or_init(dir).await.unwrap(), yaml)
     }
@@ -1500,7 +1500,7 @@ mod tests {
     fn duplicated_config_yaml() -> String {
         let mut config = sample_config();
         config.services.push(config.services[0].clone());
-        serde_yaml::to_string(&config).unwrap()
+        yaml_serde::to_string(&config).unwrap()
     }
 
     #[tokio::test]
@@ -1649,7 +1649,7 @@ mod tests {
         store.flush().await;
 
         let on_disk: MockConfig =
-            serde_yaml::from_str(&std::fs::read_to_string(MockStore::config_file(&dir)).unwrap())
+            yaml_serde::from_str(&std::fs::read_to_string(MockStore::config_file(&dir)).unwrap())
                 .unwrap();
         assert_eq!(on_disk.services.len(), 1);
         let status = store.writer_status();
@@ -1710,7 +1710,7 @@ mod tests {
         store.flush().await;
 
         let on_disk: MockConfig =
-            serde_yaml::from_str(&std::fs::read_to_string(MockStore::config_file(&dir)).unwrap())
+            yaml_serde::from_str(&std::fs::read_to_string(MockStore::config_file(&dir)).unwrap())
                 .unwrap();
         let in_mem = store.snapshot().await;
         assert_eq!(*in_mem, on_disk, "disk must match memory once flushed");

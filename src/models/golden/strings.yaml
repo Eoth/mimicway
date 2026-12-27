@@ -1,0 +1,2329 @@
+services:
+- name: strings
+  listen_path: ''
+  real_target_url: ''
+  is_mocked: true
+  rewrite_directory_urls: false
+  group_name: null
+  wsdl_mode: auto
+  rules:
+  - name: ''
+    method: GET
+    sub_path: ''
+    action: mock
+    script: |+
+      x
+
+    response_mode: null
+    conditions:
+      all_of:
+      - source:
+          type: Header
+          key: ''
+        operator:
+          type: Eq
+          value: ' '
+      any_of: []
+    response:
+      status: 200
+      headers:
+      - name: x-a
+        value: ''
+      body:
+      - type: Literal
+        value: " : \n\n"
+      chaos:
+        delay_ms: null
+        delay_min_ms: null
+        delay_max_ms: null
+        error_rate: 0.1
+        error_status: 500
+  - name: ' '
+    method: GET
+    sub_path: ' '
+    action: mock
+    script: " x\n \n"
+    response_mode: null
+    conditions:
+      all_of:
+      - source:
+          type: Header
+          key: ' '
+        operator:
+          type: Eq
+          value: '  '
+      any_of: []
+    response:
+      status: 200
+      headers:
+      - name: x-a
+        value: ' '
+      body:
+      - type: Literal
+        value: "    :  \n\n"
+      chaos:
+        delay_ms: null
+        delay_min_ms: null
+        delay_max_ms: null
+        error_rate: 0.1
+        error_status: 500
+  - name: |2+
+
+    method: GET
+    sub_path: |2+
+
+    action: mock
+    script: |2+
+
+      x
+
+
+    response_mode: null
+    conditions:
+      all_of:
+      - source:
+          type: Header
+          key: |2+
+
+        operator:
+          type: Eq
+          value: " \n"
+      any_of: []
+    response:
+      status: 200
+      headers:
+      - name: x-a
+        value: |2+
+
+      body:
+      - type: Literal
+        value: "\n\n \n: \n\n\n"
+      chaos:
+        delay_ms: null
+        delay_min_ms: null
+        delay_max_ms: null
+        error_rate: 0.1
+        error_status: 500
+  - name: "\r\n"
+    method: GET
+    sub_path: "\r\n"
+    action: mock
+    script: "\r\nx\n\r\n\n"
+    response_mode: null
+    conditions:
+      all_of:
+      - source:
+          type: Header
+          key: "\r\n"
+        operator:
+          type: Eq
+          value: " \r\n"
+      any_of: []
+    response:
+      status: 200
+      headers:
+      - name: x-a
+        value: "\r\n"
+      body:
+      - type: Literal
+        value: "\r\n\r\n \r\n: \r\n\n\n"
+      chaos:
+        delay_ms: null
+        delay_min_ms: null
+        delay_max_ms: null
+        error_rate: 0.1
+        error_status: 500
+  - name: "\t"
+    method: GET
+    sub_path: "\t"
+    action: mock
+    script: "\tx\n\t\n"
+    response_mode: null
+    conditions:
+      all_of:
+      - source:
+          type: Header
+          key: "\t"
+        operator:
+          type: Eq
+          value: " \t"
+      any_of: []
+    response:
+      status: 200
+      headers:
+      - name: x-a
+        value: "\t"
+      body:
+      - type: Literal
+        value: "\t\t \t: \t\n\n"
+      chaos:
+        delay_ms: null
+        delay_min_ms: null
+        delay_max_ms: null
+        error_rate: 0.1
+        error_status: 500
+  - name: a
+    method: GET
+    sub_path: a
+    action: mock
+    script: |
+      ax
+      a
+    response_mode: null
+    conditions:
+      all_of:
+      - source:
+          type: Header
+          key: a
+        operator:
+          type: Eq
+          value: ' a'
+      any_of: []
+    response:
+      status: 200
+      headers:
+      - name: x-a
+        value: a
+      body:
+      - type: Literal
+        value: |+
+          aa a: a
+
+      chaos:
+        delay_ms: null
+        delay_min_ms: null
+        delay_max_ms: null
+        error_rate: 0.1
+        error_status: 500
+  - name: 'true'
+    method: GET
+    sub_path: 'true'
+    action: mock
+    script: |
+      truex
+      true
+    response_mode: null
+    conditions:
+      all_of:
+      - source:
+          type: Header
+          key: 'true'
+        operator:
+          type: Eq
+          value: ' true'
+      any_of: []
+    response:
+      status: 200
+      headers:
+      - name: x-a
+        value: 'true'
+      body:
+      - type: Literal
+        value: |+
+          truetrue true: true
+
+      chaos:
+        delay_ms: null
+        delay_min_ms: null
+        delay_max_ms: null
+        error_rate: 0.1
+        error_status: 500
+  - name: no
+    method: GET
+    sub_path: no
+    action: mock
+    script: |
+      nox
+      no
+    response_mode: null
+    conditions:
+      all_of:
+      - source:
+          type: Header
+          key: no
+        operator:
+          type: Eq
+          value: ' no'
+      any_of: []
+    response:
+      status: 200
+      headers:
+      - name: x-a
+        value: no
+      body:
+      - type: Literal
+        value: |+
+          nono no: no
+
+      chaos:
+        delay_ms: null
+        delay_min_ms: null
+        delay_max_ms: null
+        error_rate: 0.1
+        error_status: 500
+  - name: 'null'
+    method: GET
+    sub_path: 'null'
+    action: mock
+    script: |
+      nullx
+      null
+    response_mode: null
+    conditions:
+      all_of:
+      - source:
+          type: Header
+          key: 'null'
+        operator:
+          type: Eq
+          value: ' null'
+      any_of: []
+    response:
+      status: 200
+      headers:
+      - name: x-a
+        value: 'null'
+      body:
+      - type: Literal
+        value: |+
+          nullnull null: null
+
+      chaos:
+        delay_ms: null
+        delay_min_ms: null
+        delay_max_ms: null
+        error_rate: 0.1
+        error_status: 500
+  - name: '~'
+    method: GET
+    sub_path: '~'
+    action: mock
+    script: |
+      ~x
+      ~
+    response_mode: null
+    conditions:
+      all_of:
+      - source:
+          type: Header
+          key: '~'
+        operator:
+          type: Eq
+          value: ' ~'
+      any_of: []
+    response:
+      status: 200
+      headers:
+      - name: x-a
+        value: '~'
+      body:
+      - type: Literal
+        value: |+
+          ~~ ~: ~
+
+      chaos:
+        delay_ms: null
+        delay_min_ms: null
+        delay_max_ms: null
+        error_rate: 0.1
+        error_status: 500
+  - name: '0x1F'
+    method: GET
+    sub_path: '0x1F'
+    action: mock
+    script: |
+      0x1Fx
+      0x1F
+    response_mode: null
+    conditions:
+      all_of:
+      - source:
+          type: Header
+          key: '0x1F'
+        operator:
+          type: Eq
+          value: ' 0x1F'
+      any_of: []
+    response:
+      status: 200
+      headers:
+      - name: x-a
+        value: '0x1F'
+      body:
+      - type: Literal
+        value: |+
+          0x1F0x1F 0x1F: 0x1F
+
+      chaos:
+        delay_ms: null
+        delay_min_ms: null
+        delay_max_ms: null
+        error_rate: 0.1
+        error_status: 500
+  - name: '0o17'
+    method: GET
+    sub_path: '0o17'
+    action: mock
+    script: |
+      0o17x
+      0o17
+    response_mode: null
+    conditions:
+      all_of:
+      - source:
+          type: Header
+          key: '0o17'
+        operator:
+          type: Eq
+          value: ' 0o17'
+      any_of: []
+    response:
+      status: 200
+      headers:
+      - name: x-a
+        value: '0o17'
+      body:
+      - type: Literal
+        value: |+
+          0o170o17 0o17: 0o17
+
+      chaos:
+        delay_ms: null
+        delay_min_ms: null
+        delay_max_ms: null
+        error_rate: 0.1
+        error_status: 500
+  - name: '1e3'
+    method: GET
+    sub_path: '1e3'
+    action: mock
+    script: |
+      1e3x
+      1e3
+    response_mode: null
+    conditions:
+      all_of:
+      - source:
+          type: Header
+          key: '1e3'
+        operator:
+          type: Eq
+          value: ' 1e3'
+      any_of: []
+    response:
+      status: 200
+      headers:
+      - name: x-a
+        value: '1e3'
+      body:
+      - type: Literal
+        value: |+
+          1e31e3 1e3: 1e3
+
+      chaos:
+        delay_ms: null
+        delay_min_ms: null
+        delay_max_ms: null
+        error_rate: 0.1
+        error_status: 500
+  - name: '.inf'
+    method: GET
+    sub_path: '.inf'
+    action: mock
+    script: |
+      .infx
+      .inf
+    response_mode: null
+    conditions:
+      all_of:
+      - source:
+          type: Header
+          key: '.inf'
+        operator:
+          type: Eq
+          value: ' .inf'
+      any_of: []
+    response:
+      status: 200
+      headers:
+      - name: x-a
+        value: '.inf'
+      body:
+      - type: Literal
+        value: |+
+          .inf.inf .inf: .inf
+
+      chaos:
+        delay_ms: null
+        delay_min_ms: null
+        delay_max_ms: null
+        error_rate: 0.1
+        error_status: 500
+  - name: '-'
+    method: GET
+    sub_path: '-'
+    action: mock
+    script: |
+      -x
+      -
+    response_mode: null
+    conditions:
+      all_of:
+      - source:
+          type: Header
+          key: '-'
+        operator:
+          type: Eq
+          value: ' -'
+      any_of: []
+    response:
+      status: 200
+      headers:
+      - name: x-a
+        value: '-'
+      body:
+      - type: Literal
+        value: |+
+          -- -: -
+
+      chaos:
+        delay_ms: null
+        delay_min_ms: null
+        delay_max_ms: null
+        error_rate: 0.1
+        error_status: 500
+  - name: '- '
+    method: GET
+    sub_path: '- '
+    action: mock
+    script: "- x\n- \n"
+    response_mode: null
+    conditions:
+      all_of:
+      - source:
+          type: Header
+          key: '- '
+        operator:
+          type: Eq
+          value: ' - '
+      any_of: []
+    response:
+      status: 200
+      headers:
+      - name: x-a
+        value: '- '
+      body:
+      - type: Literal
+        value: "- -  - : - \n\n"
+      chaos:
+        delay_ms: null
+        delay_min_ms: null
+        delay_max_ms: null
+        error_rate: 0.1
+        error_status: 500
+  - name: ': '
+    method: GET
+    sub_path: ': '
+    action: mock
+    script: ": x\n: \n"
+    response_mode: null
+    conditions:
+      all_of:
+      - source:
+          type: Header
+          key: ': '
+        operator:
+          type: Eq
+          value: ' : '
+      any_of: []
+    response:
+      status: 200
+      headers:
+      - name: x-a
+        value: ': '
+      body:
+      - type: Literal
+        value: ": :  : : : \n\n"
+      chaos:
+        delay_ms: null
+        delay_min_ms: null
+        delay_max_ms: null
+        error_rate: 0.1
+        error_status: 500
+  - name: ':'
+    method: GET
+    sub_path: ':'
+    action: mock
+    script: |
+      :x
+      :
+    response_mode: null
+    conditions:
+      all_of:
+      - source:
+          type: Header
+          key: ':'
+        operator:
+          type: Eq
+          value: ' :'
+      any_of: []
+    response:
+      status: 200
+      headers:
+      - name: x-a
+        value: ':'
+      body:
+      - type: Literal
+        value: |+
+          :: :: :
+
+      chaos:
+        delay_ms: null
+        delay_min_ms: null
+        delay_max_ms: null
+        error_rate: 0.1
+        error_status: 500
+  - name: '#'
+    method: GET
+    sub_path: '#'
+    action: mock
+    script: |
+      #x
+      #
+    response_mode: null
+    conditions:
+      all_of:
+      - source:
+          type: Header
+          key: '#'
+        operator:
+          type: Eq
+          value: ' #'
+      any_of: []
+    response:
+      status: 200
+      headers:
+      - name: x-a
+        value: '#'
+      body:
+      - type: Literal
+        value: |+
+          ## #: #
+
+      chaos:
+        delay_ms: null
+        delay_min_ms: null
+        delay_max_ms: null
+        error_rate: 0.1
+        error_status: 500
+  - name: ' #'
+    method: GET
+    sub_path: ' #'
+    action: mock
+    script: |2
+       #x
+       #
+    response_mode: null
+    conditions:
+      all_of:
+      - source:
+          type: Header
+          key: ' #'
+        operator:
+          type: Eq
+          value: '  #'
+      any_of: []
+    response:
+      status: 200
+      headers:
+      - name: x-a
+        value: ' #'
+      body:
+      - type: Literal
+        value: |2+
+           # #  #:  #
+
+      chaos:
+        delay_ms: null
+        delay_min_ms: null
+        delay_max_ms: null
+        error_rate: 0.1
+        error_status: 500
+  - name: ''''
+    method: GET
+    sub_path: ''''
+    action: mock
+    script: |
+      'x
+      '
+    response_mode: null
+    conditions:
+      all_of:
+      - source:
+          type: Header
+          key: ''''
+        operator:
+          type: Eq
+          value: ' '''
+      any_of: []
+    response:
+      status: 200
+      headers:
+      - name: x-a
+        value: ''''
+      body:
+      - type: Literal
+        value: |+
+          '' ': '
+
+      chaos:
+        delay_ms: null
+        delay_min_ms: null
+        delay_max_ms: null
+        error_rate: 0.1
+        error_status: 500
+  - name: '"'
+    method: GET
+    sub_path: '"'
+    action: mock
+    script: |
+      "x
+      "
+    response_mode: null
+    conditions:
+      all_of:
+      - source:
+          type: Header
+          key: '"'
+        operator:
+          type: Eq
+          value: ' "'
+      any_of: []
+    response:
+      status: 200
+      headers:
+      - name: x-a
+        value: '"'
+      body:
+      - type: Literal
+        value: |+
+          "" ": "
+
+      chaos:
+        delay_ms: null
+        delay_min_ms: null
+        delay_max_ms: null
+        error_rate: 0.1
+        error_status: 500
+  - name: \
+    method: GET
+    sub_path: \
+    action: mock
+    script: |
+      \x
+      \
+    response_mode: null
+    conditions:
+      all_of:
+      - source:
+          type: Header
+          key: \
+        operator:
+          type: Eq
+          value: ' \'
+      any_of: []
+    response:
+      status: 200
+      headers:
+      - name: x-a
+        value: \
+      body:
+      - type: Literal
+        value: |+
+          \\ \: \
+
+      chaos:
+        delay_ms: null
+        delay_min_ms: null
+        delay_max_ms: null
+        error_rate: 0.1
+        error_status: 500
+  - name: '{'
+    method: GET
+    sub_path: '{'
+    action: mock
+    script: |
+      {x
+      {
+    response_mode: null
+    conditions:
+      all_of:
+      - source:
+          type: Header
+          key: '{'
+        operator:
+          type: Eq
+          value: ' {'
+      any_of: []
+    response:
+      status: 200
+      headers:
+      - name: x-a
+        value: '{'
+      body:
+      - type: Literal
+        value: |+
+          {{ {: {
+
+      chaos:
+        delay_ms: null
+        delay_min_ms: null
+        delay_max_ms: null
+        error_rate: 0.1
+        error_status: 500
+  - name: '}'
+    method: GET
+    sub_path: '}'
+    action: mock
+    script: |
+      }x
+      }
+    response_mode: null
+    conditions:
+      all_of:
+      - source:
+          type: Header
+          key: '}'
+        operator:
+          type: Eq
+          value: ' }'
+      any_of: []
+    response:
+      status: 200
+      headers:
+      - name: x-a
+        value: '}'
+      body:
+      - type: Literal
+        value: |+
+          }} }: }
+
+      chaos:
+        delay_ms: null
+        delay_min_ms: null
+        delay_max_ms: null
+        error_rate: 0.1
+        error_status: 500
+  - name: '['
+    method: GET
+    sub_path: '['
+    action: mock
+    script: |
+      [x
+      [
+    response_mode: null
+    conditions:
+      all_of:
+      - source:
+          type: Header
+          key: '['
+        operator:
+          type: Eq
+          value: ' ['
+      any_of: []
+    response:
+      status: 200
+      headers:
+      - name: x-a
+        value: '['
+      body:
+      - type: Literal
+        value: |+
+          [[ [: [
+
+      chaos:
+        delay_ms: null
+        delay_min_ms: null
+        delay_max_ms: null
+        error_rate: 0.1
+        error_status: 500
+  - name: ']'
+    method: GET
+    sub_path: ']'
+    action: mock
+    script: |
+      ]x
+      ]
+    response_mode: null
+    conditions:
+      all_of:
+      - source:
+          type: Header
+          key: ']'
+        operator:
+          type: Eq
+          value: ' ]'
+      any_of: []
+    response:
+      status: 200
+      headers:
+      - name: x-a
+        value: ']'
+      body:
+      - type: Literal
+        value: |+
+          ]] ]: ]
+
+      chaos:
+        delay_ms: null
+        delay_min_ms: null
+        delay_max_ms: null
+        error_rate: 0.1
+        error_status: 500
+  - name: ','
+    method: GET
+    sub_path: ','
+    action: mock
+    script: |
+      ,x
+      ,
+    response_mode: null
+    conditions:
+      all_of:
+      - source:
+          type: Header
+          key: ','
+        operator:
+          type: Eq
+          value: ' ,'
+      any_of: []
+    response:
+      status: 200
+      headers:
+      - name: x-a
+        value: ','
+      body:
+      - type: Literal
+        value: |+
+          ,, ,: ,
+
+      chaos:
+        delay_ms: null
+        delay_min_ms: null
+        delay_max_ms: null
+        error_rate: 0.1
+        error_status: 500
+  - name: '&a'
+    method: GET
+    sub_path: '&a'
+    action: mock
+    script: |
+      &ax
+      &a
+    response_mode: null
+    conditions:
+      all_of:
+      - source:
+          type: Header
+          key: '&a'
+        operator:
+          type: Eq
+          value: ' &a'
+      any_of: []
+    response:
+      status: 200
+      headers:
+      - name: x-a
+        value: '&a'
+      body:
+      - type: Literal
+        value: |+
+          &a&a &a: &a
+
+      chaos:
+        delay_ms: null
+        delay_min_ms: null
+        delay_max_ms: null
+        error_rate: 0.1
+        error_status: 500
+  - name: '*a'
+    method: GET
+    sub_path: '*a'
+    action: mock
+    script: |
+      *ax
+      *a
+    response_mode: null
+    conditions:
+      all_of:
+      - source:
+          type: Header
+          key: '*a'
+        operator:
+          type: Eq
+          value: ' *a'
+      any_of: []
+    response:
+      status: 200
+      headers:
+      - name: x-a
+        value: '*a'
+      body:
+      - type: Literal
+        value: |+
+          *a*a *a: *a
+
+      chaos:
+        delay_ms: null
+        delay_min_ms: null
+        delay_max_ms: null
+        error_rate: 0.1
+        error_status: 500
+  - name: '!t'
+    method: GET
+    sub_path: '!t'
+    action: mock
+    script: |
+      !tx
+      !t
+    response_mode: null
+    conditions:
+      all_of:
+      - source:
+          type: Header
+          key: '!t'
+        operator:
+          type: Eq
+          value: ' !t'
+      any_of: []
+    response:
+      status: 200
+      headers:
+      - name: x-a
+        value: '!t'
+      body:
+      - type: Literal
+        value: |+
+          !t!t !t: !t
+
+      chaos:
+        delay_ms: null
+        delay_min_ms: null
+        delay_max_ms: null
+        error_rate: 0.1
+        error_status: 500
+  - name: '%'
+    method: GET
+    sub_path: '%'
+    action: mock
+    script: |
+      %x
+      %
+    response_mode: null
+    conditions:
+      all_of:
+      - source:
+          type: Header
+          key: '%'
+        operator:
+          type: Eq
+          value: ' %'
+      any_of: []
+    response:
+      status: 200
+      headers:
+      - name: x-a
+        value: '%'
+      body:
+      - type: Literal
+        value: |+
+          %% %: %
+
+      chaos:
+        delay_ms: null
+        delay_min_ms: null
+        delay_max_ms: null
+        error_rate: 0.1
+        error_status: 500
+  - name: '@'
+    method: GET
+    sub_path: '@'
+    action: mock
+    script: |
+      @x
+      @
+    response_mode: null
+    conditions:
+      all_of:
+      - source:
+          type: Header
+          key: '@'
+        operator:
+          type: Eq
+          value: ' @'
+      any_of: []
+    response:
+      status: 200
+      headers:
+      - name: x-a
+        value: '@'
+      body:
+      - type: Literal
+        value: |+
+          @@ @: @
+
+      chaos:
+        delay_ms: null
+        delay_min_ms: null
+        delay_max_ms: null
+        error_rate: 0.1
+        error_status: 500
+  - name: '`'
+    method: GET
+    sub_path: '`'
+    action: mock
+    script: |
+      `x
+      `
+    response_mode: null
+    conditions:
+      all_of:
+      - source:
+          type: Header
+          key: '`'
+        operator:
+          type: Eq
+          value: ' `'
+      any_of: []
+    response:
+      status: 200
+      headers:
+      - name: x-a
+        value: '`'
+      body:
+      - type: Literal
+        value: |+
+          `` `: `
+
+      chaos:
+        delay_ms: null
+        delay_min_ms: null
+        delay_max_ms: null
+        error_rate: 0.1
+        error_status: 500
+  - name: '|'
+    method: GET
+    sub_path: '|'
+    action: mock
+    script: |
+      |x
+      |
+    response_mode: null
+    conditions:
+      all_of:
+      - source:
+          type: Header
+          key: '|'
+        operator:
+          type: Eq
+          value: ' |'
+      any_of: []
+    response:
+      status: 200
+      headers:
+      - name: x-a
+        value: '|'
+      body:
+      - type: Literal
+        value: |+
+          || |: |
+
+      chaos:
+        delay_ms: null
+        delay_min_ms: null
+        delay_max_ms: null
+        error_rate: 0.1
+        error_status: 500
+  - name: '>'
+    method: GET
+    sub_path: '>'
+    action: mock
+    script: |
+      >x
+      >
+    response_mode: null
+    conditions:
+      all_of:
+      - source:
+          type: Header
+          key: '>'
+        operator:
+          type: Eq
+          value: ' >'
+      any_of: []
+    response:
+      status: 200
+      headers:
+      - name: x-a
+        value: '>'
+      body:
+      - type: Literal
+        value: |+
+          >> >: >
+
+      chaos:
+        delay_ms: null
+        delay_min_ms: null
+        delay_max_ms: null
+        error_rate: 0.1
+        error_status: 500
+  - name: '?'
+    method: GET
+    sub_path: '?'
+    action: mock
+    script: |
+      ?x
+      ?
+    response_mode: null
+    conditions:
+      all_of:
+      - source:
+          type: Header
+          key: '?'
+        operator:
+          type: Eq
+          value: ' ?'
+      any_of: []
+    response:
+      status: 200
+      headers:
+      - name: x-a
+        value: '?'
+      body:
+      - type: Literal
+        value: |+
+          ?? ?: ?
+
+      chaos:
+        delay_ms: null
+        delay_min_ms: null
+        delay_max_ms: null
+        error_rate: 0.1
+        error_status: 500
+  - name: '? '
+    method: GET
+    sub_path: '? '
+    action: mock
+    script: "? x\n? \n"
+    response_mode: null
+    conditions:
+      all_of:
+      - source:
+          type: Header
+          key: '? '
+        operator:
+          type: Eq
+          value: ' ? '
+      any_of: []
+    response:
+      status: 200
+      headers:
+      - name: x-a
+        value: '? '
+      body:
+      - type: Literal
+        value: "? ?  ? : ? \n\n"
+      chaos:
+        delay_ms: null
+        delay_min_ms: null
+        delay_max_ms: null
+        error_rate: 0.1
+        error_status: 500
+  - name: <<
+    method: GET
+    sub_path: <<
+    action: mock
+    script: |
+      <<x
+      <<
+    response_mode: null
+    conditions:
+      all_of:
+      - source:
+          type: Header
+          key: <<
+        operator:
+          type: Eq
+          value: ' <<'
+      any_of: []
+    response:
+      status: 200
+      headers:
+      - name: x-a
+        value: <<
+      body:
+      - type: Literal
+        value: |+
+          <<<< <<: <<
+
+      chaos:
+        delay_ms: null
+        delay_min_ms: null
+        delay_max_ms: null
+        error_rate: 0.1
+        error_status: 500
+  - name: 2026-01-01
+    method: GET
+    sub_path: 2026-01-01
+    action: mock
+    script: |
+      2026-01-01x
+      2026-01-01
+    response_mode: null
+    conditions:
+      all_of:
+      - source:
+          type: Header
+          key: 2026-01-01
+        operator:
+          type: Eq
+          value: ' 2026-01-01'
+      any_of: []
+    response:
+      status: 200
+      headers:
+      - name: x-a
+        value: 2026-01-01
+      body:
+      - type: Literal
+        value: |+
+          2026-01-012026-01-01 2026-01-01: 2026-01-01
+
+      chaos:
+        delay_ms: null
+        delay_min_ms: null
+        delay_max_ms: null
+        error_rate: 0.1
+        error_status: 500
+  - name: 12:30:45
+    method: GET
+    sub_path: 12:30:45
+    action: mock
+    script: |
+      12:30:45x
+      12:30:45
+    response_mode: null
+    conditions:
+      all_of:
+      - source:
+          type: Header
+          key: 12:30:45
+        operator:
+          type: Eq
+          value: ' 12:30:45'
+      any_of: []
+    response:
+      status: 200
+      headers:
+      - name: x-a
+        value: 12:30:45
+      body:
+      - type: Literal
+        value: |+
+          12:30:4512:30:45 12:30:45: 12:30:45
+
+      chaos:
+        delay_ms: null
+        delay_min_ms: null
+        delay_max_ms: null
+        error_rate: 0.1
+        error_status: 500
+  - name: '+1'
+    method: GET
+    sub_path: '+1'
+    action: mock
+    script: |
+      +1x
+      +1
+    response_mode: null
+    conditions:
+      all_of:
+      - source:
+          type: Header
+          key: '+1'
+        operator:
+          type: Eq
+          value: ' +1'
+      any_of: []
+    response:
+      status: 200
+      headers:
+      - name: x-a
+        value: '+1'
+      body:
+      - type: Literal
+        value: |+
+          +1+1 +1: +1
+
+      chaos:
+        delay_ms: null
+        delay_min_ms: null
+        delay_max_ms: null
+        error_rate: 0.1
+        error_status: 500
+  - name: 1_000
+    method: GET
+    sub_path: 1_000
+    action: mock
+    script: |
+      1_000x
+      1_000
+    response_mode: null
+    conditions:
+      all_of:
+      - source:
+          type: Header
+          key: 1_000
+        operator:
+          type: Eq
+          value: ' 1_000'
+      any_of: []
+    response:
+      status: 200
+      headers:
+      - name: x-a
+        value: 1_000
+      body:
+      - type: Literal
+        value: |+
+          1_0001_000 1_000: 1_000
+
+      chaos:
+        delay_ms: null
+        delay_min_ms: null
+        delay_max_ms: null
+        error_rate: 0.1
+        error_status: 500
+  - name: é
+    method: GET
+    sub_path: é
+    action: mock
+    script: |
+      éx
+      é
+    response_mode: null
+    conditions:
+      all_of:
+      - source:
+          type: Header
+          key: é
+        operator:
+          type: Eq
+          value: ' é'
+      any_of: []
+    response:
+      status: 200
+      headers:
+      - name: x-a
+        value: é
+      body:
+      - type: Literal
+        value: |+
+          éé é: é
+
+      chaos:
+        delay_ms: null
+        delay_min_ms: null
+        delay_max_ms: null
+        error_rate: 0.1
+        error_status: 500
+  - name: "\N"
+    method: GET
+    sub_path: "\N"
+    action: mock
+    script: "\Nx\n\N\n"
+    response_mode: null
+    conditions:
+      all_of:
+      - source:
+          type: Header
+          key: "\N"
+        operator:
+          type: Eq
+          value: " \N"
+      any_of: []
+    response:
+      status: 200
+      headers:
+      - name: x-a
+        value: "\N"
+      body:
+      - type: Literal
+        value: "\N\N \N: \N\n\n"
+      chaos:
+        delay_ms: null
+        delay_min_ms: null
+        delay_max_ms: null
+        error_rate: 0.1
+        error_status: 500
+  - name: '       '
+    method: GET
+    sub_path: '       '
+    action: mock
+    script: |2+
+       x
+ 
+    response_mode: null
+    conditions:
+      all_of:
+      - source:
+          type: Header
+          key: '             '
+        operator:
+          type: Eq
+          value: " \L"
+      any_of: []
+    response:
+      status: 200
+      headers:
+      - name: x-a
+        value: '           '
+      body:
+      - type: Literal
+        value: "\L\L \L: \L\n\n"
+      chaos:
+        delay_ms: null
+        delay_min_ms: null
+        delay_max_ms: null
+        error_rate: 0.1
+        error_status: 500
+  - name:  
+    method: GET
+    sub_path:  
+    action: mock
+    script: |
+       x
+       
+    response_mode: null
+    conditions:
+      all_of:
+      - source:
+          type: Header
+          key:  
+        operator:
+          type: Eq
+          value: '  '
+      any_of: []
+    response:
+      status: 200
+      headers:
+      - name: x-a
+        value:  
+      body:
+      - type: Literal
+        value: |+
+              :  
+
+      chaos:
+        delay_ms: null
+        delay_min_ms: null
+        delay_max_ms: null
+        error_rate: 0.1
+        error_status: 500
+  - name: "\uFEFF"
+    method: GET
+    sub_path: "\uFEFF"
+    action: mock
+    script: "\uFEFFx\n\uFEFF\n"
+    response_mode: null
+    conditions:
+      all_of:
+      - source:
+          type: Header
+          key: "\uFEFF"
+        operator:
+          type: Eq
+          value: " \uFEFF"
+      any_of: []
+    response:
+      status: 200
+      headers:
+      - name: x-a
+        value: "\uFEFF"
+      body:
+      - type: Literal
+        value: "\uFEFF\uFEFF \uFEFF: \uFEFF\n\n"
+      chaos:
+        delay_ms: null
+        delay_min_ms: null
+        delay_max_ms: null
+        error_rate: 0.1
+        error_status: 500
+  - name: 😀
+    method: GET
+    sub_path: 😀
+    action: mock
+    script: |
+      😀x
+      😀
+    response_mode: null
+    conditions:
+      all_of:
+      - source:
+          type: Header
+          key: 😀
+        operator:
+          type: Eq
+          value: ' 😀'
+      any_of: []
+    response:
+      status: 200
+      headers:
+      - name: x-a
+        value: 😀
+      body:
+      - type: Literal
+        value: |+
+          😀😀 😀: 😀
+
+      chaos:
+        delay_ms: null
+        delay_min_ms: null
+        delay_max_ms: null
+        error_rate: 0.1
+        error_status: 500
+  - name: "\0"
+    method: GET
+    sub_path: "\0"
+    action: mock
+    script: "\0x\n\0\n"
+    response_mode: null
+    conditions:
+      all_of:
+      - source:
+          type: Header
+          key: "\0"
+        operator:
+          type: Eq
+          value: " \0"
+      any_of: []
+    response:
+      status: 200
+      headers:
+      - name: x-a
+        value: "\0"
+      body:
+      - type: Literal
+        value: "\0\0 \0: \0\n\n"
+      chaos:
+        delay_ms: null
+        delay_min_ms: null
+        delay_max_ms: null
+        error_rate: 0.1
+        error_status: 500
+  - name: "\a"
+    method: GET
+    sub_path: "\a"
+    action: mock
+    script: "\ax\n\a\n"
+    response_mode: null
+    conditions:
+      all_of:
+      - source:
+          type: Header
+          key: "\a"
+        operator:
+          type: Eq
+          value: " \a"
+      any_of: []
+    response:
+      status: 200
+      headers:
+      - name: x-a
+        value: "\a"
+      body:
+      - type: Literal
+        value: "\a\a \a: \a\n\n"
+      chaos:
+        delay_ms: null
+        delay_min_ms: null
+        delay_max_ms: null
+        error_rate: 0.1
+        error_status: 500
+  - name: "\e"
+    method: GET
+    sub_path: "\e"
+    action: mock
+    script: "\ex\n\e\n"
+    response_mode: null
+    conditions:
+      all_of:
+      - source:
+          type: Header
+          key: "\e"
+        operator:
+          type: Eq
+          value: " \e"
+      any_of: []
+    response:
+      status: 200
+      headers:
+      - name: x-a
+        value: "\e"
+      body:
+      - type: Literal
+        value: "\e\e \e: \e\n\n"
+      chaos:
+        delay_ms: null
+        delay_min_ms: null
+        delay_max_ms: null
+        error_rate: 0.1
+        error_status: 500
+  - name: "\x7F"
+    method: GET
+    sub_path: "\x7F"
+    action: mock
+    script: "\x7Fx\n\x7F\n"
+    response_mode: null
+    conditions:
+      all_of:
+      - source:
+          type: Header
+          key: "\x7F"
+        operator:
+          type: Eq
+          value: " \x7F"
+      any_of: []
+    response:
+      status: 200
+      headers:
+      - name: x-a
+        value: "\x7F"
+      body:
+      - type: Literal
+        value: "\x7F\x7F \x7F: \x7F\n\n"
+      chaos:
+        delay_ms: null
+        delay_min_ms: null
+        delay_max_ms: null
+        error_rate: 0.1
+        error_status: 500
+  - name: "\uFFFE"
+    method: GET
+    sub_path: "\uFFFE"
+    action: mock
+    script: "\uFFFEx\n\uFFFE\n"
+    response_mode: null
+    conditions:
+      all_of:
+      - source:
+          type: Header
+          key: "\uFFFE"
+        operator:
+          type: Eq
+          value: " \uFFFE"
+      any_of: []
+    response:
+      status: 200
+      headers:
+      - name: x-a
+        value: "\uFFFE"
+      body:
+      - type: Literal
+        value: "\uFFFE\uFFFE \uFFFE: \uFFFE\n\n"
+      chaos:
+        delay_ms: null
+        delay_min_ms: null
+        delay_max_ms: null
+        error_rate: 0.1
+        error_status: 500
+  - name: '---'
+    method: GET
+    sub_path: '---'
+    action: mock
+    script: |
+      ---x
+      ---
+    response_mode: null
+    conditions:
+      all_of:
+      - source:
+          type: Header
+          key: '---'
+        operator:
+          type: Eq
+          value: ' ---'
+      any_of: []
+    response:
+      status: 200
+      headers:
+      - name: x-a
+        value: '---'
+      body:
+      - type: Literal
+        value: |+
+          ------ ---: ---
+
+      chaos:
+        delay_ms: null
+        delay_min_ms: null
+        delay_max_ms: null
+        error_rate: 0.1
+        error_status: 500
+  - name: '...'
+    method: GET
+    sub_path: '...'
+    action: mock
+    script: |
+      ...x
+      ...
+    response_mode: null
+    conditions:
+      all_of:
+      - source:
+          type: Header
+          key: '...'
+        operator:
+          type: Eq
+          value: ' ...'
+      any_of: []
+    response:
+      status: 200
+      headers:
+      - name: x-a
+        value: '...'
+      body:
+      - type: Literal
+        value: |+
+          ...... ...: ...
+
+      chaos:
+        delay_ms: null
+        delay_min_ms: null
+        delay_max_ms: null
+        error_rate: 0.1
+        error_status: 500
+  - name: '{{body.x}}'
+    method: GET
+    sub_path: '{{body.x}}'
+    action: mock
+    script: |
+      {{body.x}}x
+      {{body.x}}
+    response_mode: null
+    conditions:
+      all_of:
+      - source:
+          type: Header
+          key: '{{body.x}}'
+        operator:
+          type: Eq
+          value: ' {{body.x}}'
+      any_of: []
+    response:
+      status: 200
+      headers:
+      - name: x-a
+        value: '{{body.x}}'
+      body:
+      - type: Literal
+        value: |+
+          {{body.x}}{{body.x}} {{body.x}}: {{body.x}}
+
+      chaos:
+        delay_ms: null
+        delay_min_ms: null
+        delay_max_ms: null
+        error_rate: 0.1
+        error_status: 500
+  - name: word word word word word word word word word word word word word word word word word word
+    method: GET
+    sub_path: word word word word word word word word word word word word word word word word word word
+    action: mock
+    script: |
+      word word word word word word word word word word word word word word word word word wordx
+      word word word word word word word word word word word word word word word word word word
+    response_mode: null
+    conditions:
+      all_of:
+      - source:
+          type: Header
+          key: word word word word word word word word word word word word word word word word word word
+        operator:
+          type: Eq
+          value: ' word word word word word word word word word word word word word word word word word word'
+      any_of: []
+    response:
+      status: 200
+      headers:
+      - name: x-a
+        value: word word word word word word word word word word word word word word word word word word
+      body:
+      - type: Literal
+        value: |+
+          word word word word word word word word word word word word word word word word word wordword word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word: word word word word word word word word word word word word word word word word word word
+
+      chaos:
+        delay_ms: null
+        delay_min_ms: null
+        delay_max_ms: null
+        error_rate: 0.1
+        error_status: 500
+  - name: '  lead'
+    method: GET
+    sub_path: '  lead'
+    action: mock
+    script: |2
+        leadx
+        lead
+    response_mode: null
+    conditions:
+      all_of:
+      - source:
+          type: Header
+          key: '  lead'
+        operator:
+          type: Eq
+          value: '   lead'
+      any_of: []
+    response:
+      status: 200
+      headers:
+      - name: x-a
+        value: '  lead'
+      body:
+      - type: Literal
+        value: |2+
+            lead  lead   lead:   lead
+
+      chaos:
+        delay_ms: null
+        delay_min_ms: null
+        delay_max_ms: null
+        error_rate: 0.1
+        error_status: 500
+  - name: 'trail  '
+    method: GET
+    sub_path: 'trail  '
+    action: mock
+    script: "trail  x\ntrail  \n"
+    response_mode: null
+    conditions:
+      all_of:
+      - source:
+          type: Header
+          key: 'trail  '
+        operator:
+          type: Eq
+          value: ' trail  '
+      any_of: []
+    response:
+      status: 200
+      headers:
+      - name: x-a
+        value: 'trail  '
+      body:
+      - type: Literal
+        value: "trail  trail   trail  : trail  \n\n"
+      chaos:
+        delay_ms: null
+        delay_min_ms: null
+        delay_max_ms: null
+        error_rate: 0.1
+        error_status: 500
+  - name: |2+
+
+
+    method: GET
+    sub_path: |2+
+
+
+    action: mock
+    script: |2+
+
+
+      x
+
+
+
+    response_mode: null
+    conditions:
+      all_of:
+      - source:
+          type: Header
+          key: |2+
+
+
+        operator:
+          type: Eq
+          value: " \n\n"
+      any_of: []
+    response:
+      status: 200
+      headers:
+      - name: x-a
+        value: |2+
+
+
+      body:
+      - type: Literal
+        value: "\n\n\n\n \n\n: \n\n\n\n"
+      chaos:
+        delay_ms: null
+        delay_min_ms: null
+        delay_max_ms: null
+        error_rate: 0.1
+        error_status: 500
+  - name: |2
+          x
+        y
+    method: GET
+    sub_path: |2
+          x
+        y
+    action: mock
+    script: |2+
+          x
+        y
+      x
+          x
+        y
+
+    response_mode: null
+    conditions:
+      all_of:
+      - source:
+          type: Header
+          key: |2
+                x
+              y
+        operator:
+          type: Eq
+          value: |2
+                 x
+              y
+      any_of: []
+    response:
+      status: 200
+      headers:
+      - name: x-a
+        value: |2
+              x
+            y
+      body:
+      - type: Literal
+        value: |2+
+              x
+            y
+              x
+            y
+               x
+            y
+          :     x
+            y
+
+
+      chaos:
+        delay_ms: null
+        delay_min_ms: null
+        delay_max_ms: null
+        error_rate: 0.1
+        error_status: 500
+  - name: y
+    method: GET
+    sub_path: y
+    action: mock
+    script: |
+      yx
+      y
+    response_mode: null
+    conditions:
+      all_of:
+      - source:
+          type: Header
+          key: y
+        operator:
+          type: Eq
+          value: ' y'
+      any_of: []
+    response:
+      status: 200
+      headers:
+      - name: x-a
+        value: y
+      body:
+      - type: Literal
+        value: |+
+          yy y: y
+
+      chaos:
+        delay_ms: null
+        delay_min_ms: null
+        delay_max_ms: null
+        error_rate: 0.1
+        error_status: 500
+  - name: N
+    method: GET
+    sub_path: N
+    action: mock
+    script: |
+      Nx
+      N
+    response_mode: null
+    conditions:
+      all_of:
+      - source:
+          type: Header
+          key: N
+        operator:
+          type: Eq
+          value: ' N'
+      any_of: []
+    response:
+      status: 200
+      headers:
+      - name: x-a
+        value: N
+      body:
+      - type: Literal
+        value: |+
+          NN N: N
+
+      chaos:
+        delay_ms: null
+        delay_min_ms: null
+        delay_max_ms: null
+        error_rate: 0.1
+        error_status: 500
+  - name: '0123'
+    method: GET
+    sub_path: '0123'
+    action: mock
+    script: |
+      0123x
+      0123
+    response_mode: null
+    conditions:
+      all_of:
+      - source:
+          type: Header
+          key: '0123'
+        operator:
+          type: Eq
+          value: ' 0123'
+      any_of: []
+    response:
+      status: 200
+      headers:
+      - name: x-a
+        value: '0123'
+      body:
+      - type: Literal
+        value: |+
+          01230123 0123: 0123
+
+      chaos:
+        delay_ms: null
+        delay_min_ms: null
+        delay_max_ms: null
+        error_rate: 0.1
+        error_status: 500
+  - name: '-0'
+    method: GET
+    sub_path: '-0'
+    action: mock
+    script: |
+      -0x
+      -0
+    response_mode: null
+    conditions:
+      all_of:
+      - source:
+          type: Header
+          key: '-0'
+        operator:
+          type: Eq
+          value: ' -0'
+      any_of: []
+    response:
+      status: 200
+      headers:
+      - name: x-a
+        value: '-0'
+      body:
+      - type: Literal
+        value: |+
+          -0-0 -0: -0
+
+      chaos:
+        delay_ms: null
+        delay_min_ms: null
+        delay_max_ms: null
+        error_rate: 0.1
+        error_status: 500
+  - name: =
+    method: GET
+    sub_path: =
+    action: mock
+    script: |
+      =x
+      =
+    response_mode: null
+    conditions:
+      all_of:
+      - source:
+          type: Header
+          key: =
+        operator:
+          type: Eq
+          value: ' ='
+      any_of: []
+    response:
+      status: 200
+      headers:
+      - name: x-a
+        value: =
+      body:
+      - type: Literal
+        value: |+
+          == =: =
+
+      chaos:
+        delay_ms: null
+        delay_min_ms: null
+        delay_max_ms: null
+        error_rate: 0.1
+        error_status: 500
+  - name: '0b1'
+    method: GET
+    sub_path: '0b1'
+    action: mock
+    script: |
+      0b1x
+      0b1
+    response_mode: null
+    conditions:
+      all_of:
+      - source:
+          type: Header
+          key: '0b1'
+        operator:
+          type: Eq
+          value: ' 0b1'
+      any_of: []
+    response:
+      status: 200
+      headers:
+      - name: x-a
+        value: '0b1'
+      body:
+      - type: Literal
+        value: |+
+          0b10b1 0b1: 0b1
+
+      chaos:
+        delay_ms: null
+        delay_min_ms: null
+        delay_max_ms: null
+        error_rate: 0.1
+        error_status: 500
+  - name: '1.'
+    method: GET
+    sub_path: '1.'
+    action: mock
+    script: |
+      1.x
+      1.
+    response_mode: null
+    conditions:
+      all_of:
+      - source:
+          type: Header
+          key: '1.'
+        operator:
+          type: Eq
+          value: ' 1.'
+      any_of: []
+    response:
+      status: 200
+      headers:
+      - name: x-a
+        value: '1.'
+      body:
+      - type: Literal
+        value: |+
+          1.1. 1.: 1.
+
+      chaos:
+        delay_ms: null
+        delay_min_ms: null
+        delay_max_ms: null
+        error_rate: 0.1
+        error_status: 500
+  - name: '.5'
+    method: GET
+    sub_path: '.5'
+    action: mock
+    script: |
+      .5x
+      .5
+    response_mode: null
+    conditions:
+      all_of:
+      - source:
+          type: Header
+          key: '.5'
+        operator:
+          type: Eq
+          value: ' .5'
+      any_of: []
+    response:
+      status: 200
+      headers:
+      - name: x-a
+        value: '.5'
+      body:
+      - type: Literal
+        value: |+
+          .5.5 .5: .5
+
+      chaos:
+        delay_ms: null
+        delay_min_ms: null
+        delay_max_ms: null
+        error_rate: 0.1
+        error_status: 500
+  - name: NaN
+    method: GET
+    sub_path: NaN
+    action: mock
+    script: |
+      NaNx
+      NaN
+    response_mode: null
+    conditions:
+      all_of:
+      - source:
+          type: Header
+          key: NaN
+        operator:
+          type: Eq
+          value: ' NaN'
+      any_of: []
+    response:
+      status: 200
+      headers:
+      - name: x-a
+        value: NaN
+      body:
+      - type: Literal
+        value: |+
+          NaNNaN NaN: NaN
+
+      chaos:
+        delay_ms: null
+        delay_min_ms: null
+        delay_max_ms: null
+        error_rate: 0.1
+        error_status: 500
+groups: []

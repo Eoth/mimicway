@@ -50,22 +50,11 @@ At the maintainers' request, templates in response headers then server-sent even
 
 | Theme | Items, in order | Taken together because |
 |---|---|---|
-| Bounded | T10 | the last unmaintained library |
 | Proved | T13, T15 | the proof a security team asks for, and the page that holds it |
 | Scored | R10, R16, R17, R18 | the public scores; most of what is left waits for the maintainer's own steps |
 | Lightest, with the proof | E10 (in the backlog), G1, G2 | one measuring job, its budgets |
 | Accessible | The screen reader bundle | the same judge and the same screens |
 | Words anyone can read | R12, R13, R9, then the forms and messages bundle | the same screens and catalogues, one regeneration of the screenshots |
-
-### T10. Leave the deprecated YAML crate
-
-Size S
-
-**Why.** `serde_yaml` is no longer maintained, nor is `unsafe-libyaml`, which it brings: `deny.toml` and `osv-scanner.toml` tolerate its notice. (The notice that called `smartstring`, pulled in by the script engine, unmaintained was withdrawn on 2026-12-03, the crate having moved to Codeberg, and its exception dropped.)
-
-**What.** Move to a maintained YAML implementation, keeping the file format byte-compatible.
-
-**Done when.** `cargo deny check` passes with an empty `ignore` list.
 
 ### T13. Nothing hidden, proved by a test
 
@@ -769,7 +758,7 @@ Defects and debts found on the way. They are taken by bundle: the items of a bun
 | Bundle | Items | Goes with |
 |---|---|---|
 | The judges | E49 waits for the maintainer | first, before the themes |
-| Where the relay goes | E83 | "Bounded" (0.6) |
+| Where the relay goes | E83 | E80, which it waits for |
 | Weight | E10 | "Lightest, with the proof" (0.6) |
 | Screen reader | E15, E43, E73 | "Accessible" (0.6) |
 | Forms and messages | E8, E12, E21, E31, E32 | "Words anyone can read" (0.6) |

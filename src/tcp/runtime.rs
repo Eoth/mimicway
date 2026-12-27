@@ -66,7 +66,7 @@ impl TcpRuntime {
             Ok(accepted) => accepted,
             Err(refusal) => return Ok(Err(refusal)),
         };
-        let yaml = serde_yaml::to_string(&new_config).map_err(std::io::Error::other)?;
+        let yaml = yaml_serde::to_string(&new_config).map_err(std::io::Error::other)?;
         Self::write_to_disk(&TcpConfig::config_file(&self.data_dir), &yaml)?;
 
         for handle in guard.handles.drain(..) {
@@ -138,7 +138,7 @@ mod tests {
         runtime.replace(config.clone()).await.unwrap();
 
         let on_disk = std::fs::read_to_string(TcpConfig::config_file(&dir)).unwrap();
-        let parsed: TcpConfig = serde_yaml::from_str(&on_disk).unwrap();
+        let parsed: TcpConfig = yaml_serde::from_str(&on_disk).unwrap();
         assert_eq!(parsed, config);
     }
 

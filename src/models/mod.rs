@@ -498,8 +498,8 @@ mod tests {
     #[test]
     fn roundtrip_yaml_serialization() {
         let config = sample_config();
-        let yaml = serde_yaml::to_string(&config).expect("serialize");
-        let parsed: MockConfig = serde_yaml::from_str(&yaml).expect("deserialize");
+        let yaml = yaml_serde::to_string(&config).expect("serialize");
+        let parsed: MockConfig = yaml_serde::from_str(&yaml).expect("deserialize");
         assert_eq!(config, parsed);
     }
 
@@ -517,7 +517,7 @@ services:
     rules: []
 groups: []
 "#;
-        let config: MockConfig = serde_yaml::from_str(yaml).expect("deserialize");
+        let config: MockConfig = yaml_serde::from_str(yaml).expect("deserialize");
         assert_eq!(config.services.len(), 1);
         assert!(config.services[0].rules.is_empty());
         assert!(!config.services[0].is_mocked);
@@ -554,7 +554,7 @@ services:
               value: ok
 groups: []
 "#;
-        let config: MockConfig = serde_yaml::from_str(yaml).expect("deserialize");
+        let config: MockConfig = yaml_serde::from_str(yaml).expect("deserialize");
         assert_eq!(config.services[0].rules[0].response_mode, None);
     }
 
@@ -587,13 +587,13 @@ groups: []
     #[test]
     fn empty_removed_script_blocks_load_and_are_not_written_back() {
         for (pre, post) in [("~", "~"), ("''", "'   '"), ("~", "''")] {
-            let config: MockConfig = serde_yaml::from_str(&rule_with_removed_blocks(pre, post))
+            let config: MockConfig = yaml_serde::from_str(&rule_with_removed_blocks(pre, post))
                 .unwrap_or_else(|e| panic!("{pre} / {post}: {e}"));
             assert_eq!(
                 config.services[0].rules[0].script.as_deref(),
                 Some("\"kept\"")
             );
-            let written = serde_yaml::to_string(&config).unwrap();
+            let written = yaml_serde::to_string(&config).unwrap();
             assert!(
                 !written.contains("pre_script") && !written.contains("post_script"),
                 "{written}"
@@ -607,7 +607,7 @@ groups: []
             ("'40 + 2'", "~", "pre_script"),
             ("~", "'#{ a: 1 }'", "post_script"),
         ] {
-            let error = serde_yaml::from_str::<MockConfig>(&rule_with_removed_blocks(pre, post))
+            let error = yaml_serde::from_str::<MockConfig>(&rule_with_removed_blocks(pre, post))
                 .expect_err("a block with code must not be dropped")
                 .to_string();
             assert!(
@@ -629,9 +629,9 @@ groups: []
     fn response_mode_roundtrip_through_yaml() {
         let mut config = sample_config();
         config.services[0].rules[0].response_mode = Some(ResponseEditorMode::JsonPaste);
-        let yaml = serde_yaml::to_string(&config).expect("serialize");
+        let yaml = yaml_serde::to_string(&config).expect("serialize");
         assert!(yaml.contains("response_mode: json-paste"));
-        let parsed: MockConfig = serde_yaml::from_str(&yaml).expect("deserialize");
+        let parsed: MockConfig = yaml_serde::from_str(&yaml).expect("deserialize");
         assert_eq!(
             parsed.services[0].rules[0].response_mode,
             Some(ResponseEditorMode::JsonPaste)
@@ -679,7 +679,7 @@ services:
               value: ok
 groups: []
 "#;
-        let config: MockConfig = serde_yaml::from_str(yaml).expect("deserialize");
+        let config: MockConfig = yaml_serde::from_str(yaml).expect("deserialize");
         let rule = &config.services[0].rules[0];
         assert_eq!(rule.conditions.all_of.len(), 6);
         assert_eq!(rule.response.status, 201);
@@ -726,7 +726,7 @@ services:
               index: 2
 groups: []
 "#;
-        let config: MockConfig = serde_yaml::from_str(yaml).expect("deserialize");
+        let config: MockConfig = yaml_serde::from_str(yaml).expect("deserialize");
         let body = &config.services[0].rules[0].response.body;
         assert_eq!(body.len(), 9);
         assert_eq!(body[8], BodyFragment::PathSegment { index: 2 });
@@ -762,7 +762,7 @@ services:
             error_status: 502
 groups: []
 "#;
-        let config: MockConfig = serde_yaml::from_str(yaml).expect("deserialize");
+        let config: MockConfig = yaml_serde::from_str(yaml).expect("deserialize");
         let chaos = config.services[0].rules[0]
             .response
             .chaos
@@ -799,7 +799,7 @@ services:
               value: ok
 groups: []
 "#;
-        let config: MockConfig = serde_yaml::from_str(yaml).expect("deserialize");
+        let config: MockConfig = yaml_serde::from_str(yaml).expect("deserialize");
         assert!(config.services[0].rules[0].response.chaos.is_none());
     }
 
@@ -807,8 +807,8 @@ groups: []
     fn empty_config() {
         let config = MockConfig::empty();
         assert!(config.services.is_empty());
-        let yaml = serde_yaml::to_string(&config).expect("serialize");
-        let parsed: MockConfig = serde_yaml::from_str(&yaml).expect("deserialize");
+        let yaml = yaml_serde::to_string(&config).expect("serialize");
+        let parsed: MockConfig = yaml_serde::from_str(&yaml).expect("deserialize");
         assert_eq!(config, parsed);
     }
 
@@ -838,7 +838,7 @@ services:
               value: hi
 groups: []
 "#;
-        let config: MockConfig = serde_yaml::from_str(yaml).expect("deserialize");
+        let config: MockConfig = yaml_serde::from_str(yaml).expect("deserialize");
         assert_eq!(config.services[0].rules[0].response.status, 200);
     }
 
@@ -880,12 +880,12 @@ services:
               value: mocked
 groups: []
 "#;
-        let config: MockConfig = serde_yaml::from_str(yaml).expect("deserialize");
+        let config: MockConfig = yaml_serde::from_str(yaml).expect("deserialize");
         assert_eq!(config.services[0].rules[0].action, RuleAction::Proxy);
         assert_eq!(config.services[0].rules[1].action, RuleAction::Mock);
 
-        let re_yaml = serde_yaml::to_string(&config).expect("serialize");
-        let re_parsed: MockConfig = serde_yaml::from_str(&re_yaml).expect("re-deserialize");
+        let re_yaml = yaml_serde::to_string(&config).expect("serialize");
+        let re_parsed: MockConfig = yaml_serde::from_str(&re_yaml).expect("re-deserialize");
         assert_eq!(config, re_parsed);
     }
 
@@ -910,7 +910,7 @@ groups:
       - dev1
       - dev2
 "#;
-        let config: MockConfig = serde_yaml::from_str(yaml).expect("deserialize");
+        let config: MockConfig = yaml_serde::from_str(yaml).expect("deserialize");
         assert_eq!(config.groups.len(), 1);
         assert_eq!(config.groups[0].name, "team-a");
         assert_eq!(config.groups[0].admins, vec!["lead"]);
@@ -929,8 +929,8 @@ groups:
                 members: vec!["user1".into(), "user2".into()],
             }],
         };
-        let yaml = serde_yaml::to_string(&config).expect("serialize");
-        let parsed: MockConfig = serde_yaml::from_str(&yaml).expect("deserialize");
+        let yaml = yaml_serde::to_string(&config).expect("serialize");
+        let parsed: MockConfig = yaml_serde::from_str(&yaml).expect("deserialize");
         assert_eq!(config, parsed);
     }
 
@@ -948,10 +948,10 @@ services:
     rules: []
 groups: []
 "#;
-        let config: MockConfig = serde_yaml::from_str(yaml).expect("deserialize");
+        let config: MockConfig = yaml_serde::from_str(yaml).expect("deserialize");
         assert_eq!(config.services[0].wsdl_mode, WsdlMode::Mock);
-        let re_yaml = serde_yaml::to_string(&config).expect("serialize");
-        let re_parsed: MockConfig = serde_yaml::from_str(&re_yaml).expect("re-deserialize");
+        let re_yaml = yaml_serde::to_string(&config).expect("serialize");
+        let re_parsed: MockConfig = yaml_serde::from_str(&re_yaml).expect("re-deserialize");
         assert_eq!(re_parsed.services[0].wsdl_mode, WsdlMode::Mock);
     }
 
@@ -963,10 +963,25 @@ groups: []
                  is_mocked: false\n{flag}    group_name: ~\n    wsdl_mode: auto\n    rules: []\ngroups: []\n"
             )
         };
-        let missing: MockConfig = serde_yaml::from_str(&yaml("")).expect("without the flag");
+        let missing: MockConfig = yaml_serde::from_str(&yaml("")).expect("without the flag");
         assert!(!missing.services[0].rewrite_directory_urls);
-        let set: MockConfig = serde_yaml::from_str(&yaml("    rewrite_directory_urls: true\n"))
+        let set: MockConfig = yaml_serde::from_str(&yaml("    rewrite_directory_urls: true\n"))
             .expect("with the flag");
         assert!(set.services[0].rewrite_directory_urls);
+    }
+
+    /// The files written by the YAML library Mimicway used up to 0.5.3, over strings that YAML has to quote, fold or
+    /// escape: read as what they held, and written back to the byte, so that a diff between two backups shows what a
+    /// user changed and nothing else.
+    #[test]
+    fn a_configuration_file_reads_and_writes_as_in_the_versions_before() {
+        let held: MockConfig =
+            serde_json::from_str(include_str!("golden/strings.json")).expect("the configuration");
+        let file = include_str!("golden/strings.yaml");
+        assert_eq!(
+            yaml_serde::from_str::<MockConfig>(file).expect("read"),
+            held
+        );
+        assert_eq!(yaml_serde::to_string(&held).expect("written"), file);
     }
 }

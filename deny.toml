@@ -11,11 +11,7 @@ version = 2
 yanked = "deny"
 # Each exception says when to look at it again ("review by", at most six months ahead), and so does its twin in
 # osv-scanner.toml: scripts/check-exception-dates.mjs fails the CI once the date is reached.
-ignore = [
-    # unsafe-libyaml is unmaintained (no known vulnerability). serde_yaml brings it, and only reads the configuration
-    # file Mimicway writes itself (imports go through JSON); to be dropped with serde_yaml (see ROADMAP.md).
-    { id = "RUSTSEC-2024-0449", reason = "unmaintained, no vulnerability, brought by serde_yaml, which only reads Mimicway's own configuration file; review by 2027-04-30" },
-]
+ignore = []
 
 [licenses]
 version = 2

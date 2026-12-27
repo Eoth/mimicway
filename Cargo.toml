@@ -28,7 +28,9 @@ jsonwebtoken = { version = "12", default-features = false, features = ["aws_lc_r
 
 # Serialization
 serde = { version = "1", features = ["derive", "rc"] }
-serde_yaml = "0.9"
+# The YAML organization's fork of serde_yaml, which is no longer maintained: same code, same bytes written
+# (src/models/golden/).
+yaml_serde = "0.10.7"
 serde_json = "1"
 
 # XML/SOAP parsing

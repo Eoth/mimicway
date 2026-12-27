@@ -2,8 +2,4 @@
 # and the OpenSSF Scorecard read. Keep in step with the ignore list of deny.toml: the CI runs both tools, so an entry
 # missing from one of them fails its job. Each entry expires on its `ignoreUntil` (the same date as in deny.toml, at
 # most six months ahead, checked by scripts/check-exception-dates.mjs): past it, osv-scanner reports the advisory again.
-
-[[IgnoredVulns]]
-id = "RUSTSEC-2024-0449"
-ignoreUntil = 2027-04-30
-reason = "unsafe-libyaml is unmaintained, with no known vulnerability; serde_yaml brings it, and only reads the configuration file Mimicway writes itself (imports go through JSON)"
+# None at the moment.

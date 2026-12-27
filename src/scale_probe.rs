@@ -508,7 +508,7 @@ fn conflicts(n: usize) {
 
 fn load(n: usize) {
     let dir = DataDir::new();
-    let yaml = serde_yaml::to_string(&config_of_services(n)).expect("yaml");
+    let yaml = yaml_serde::to_string(&config_of_services(n)).expect("yaml");
     std::fs::write(MockStore::config_file(dir.path()), yaml).expect("configuration file");
     let rt = runtime();
     warm_then_measure(&mut || {
@@ -525,7 +525,7 @@ fn save(n: usize) {
     let store = rt.block_on(async {
         std::fs::write(
             MockStore::config_file(dir.path()),
-            serde_yaml::to_string(&config_of_services(n)).expect("yaml"),
+            yaml_serde::to_string(&config_of_services(n)).expect("yaml"),
         )
         .expect("configuration file");
         MockStore::load_or_init(dir.path()).await.expect("load")

@@ -82,7 +82,7 @@ grep -rhn "env::var(\"" src --include=*.rs | grep -o "\"[A-Z_]*\"" | sort -u
 | `axum`, `tower-http`, `http`, `http-body-util`, `tower`, `tokio`, `futures-util` | HTTP server, middleware (CORS, static files), async runtime |
 | `reqwest` (rustls, no OpenSSL) | Proxy and Keycloak client |
 | `jsonwebtoken` | Access token validation; its cryptography is AWS-LC (C and assembly), through `aws-lc-rs` |
-| `serde`, `serde_json`, `serde_yaml` | API payloads and configuration file |
+| `serde`, `serde_json`, `yaml_serde` | API payloads and configuration file |
 | `quick-xml` | XPath-like conditions and XML helpers on request bodies |
 | `regex` | Regex conditions (linear-time engine, no catastrophic backtracking) |
 | `rhai` | Sandboxed rule scripts |

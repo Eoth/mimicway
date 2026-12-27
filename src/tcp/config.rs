@@ -67,7 +67,7 @@ impl TcpConfig {
                 return Self::default();
             }
         };
-        match serde_yaml::from_str(&content) {
+        match yaml_serde::from_str(&content) {
             Ok(config) => config,
             Err(e) => {
                 tracing::error!(path = %file.display(), error = %e, "tcp-mock: failed to parse tcp-config.yaml, falling back to empty config");
@@ -122,8 +122,8 @@ mod tests {
                 ],
             }],
         };
-        let yaml = serde_yaml::to_string(&config).expect("serialize");
-        let parsed: TcpConfig = serde_yaml::from_str(&yaml).expect("deserialize");
+        let yaml = yaml_serde::to_string(&config).expect("serialize");
+        let parsed: TcpConfig = yaml_serde::from_str(&yaml).expect("deserialize");
         assert_eq!(config, parsed);
     }
 
@@ -151,7 +151,7 @@ services:
 name: r
 matcher: { type: Any }
 "#;
-        let rule: TcpRule = serde_yaml::from_str(yaml).expect("deserialize");
+        let rule: TcpRule = yaml_serde::from_str(yaml).expect("deserialize");
         assert_eq!(rule.response_hex, "");
     }
 }

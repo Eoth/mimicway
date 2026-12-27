@@ -646,8 +646,8 @@ fn the_fingerprint_tells_a_change_and_leaves_out_the_mark_the_rules_and_the_mock
         assert!(!intact_rule(&changed));
     }
     // Read back from the YAML of the configuration file, a rule keeps its mark and its fingerprint.
-    let yaml = serde_yaml::to_string(&written).unwrap();
-    let read: Rule = serde_yaml::from_str(&yaml).unwrap();
+    let yaml = yaml_serde::to_string(&written).unwrap();
+    let read: Rule = yaml_serde::from_str(&yaml).unwrap();
     assert!(intact_rule(&read));
 }
 
