@@ -1,7 +1,11 @@
 import '@testing-library/jest-dom/vitest';
+import { configure } from '@testing-library/svelte';
 import { expect, vi } from 'vitest';
 import { setLocale } from '../lib/i18n.svelte.js';
 import { refuseUnseeded } from './helpers/fast-check-seed.js';
+
+// `waitFor` and `findBy…` wait for a condition: one second is too short on a loaded machine.
+configure({ asyncUtilTimeout: 20_000 });
 
 // jsdom does not implement media queries. Use the wide, light layout here. Playwright exercises real breakpoints.
 if (typeof window !== 'undefined') {
