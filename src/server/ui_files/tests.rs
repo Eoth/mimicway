@@ -5,13 +5,29 @@ use crate::server::test_support::{
 };
 
 static FILES: FileTable = &[
-    ("assets/index-abc123.js", b"console.log('ui');"),
-    ("favicon.svg", b"<svg/>"),
-    ("index.html", b"<!doctype html><title>Mimicway</title>"),
+    (
+        "assets/index-abc123.js",
+        b"console.log('ui');",
+        Some(b"the gzip copy"),
+    ),
+    ("favicon.svg", b"<svg/>", None),
+    (
+        "index.html",
+        b"<!doctype html><title>Mimicway</title>",
+        None,
+    ),
 ];
 
 fn get(path: &str) -> Response {
-    serve(FILES, &Method::GET, &path.parse::<Uri>().unwrap())
+    get_accepting(path, &[])
+}
+
+fn get_accepting(path: &str, accept_encoding: &[&'static str]) -> Response {
+    let mut headers = HeaderMap::new();
+    for value in accept_encoding {
+        headers.append(ACCEPT_ENCODING, HeaderValue::from_static(value));
+    }
+    serve(FILES, &Method::GET, &path.parse::<Uri>().unwrap(), &headers)
 }
 
 fn header(response: &Response, name: axum::http::HeaderName) -> &str {
@@ -62,6 +78,7 @@ fn fingerprinted_assets_are_cached_for_good() {
 fn only_files_of_the_table_are_served() {
     for path in [
         "/missing.js",
+        "/assets/index-abc123.js.gz",
         "/assets/",
         "/../Cargo.toml",
         "/%2e%2e/Cargo.toml",
@@ -71,14 +88,69 @@ fn only_files_of_the_table_are_served() {
     }
 }
 
+#[tokio::test]
+async fn the_gzip_copy_goes_to_the_clients_that_accept_it() {
+    let accepting: &[&[&'static str]] = &[
+        &["gzip"],
+        &["GZIP"],
+        &["x-gzip"],
+        &["gzip, deflate, br, zstd"],
+        &["br;q=1.0, gzip;q=0.001"],
+        &["identity ; q=0.5 , gzip ; q=0.3"],
+        &["gzip;Q=1"],
+        &["*"],
+        &["br, *;q=0.1"],
+        &["deflate", "gzip"],
+    ];
+    let refusing: &[&[&'static str]] = &[
+        &[],
+        &[""],
+        &["br"],
+        &["identity"],
+        &["gzip;q=0"],
+        &["gzip;q=0.000, *"],
+        &["*, gzip;q=0"],
+        &["*;q=0"],
+        &["gzipped"],
+        &["gzip;q=high"],
+        &["gzip;level=9"],
+        &["br;gzip"],
+    ];
+    for (values, compressed) in accepting
+        .iter()
+        .map(|v| (v, true))
+        .chain(refusing.iter().map(|v| (v, false)))
+    {
+        let response = get_accepting("/assets/index-abc123.js", values);
+        assert_eq!(header(&response, VARY), "accept-encoding", "{values:?}");
+        assert_eq!(
+            header(&response, CONTENT_TYPE),
+            "text/javascript; charset=utf-8"
+        );
+        let encoding = response.headers().get(CONTENT_ENCODING).cloned();
+        assert_eq!(encoding.is_some(), compressed, "{values:?}");
+        let body = axum::body::to_bytes(response.into_body(), 100)
+            .await
+            .unwrap();
+        let expected: &[u8] = if compressed {
+            b"the gzip copy"
+        } else {
+            b"console.log('ui');"
+        };
+        assert_eq!(body, expected, "{values:?}");
+    }
+    let plain = get_accepting("/favicon.svg", &["gzip"]);
+    assert!(!plain.headers().contains_key(CONTENT_ENCODING) && !plain.headers().contains_key(VARY));
+}
+
 #[test]
 fn only_get_and_head_are_answered() {
     let uri: Uri = "/".parse().unwrap();
     assert_eq!(
-        serve(FILES, &Method::POST, &uri).status(),
+        serve(FILES, &Method::POST, &uri, &HeaderMap::new()).status(),
         StatusCode::METHOD_NOT_ALLOWED
     );
-    let head = serve(FILES, &Method::HEAD, &uri);
+    let head = serve(FILES, &Method::HEAD, &uri, &HeaderMap::new());
     assert_eq!(head.status(), StatusCode::OK);
     assert_eq!(header(&head, CONTENT_TYPE), "text/html; charset=utf-8");
 }

@@ -150,8 +150,10 @@ pub fn build_router_with(
             router.fallback_service(ServeDir::new(dir).append_index_html_on_directories(true))
         }
         ui_files::UiSource::Embedded(files) => router.fallback(
-            move |method: axum::http::Method, uri: axum::http::Uri| async move {
-                ui_files::serve(files, &method, &uri)
+            move |method: axum::http::Method,
+                  uri: axum::http::Uri,
+                  headers: axum::http::HeaderMap| async move {
+                ui_files::serve(files, &method, &uri, &headers)
             },
         ),
     };

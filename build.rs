@@ -20,12 +20,19 @@ fn main() {
     files.sort();
 
     let mut table = String::from(
-        "/// The built UI as (path, content) pairs, sorted by path; empty when the UI was not built.\n",
+        "/// The built UI as (path, content, gzip copy) entries, sorted by path; empty when the UI was not built.\n",
     );
-    table.push_str("pub static EMBEDDED_UI: &[(&str, &[u8])] = &[\n");
-    for (relative, absolute) in &files {
+    table.push_str("pub static EMBEDDED_UI: FileTable = &[\n");
+    // `name.gz` is the compressed copy of `name` (frontend/compress-assets.js), served in its place and never by its
+    // own name.
+    for (relative, absolute) in files.iter().filter(|(name, _)| !name.ends_with(".gz")) {
+        let copy = format!("{relative}.gz");
+        let compressed = files.iter().find(|(name, _)| *name == copy).map_or_else(
+            || "None".to_string(),
+            |(_, gz)| format!("Some(include_bytes!({gz:?}))"),
+        );
         table.push_str(&format!(
-            "    ({relative:?}, include_bytes!({absolute:?})),\n"
+            "    ({relative:?}, include_bytes!({absolute:?}), {compressed}),\n"
         ));
     }
     table.push_str("];\n");

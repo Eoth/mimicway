@@ -14,6 +14,7 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/) and 
 - The released binaries and the image embed the list of their dependencies, which vulnerability scanners read from the file alone. When a published advisory does not apply to Mimicway, the release says so in an OpenVEX file.
 
 ### Changed
+- The interface built into the binary goes compressed to a browser that accepts gzip: 138 kB at the first load instead of 505 kB. With `STATIC_DIR`, the files are served as they are in the directory.
 - An argument Mimicway does not know (`mimicway --port 80`) is refused with the usage, where the server started and ignored it.
 - The top bar groups export, import, backups and reset under Configuration, according to permissions. Narrow screens keep Logs and Groups visible and group the other actions under Menu. Long service URLs wrap inside their cards.
 - Each availability badge now schedules one update when its result expires. Untested badges and hidden tabs have no timer. Returning to the page checks the original deadline without a network call.

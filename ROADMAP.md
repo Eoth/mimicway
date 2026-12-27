@@ -26,7 +26,7 @@ Items are gathered in **themes**: the items of a theme touch the same screens or
 
 | Release | What changes for the user | Themes |
 |---|---|---|
-| [0.6](#release-06-approved-at-first-sight) | A security team can approve it from one page, its weight is proved, and anyone can read its screens | Proved · Scored · Lightest, with the proof · Accessible · Words anyone can read |
+| [0.6](#release-06-approved-at-first-sight) | A security team can approve it from one page, its weight is proved, and anyone can read its screens | Scored · Lightest, with the proof · Accessible · Words anyone can read |
 | [0.7](#release-07-a-first-mock-without-writing-one) | A first mock comes from a file or from real traffic, never from a blank form | From what exists · Recorded, without personal data · Guided and explained · Shared |
 | [0.8](#release-08-mocks-that-behave-like-the-real-service) | Mocks remember, change with the situation, and fail like real services | State and data · Situations and time · Real failures and payloads |
 | [0.9](#release-09-tests-can-rely-on-it) | Automated tests drive it, assert on it, and keep its mocks in their repository | Assert and automate · The saved file · Shipped · See what happened |
@@ -50,21 +50,10 @@ At the maintainers' request, templates in response headers then server-sent even
 
 | Theme | Items, in order | Taken together because |
 |---|---|---|
-| Proved | T15 | the page that holds the proof a security team asks for |
 | Scored | R10, R16, R17, R18 | the public scores; most of what is left waits for the maintainer's own steps |
-| Lightest, with the proof | E10 (in the backlog), G1, G2 | one measuring job, its budgets |
+| Lightest, with the proof | G1, G2 | one measuring job, its budgets |
 | Accessible | The screen reader bundle | the same judge and the same screens |
 | Words anyone can read | R12, R13, R9, then the forms and messages bundle | the same screens and catalogues, one regeneration of the screenshots |
-
-### T15. The security reviewer's file
-
-Size M
-
-**Why.** Approving a tool means answering the same questionnaire each time: what data it holds, what it connects to, who signs in, what it logs, how updates and vulnerabilities are handled, how a download is verified. The answers exist, spread over the security model, the reviewer guide, the security policy and the release notes; the reviewer has to assemble them, and gives up or refuses.
-
-**What.** One page for the reviewer, in English and French (`docs/en/security-review.md`): each usual question, its answer, and the proof (a file, a test, a command to run). What can drift is generated from the code and checked in CI: the outbound flows, the settings with their defaults, the authorization matrix. With each release: the dependency list embedded in the binary, so that a scanner reads it from the file alone; a statement of which published advisories do not apply and why (VEX); the number of third-party crates of the default build (150 today, build dependencies not counted), held in CI by a budget, raised as G2 says. Installing and verifying without network access is described and tested.
-
-**Done when.** The commands of the page run in CI as written, like those of the API tour; a reviewer verifies a download and lists its flows and dependencies with that page and the binary alone; a crate added above the budget fails the CI.
 
 ### R10. Public supply-chain score
 
@@ -130,7 +119,7 @@ Size S
 
 **Why.** Each feature adds a little weight, and no check says when the sum has stopped being light: the binary is about 15 MB, the instance holds 11 MiB at rest, and nothing would notice 20 and 30.
 
-**What.** A file of budgets read by CI, for what gives the same figure on every run: bytes of the release binary per target, bytes of the image, bytes of the interface sent at first load (E10), memory at rest with a stated margin, wake-ups per minute at rest (none: no timer, counted over a minute), and a start followed by the reference calls of G1 inside 32 MiB, the memory the Kubernetes manifests request. Time has no budget: its growth is judged by the scale test ([decision 2](decisions/0002-performance-is-judged-by-growth.md)). A budget is lowered when the measure drops, and raised only with a line in the changelog that says what the user gets for it, or the security update that needs it. Build settings for size (`opt-level`, `panic`, `codegen-units`) are tried once, each family of the scale test counted before and after as that decision asks, and kept only if no count worsens: size is not bought with time.
+**What.** A file of budgets read by CI, for what gives the same figure on every run: bytes of the release binary per target, bytes of the image, bytes of the interface sent at first load (138 kB), memory at rest with a stated margin, wake-ups per minute at rest (none: no timer, counted over a minute), and a start followed by the reference calls of G1 inside 32 MiB, the memory the Kubernetes manifests request. Time has no budget: its growth is judged by the scale test ([decision 2](decisions/0002-performance-is-judged-by-growth.md)). A budget is lowered when the measure drops, and raised only with a line in the changelog that says what the user gets for it, or the security update that needs it. Build settings for size (`opt-level`, `panic`, `codegen-units`) are tried once, each family of the scale test counted before and after as that decision asks, and kept only if no count worsens: size is not bought with time.
 
 **Done when.** A change that adds 1 % to the binary without raising its budget is red in CI, and the binary answers the reference calls inside 32 MiB.
 
@@ -749,7 +738,6 @@ Defects and debts found on the way. They are taken by bundle: the items of a bun
 |---|---|---|
 | The judges | E49 waits for the maintainer | first, before the themes |
 | Where the relay goes | E83 | E80, which it waits for |
-| Weight | E10 | "Lightest, with the proof" (0.6) |
 | Screen reader | E15, E43, E73 | "Accessible" (0.6) |
 | Forms and messages | E8, E12, E21, E31, E32 | "Words anyone can read" (0.6) |
 | Proxy path and suggestions | E7, E34, E35, E36, E46, E59, E61, E64, E65, E66, E68, E70, E75, E48, E82 | "Recorded, without personal data" (0.7) |
@@ -827,16 +815,6 @@ Size S
 **What.** Group the request-scoped values in one struct, and give the entry constructors a parameter struct.
 
 **Done when.** No `too_many_arguments` allowance is left in `src/`.
-
-### E10. Serve the interface compressed
-
-Size S
-
-**Why.** The embedded interface is served as it was built, uncompressed, whatever the browser accepts: 290.6 kB of JavaScript, 70.6 kB of CSS and a 48.1 kB French catalogue, against 87.3 kB, 9.7 kB and 17.0 kB with gzip (measured with `gzip -9`). The assets are cached for a year, so the cost comes back with each release and each new browser, notably over a slow cluster ingress.
-
-**What.** Compress the built files once, at build time, with the zlib that Node already ships (no new Rust dependency), embed the `.gz` variants next to the originals, and serve one with `Content-Encoding: gzip` and `Vary: Accept-Encoding` when the request accepts it; `index.html` and `STATIC_DIR` keep working as today.
-
-**Done when.** An end-to-end test reads the main script with and without `Accept-Encoding: gzip` and gets the compressed and the plain bytes, and the reviewer guide still lists every file the binary serves.
 
 ### E11. Unit tests that depend on the speed of the machine
 
