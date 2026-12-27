@@ -116,6 +116,11 @@ required-features = ["scale-probe"]
 # cargo-fuzz builds with `--cfg fuzzing`, which compiles src/fuzzing.rs, the entry points of the fuzz targets.
 unexpected_cfgs = { level = "warn", check-cfg = ["cfg(fuzzing)"] }
 
+# Lighter settings were measured (December 2026, each family of the scale test counted) and refused: size is not bought
+# with time, nor with safety. `codegen-units = 1` saves 7 % of the binary and costs 9.5 % more instructions to load a
+# configuration, up to 1.8 % elsewhere; with `opt-level = 2`, 10 % and the same; `opt-level = "s"` saves 30 % and costs
+# 1 to 21 % in every family. `panic = "abort"` would turn a panic in one request into the end of the server.
+# What the binary weighs has a budget (scripts/budgets.mjs).
 [profile.release]
 opt-level = 3
 lto = true

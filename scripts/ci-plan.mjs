@@ -93,7 +93,11 @@ const RULES = {
     /^scripts\/(npm-audit|check-exception-dates|crate-budget)\.mjs$/,
     /^(.*\/)?\.npmrc$/,
   ],
-  ui: [/^frontend\/(?!e2e\/)/, ...READ_BY_UI_TESTS.map((file) => new RegExp(`^${escape(file)}$`))],
+  ui: [
+    /^frontend\/(?!e2e\/)/,
+    /^scripts\/budgets\.mjs$/,
+    ...READ_BY_UI_TESTS.map((file) => new RegExp(`^${escape(file)}$`)),
+  ],
   // What `npm run format:check` reads: the code of the interface, end-to-end tests included, and of the repository's
   // scripts, and what decides the formatting (its configuration, and its version in the lock file).
   format: [
@@ -111,6 +115,8 @@ const RULES = {
     /^src\//,
     /^alloc\//,
     /^frontend\/(?!e2e\/)/,
+    // Its budgets.
+    /^scripts\/budgets\.mjs$/,
   ],
   // What decides how the release's Linux binary and its archive are built, not the code they are built from: two builds
   // without cache cost twice the image's slowest build, too much for every change of code, which the weekly run covers.

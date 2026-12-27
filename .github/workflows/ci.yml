@@ -245,6 +245,7 @@ jobs:
         run: npm test
       - working-directory: frontend
         run: npm run build
+      - run: node scripts/budgets.mjs interface
 
   format:
     name: Code format (Prettier)
@@ -350,6 +351,19 @@ jobs:
           severity: CRITICAL,HIGH
           ignore-unfixed: true
           exit-code: "1"
+      # Its budgets (scripts/budgets.mjs). The image holds the release's Linux binary and nothing else.
+      - name: What the image and its binary weigh
+        run: |
+          container=$(docker create mimicway:ci)
+          docker cp "$container:/app/mimicway" mimicway
+          node scripts/budgets.mjs binary x86_64-unknown-linux-musl mimicway
+          node scripts/budgets.mjs image "$(docker export "$container" | tar -tv | awk '{ sum += $3 } END { print sum }')"
+      # In the memory the Kubernetes manifests request, with no swap: an instance that needs more is killed.
+      - name: An instance at rest, then called, in 32 MiB
+        run: |
+          docker run --detach --name budgets --memory 32m --memory-swap 32m --publish 127.0.0.1:7342:7342 mimicway:ci
+          timeout 20 sh -c 'until curl -sf http://127.0.0.1:7342/api/health > /dev/null; do sleep 0.2; done'
+          node scripts/budgets.mjs instance "$(docker inspect --format '{{.State.Pid}}' budgets)" http://127.0.0.1:7342
 
   # The release's Linux binary, built twice as the release workflow builds it (the Dockerfile's binary stage, then
   # scripts/release-archive.sh), from two checkouts and without cache: the two binaries and their archives must be the

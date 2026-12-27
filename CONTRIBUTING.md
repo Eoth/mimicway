@@ -41,6 +41,8 @@ The fuzz targets (`fuzz/`; `src/fuzzing.rs` says what each one checks) build wit
 
 The scale test counts, with Callgrind, the instructions that each family of inputs costs at n, 2n and 4n (rules for one request, services, requests, conflict search, configuration load and save, suggestions, script values, observed exchanges and the eviction of their endpoints), and fails when one grows faster than the growth written next to it in `src/scale_probe.rs`: `node scripts/scale-test.mjs`, with valgrind installed (`apt-get install valgrind`), about a minute. A change that can make a cost grow with the size of a configuration or of the traffic gets its family there; a change made for speed is counted before and after with the same probe, and the numbers go in its commit message ([decision 2](decisions/0002-performance-is-judged-by-growth.md)).
 
+What Mimicway weighs has budgets, written in `scripts/budgets.mjs` with what each one counts: the release binary of each target, the image, the interface at first load, the memory an instance holds at rest, and no wake-up at rest. CI fails above a budget, and when a measure falls well under it. A budget goes down with the measure; it goes up only with a line in the changelog that says what the user gets for it, or the security update that needs it.
+
 The Kafka feature builds librdkafka from source: it needs cmake, a C toolchain and, on Linux, the libcurl headers (`libcurl4-openssl-dev` on Debian and Ubuntu). Then `cargo test --features messaging-kafka`.
 
 ## Coding style
