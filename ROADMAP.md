@@ -116,20 +116,10 @@ Size M
 
 | Theme | Items, in order | Taken together because |
 |---|---|---|
-| From what exists | U45, U46 | rules and counts made from something that already exists |
+| From what exists | U46 | rules and counts made from something that already exists |
 | Recorded, without personal data | U2, U15, U24 | one recording path, cleaned as it is written, with the fake data that replaces what it removes |
 | Guided and explained | U29, U18, U19, U28 | the first minute, then the same screens: home, rule list, request log |
 | Shared | U13 | export and packs |
-
-### U45. A SOAP mock that stands alone
-
-Size S
-
-**Why.** Many SOAP clients load the WSDL from the service itself when they start (`?wsdl`), and Mimicway sends that request to the real service: a mock made from a WSDL without a target cannot start them. Their error paths wait for a fault, which the import only names.
-
-**What.** The import offers to keep the WSDL and the files it read as rules of the service, their addresses rewritten to the mock's own, within the size a service may have. Each fault an operation declares becomes a rule with a condition the caller chooses, as `Prefer: code=…` does for a status.
-
-**Done when.** A client generated from a public WSDL by a widely used library starts from the mock's `?wsdl`, calls it, and receives a declared fault on request.
 
 ### U46. The root of a service, and a service that comes back
 

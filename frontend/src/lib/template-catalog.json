@@ -10,6 +10,7 @@
     { "insert": "now_ms", "probe": "now_ms" },
     { "insert": "now_iso", "probe": "now_iso" },
     { "insert": "seq", "probe": "seq" },
+    { "insert": "self_url", "probe": "self_url" },
     { "insert": "script.", "probe": null },
     { "insert": "\"", "probe": "\"v\"" }
   ],

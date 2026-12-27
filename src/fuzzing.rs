@@ -104,6 +104,7 @@ pub fn template(data: &[u8]) {
         query_params: &query_params,
         headers: &empty,
         request_body: body,
+        request_path: "",
         seq_counter: 0,
         script_result: None,
     };
@@ -216,7 +217,8 @@ pub fn openapi(data: &[u8]) {
 }
 
 /// The files imported through `POST /api/import/wsdl`, separated by a zero byte: whatever they hold, the service read
-/// from them is one the API takes, and an envelope is well-formed XML once its template is rendered.
+/// from them is one the API takes, an envelope is well-formed XML once its template is rendered, and the WSDL that the
+/// service gives back describes the same operations.
 pub fn wsdl(data: &[u8]) {
     let files: Vec<_> = text(data)
         .split('\0')
@@ -239,11 +241,28 @@ pub fn wsdl(data: &[u8]) {
                 panic!("a body that is not a template: {fragment:?}");
             };
             let body = rendered(template);
-            if let Err(e) = well_formed(&body) {
+            // The files are given as they were written, whatever a stricter reader says of them.
+            if rule.name.starts_with('?') {
+                if files.len() == 1 {
+                    let read = crate::server::wsdl::read(&[crate::server::wsdl::File {
+                        name: files[0].name.clone(),
+                        text: body,
+                    }]);
+                    assert_eq!(
+                        operations(&read.expect("read once already")),
+                        operations(&draft)
+                    );
+                }
+            } else if let Err(e) = well_formed(&body) {
                 panic!("{}: {e}: {body}", rule.name);
             }
         }
     }
+}
+
+fn operations(draft: &crate::server::openapi::Draft) -> Vec<&crate::models::Rule> {
+    let rules = draft.service.rules.iter();
+    rules.filter(|rule| rule.method == "POST").collect()
 }
 
 /// Whether each element is closed by its own name, and each of its attributes is written once.
@@ -280,6 +299,7 @@ fn rendered(template: &str) -> String {
         query_params: &none,
         headers: &none,
         request_body: &no_body,
+        request_path: "",
         seq_counter: 0,
         script_result: None,
     };

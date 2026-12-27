@@ -9,6 +9,7 @@ fn render(template: &str, body: &str) -> String {
         query_params: &empty,
         headers: &empty,
         request_body: body.as_bytes(),
+        request_path: "",
         seq_counter: 0,
         script_result: None,
     };

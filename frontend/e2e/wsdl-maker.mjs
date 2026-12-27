@@ -317,6 +317,8 @@ export function makeWsdl(seed) {
   const r = random(seed);
   const common = new Schema(r, 'c', 'urn:example:common', []).fill();
   const main = new Schema(r, 'm', 'http://example.com/main?a=1&amp;b=2', [common]).fill();
+  // Drawn apart, so that the rest of the document stays the one its seed always made.
+  const faults = random(seed + 1e6);
   const operations = Array.from({ length: 1 + r.below(4) }, (_, n) => ({
     name: `op${n + 1}`,
     rpc: r.chance(25),
@@ -350,17 +352,23 @@ export function makeWsdl(seed) {
       ? types.map((t, i) => `<w:part name="part${i}" type="${t}"/>`)
       : [`<w:part name="parameters" element="m:${answers}"/>`];
     if (header) parts.push(`<w:part name="header" element="m:${name}Header"/>`);
+    if (!oneWay) {
+      main.parts.push(`<xs:element name="${name}Fault" type="${faults.pick(all)}"/>`);
+      messages.push(`<w:message name="${name}Fault"><w:part name="fault" element="m:${name}Fault"/></w:message>`);
+    }
     messages.push(
       `<w:message name="${name}In">${rpc ? '' : `<w:part name="parameters" element="m:${name}"/>`}</w:message>`,
       `<w:message name="${name}Out">${parts.join('')}</w:message>`,
     );
-    const output = oneWay ? '' : `<w:output message="t:${name}Out"/>`;
+    const output = oneWay
+      ? ''
+      : `<w:output message="t:${name}Out"/><w:fault name="${name}Fault" message="t:${name}Fault"/>`;
     ports.push(`<w:operation name="${name}"><w:input message="t:${name}In"/>${output}</w:operation>`);
     for (const version of [11, 12]) {
       const body = `<s${version}:body use="literal"${rpc ? ' namespace="urn:example:calls"' : ''}/>`;
       const head = header ? `<s${version}:header message="t:${name}Out" part="header" use="literal"/>` : '';
       bound[version].push(
-        `<w:operation name="${name}"><s${version}:operation soapAction="urn:example/${name}" style="${rpc ? 'rpc' : 'document'}"/><w:input>${body}</w:input>${oneWay ? '' : `<w:output>${head}${body}</w:output>`}</w:operation>`,
+        `<w:operation name="${name}"><s${version}:operation soapAction="urn:example/${name}" style="${rpc ? 'rpc' : 'document'}"/><w:input>${body}</w:input>${oneWay ? '' : `<w:output>${head}${body}</w:output><w:fault name="${name}Fault"><s${version}:fault name="${name}Fault" use="literal"/></w:fault>`}</w:operation>`,
       );
     }
   }

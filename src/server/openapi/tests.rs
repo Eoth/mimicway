@@ -212,6 +212,7 @@ fn text_of_the_document_is_never_read_as_a_template_nor_as_code() {
         query_params: &none,
         headers: &HashMap::from([("authorization".to_string(), "secret".to_string())]),
         request_body: &Vec::new(),
+        request_path: "",
         seq_counter: 0,
         script_result: None,
     };

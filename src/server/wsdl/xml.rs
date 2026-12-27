@@ -9,11 +9,12 @@ use indexmap::IndexSet;
 use quick_xml::XmlVersion;
 use quick_xml::events::{BytesStart, Event};
 use quick_xml::reader::Reader;
+use std::ops::Range;
 
 /// A namespace, by its place in `Names::uris`.
 pub(super) type Ns = usize;
 
-const KNOWN: [&str; 13] = [
+const KNOWN: [&str; 14] = [
     "",
     "http://www.w3.org/2001/XMLSchema",
     "http://schemas.xmlsoap.org/wsdl/",
@@ -27,6 +28,7 @@ const KNOWN: [&str; 13] = [
     "http://www.w3.org/XML/1998/namespace",
     "http://www.w3.org/2001/XMLSchema-instance",
     "http://www.w3.org/ns/wsdl",
+    "http://schemas.xmlsoap.org/wsdl/http/",
 ];
 pub(super) const NONE: Ns = 0;
 pub(super) const XSD: Ns = 1;
@@ -41,6 +43,7 @@ pub(super) const ENVELOPE12: Ns = 9;
 pub(super) const XML: Ns = 10;
 pub(super) const XSI: Ns = 11;
 pub(super) const WSDL2: Ns = 12;
+const HTTP: Ns = 13;
 
 /// The bytes the trees of one import may hold, counted per element and per text: the API takes bodies of 2 MiB.
 pub(super) const MAX_SIZE: usize = 32 * 1024 * 1024;
@@ -151,12 +154,67 @@ impl Names {
     }
 }
 
+/// Where a file gives an address: the value of an attribute, by its bytes in the text.
+pub(super) struct Link {
+    pub(super) value: Range<usize>,
+    pub(super) to: LinkTo,
+}
+
+pub(super) enum LinkTo {
+    /// The address of the service (`<soap:address location>`, or that of a port without SOAP).
+    Service,
+    /// Another file (`<xs:include schemaLocation>`, `<wsdl:import location>`): what a request for it asks (`xsd` or
+    /// `wsdl`), where it is, and the namespace it is said to hold.
+    File {
+        parameter: &'static str,
+        location: String,
+        namespace: Option<String>,
+    },
+}
+
+/// What an element of the file links to, when it does.
+fn link(
+    text: &str,
+    start: &BytesStart,
+    element: &Element,
+    parent: Option<&Element>,
+) -> Option<Link> {
+    let (key, to) = match (element.ns, element.name.as_str()) {
+        (SOAP11 | SOAP12 | HTTP, "address") => ("location", LinkTo::Service),
+        (WSDL, "import") | (XSD, "import" | "include" | "redefine") => {
+            let (key, parameter) = match element.ns {
+                WSDL => ("location", "wsdl"),
+                _ => ("schemaLocation", "xsd"),
+            };
+            let to = LinkTo::File {
+                parameter,
+                location: element.get(key)?.to_string(),
+                // What is included has the namespace of the schema that includes it.
+                namespace: match element.name.as_str() {
+                    "import" => element.get("namespace"),
+                    _ => parent.and_then(|schema| schema.get("targetNamespace")),
+                }
+                .map(str::to_string),
+            };
+            (key, to)
+        }
+        _ => return None,
+    };
+    element.get(key)?;
+    let found = start.try_get_attribute(key).ok()??;
+    // The value is a part of the text, as nothing was decoded.
+    let at = (found.value.as_ptr() as usize).checked_sub(text.as_ptr() as usize)?;
+    let value = at..at + found.value.len();
+    (text.get(value.clone())? == &*found.value).then_some(Link { value, to })
+}
+
 /// Reads one file. `left` is what the trees of the import may still hold.
 pub(super) fn parse(
     text: &str,
     names: &mut Names,
     left: &mut usize,
     looks: &Looks,
+    links: &mut Vec<Link>,
 ) -> Result<Element, String> {
     let malformed = |reason: String| tr("This file is not well-formed XML: {0}", &[&reason]);
     let mut reader = Reader::from_str(text.trim_start_matches('\u{feff}').trim_start());
@@ -205,6 +263,7 @@ pub(super) fn parse(
             ),
             _ => reason,
         })?;
+        links.extend(link(text, start, &element, open.last()));
         // What the file says for its readers, and what another specification adds to it, are not read. The root is kept
         // whatever it is: its name says why the file cannot be imported.
         let read = matches!(element.ns, XSD | WSDL | SOAP11 | SOAP12 | MIME)

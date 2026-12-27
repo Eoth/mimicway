@@ -844,6 +844,7 @@ pub(super) fn renders_back(
                 query_params: &exchange.request_query_params,
                 headers: &exchange.request_headers,
                 request_body: exchange.request_body.as_bytes(),
+                request_path: "",
                 seq_counter: 0,
                 script_result: script_result.as_ref(),
             };

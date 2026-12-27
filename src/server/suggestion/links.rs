@@ -842,6 +842,7 @@ pub(crate) fn check(endpoints: &[(ObservationKey, Vec<ObservedExchange>)]) -> Re
         query_params: &empty,
         headers: &headers,
         request_body: b"",
+        request_path: "",
         seq_counter: 0,
         script_result: None,
     };

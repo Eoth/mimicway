@@ -17,6 +17,8 @@ pub struct TemplateContext<'a> {
     pub query_params: &'a HashMap<String, String>,
     pub headers: &'a HashMap<String, String>,
     pub request_body: &'a [u8],
+    /// As the request wrote it, percent-encoded; empty for a message that is no HTTP request.
+    pub request_path: &'a str,
     pub seq_counter: u64,
     pub script_result: Option<&'a ScriptResult>,
 }
@@ -71,6 +73,8 @@ fn find_closing_double_brace(chars: &[char], start: usize) -> Option<usize> {
     }
     None
 }
+
+const MAX_SELF_URL: usize = 2000;
 
 fn eval_expression(expr: &str, ctx: &TemplateContext) -> String {
     // The first `|` outside double quotes ends the variable: a text in quotes may hold one.
@@ -141,8 +145,26 @@ fn resolve_variable(name: &str, ctx: &TemplateContext) -> String {
         "now_epoch" => now_secs().to_string(),
         "now_iso" => epoch_to_iso(now_secs()),
         "seq" => ctx.seq_counter.to_string(),
+        "self_url" => self_url(ctx),
         _ => String::new(),
     }
+}
+
+/// The address the request was sent to, without its query, for an answer that gives its own address: a link, a WSDL.
+/// Empty for an address longer than `MAX_SELF_URL`: a document may hold it many times, and the client chooses its length.
+/// The host is the one the client wrote, and a proxy that ends TLS in front of Mimicway says so (`X-Forwarded-Proto`).
+fn self_url(ctx: &TemplateContext) -> String {
+    let host = resolve_variable("header.host", ctx);
+    if host.is_empty() || host.len() + ctx.request_path.len() > MAX_SELF_URL {
+        return String::new();
+    }
+    let forwarded = resolve_variable("header.x-forwarded-proto", ctx);
+    let first = forwarded.split(',').next().unwrap_or_default().trim();
+    let scheme = match first.eq_ignore_ascii_case("https") {
+        true => "https",
+        false => "http",
+    };
+    format!("{scheme}://{host}{}", ctx.request_path)
 }
 
 pub fn resolve_fake_public(kind: &str) -> String {
@@ -433,6 +455,7 @@ mod tests {
             query_params: query,
             headers,
             request_body: body,
+            request_path: "",
             seq_counter: seq,
             script_result: None,
         }
@@ -460,6 +483,7 @@ mod tests {
             query_params: query,
             headers,
             request_body: body,
+            request_path: "",
             seq_counter: seq,
             script_result,
         }

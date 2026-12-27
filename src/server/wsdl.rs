@@ -10,6 +10,10 @@
 //! - The rules match whatever the path: the address of the mock takes the place of the address of the service.
 //! - The envelope comes from the schemas (`wsdl/sample.rs`). An operation that answers nothing gets a 202.
 //!
+//! - An error an operation declares (`wsdl:fault`) is answered to a request with the header `Prefer: fault=<name>`.
+//! - The files themselves are rules as well (`wsdl/serve.rs`): `?wsdl` is answered without the real service.
+//! - What a service may hold goes to the operations first, then to the files, then to the faults.
+//!
 //! The files are untrusted: what they hold is bounded (`wsdl/xml.rs`), and so is what their rules cost to make.
 use crate::i18n::tr;
 use crate::models::{
@@ -20,12 +24,14 @@ use crate::server::openapi::document::{Looks, too_large};
 use crate::server::openapi::sample::quoted_part;
 use crate::server::openapi::{Draft, MAX_SKIPPED, Skipped, reachable, service_name};
 use sample::{Budget, Declared, Item, Name, Part, Schema, Writer, lost, named, no_header, type_of};
+use serve::percent_encoded;
 use std::borrow::Cow;
 use std::collections::{HashMap, HashSet};
 use std::rc::Rc;
 use xml::{Element, Names, Ns, SOAP11, SOAP12, WSDL, XSD};
 
 mod sample;
+mod serve;
 mod simple;
 #[cfg(test)]
 mod tests;
@@ -62,6 +68,8 @@ const LIMITS: Limits = Limits {
     service: 2 * 1024 * 1024 - 4096,
 };
 const MAX_ACTION: usize = 1000;
+/// What the rules of the faults may take in the configuration (`serve::MAX_SIZE` for those of the files).
+const MAX_FAULTS_SIZE: usize = 256 * 1024;
 /// Schemas that include one another without a namespace, before the last one is given up.
 const MAX_INCLUDED: usize = 10;
 /// The namespaces that include one schema without having one of its own: it is declared again in each.
@@ -81,15 +89,17 @@ fn read_within(files: &[File], limits: &Limits) -> Result<Draft, String> {
     let mut names = Names::new();
     let mut left = limits.size;
     let mut trees = Vec::new();
+    let mut links = Vec::new();
     for file in files {
-        let tree =
-            xml::parse(&file.text, &mut names, &mut left, &looks).map_err(|reason| match files
-                .len()
-            {
+        let mut found = Vec::new();
+        let tree = xml::parse(&file.text, &mut names, &mut left, &looks, &mut found).map_err(
+            |reason| match files.len() {
                 1 => reason,
                 _ => format!("{}: {reason}", quoted_part(&file.name)),
-            })?;
+            },
+        )?;
         trees.push((last_part(&file.name), tree));
+        links.push(found);
     }
     if !trees.iter().any(|(_, tree)| tree.is(WSDL, "definitions")) {
         let newer = trees.iter().any(|(_, t)| t.is(xml::WSDL2, "description"));
@@ -98,6 +108,17 @@ fn read_within(files: &[File], limits: &Limits) -> Result<Draft, String> {
             false => tr("This is not a WSDL 1.1 document.", &[]),
         });
     }
+    let sources: Vec<serve::Source> = files
+        .iter()
+        .zip(&trees)
+        .zip(&links)
+        .map(|((file, (name, root)), links)| serve::Source {
+            name,
+            text: &file.text,
+            root,
+            links,
+        })
+        .collect();
     let files = Files::new(&trees, &mut names, &looks)?;
     let declared = files.declared(&names, &looks)?;
     let service = Reader {
@@ -115,19 +136,130 @@ fn read_within(files: &[File], limits: &Limits) -> Result<Draft, String> {
         skipped: Vec::new(),
         skipped_more: 0,
         rule_names: HashSet::new(),
+        faults_left: limits.rules,
+        faults_lost: 0,
+        faults: Vec::new(),
     }
     .read(&files);
     if looks.spent() {
         return Err(too_large());
     }
-    let draft = service?;
-    if serde_json::to_string(&draft.service).map_or(0, |json| json.len()) > limits.service {
+    let (mut draft, faults, unread) = service?;
+    let Some(left) = limits.service.checked_sub(json_size(&draft.service)) else {
         return Err(tr(
             "The service made from this document is too large to be created in one go: split the document before importing it.",
             &[],
         ));
-    }
+    };
+    complete(&mut draft, faults, unread, &sources, left, limits.rules);
     Ok(draft)
+}
+
+/// Bytes of a part of the service in the request that creates it, the comma after it included.
+fn json_size(part: &impl serde::Serialize) -> usize {
+    serde_json::to_string(part).map_or(usize::MAX, |json| json.len() + 1)
+}
+
+/// Bytes of a rule in the configuration: a text is written there line by line, each after the indent of its rule.
+fn config_size(rule: &Rule) -> usize {
+    let written = yaml_serde::to_string(rule);
+    written.map_or(usize::MAX, |yaml| yaml.len() + 8 * yaml.lines().count())
+}
+
+/// Adds what a service can do without: the files of the import, then the faults, each before the rule of its operation,
+/// which takes the same requests. `unread`: how many more faults the import declares.
+fn complete(
+    draft: &mut Draft,
+    faults: Vec<Fault>,
+    unread: usize,
+    sources: &[serve::Source],
+    mut left: usize,
+    most: usize,
+) {
+    let mut names: HashSet<String> = HashSet::new();
+    for rule in draft
+        .service
+        .rules
+        .iter()
+        .chain(faults.iter().map(|f| &f.rule))
+    {
+        names.insert(rule.name.to_lowercase());
+    }
+    let mut say = |place: String, reason| draft.skipped.push(Skipped { place, reason });
+    let mut rest = None;
+    let served = serve::rules(sources).filter(|(served, _)| {
+        rest = left.checked_sub(served.iter().map(json_size).sum());
+        rest.is_some() && draft.service.rules.len() + served.len() <= most
+    });
+    let mut files = Vec::new();
+    match served.filter(|(served, _)| !served.is_empty()) {
+        Some((served, unclear)) => {
+            draft.service.wsdl_mode = WsdlMode::Mock;
+            left = rest.unwrap_or_default();
+            for location in unclear.iter().take(10) {
+                let reason = tr(
+                    "Several files of this import may be this one: a client that loads the WSDL from the mock finds this address as it is written.",
+                    &[],
+                );
+                say(quoted_part(location), reason);
+            }
+            for mut rule in served {
+                rule.name = free_name(&rule.name, &mut names);
+                files.push(rule);
+            }
+        }
+        None => say(
+            "?wsdl".to_string(),
+            tr(
+                "The service would be too large with the document itself: only the real service can give it.",
+                &[],
+            ),
+        ),
+    }
+    // A group holds as many rules as an import may give: the faults leave room for others.
+    let mut room = (most / 2).saturating_sub(draft.service.rules.len() + files.len());
+    let mut size = MAX_FAULTS_SIZE;
+    let mut kept: Vec<Vec<Rule>> = Vec::new();
+    let mut lost = Vec::new();
+    kept.resize_with(draft.service.rules.len(), Vec::new);
+    for Fault { before, rule } in faults {
+        let after = left.checked_sub(json_size(&rule));
+        let after = after.zip(size.checked_sub(config_size(&rule)));
+        match after.filter(|_| room > 0) {
+            Some(after) => {
+                (left, size) = after;
+                room -= 1;
+                kept[before].push(rule);
+            }
+            None => lost.push(rule.name),
+        }
+    }
+    if lost.len() + unread > 0 {
+        let reason = tr(
+            "The service would be too large with a rule for every fault: {0} of them have none.",
+            &[&(lost.len() + unread)],
+        );
+        say(lost.into_iter().next().unwrap_or_default(), reason);
+    }
+    let rules = std::mem::take(&mut draft.service.rules);
+    let with_faults = rules.into_iter().zip(kept);
+    draft.service.rules = with_faults
+        .flat_map(|(rule, faults)| faults.into_iter().chain([rule]))
+        .chain(files)
+        .collect();
+}
+
+/// This name, or the first one with a number that no rule has, whatever its case: `names` holds them in lower case.
+fn free_name(name: &str, names: &mut HashSet<String>) -> String {
+    let free = (1..)
+        .map(|n| match n {
+            1 => name.to_string(),
+            n => format!("{name} ({n})"),
+        })
+        .find(|name| !names.contains(&name.to_lowercase()))
+        .unwrap_or_default();
+    names.insert(free.to_lowercase());
+    free
 }
 
 /// The name of a file at the end of an address: what follows the last `/`, its `%20` read as the space it stands for.
@@ -333,7 +465,15 @@ struct Operation<'a> {
     blind: bool,
     /// None for an operation that answers nothing.
     answer: Option<Answer<'a>>,
+    /// The faults it declares: their names, and the element that details each.
+    faults: Vec<(&'a str, Part<'a>)>,
     target: Ns,
+}
+
+/// The rule of a fault, and the index of the rule of its operation.
+struct Fault {
+    before: usize,
+    rule: Rule,
 }
 
 struct Answer<'a> {
@@ -351,6 +491,10 @@ struct Reader<'a> {
     skipped_more: usize,
     /// In lower case: a service refuses two names that only differ by it.
     rule_names: HashSet<String>,
+    /// How many faults may still be read: the bindings of a port type each read its own again.
+    faults_left: usize,
+    faults_lost: usize,
+    faults: Vec<Fault>,
 }
 
 /// The parts of WSDL that bindings name.
@@ -379,7 +523,7 @@ impl<'a> Reader<'a> {
         self.names.resolve(at, at.get(attribute)?, self.looks)
     }
 
-    fn read(mut self, files: &Files<'a>) -> Result<Draft, String> {
+    fn read(mut self, files: &Files<'a>) -> Result<(Draft, Vec<Fault>, usize), String> {
         self.imports(files);
         let mut named = Named::default();
         for &(target, root) in &files.definitions {
@@ -465,13 +609,13 @@ impl<'a> Reader<'a> {
             });
         }
         let title = called.or_else(|| files.definitions.iter().find_map(|(_, d)| d.get("name")));
-        Ok(Draft {
+        let draft = Draft {
             service: Service {
                 name: service_name(title.unwrap_or_default()),
                 listen_path: String::new(),
                 real_target_url: reachable(address.unwrap_or_default()),
                 is_mocked: true,
-                // What the form calls a SOAP service: `?wsdl` goes to the real one.
+                // What the form calls a SOAP service.
                 rewrite_directory_urls: true,
                 group_name: None,
                 wsdl_mode: WsdlMode::default(),
@@ -480,7 +624,8 @@ impl<'a> Reader<'a> {
             },
             skipped: self.skipped,
             skipped_more: self.skipped_more,
-        })
+        };
+        Ok((draft, self.faults, self.faults_lost))
     }
 
     /// Names the files that are asked for and were not given.
@@ -686,17 +831,7 @@ impl<'a> Reader<'a> {
                     continue;
                 }
             }
-            let faults: Vec<String> = asked
-                .all(WSDL, "fault")
-                .filter_map(|fault| fault.get("name").map(quoted_part))
-                .take(10)
-                .collect();
-            if !faults.is_empty() {
-                self.skip(
-                    &place,
-                    tr("Its faults have no rule: {0}.", &[&faults.join(", ")]),
-                );
-            }
+            let faults = self.faults_of(&place, asked, named);
             let output = side(operation, "output");
             let answer = side(asked, "output")
                 .map(|message| self.answer(&place, message, output, soap, rpc, called, named));
@@ -707,10 +842,48 @@ impl<'a> Reader<'a> {
                 opens,
                 blind,
                 answer,
+                faults,
                 target: name.0,
             });
         }
         Ok(())
+    }
+
+    /// The faults an operation declares, once each, with the element of the one part their message has.
+    fn faults_of(
+        &mut self,
+        place: &str,
+        operation: &'a Element,
+        named: &Named<'a>,
+    ) -> Vec<(&'a str, Part<'a>)> {
+        let mut found: Vec<(&str, Part)> = Vec::new();
+        let mut known = HashSet::new();
+        let mut without = Vec::new();
+        for fault in operation.all(WSDL, "fault") {
+            let name = fault.get("name").unwrap_or_default();
+            if !self.looks.pay(1) || !known.insert(name) {
+                continue;
+            }
+            let message = self.message(fault, named);
+            let part = message.and_then(|message| message.all(WSDL, "part").next());
+            let element = part.and_then(|part| self.resolved(part, "element"));
+            let element = element.and_then(|name| self.declared.elements.get(&name));
+            match element.filter(|_| xml::is_name(name)) {
+                Some(&element) if self.faults_left > 0 => {
+                    self.faults_left -= 1;
+                    found.push((name, element));
+                }
+                Some(_) => self.faults_lost += 1,
+                None => without.push(name),
+            }
+        }
+        if !without.is_empty() {
+            without.truncate(10);
+            let names: Vec<String> = without.into_iter().map(quoted_part).collect();
+            let reason = tr("Its faults have no rule: {0}.", &[&names.join(", ")]);
+            self.skip(place, reason);
+        }
+        found
     }
 
     /// The message an operation or a header names.
@@ -872,6 +1045,7 @@ impl<'a> Reader<'a> {
         }
         let mut asked: HashMap<(Ns, Option<&str>, &str), Option<Name>> = HashMap::new();
         let mut rules = Vec::new();
+        let mut made = Vec::new();
         for operation in operations {
             let opens = operation.opens.map(|(_, name)| name);
             if let Some(other) = asked.get(&(operation.soap, opens, operation.action)) {
@@ -889,13 +1063,10 @@ impl<'a> Reader<'a> {
             asked.insert((operation.soap, opens, operation.action), operation.opens);
             let shared = operation.blind || starts[&(operation.soap, opens)] > 1;
             let conditions = conditions(&operation, shared);
-            let name = self.rule_name(&operation);
-            let (envelope, media) = match operation.soap {
-                SOAP12 => (xml::ENVELOPE12, "application/soap+xml; charset=utf-8"),
-                _ => (xml::ENVELOPE11, "text/xml; charset=utf-8"),
-            };
+            let name = self.rule_name(&operation.place);
+            let envelope = envelope_of(operation.soap);
             let answers = operation.answer.is_some();
-            let body = match operation.answer {
+            let body = match &operation.answer {
                 Some(answer) => {
                     let writer = Writer::new(
                         self.names,
@@ -919,51 +1090,69 @@ impl<'a> Reader<'a> {
                 }
                 None => None,
             };
-            rules.push(Rule {
-                name,
-                method: "POST".to_string(),
-                sub_path: None,
-                action: RuleAction::Mock,
-                script: None,
-                response_mode: None,
-                conditions: ConditionGroup {
-                    all_of: conditions,
-                    any_of: vec![],
-                },
-                response: MockResponse {
-                    // An operation without an answer is only told that its message arrived.
-                    status: if answers { 200 } else { 202 },
-                    headers: match answers {
-                        true => vec![HeaderEntry {
-                            name: "Content-Type".into(),
-                            value: media.into(),
-                        }],
-                        false => vec![],
-                    },
-                    body: body
-                        .map(|template| BodyFragment::Template { template })
-                        .into_iter()
-                        .collect(),
-                    chaos: None,
-                    events: None,
-                },
-                automatic: None,
-            });
+            // An operation without an answer is only told that its message arrived.
+            let status = if answers { 200 } else { 202 };
+            let soap = answers.then_some(operation.soap);
+            rules.push(rule(name, conditions.clone(), status, soap, body));
+            made.push((operation, conditions));
+        }
+        // After every operation, with what they left: a fault is not worth an answer.
+        for (before, (operation, conditions)) in made.into_iter().enumerate() {
+            for (name, detail) in &operation.faults {
+                self.fault(before, &operation, &conditions, name, *detail);
+            }
         }
         Ok(rules)
     }
 
-    fn rule_name(&mut self, operation: &Operation) -> String {
-        let name = &operation.place;
-        let free = (1..)
-            .map(|n| match n {
-                1 => name.clone(),
-                n => format!("{name} ({n})"),
-            })
-            .find(|name| !self.rule_names.contains(&name.to_lowercase()))
-            .unwrap_or_default();
-        self.rule_names.insert(free.to_lowercase());
-        free
+    /// The rule of a fault, when its envelope can be made.
+    fn fault(
+        &mut self,
+        before: usize,
+        operation: &Operation<'a>,
+        conditions: &[Condition],
+        name: &'a str,
+        detail: Part<'a>,
+    ) {
+        let place = format!("{}, {}", operation.place, quoted_part(name));
+        let item = Item::Fault {
+            name,
+            soap12: operation.soap == SOAP12,
+            detail,
+        };
+        let writer = Writer::new(
+            self.names,
+            self.declared,
+            &mut self.budget,
+            operation.target,
+        );
+        let envelope = writer.envelope(envelope_of(operation.soap), &[], &[item]);
+        let (body, notes) = envelope.unwrap_or_else(|spent| (None, vec![spent.message()]));
+        if body.is_none() && notes.is_empty() {
+            self.skip(&place, tr("Its faults have no rule: {0}.", &[&name]));
+        }
+        for reason in notes {
+            self.skip(&place, reason);
+        }
+        if body.is_none() {
+            return;
+        }
+        // A header only holds ASCII: a name with other letters is asked percent-encoded.
+        let name = regex::escape(&percent_encoded(name));
+        let asked = Condition {
+            source: ConditionSource::Header("Prefer".into()),
+            operator: Operator::Regex(format!("(^|[,;\\s])fault=\"?{name}\"?([,;\\s]|$)")),
+        };
+        // First, since most requests stop there: the others read the body.
+        let conditions = [asked].into_iter().chain(conditions.iter().cloned());
+        let conditions = conditions.collect();
+        let name = self.rule_name(&place);
+        let rule = rule(name, conditions, 500, Some(operation.soap), body);
+        self.faults.push(Fault { before, rule });
+    }
+
+    fn rule_name(&mut self, name: &str) -> String {
+        free_name(name, &mut self.rule_names)
     }
 
     fn too_many(&self) -> String {
@@ -971,6 +1160,56 @@ impl<'a> Reader<'a> {
             "This document describes more than {0} answers: split it before importing it.",
             &[&self.limits.rules],
         )
+    }
+}
+
+fn envelope_of(soap: Ns) -> Ns {
+    match soap {
+        SOAP12 => xml::ENVELOPE12,
+        _ => xml::ENVELOPE11,
+    }
+}
+
+/// `soap`: the version of the envelope it answers, when it answers one.
+fn rule(
+    name: String,
+    conditions: Vec<Condition>,
+    status: u16,
+    soap: Option<Ns>,
+    body: Option<String>,
+) -> Rule {
+    let media = soap.map(|soap| match soap {
+        SOAP12 => "application/soap+xml; charset=utf-8",
+        _ => "text/xml; charset=utf-8",
+    });
+    Rule {
+        name,
+        method: "POST".to_string(),
+        sub_path: None,
+        action: RuleAction::Mock,
+        script: None,
+        response_mode: None,
+        conditions: ConditionGroup {
+            all_of: conditions,
+            any_of: vec![],
+        },
+        response: MockResponse {
+            status,
+            headers: media
+                .map(|media| HeaderEntry {
+                    name: "Content-Type".into(),
+                    value: media.into(),
+                })
+                .into_iter()
+                .collect(),
+            body: body
+                .map(|template| BodyFragment::Template { template })
+                .into_iter()
+                .collect(),
+            chaos: None,
+            events: None,
+        },
+        automatic: None,
     }
 }
 

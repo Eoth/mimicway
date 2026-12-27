@@ -241,6 +241,7 @@ Un corps de réponse est fait de fragments. Dans un fragment `Template`, les acc
 | `{{path.siret \| first(9)}}` | `443061841` |
 | `{{fake.Email}}` | Une donnée factice |
 | `{{uuid}}`, `{{now_ms}}`, `{{now_iso}}`, `{{now_epoch}}`, `{{seq}}` | Des valeurs générées |
+| `{{self_url}}` | L'adresse de la requête, sans ses paramètres |
 | `{{script.total}}` | Une valeur renvoyée par le script de la règle |
 | `{{"2026-12-31T10:00:00Z" \| epoch_seconds}}`, `{{now_iso \| date("yyyy-MM-dd")}}` | `1798711200`, la date du jour : une date ISO, écrite dans le template ou prise dans la requête, dans une autre unité ou un autre format |
 

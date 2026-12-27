@@ -1790,7 +1790,7 @@ async fn get_group(
 }
 
 /// Normalizes `group` (trimmed name, lowercase code, a generated code when none is given) and checks that it fits
-/// in `cfg`, the group currently named `replacing` excepted: a non-empty name and a 5-character alphanumeric code,
+/// in `cfg`, the group currently named `replacing` excepted: a name a browser can address and a 5-character alphanumeric code,
 /// both unique, a code whose address is not an internal route (`/api…` would reach none of its services), and a code
 /// that no ungrouped service uses as its name (`/{code}/...` would route to both).
 fn check_group_identity(
@@ -1801,6 +1801,14 @@ fn check_group_identity(
     group.name = group.name.trim().to_string();
     if group.name.is_empty() {
         return Err(AppError::Validation(tr("The group name is required.", &[])));
+    }
+    // The name is a segment of the group's address, and a browser resolves these two before it sends the request,
+    // encoded or not: the interface could neither open, rename nor delete the group.
+    if group.name == "." || group.name == ".." {
+        return Err(AppError::Validation(tr(
+            "A group cannot be named \"{0}\": a browser could not open its address. Choose another name.",
+            &[&group.name],
+        )));
     }
     let others: Vec<&Group> = cfg
         .groups
@@ -2133,6 +2141,9 @@ pub(super) async fn openapi_refusal(document: &str) -> String {
 struct RuleTestCapturedRequest {
     method: String,
     remaining_path: String,
+    /// The whole path of the request, for `{{self_url}}`; an older caller does not send it.
+    #[serde(default)]
+    path: String,
     #[serde(default)]
     path_params: HashMap<String, String>,
     #[serde(default)]
@@ -2264,6 +2275,7 @@ async fn test_rule(
             query_params: &req.query_params,
             headers: &req.headers,
             request_body: &req.body,
+            request_path: &payload.request.path,
             seq_counter: 0,
             script_result: script_result.as_ref(),
         };
@@ -2813,6 +2825,7 @@ mod tests {
         RuleTestCapturedRequest {
             method: method.into(),
             remaining_path: remaining_path.into(),
+            path: String::new(),
             path_params: HashMap::new(),
             query_params: HashMap::new(),
             headers: HashMap::new(),

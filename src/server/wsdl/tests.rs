@@ -57,7 +57,17 @@ fn schema(inside: &str) -> String {
     )
 }
 
+/// The draft without the rules that give its files, which `whole` keeps.
 fn draft(texts: &[(&str, &str)]) -> Draft {
+    let mut draft = whole(texts);
+    draft
+        .service
+        .rules
+        .retain(|rule| !rule.name.starts_with('?'));
+    draft
+}
+
+fn whole(texts: &[(&str, &str)]) -> Draft {
     let draft = read(&files(texts)).unwrap();
     validate_service(&draft.service).unwrap();
     draft
@@ -142,16 +152,20 @@ fn a_public_wsdl_becomes_a_service() {
     // An operation that answers nothing is only told that its message arrived.
     assert_eq!(
         answers,
-        [("updateCustomer", 202), ("getCustomersByName", 200)]
+        [
+            ("updateCustomer", 202),
+            ("getCustomersByName, NoSuchCustomerException", 500),
+            ("getCustomersByName", 200),
+        ]
     );
     assert_eq!(body(&service.rules[0]), "");
     assert!(service.rules[0].response.headers.is_empty());
     assert_eq!(
-        service.rules[1].response.headers[0].value,
+        service.rules[2].response.headers[0].value,
         "text/xml; charset=utf-8"
     );
     assert_eq!(
-        body(&service.rules[1]),
+        body(&service.rules[2]),
         r#"<?xml version="1.0" encoding="UTF-8"?>
 <soap:Envelope xmlns:soap="http://schemas.xmlsoap.org/soap/envelope/" xmlns:tns="http://customerservice.example.com/">
   <soap:Body>
@@ -172,12 +186,316 @@ fn a_public_wsdl_becomes_a_service() {
 "#
     );
     assert_eq!(
-        reasons(&draft),
-        [(
-            "getCustomersByName",
-            "Its faults have no rule: NoSuchCustomerException."
-        )]
+        body(&service.rules[1]),
+        r#"<?xml version="1.0" encoding="UTF-8"?>
+<soap:Envelope xmlns:soap="http://schemas.xmlsoap.org/soap/envelope/" xmlns:tns="http://customerservice.example.com/">
+  <soap:Body>
+    <soap:Fault>
+      <faultcode>soap:Server</faultcode>
+      <faultstring>NoSuchCustomerException</faultstring>
+      <detail>
+        <tns:NoSuchCustomer>
+          <customerName>string</customerName>
+        </tns:NoSuchCustomer>
+      </detail>
+    </soap:Fault>
+  </soap:Body>
+</soap:Envelope>
+"#
     );
+    assert_eq!(reasons(&draft), []);
+}
+
+/// What the service answers to `GET http://mock/orders?<query>`, as a client reads it.
+fn served(service: &Service, query: &str) -> Option<String> {
+    let headers = HashMap::from([("host".to_string(), "mock".to_string())]);
+    let query_params: HashMap<String, String> = url::form_urlencoded::parse(query.as_bytes())
+        .into_owned()
+        .collect();
+    let request = RequestData {
+        query_params: query_params.clone(),
+        headers: headers.clone(),
+        body: Vec::new(),
+        content_type: None,
+        path_params: HashMap::new(),
+        method: "GET".into(),
+        remaining_path: String::new(),
+    };
+    let (rule, params) = MatchEngine::first_match(&service.rules, &request)?;
+    let ctx = crate::engine::TemplateContext {
+        path_params: &params,
+        query_params: &query_params,
+        headers: &headers,
+        request_body: b"",
+        request_path: "/orders",
+        seq_counter: 0,
+        script_result: None,
+    };
+    Some(crate::engine::template::render_template(body(rule), &ctx))
+}
+
+#[test]
+fn a_client_loads_the_wsdl_and_its_files_from_the_mock() {
+    let xs = r#"xmlns:xs="http://www.w3.org/2001/XMLSchema""#;
+    let types = format!(
+        r#"<?xml version="1.0" encoding="ISO-8859-1"?>
+<!-- {{{{kept}}}} --><xs:schema {xs} targetNamespace="urn:t" elementFormDefault="qualified"><xs:include schemaLocation='http://h/a/more%20types.xsd'/><xs:import namespace="urn:gone" schemaLocation="gone.xsd"/><xs:element name="a"/></xs:schema>"#
+    );
+    let more = format!(r#"<xs:schema {xs}><xs:element name="aAnswer"/></xs:schema>"#);
+    let schema = r#"<xs:schema><xs:import namespace="urn:t" schemaLocation="https://example.com/orders?xsd=1"/></xs:schema>"#;
+    let main = wsdl(schema, &["a"]);
+    let service = whole(&[
+        ("orders.wsdl", &main),
+        ("more types.xsd", &more),
+        ("types.xsd", &types),
+    ])
+    .service;
+    assert_eq!(service.wsdl_mode, WsdlMode::Mock);
+    let expected = main
+        .replace("https://example.com/orders/", "http://mock/orders")
+        .replace(
+            "https://example.com/orders?xsd=1",
+            "http://mock/orders?xsd=types.xsd",
+        );
+    for query in ["wsdl", "WSDL", "wsdl="] {
+        assert_eq!(served(&service, query).as_deref(), Some(&*expected));
+    }
+    // The declaration is gone, since the text is sent in UTF-8, and nothing in it was read as a template.
+    let expected = types.split_once("?>\n").unwrap().1.replace(
+        "http://h/a/more%20types.xsd",
+        "http://mock/orders?xsd=more%20types.xsd",
+    );
+    assert_eq!(served(&service, "xsd=types.xsd"), Some(expected));
+    assert_eq!(served(&service, "xsd=more%20types.xsd"), Some(more));
+    assert_eq!(served(&service, "xsd=other.xsd"), None);
+    assert_eq!(served(&service, ""), None);
+}
+
+#[test]
+fn files_without_a_name_of_their_own_are_told_apart() {
+    let own = schema(r#"<xs:element name="a"/><xs:element name="aAnswer"/>"#);
+    let part = |n: usize| {
+        format!(r#"<definitions xmlns="http://schemas.xmlsoap.org/wsdl/" name="p{n}"/>"#)
+    };
+    let long = format!("{}.wsdl", "x".repeat(300));
+    let texts = [
+        ("3", part(1)),
+        ("3", part(2)),
+        ("", wsdl(&own, &["a"])),
+        ("", part(4)),
+        (&long, part(5)),
+    ];
+    let texts: Vec<(&str, &str)> = texts.iter().map(|(name, text)| (*name, &**text)).collect();
+    let service = whole(&texts).service;
+    // The one that offers a service is the WSDL, wherever it stands.
+    assert!(served(&service, "wsdl").unwrap().contains("Orders"));
+    for (query, name) in [("3", "p1"), ("2", "p2"), ("4", "p4"), ("5", "p5")] {
+        let text = served(&service, &format!("wsdl={query}")).unwrap();
+        assert!(text.contains(name), "{query}: {text}");
+    }
+}
+
+#[test]
+fn a_service_with_its_files_and_faults_still_fits_in_the_configuration() {
+    let config_of = |service: Service| {
+        let config = crate::models::MockConfig {
+            services: vec![service],
+            ..crate::models::MockConfig::empty()
+        };
+        yaml_serde::to_string(&config).unwrap().len()
+    };
+    let own = schema(r#"<xs:element name="a"/><xs:element name="aAnswer"/>"#);
+    let lines = |count: usize| {
+        let text = wsdl(&own, &["a"]);
+        text.replace("<types>", &format!("{}<types>", "<!-- -->\n".repeat(count)))
+    };
+    let kept = whole(&[("a.wsdl", &lines(20_000))]).service;
+    assert_eq!(kept.rules.len(), 3);
+    assert!(config_of(kept) < 530 * 1024);
+    let left = whole(&[("a.wsdl", &lines(60_000))]);
+    assert_eq!((left.service.rules.len(), left.skipped.len()), (2, 1));
+    // As many addresses as a hostile file may hold: each would grow with the path of the request.
+    let addresses = format!(
+        "<s:address location=''/>{}",
+        "<s:address location=''/>".repeat(1000)
+    );
+    let many = wsdl(&own, &["a"]).replace("</definitions>", &format!("{addresses}</definitions>"));
+    assert_eq!(whole(&[("a.wsdl", &many)]).service.rules.len(), 2);
+    // Each operation with a fault: the group keeps room for other rules.
+    let names: Vec<String> = (0..200).map(|n| format!("a-{n}|urn:{n}")).collect();
+    let names: Vec<&str> = names.iter().map(String::as_str).collect();
+    let failing = wsdl(&own, &names).replace(
+        "</operation>",
+        r#"<fault name="Gone" message="t:a-1"/></operation>"#,
+    );
+    let draft = whole(&[("a.wsdl", &failing)]);
+    assert_eq!(draft.service.rules.len(), 500);
+    assert_eq!(
+        draft.skipped[0].reason,
+        "The service would be too large with a rule for every fault: 301 of them have none."
+    );
+}
+
+#[test]
+fn an_address_leads_to_the_file_it_names_or_is_told() {
+    let xs = r#"xmlns:xs="http://www.w3.org/2001/XMLSchema""#;
+    let part = |target: &str, inside: &str| {
+        format!(r#"<xs:schema {xs} targetNamespace="{target}">{inside}</xs:schema>"#)
+    };
+    let import = |namespace: &str, location: &str| {
+        format!(r#"<xs:import namespace="{namespace}" schemaLocation="{location}"/>"#)
+    };
+    let service = |imports: String, files: &[(&str, &str)]| {
+        let own = schema(&format!(
+            r#"{imports}<xs:element name="a"/><xs:element name="aAnswer"/>"#
+        ));
+        let main = wsdl(&own, &["a"]);
+        whole(&[&[("", main.as_str())], files].concat())
+    };
+    // Named by the service that generated them, three files of one namespace.
+    let (one, two) = (
+        part(
+            "urn:1",
+            r#"<xs:include schemaLocation="http://real/orders?xsd=2.xsd"/>"#,
+        ),
+        part("urn:1", ""),
+    );
+    let imports = import("urn:1", "http://real/orders?xsd=1.xsd");
+    let draft = service(
+        imports,
+        &[("1.xsd", &one), ("2.xsd", &two), ("3.xsd", &two)],
+    );
+    assert_eq!(reasons(&draft), []);
+    let first = served(&draft.service, "xsd=1.xsd").unwrap();
+    assert!(first.contains("http://mock/orders?xsd=2.xsd"), "{first}");
+    let main = served(&draft.service, "wsdl").unwrap();
+    assert!(main.contains("http://mock/orders?xsd=1.xsd"), "{main}");
+    // One name for two files: the namespace tells them. An address without a name does not lead to the pasted text.
+    let (one, two) = (part("urn:1", "<!--one-->"), part("urn:2", "<!--two-->"));
+    let imports = import("urn:1", "v1/types.xsd")
+        + &*import("urn:2", "v2/Types.xsd")
+        + &*import("urn:3", "http://real/");
+    let draft = service(imports, &[("v1/types.xsd", &one), ("v2/Types.xsd", &two)]);
+    let main = served(&draft.service, "wsdl").unwrap();
+    let to: Vec<&str> = main.split("schemaLocation=\"").skip(1).collect();
+    for (at, text) in ["one", "two"].iter().enumerate() {
+        let address = to[at].split('"').next().unwrap();
+        let query = address.split_once('?').unwrap().1;
+        assert!(
+            served(&draft.service, query).unwrap().contains(text),
+            "{address}"
+        );
+    }
+    assert!(to[2].starts_with("http://real/\""), "{main}");
+    // Two files may be the one that is asked: said, and left as it was.
+    let imports = import("urn:1", "http://real/orders?xsd=9");
+    let draft = service(imports, &[("a.xsd", &one), ("b.xsd", &one)]);
+    assert!(reasons(&draft)[0].1.starts_with("Several files"));
+    assert!(
+        served(&draft.service, "wsdl")
+            .unwrap()
+            .contains("orders?xsd=9")
+    );
+}
+
+#[test]
+fn a_fault_is_answered_on_request() {
+    let elements = ["a", "aAnswer", "Gone", "GoneFor"]
+        .map(|name| format!(r#"<xs:element name="{name}" type="xs:int"/>"#));
+    let never = r#"<xs:element name="Never" abstract="true"/>"#;
+    let text = wsdl(&schema(&(elements.concat() + never)), &["a"])
+        .replace(
+            r#"<output message="t:aAnswer"/>"#,
+            r#"<output message="t:aAnswer"/><fault name="Gone" message="t:Gone"/><fault name="Gone" message="t:GoneFor"/>
+            <fault name="GoneFor" message="t:GoneFor"/><fault name="Typed" message="t:Typed"/>
+            <fault name="Métier" message="t:Gone"/><fault name="Never" message="t:Never"/>"#,
+        )
+        .replace(
+            "<portType",
+            r#"<message name="Gone"><part name="p" element="t:Gone"/></message><message name="GoneFor"><part name="p"
+            element="t:GoneFor"/></message><message name="Typed"><part name="p" type="xs:int"/></message>
+            <message name="Never"><part name="p" element="t:Never"/></message><portType"#,
+        );
+    let draft = draft(&[("a.wsdl", &text)]);
+    let left = "Its faults have no rule: Typed.";
+    let said = reasons(&draft);
+    assert_eq!(said[..2], [("a", left), ("a (SOAP 1.2)", left)]);
+    assert!(
+        said[2].0.ends_with(", Never") && said[3].0.ends_with(", Never"),
+        "{said:?}"
+    );
+    let content = ("content-type", "application/soap+xml");
+    for (prefer, suffix) in [
+        ("fault=Gone", ", Gone"),
+        ("respond-async, fault=\"GoneFor\"; x=1", ", GoneFor"),
+        ("fault=M%C3%A9tier", ", Métier"),
+        ("fault=Gon", ""),
+        ("code=500", ""),
+        ("default=Gone", ""),
+    ] {
+        for (headers, name) in [(&[][..], "a"), (&[content][..], "a (SOAP 1.2)")] {
+            let headers: Vec<_> = headers
+                .iter()
+                .copied()
+                .chain([("prefer", prefer)])
+                .collect();
+            let rule = answered(&draft.service, &headers, "<a/>");
+            assert_eq!(rule, Some(&*format!("{name}{suffix}")), "{prefer}");
+        }
+    }
+    let newer = draft
+        .service
+        .rules
+        .iter()
+        .find(|r| r.name == "a (SOAP 1.2), Gone");
+    let newer = newer.unwrap();
+    assert_eq!(newer.response.status, 500);
+    assert!(
+        body(newer).contains("<soap:Code><soap:Value>soap:Receiver</soap:Value></soap:Code>"),
+        "{}",
+        body(newer)
+    );
+}
+
+#[test]
+fn what_a_service_cannot_hold_is_left_out_faults_first() {
+    let own = schema(r#"<xs:element name="a"/><xs:element name="aAnswer"/>"#);
+    let text = wsdl(&own, &["a"])
+        .replace(
+            r#"<output message="t:aAnswer"/>"#,
+            r#"<output message="t:aAnswer"/><fault name="Gone" message="t:a"/>"#,
+        )
+        .replace("<types>", &format!("<!--{}--><types>", "-".repeat(3000)));
+    let files = files(&[("a.wsdl", &text)]);
+    let made = |service, rules| {
+        let limits = Limits {
+            service,
+            rules,
+            ..LIMITS
+        };
+        let draft = read_within(&files, &limits).unwrap();
+        let size = serde_json::to_string(&draft.service).unwrap().len();
+        assert!(size <= service, "{size} for {service}");
+        let count =
+            |of: fn(&str) -> bool| draft.service.rules.iter().filter(|r| of(&r.name)).count();
+        let served = count(|name| name.starts_with('?'));
+        assert_eq!(draft.service.wsdl_mode == WsdlMode::Mock, served > 0);
+        (
+            served,
+            count(|name| name.contains("Gone")),
+            draft.skipped.len(),
+        )
+    };
+    assert_eq!(made(LIMITS.service, LIMITS.rules), (1, 2, 0));
+    let whole = serde_json::to_string(&whole(&[("a.wsdl", &text)]).service);
+    let whole = whole.unwrap().len();
+    // The faults fill half of the rules at most, the operations and the files included.
+    assert_eq!(made(whole + 10, 10), (1, 2, 0));
+    assert_eq!(made(whole + 10, 8), (1, 1, 1));
+    assert_eq!(made(whole - 100, 10), (1, 1, 1));
+    // They take what the files are too large for.
+    assert_eq!(made(whole - 2500, 10), (0, 2, 1));
+    assert_eq!(made(LIMITS.service, 2), (0, 0, 2));
 }
 
 #[test]

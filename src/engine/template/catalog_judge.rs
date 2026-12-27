@@ -20,12 +20,14 @@ fn text<'a>(v: &'a Value, key: &str) -> &'a str {
 
 fn render(template: &str, body: &str) -> String {
     let path: HashMap<String, String> = [("k".to_string(), "v".to_string())].into();
-    let (query, headers) = (path.clone(), path.clone());
+    let (query, mut headers) = (path.clone(), path.clone());
+    headers.insert("host".to_string(), "localhost:7342".to_string());
     let ctx = TemplateContext {
         path_params: &path,
         query_params: &query,
         headers: &headers,
         request_body: body.as_bytes(),
+        request_path: "/svc/orders",
         seq_counter: 7,
         script_result: None,
     };

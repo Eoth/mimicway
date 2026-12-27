@@ -201,7 +201,8 @@ describe('what French writes its own way', () => {
 
 describe('The remarks on an imported description', () => {
   it('are asked again in the new language, and what the user chose stays', async () => {
-    const rule = (name) => ({ name, method: 'GET', sub_path: '/a', action: 'mock' });
+    const conditions = { all_of: [], any_of: [] };
+    const rule = (name) => ({ name, method: 'GET', sub_path: '/a', action: 'mock', conditions });
     const said = (reason) => ({
       service: { name: 'pets', real_target_url: '', is_mocked: true, rules: [rule('GET /a 200'), rule('GET /b 200')] },
       skipped: [{ place: 'GET /a 200', reason }],

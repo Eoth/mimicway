@@ -683,6 +683,7 @@
   "Echo of the body (JSON pointer)": "Écho du corps (JSON Pointer)",
   "UUID": "UUID",
   "ISO date": "Date ISO",
+  "Address of the request, without its query": "Adresse de la requête, sans ses paramètres",
   "Sequence counter": "Compteur séquentiel",
   "Script result": "Résultat du script",
   "lower — lowercase": "lower — minuscules",

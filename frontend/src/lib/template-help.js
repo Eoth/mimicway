@@ -42,6 +42,7 @@ const VARIABLE_LABELS = {
   now_ms: () => t('Timestamp (ms)'),
   now_iso: () => t('ISO date'),
   seq: () => t('Sequence counter'),
+  self_url: () => t('Address of the request, without its query'),
   'script.': () => t('Script result'),
   '"': () => t('A text of your own, to transform with a pipe'),
 };

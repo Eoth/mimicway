@@ -26,7 +26,14 @@
   let asked = 0;
 
   let rules = $derived(draft?.service.rules ?? []);
-  let service = $derived(draft && { ...draft.service, rules: rules.filter((_, i) => !leftOut.has(i)) });
+  // Without the rules that give the WSDL, a request for it goes to the real service again.
+  const givesWsdl = ({ conditions }) => conditions.any_of.some(({ source }) => source.key === 'wsdl');
+  let service = $derived.by(() => {
+    if (!draft) return null;
+    const kept = rules.filter((_, i) => !leftOut.has(i));
+    const wsdl_mode = kept.some(givesWsdl) ? draft.service.wsdl_mode : 'auto';
+    return { ...draft.service, wsdl_mode, rules: kept };
+  });
   let notTaken = $derived(remarks.skipped.length + remarks.skipped_more);
 
   async function read(files) {

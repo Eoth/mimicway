@@ -22,6 +22,7 @@ fn rendered(rule: &Rule) -> String {
         query_params: &none,
         headers: &none,
         request_body: &no_body,
+        request_path: "",
         seq_counter: 0,
         script_result: None,
     };

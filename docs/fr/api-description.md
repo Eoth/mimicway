@@ -37,7 +37,8 @@ Un WSDL se lit sur le même écran, et devient une règle par opération. Quand 
 
 - Une requête SOAP 1.1 se reconnaît à son `SOAPAction` et à l'élément qui ouvre son corps ; une requête SOAP 1.2, à son type de contenu et au même élément. Une opération offerte dans les deux versions a une règle pour chacune.
 - La réponse est une enveloppe entière, écrite depuis les schémas du document et valide pour eux. Une opération qui ne répond rien reçoit un `202`.
-- L'adresse du mock remplace celle du service, quel que soit son chemin : `http://localhost:7342/customers` pour un service nommé `customers`. Une demande de `?wsdl` part vers le vrai service, quand la cible en donne un.
+- L'adresse du mock remplace celle du service, quel que soit son chemin : `http://localhost:7342/customers` pour un service nommé `customers`. Les fichiers de l'import sont aussi des règles : `?wsdl` donne le WSDL et `?xsd=<fichier>` les autres, avec les adresses du mock à la place de celles qu'ils portaient, pour qu'un client qui charge son WSDL au démarrage n'ait besoin d'aucun vrai service. Laissez ces règles de côté pour envoyer plutôt `?wsdl` au vrai service.
+- Une erreur que l'opération déclare (`wsdl:fault`) est rendue quand la requête la demande par son nom, avec l'en-tête `Prefer: fault=NoSuchCustomerException` : un `500` avec l'erreur et son détail. Un en-tête ne porte pas d'accent : écrivez un tel nom encodé (`M%C3%A9tier`).
 
 ```bash
 curl localhost:7342/customers -H 'Content-Type: text/xml' -H 'SOAPAction: ""' -d '
@@ -57,8 +58,9 @@ Le texte du document n'est jamais exécuté : `{{…}}` dans un exemple est renv
 
 - Une référence à un autre fichier ou à une autre adresse (`$ref: "./common.yaml#/Order"`) n'est pas suivie : Mimicway n'envoie rien à personne pendant un import. Rassemblez d'abord le document en un seul fichier ; la plupart des outils OpenAPI savent le faire.
 - Un corps qui n'est pas du JSON et n'a pas d'exemple, comme un fichier PDF, reste vide.
-- Dans un WSDL : les erreurs d'une opération (`fault`), les bindings qui n'utilisent pas SOAP ou qu'aucun service ne propose, une opération dont rien ne distingue les requêtes des autres, et ce qu'un schéma laisse ouvert à n'importe quel élément. L'ancien encodage SOAP (`use="encoded"`) est écrit sans le type de chaque valeur.
+- Dans un WSDL : une adresse WS-Addressing (`wsa:Address`), qui reste telle quelle, une erreur (`fault`) dont le message ne contient aucun élément, les bindings qui n'utilisent pas SOAP ou qu'aucun service ne propose, une opération dont rien ne distingue les requêtes des autres, et ce qu'un schéma laisse ouvert à n'importe quel élément. L'ancien encodage SOAP (`use="encoded"`) est écrit sans le type de chaque valeur.
 - Quelques mots-clés d'un schéma (`not`, `if`, `patternProperties`…) ne sont pas lus : une remarque les nomme.
+- Les fichiers d'un WSDL sont laissés de côté au-delà de 512 Kio dans la configuration, et les erreurs au-delà de 256 Kio ou de 500 règles en tout : une remarque le dit.
 - Un import donne 1 000 règles au plus et pèse 2 Mio au plus, tous fichiers compris. Au-delà, découpez-le. La lecture des plus gros prend jusqu'à 50 Mio de mémoire un court instant, un document à la fois.
 
 Le même import se fait aussi [depuis un script](api-tour.md).

@@ -663,6 +663,7 @@ async fn handle_service(
         query_params: &request_data.query_params,
         headers: &request_data.headers,
         request_body: &request_data.body,
+        request_path: path,
         seq_counter: seq,
         script_result: script_result.as_ref(),
     };

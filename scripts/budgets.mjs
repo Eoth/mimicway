@@ -34,14 +34,14 @@ export const BUDGETS = {
   // Bytes of the release binary, by target: those .github/workflows/release.yml builds. Each is the measure and
   // half a percent, room for corrections.
   binary: {
-    'x86_64-unknown-linux-musl': 16_940_000,
-    'aarch64-unknown-linux-musl': 13_970_000,
-    'x86_64-apple-darwin': 15_790_000,
-    'aarch64-apple-darwin': 14_180_000,
-    'x86_64-pc-windows-msvc': 17_580_000,
+    'x86_64-unknown-linux-musl': 17_080_000,
+    'aarch64-unknown-linux-musl': 14_085_000,
+    'x86_64-apple-darwin': 15_920_000,
+    'aarch64-apple-darwin': 14_297_000,
+    'x86_64-pc-windows-msvc': 17_725_000,
   },
   // Bytes of every file of the image. Its layers are compressed on the way: a pull costs less.
-  image: 16_940_000,
+  image: 17_080_000,
   // The memory an instance holds for itself at rest, in KiB (RssAnon). The rest of its resident memory is pages of the
   // binary, weighed above, that the system takes back when it needs room and counts differently from one file to the
   // next (9 to 11 MiB for the same code). It moves by 1 % from one start to the next, and with the number of

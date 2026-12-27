@@ -275,6 +275,24 @@ async fn group_codes_and_ungrouped_service_names_never_collide() {
     );
 }
 
+/// A browser resolves `.` and `..` in an address before it sends the request, so the interface would never reach the
+/// group again. A name that only contains dots stays a name.
+#[tokio::test]
+async fn a_group_never_takes_a_name_that_a_browser_cannot_address() {
+    let app = start().await;
+    let group = |name: &str| json!({"name": name, "code": "", "admins": [], "members": []});
+    for name in [".", "..", " .. "] {
+        let (status, _) = app.post("root", "/groups", group(name)).await;
+        assert_eq!(status, StatusCode::BAD_REQUEST, "creating {name:?}");
+        let (status, _) = app.put("alice", "/groups/team-a", group(name)).await;
+        assert_eq!(status, StatusCode::BAD_REQUEST, "renaming to {name:?}");
+    }
+    for name in ["...", "v1.2", "..a"] {
+        let (status, _) = app.post("root", "/groups", group(name)).await;
+        assert_eq!(status, StatusCode::CREATED, "{name:?}");
+    }
+}
+
 #[tokio::test]
 async fn updating_a_group_validates_it_and_keeps_its_services() {
     let app = start().await;

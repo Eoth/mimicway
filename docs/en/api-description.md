@@ -37,7 +37,8 @@ A WSDL is read on the same screen, and becomes one rule per operation. When it i
 
 - A SOAP 1.1 request is recognised by its `SOAPAction` and by the element that opens its body; a SOAP 1.2 one by its media type and the same element. An operation offered in both versions has a rule for each.
 - The answer is a whole envelope, written from the schemas of the document and valid for them. An operation that answers nothing gets a `202`.
-- The address of the mock takes the place of the address of the service, whatever its path: `http://localhost:7342/customers` for a service named `customers`. A request for `?wsdl` goes to the real service, when the target gives one.
+- The address of the mock takes the place of the address of the service, whatever its path: `http://localhost:7342/customers` for a service named `customers`. The files of the import are rules too: `?wsdl` gives the WSDL and `?xsd=<file>` the others, with the addresses of the mock in place of those they were written with, so that a client that loads its WSDL when it starts needs no real service. Leave those rules out to send `?wsdl` to the real service instead.
+- An error the operation declares (`wsdl:fault`) is answered when the request asks for it by its name, with the header `Prefer: fault=NoSuchCustomerException`: a `500` with the fault and its detail. A header holds no accent: write such a name percent-encoded (`M%C3%A9tier`).
 
 ```bash
 curl localhost:7342/customers -H 'Content-Type: text/xml' -H 'SOAPAction: ""' -d '
@@ -57,8 +58,9 @@ Text of the document is never run: `{{…}}` in an example is returned as it is 
 
 - A reference to another file or another address (`$ref: "./common.yaml#/Order"`) is not followed: Mimicway sends nothing to anyone during an import. Gather the document into one file first; most OpenAPI tools can do it.
 - A body that is not JSON and has no example, such as a PDF file, is left empty.
-- In a WSDL: the faults of an operation, the bindings that do not use SOAP or that no service offers, an operation whose requests nothing tells from the others, and what a schema leaves open to any element. The old SOAP encoding (`use="encoded"`) is written without the type of each value.
+- In a WSDL: a WS-Addressing address (`wsa:Address`), which stays as it is written, a fault whose message holds no element, the bindings that do not use SOAP or that no service offers, an operation whose requests nothing tells from the others, and what a schema leaves open to any element. The old SOAP encoding (`use="encoded"`) is written without the type of each value.
 - A few keywords of a schema (`not`, `if`, `patternProperties`…) are not read: a remark names them.
+- The files of a WSDL are left out beyond 512 KiB in the configuration, and faults beyond 256 KiB or 500 rules in all: a remark says so.
 - One import gives 1,000 rules at most and holds 2 MiB at most, all its files together. Beyond, split it. Reading the largest ones takes up to 50 MiB of memory for a moment, one document at a time.
 
 The same import is available [from a script](api-tour.md).

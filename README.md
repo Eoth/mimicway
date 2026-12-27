@@ -241,6 +241,7 @@ A response body is made of fragments. In a `Template` fragment, single braces ar
 | `{{path.siret \| first(9)}}` | `443061841` |
 | `{{fake.Email}}` | Fake data |
 | `{{uuid}}`, `{{now_ms}}`, `{{now_iso}}`, `{{now_epoch}}`, `{{seq}}` | Generated values |
+| `{{self_url}}` | The address of the request, without its query |
 | `{{script.total}}` | A value returned by the rule's script |
 | `{{"2026-12-31T10:00:00Z" \| epoch_seconds}}`, `{{now_iso \| date("yyyy-MM-dd")}}` | `1798711200`, today's date: an ISO date, written in the template or taken from the request, in another unit or format |
 

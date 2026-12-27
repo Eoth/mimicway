@@ -138,6 +138,7 @@ fn a_suggested_header_answers_what_the_backend_sent_even_when_it_looks_like_a_te
         query_params: &empty,
         headers: &empty,
         request_body: b"",
+        request_path: "",
         seq_counter: 3,
         script_result: None,
     };

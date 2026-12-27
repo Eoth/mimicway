@@ -235,6 +235,7 @@ fn rendered(rule: &SuggestedRule, request: &str) -> String {
         query_params: &empty,
         headers: &empty,
         request_body: request.as_bytes(),
+        request_path: "",
         seq_counter: 0,
         script_result: result.as_ref(),
     };

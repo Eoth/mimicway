@@ -56,6 +56,7 @@ pub(crate) fn answer(
         query_params: &req.query_params,
         headers: &req.headers,
         request_body: &req.body,
+        request_path: "",
         seq_counter: 0,
         script_result: script_result.as_ref(),
     };

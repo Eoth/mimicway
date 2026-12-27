@@ -161,6 +161,12 @@ pub(super) enum Item<'a> {
         ns: Ns,
         parts: Vec<(&'a str, Type<'a>)>,
     },
+    /// An error the operation declares, and the element that details it.
+    Fault {
+        name: &'a str,
+        soap12: bool,
+        detail: Part<'a>,
+    },
     /// Declared nowhere: no envelope can be made.
     Missing,
 }
@@ -206,6 +212,11 @@ impl<'a, 'b> Writer<'a, 'b> {
             let written = match item {
                 Item::Element(part) => self.element(*part, true, 2)?,
                 Item::Call { name, ns, parts } => self.call(name, *ns, parts)?,
+                Item::Fault {
+                    name,
+                    soap12,
+                    detail,
+                } => self.fault(name, *soap12, *detail)?,
                 Item::Missing => false,
             };
             if !written {
@@ -316,6 +327,47 @@ impl<'a, 'b> Writer<'a, 'b> {
             self.lost(part, attribute);
         }
         found
+    }
+
+    /// `name` is a name of XML, so nothing in it is escaped.
+    fn fault(&mut self, name: &str, soap12: bool, detail: Part<'a>) -> Written {
+        // The elements of a SOAP 1.1 fault are in no namespace.
+        let (before, around) = match soap12 {
+            true => (
+                [
+                    "<soap:Code><soap:Value>soap:Receiver</soap:Value></soap:Code>",
+                    "<soap:Reason><soap:Text xml:lang=\"en\">",
+                    name,
+                    "</soap:Text></soap:Reason>",
+                ],
+                "soap:Detail",
+            ),
+            false => (
+                [
+                    "<faultcode>soap:Server</faultcode>",
+                    "<faultstring>",
+                    name,
+                    "</faultstring>",
+                ],
+                "detail",
+            ),
+        };
+        self.line(2)?;
+        self.write(&["<soap:Fault>"])?;
+        self.line(3)?;
+        self.write(&before[..1])?;
+        self.line(3)?;
+        self.write(&before[1..])?;
+        self.line(3)?;
+        self.write(&["<", around, ">"])?;
+        if !self.element(detail, true, 4)? {
+            return Ok(false);
+        }
+        self.line(3)?;
+        self.write(&["</", around, ">"])?;
+        self.line(2)?;
+        self.write(&["</soap:Fault>"])?;
+        Ok(true)
     }
 
     fn call(&mut self, name: &str, ns: Ns, parts: &[(&'a str, Type<'a>)]) -> Written {

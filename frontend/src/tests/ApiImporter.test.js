@@ -5,7 +5,13 @@ import { readOpenApi, readWsdl } from '../lib/api.js';
 
 vi.mock('../lib/api.js');
 
-const rule = (name) => ({ name, method: 'GET', sub_path: '/pets', action: 'mock' });
+const rule = (name) => ({
+  name,
+  method: 'GET',
+  sub_path: '/pets',
+  action: 'mock',
+  conditions: { all_of: [], any_of: [] },
+});
 const draft = (names, more = {}) => ({
   service: { name: 'pets', listen_path: '', real_target_url: '', is_mocked: true, rules: names.map(rule) },
   skipped: [],
@@ -41,6 +47,25 @@ describe('ApiImporter', () => {
     expect(sent.name).toBe('animals');
     expect(sent.is_mocked).toBe(true);
     expect(sent.rules.map((r) => r.name)).toEqual(['GET /a 200', 'GET /c 200']);
+  });
+
+  it('leaves the WSDL to the real service when the rule that gives it is left out', async () => {
+    const read = draft(['getOrder', '?xsd=a.xsd', '?wsdl']);
+    read.service.wsdl_mode = 'mock';
+    const asks = (key) => ({ source: { type: 'QueryParam', key }, operator: { type: 'Exists' } });
+    read.service.rules[1].conditions.all_of = [asks('xsd')];
+    read.service.rules[2].conditions.any_of = [asks('wsdl'), asks('WSDL')];
+    readWsdl.mockResolvedValue(read);
+    const { getByTestId, onSave, paste } = open();
+    await paste('<definitions/>');
+    await waitFor(() => getByTestId('api-importer-draft'));
+    const save = async () => {
+      await fireEvent.submit(getByTestId('service-form-name-input').closest('form'));
+      return onSave.mock.lastCall[0].wsdl_mode;
+    };
+    expect(await save()).toBe('mock');
+    await fireEvent.click(getByTestId('api-importer-rule-2'));
+    expect(await save()).toBe('auto');
   });
 
   it('chooses none, then all', async () => {

@@ -114,6 +114,7 @@ pub async fn process_message(
         headers: &headers,
         request_body: payload,
         // Messaging has no per-rule counter: {{seq}} is always 0 for a message.
+        request_path: "",
         seq_counter: 0,
         // Scripts do not run for Kafka messages: {{script}} renders empty.
         script_result: None,

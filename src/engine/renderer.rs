@@ -443,6 +443,7 @@ mod tests {
             query_params: &EMPTY,
             headers: &EMPTY,
             request_body: EMPTY_BODY,
+            request_path: "",
             seq_counter: 0,
             script_result: None,
         }
@@ -1013,6 +1014,7 @@ mod tests {
             query_params: &empty,
             headers: &headers,
             request_body: b"",
+            request_path: "",
             seq_counter: 4,
             script_result: None,
         };

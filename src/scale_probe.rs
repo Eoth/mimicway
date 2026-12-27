@@ -247,12 +247,12 @@ pub const FAMILIES: &[Family] = &[
         env: &[],
         run: openapi_fields,
     },
-    // 4n stays within the 1,000 rules an import may give.
+    // The faults of 4n operations stay under MAX_FAULTS_SIZE, past which an import leaves the next ones out.
     Family {
         name: "wsdl-operations",
-        n: 200,
+        n: 35,
         growth: Growth::Linear,
-        about: "a WSDL of n operations read, whose answers share one type",
+        about: "a WSDL of n operations and their faults read, whose answers share one type",
         env: &[],
         run: wsdl_operations,
     },
@@ -1130,7 +1130,7 @@ fn wsdl_document(operations: usize, fields: usize) -> String {
     });
     let described = each(operations, &|i| {
         format!(
-            r#"<operation name="op{i}"><input message="t:in{i}"/><output message="t:out{i}"/></operation>"#
+            r#"<operation name="op{i}"><input message="t:in{i}"/><output message="t:out{i}"/><fault name="Gone" message="t:out{i}"/></operation>"#
         )
     });
     let bound = each(operations, &|i| {
@@ -1150,7 +1150,8 @@ fn read_wsdl(text: String, operations: usize) {
     }];
     warm_then_measure(&mut || {
         let draft = crate::server::wsdl::read(&files).expect("files within the bounds");
-        assert_eq!(draft.service.rules.len(), operations);
+        // Each operation with its fault, and the file itself.
+        assert_eq!(draft.service.rules.len(), 2 * operations + 1);
         assert_eq!(draft.skipped.len(), 0, "{:?}", draft.skipped.first());
     });
 }
@@ -1187,7 +1188,7 @@ fn wsdl_refused(n: usize) {
     }];
     warm_then_measure(&mut || {
         let draft = crate::server::wsdl::read(&files).expect("files within the bounds");
-        assert_eq!(draft.service.rules.len(), 1);
-        assert_eq!(draft.skipped.len(), 10, "{:?}", draft.skipped.first());
+        assert_eq!(draft.service.rules.len(), 3);
+        assert_eq!(draft.skipped.len(), 20, "{:?}", draft.skipped.first());
     });
 }

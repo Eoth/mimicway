@@ -85,6 +85,7 @@
         request: {
           method: log.method,
           remaining_path: log.captured.remaining_path,
+          path: log.path,
           path_params: log.captured.path_params,
           query_params: log.captured.query_params,
           headers: log.captured.headers,

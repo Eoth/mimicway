@@ -17,12 +17,28 @@ test.afterEach(async ({ request }) => {
 });
 
 /** Calls an operation as a SOAP client does, `element` opening the body. */
-function call(request, service, version, element, action) {
+function call(request, service, version, element, action, headers) {
   const type = version === 12 ? 'application/soap+xml; charset=utf-8' : 'text/xml; charset=utf-8';
   return request.post(`/${service}`, {
-    headers: { 'Content-Type': type, ...(version === 11 && { SOAPAction: `"${action}"` }) },
+    headers: { 'Content-Type': type, ...(version === 11 && { SOAPAction: `"${action}"` }), ...headers },
     data: `<e:Envelope xmlns:e="${ENVELOPES[version]}"><e:Header/><e:Body>${element}</e:Body></e:Envelope>`,
   });
+}
+
+/** The files of a service as a client loads them, from its `?wsdl` alone, each by the address another one gives. */
+async function load(request, service) {
+  const files = [];
+  const addresses = ['?wsdl'];
+  for (const address of addresses) {
+    const answer = await request.get(address.startsWith('?') ? `/${service}${address}` : address);
+    expect(answer.status(), address).toBe(200);
+    expect(answer.headers()['content-type']).toBe('text/xml; charset=utf-8');
+    const text = await answer.text();
+    files.push({ name: address.split('/').pop().replace(/&amp;/g, '&'), text });
+    for (const [, next] of text.matchAll(/schemaLocation="([^"]*)"/g))
+      if (!addresses.includes(next)) addresses.push(next);
+  }
+  return files;
 }
 
 const getCustomers =
@@ -36,7 +52,19 @@ test('the judge refuses an envelope that breaks its schema, or that says too lit
     );
   const right = '<return><customerId>1</customerId><revenue>1</revenue></return>';
   expect(await envelopeErrors(11, [answer(right), answer('')], publicSchemas)).toEqual([]);
+  const fault = (code, detail) =>
+    envelope(
+      `<e:Body><e:Fault><faultcode>${code}</faultcode><faultstring>no</faultstring><detail>${detail}</detail></e:Fault></e:Body>`,
+    );
+  const gone = (inside) =>
+    `<c:NoSuchCustomer xmlns:c="http://customerservice.example.com/">${inside}</c:NoSuchCustomer>`;
+  const name = '<customerName>Ada</customerName>';
+  expect(await envelopeErrors(11, [fault('e:Server', gone(name))], publicSchemas)).toEqual([]);
   for (const wrong of [
+    fault('no name', gone(name)),
+    fault('e:Server', gone(name + name)),
+    fault('e:Server', '<unknown/>'),
+    fault('e:Server', gone(name)).replaceAll(ENVELOPES[11], ENVELOPES[12]),
     answer('<return><customerId>one</customerId><revenue>1</revenue></return>'),
     answer('<return><revenue>1</revenue></return>'),
     answer(right.replace('<return>', '<c:return>').replace('</return>', '</c:return>')),
@@ -56,10 +84,19 @@ test('documents drawn at random become mocks whose every envelope is valid for i
     const read = await request.post('/api/import/wsdl', { data: { files } });
     expect(read.status(), `document ${seed}: ${await read.text()}`).toBe(200);
     const { service } = await read.json();
-    expect(service.rules).toHaveLength(2 * operations.length);
+    const failing = operations.filter(({ oneWay }) => !oneWay);
+    expect(service.rules).toHaveLength(2 * operations.length + 2 * failing.length + files.length);
     const name = `wsdl-made-${seed}`;
     expect((await request.post('/api/services', { data: { ...service, name } })).status()).toBe(201);
     created.push(name);
+    // What the mock serves describes the same service, at its own address.
+    const served = await load(request, name);
+    expect(served).toHaveLength(files.length);
+    const again = await (await request.post('/api/import/wsdl', { data: { files: served } })).json();
+    expect(again.service.real_target_url).toMatch(new RegExp(`^http://[^/]+/${name}$`));
+    const operationsOf = ({ rules }) => rules.filter((rule) => rule.method === 'POST');
+    expect(operationsOf(again.service)).toEqual(operationsOf(service));
+
     for (const version of [11, 12]) {
       const envelopes = [];
       for (const { name: operation, rpc, oneWay } of operations) {
@@ -77,21 +114,29 @@ test('documents drawn at random become mocks whose every envelope is valid for i
         // The answer of this operation, not of another one.
         expect(envelope).toContain(`:${operation}${rpc ? 'Response' : 'Answer'}`);
         envelopes.push(envelope);
+
+        const prefer = { Prefer: `fault=${operation}Fault` };
+        const fault = await call(request, name, version, element, `urn:example/${operation}`, prefer);
+        expect(fault.status()).toBe(500);
+        expect(fault.headers()['content-type']).toBe(type);
+        const said = await fault.text();
+        expect(said).toContain(`:${operation}Fault`);
+        envelopes.push(said);
       }
       if (envelopes.length === 0) continue;
       expect(await envelopeErrors(version, envelopes, schemas), `document ${seed}`).toEqual([]);
       judged += envelopes.length;
     }
   }
-  expect(judged).toBeGreaterThan(80);
+  expect(judged).toBeGreaterThan(160);
 });
 
 test('the refusal and the remarks are in the language of the request', async ({ request }) => {
   const headers = { 'Accept-Language': 'fr' };
   const read = (text) => request.post('/api/import/wsdl', { headers, data: { files: [{ name: 'a.wsdl', text }] } });
   expect((await (await read('<a/>')).json()).error).toBe("Ce n'est pas un document WSDL 1.1.");
-  const { skipped } = await (await read(publicWsdl)).json();
-  expect(skipped[0].reason).toContain("Ses erreurs n'ont pas de règle");
+  const binding = publicWsdl.replaceAll('http://schemas.xmlsoap.org/wsdl/soap/', 'urn:none');
+  expect((await (await read(binding)).json()).error).toContain("Ce binding n'utilise pas SOAP");
 });
 
 test.describe('The import screen', () => {
@@ -100,7 +145,7 @@ test.describe('The import screen', () => {
     await page.getByTestId('app-import-api-button').click();
     await page.getByTestId('api-importer-file').setInputFiles(PUBLIC.pathname);
     const draft = page.getByTestId('api-importer-draft');
-    await expect(draft.getByRole('heading', { name: '2 rules read in the document' })).toBeFocused();
+    await expect(draft.getByRole('heading', { name: '4 rules read in the document' })).toBeFocused();
     await page.getByTestId('service-form-name-input').fill('customers-screen');
     created.push('customers-screen');
     await page.getByTestId('service-form-submit-button').click();
@@ -113,6 +158,12 @@ test.describe('The import screen', () => {
     expect(await envelopeErrors(11, [envelope], publicSchemas)).toEqual([]);
     const update = '<c:updateCustomer xmlns:c="http://customerservice.example.com/"/>';
     expect((await call(request, 'customers-screen', 11, update, '')).status()).toBe(202);
+    const prefer = { Prefer: 'fault=NoSuchCustomerException' };
+    const fault = await call(request, 'customers-screen', 11, getCustomers, '', prefer);
+    expect(fault.status()).toBe(500);
+    expect(await envelopeErrors(11, [await fault.text()], publicSchemas)).toEqual([]);
+    const [{ text }] = await load(request, 'customers-screen');
+    expect(text).toContain('/customers-screen"');
     // No rule answers an operation the document does not have.
     expect((await call(request, 'customers-screen', 11, '<unknown/>', '')).status()).toBe(404);
   });
