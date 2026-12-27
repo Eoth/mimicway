@@ -32,21 +32,21 @@ pub(super) enum Node {
 
 /// What reading a document may cost in all, whoever reads it: members, items and characters looked at. A part of the
 /// document that a thousand answers share by a reference is read, and paid, a thousand times.
-pub(super) struct Looks(Cell<Option<usize>>);
+pub(in crate::server) struct Looks(Cell<Option<usize>>);
 
 impl Looks {
-    pub(super) fn new(most: usize) -> Self {
+    pub(in crate::server) fn new(most: usize) -> Self {
         Self(Cell::new(Some(most)))
     }
 
     /// Whether `count` more could be paid. Once it could not, nothing can.
-    pub(super) fn pay(&self, count: usize) -> bool {
+    pub(in crate::server) fn pay(&self, count: usize) -> bool {
         self.0
             .set(self.0.get().and_then(|left| left.checked_sub(count)));
         !self.spent()
     }
 
-    pub(super) fn spent(&self) -> bool {
+    pub(in crate::server) fn spent(&self) -> bool {
         self.0.get().is_none()
     }
 }
@@ -245,7 +245,7 @@ pub(super) fn parse(text: &str, max_size: usize) -> Result<Node, String> {
     })
 }
 
-pub(super) fn too_large() -> String {
+pub(in crate::server) fn too_large() -> String {
     tr(
         "This document is too large once its references are followed.",
         &[],

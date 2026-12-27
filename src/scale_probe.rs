@@ -247,6 +247,32 @@ pub const FAMILIES: &[Family] = &[
         env: &[],
         run: openapi_fields,
     },
+    // 4n stays within the 1,000 rules an import may give.
+    Family {
+        name: "wsdl-operations",
+        n: 200,
+        growth: Growth::Linear,
+        about: "a WSDL of n operations read, whose answers share one type",
+        env: &[],
+        run: wsdl_operations,
+    },
+    // 4n stays under the 1,000 elements past which an envelope is written with its required ones only.
+    Family {
+        name: "wsdl-fields",
+        n: 100,
+        growth: Growth::Linear,
+        about: "a WSDL of one operation read, whose answer has n elements, each of a type of its own",
+        env: &[],
+        run: wsdl_fields,
+    },
+    Family {
+        name: "wsdl-refused",
+        n: 100,
+        growth: Growth::Linear,
+        about: "a WSDL whose port type has n operations no binding takes, for n bindings, and whose answer has ten fields of a type that lists n values, none of which fits",
+        env: &[],
+        run: wsdl_refused,
+    },
 ];
 
 /// Runs one family at size `n`: `cargo test --features scale-probe --test scale -- probe <family> <n>`.
@@ -1083,4 +1109,85 @@ fn openapi_operations(n: usize) {
 
 fn openapi_fields(n: usize) {
     read_document(&openapi_document(1, n), 1);
+}
+
+fn wsdl_document(operations: usize, fields: usize) -> String {
+    let each =
+        |count: usize, made: &dyn Fn(usize) -> String| (0..count).map(made).collect::<String>();
+    let elements = each(operations, &|i| {
+        format!(r#"<x:element name="ask{i}"/><x:element name="answer{i}" type="t:Order"/>"#)
+    });
+    let types = each(fields, &|i| {
+        format!(r#"<x:simpleType name="T{i}"><x:restriction base="x:int"/></x:simpleType>"#)
+    });
+    let inside = each(fields, &|i| {
+        format!(r#"<x:element name="field{i}" type="t:T{i}"/>"#)
+    });
+    let messages = each(operations, &|i| {
+        format!(
+            r#"<message name="in{i}"><part name="p" element="t:ask{i}"/></message><message name="out{i}"><part name="p" element="t:answer{i}"/></message>"#
+        )
+    });
+    let described = each(operations, &|i| {
+        format!(
+            r#"<operation name="op{i}"><input message="t:in{i}"/><output message="t:out{i}"/></operation>"#
+        )
+    });
+    let bound = each(operations, &|i| {
+        format!(
+            r#"<operation name="op{i}"><s:operation soapAction="urn:op{i}"/><input><s:body/></input><output><s:body/></output></operation>"#
+        )
+    });
+    format!(
+        r#"<definitions xmlns="http://schemas.xmlsoap.org/wsdl/" xmlns:s="http://schemas.xmlsoap.org/wsdl/soap/" xmlns:x="http://www.w3.org/2001/XMLSchema" xmlns:t="urn:t" targetNamespace="urn:t"><types><x:schema targetNamespace="urn:t">{elements}{types}<x:complexType name="Order"><x:sequence>{inside}</x:sequence></x:complexType></x:schema></types>{messages}<portType name="port">{described}</portType><binding name="bound" type="t:port"><s:binding/>{bound}</binding></definitions>"#
+    )
+}
+
+fn read_wsdl(text: String, operations: usize) {
+    let files = [crate::server::wsdl::File {
+        name: "service.wsdl".into(),
+        text,
+    }];
+    warm_then_measure(&mut || {
+        let draft = crate::server::wsdl::read(&files).expect("files within the bounds");
+        assert_eq!(draft.service.rules.len(), operations);
+        assert_eq!(draft.skipped.len(), 0, "{:?}", draft.skipped.first());
+    });
+}
+
+fn wsdl_operations(n: usize) {
+    read_wsdl(wsdl_document(n, 4), n);
+}
+
+fn wsdl_fields(n: usize) {
+    read_wsdl(wsdl_document(1, n), 1);
+}
+
+fn wsdl_refused(n: usize) {
+    let each =
+        |count: usize, made: &dyn Fn(usize) -> String| (0..count).map(made).collect::<String>();
+    let values = each(n, &|i| format!(r#"<x:enumeration value="v{i}"/>"#));
+    let listed = format!(
+        r#"<x:simpleType name="Listed"><x:restriction base="x:string"><x:pattern value="none"/>{values}</x:restriction></x:simpleType><x:complexType name="Order">"#
+    );
+    let fields = each(10, &|i| {
+        format!(r#"<x:element name="listed{i}" type="t:Listed" minOccurs="0"/>"#)
+    });
+    let unused = each(n, &|i| format!(r#"<operation name="unused{i}"/>"#));
+    let bindings = each(n, &|i| {
+        format!(r#"<binding name="empty{i}" type="t:port"><s:binding/></binding>"#)
+    });
+    let text = wsdl_document(1, 1)
+        .replace(r#"<x:complexType name="Order">"#, &listed)
+        .replace("</x:sequence>", &format!("{fields}</x:sequence>"))
+        .replace("</portType>", &format!("{unused}</portType>{bindings}"));
+    let files = [crate::server::wsdl::File {
+        name: "service.wsdl".into(),
+        text,
+    }];
+    warm_then_measure(&mut || {
+        let draft = crate::server::wsdl::read(&files).expect("files within the bounds");
+        assert_eq!(draft.service.rules.len(), 1);
+        assert_eq!(draft.skipped.len(), 10, "{:?}", draft.skipped.first());
+    });
 }

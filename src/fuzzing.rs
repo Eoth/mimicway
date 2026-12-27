@@ -215,6 +215,63 @@ pub fn openapi(data: &[u8]) {
     }
 }
 
+/// The files imported through `POST /api/import/wsdl`, separated by a zero byte: whatever they hold, the service read
+/// from them is one the API takes, and an envelope is well-formed XML once its template is rendered.
+pub fn wsdl(data: &[u8]) {
+    let files: Vec<_> = text(data)
+        .split('\0')
+        .enumerate()
+        .map(|(n, text)| crate::server::wsdl::File {
+            name: format!("{n}.xsd"),
+            text: text.to_string(),
+        })
+        .collect();
+    let Ok(draft) = crate::server::wsdl::read(&files) else {
+        return;
+    };
+    let service = &draft.service;
+    if let Err(refusal) = crate::server::validation::validate_service(service) {
+        panic!("{}: {}", refusal.field, refusal.message);
+    }
+    for rule in &service.rules {
+        for fragment in &rule.response.body {
+            let crate::models::BodyFragment::Template { template } = fragment else {
+                panic!("a body that is not a template: {fragment:?}");
+            };
+            let body = rendered(template);
+            if let Err(e) = well_formed(&body) {
+                panic!("{}: {e}: {body}", rule.name);
+            }
+        }
+    }
+}
+
+/// Whether each element is closed by its own name, and each of its attributes is written once.
+fn well_formed(xml: &str) -> Result<(), String> {
+    use quick_xml::events::Event;
+    let mut reader = quick_xml::reader::Reader::from_str(xml);
+    let mut open = 0_usize;
+    loop {
+        let event = reader.read_event().map_err(|e| e.to_string())?;
+        let (Event::Start(start) | Event::Empty(start)) = &event else {
+            match event {
+                Event::End(_) => open -= 1,
+                Event::Eof if open == 0 => return Ok(()),
+                Event::Eof => return Err("an element is not closed".into()),
+                _ => {}
+            }
+            continue;
+        };
+        open += usize::from(matches!(event, Event::Start(_)));
+        for attribute in start.attributes() {
+            let attribute = attribute.map_err(|e| e.to_string())?;
+            attribute
+                .normalized_value(quick_xml::XmlVersion::Implicit1_0)
+                .map_err(|e| e.to_string())?;
+        }
+    }
+}
+
 /// A template rendered for a request that holds nothing.
 fn rendered(template: &str) -> String {
     let (none, no_body) = (HashMap::new(), Vec::new());

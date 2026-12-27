@@ -127,7 +127,7 @@ La barre du haut garde les boutons Logs et Groupes à portée de main. Ouvrez **
 | Administration | Import, export, réinitialisation, mode sombre | [Administration](docs/fr/administration.md) |
 | Authentification | Connexion Keycloak optionnelle, rôles par groupe, super-admins | [Authentification](docs/fr/authentication.md) |
 | Kafka (optionnel) | Les mêmes règles appliquées aux messages Kafka, avec un journal des messages et un simulateur | [Kafka](docs/fr/kafka-messaging.md) |
-| Import de la description d'une API | Un document OpenAPI 3 ou Swagger 2 devient un service : une règle par opération et statut, avec un corps tiré de son exemple ou de son schéma | [Description d'API](docs/fr/api-description.md) |
+| Import de la description d'une API | Un document OpenAPI 3 ou Swagger 2, ou le WSDL d'un service SOAP, devient un service : une règle par opération et statut, avec un corps tiré de son exemple ou de son schéma | [Description d'API](docs/fr/api-description.md) |
 | TCP brut (optionnel) | Réponses fixes à des protocoles binaires, reconnus par préfixe ou par expression régulière | [TCP brut](docs/fr/raw-tcp.md) |
 
 Tous les guides : [docs/fr/index.md](docs/fr/index.md).
@@ -214,6 +214,7 @@ Tout est sous `/api`, en JSON à l'entrée comme à la sortie. Les messages d'er
 | GET | `/api/observation/status` | Services en cours d'observation. |
 | POST | `/api/rule-test` | Tester un brouillon de règle contre une requête capturée. |
 | POST | `/api/import/openapi` | Lire un document OpenAPI ou Swagger en brouillon de service ; rien n'est créé. |
+| POST | `/api/import/wsdl` | Lire un WSDL 1.1, avec les fichiers qu'il importe, en brouillon de service ; rien n'est créé. |
 | POST | `/api/rule-conflicts` | Chevauchements entre un brouillon de règle et les autres règles du service. |
 | POST | `/api/script/validate` | Compiler un script Rhai. |
 | GET | `/api/logs` | Journal des requêtes (`?limit=`, filtré selon ce que l'appelant peut voir). |

@@ -15,7 +15,7 @@ Cette page est une **vue d'ensemble rapide** : une ligne ou deux par fonctionnal
 | Fonctionnalité | En bref |
 |---|---|
 | [Services et routage](services.md) | Chaque service simulé a sa propre URL (`/mon-service/...`), avec l'adresse du vrai backend, l'état du mock (actif ou non) et le type d'API (REST ou SOAP). |
-| [Partir de la description d'une API](api-description.md) | Un document OpenAPI ou Swagger devient un service avec ses règles, dont les réponses suivent les schémas du document. |
+| [Partir de la description d'une API](api-description.md) | Un document OpenAPI ou Swagger, ou un WSDL, devient un service avec ses règles, dont les réponses suivent les schémas du document. |
 | [Groupes de services](groups.md) | Rassembler des services liés (tous ceux d'une équipe, par exemple) sous un même préfixe d'URL, avec des droits par groupe. |
 | [Test de disponibilité](availability-check.md) | Un bouton qui vérifie si le vrai backend est joignable sur le réseau, sans jamais lui envoyer de vraie requête. |
 

@@ -11,3 +11,4 @@ done
 zip -j -q "$OUT/config_import_seed_corpus.zip" examples/*.json
 # The Petstore documents start the corpus of the OpenAPI target.
 zip -j -q "$OUT/openapi_seed_corpus.zip" src/server/openapi/public/*
+zip -j -q "$OUT/wsdl_seed_corpus.zip" src/server/wsdl/public/*

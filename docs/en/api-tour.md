@@ -59,7 +59,7 @@ c 'localhost:7343/users/42?plan=vip'
 
 ## 5. Start from an API description
 
-Mimicway reads an OpenAPI or Swagger document into a draft and creates nothing: `service` is the service to post to `/api/services` once you like it, `skipped` says what could not be taken. [More about it](api-description.md).
+Mimicway reads an OpenAPI or Swagger document into a draft and creates nothing: `service` is the service to post to `/api/services` once you like it, `skipped` says what could not be taken. `/api/import/wsdl` does the same for a SOAP service, from `{"files":[{"name":…,"text":…}]}`: its WSDL and what it imports. [More about it](api-description.md).
 
 ```bash
 c localhost:7343/api/import/openapi -d '{"document":"openapi: 3.0.0\ninfo: {title: Orders}\npaths: {/orders: {get: {responses: {200: {content: {application/json: {example: [7]}}}}}}}"}'

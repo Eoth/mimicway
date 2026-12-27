@@ -89,6 +89,10 @@ export function readOpenApi(document) {
   return request('POST', '/import/openapi', { document });
 }
 
+export function readWsdl(files) {
+  return request('POST', '/import/wsdl', { files });
+}
+
 export function updateService(name, groupName, service) {
   return request('PUT', servicePath(name, groupName), service);
 }

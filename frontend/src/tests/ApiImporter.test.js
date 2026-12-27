@@ -1,7 +1,7 @@
 import { render, fireEvent, waitFor } from '@testing-library/svelte';
 import { describe, it, expect, vi, beforeEach } from 'vitest';
 import ApiImporter from '../lib/components/ApiImporter.svelte';
-import { readOpenApi } from '../lib/api.js';
+import { readOpenApi, readWsdl } from '../lib/api.js';
 
 vi.mock('../lib/api.js');
 
@@ -89,12 +89,32 @@ describe('ApiImporter', () => {
     const { getByTestId, findByText, queryByText, paste } = open();
     await paste('first');
     const file = new File(['second'], 'second.yaml');
-    file.text = async () => 'second';
     await fireEvent.change(getByTestId('api-importer-file'), { target: { files: [file] } });
     await findByText('GET /second 200');
     expect(getByTestId('api-importer-text')).toHaveValue('second');
     answerFirst(draft(['GET /first 200']));
     await new Promise((resolve) => setTimeout(resolve));
     expect(queryByText('GET /first 200')).not.toBeInTheDocument();
+  });
+
+  it('reads a WSDL with the files chosen beside it, and again when asked', async () => {
+    readWsdl.mockResolvedValue(draft(['getOrder']));
+    const { getByTestId, queryByTestId, findByText, paste } = open();
+    const chosen = [new File(['<definitions/>'], 'a.wsdl'), new File(['<schema/>'], 'b.xsd')];
+    await fireEvent.change(getByTestId('api-importer-file'), { target: { files: chosen } });
+    await findByText('getOrder');
+    const sent = [
+      { name: 'a.wsdl', text: '<definitions/>' },
+      { name: 'b.xsd', text: '<schema/>' },
+    ];
+    expect(readWsdl).toHaveBeenLastCalledWith(sent);
+    expect(getByTestId('api-importer-files')).toHaveTextContent('Read together: a.wsdl, b.xsd');
+    await fireEvent.submit(getByTestId('api-importer-source'));
+    expect(readWsdl).toHaveBeenCalledTimes(2);
+    expect(readWsdl).toHaveBeenLastCalledWith(sent);
+    // A text typed since takes the place of the files.
+    await paste('<definitions name="c"/>');
+    expect(readWsdl).toHaveBeenLastCalledWith([{ name: '', text: '<definitions name="c"/>' }]);
+    expect(queryByTestId('api-importer-files')).not.toBeInTheDocument();
   });
 });

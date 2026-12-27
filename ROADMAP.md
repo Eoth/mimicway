@@ -116,30 +116,10 @@ Size M
 
 | Theme | Items, in order | Taken together because |
 |---|---|---|
-| From what exists | U44 (what is left of U1; its other readers come with C2), U8 | both fill the rule form from something that already exists |
+| From what exists | U8, U45 | both fill rules from something that already exists |
 | Recorded, without personal data | U2, U15, U24 | one recording path, cleaned as it is written, with the fake data that replaces what it removes |
 | Guided and explained | U29, U18, U19, U28 | the first minute, then the same screens: home, rule list, request log |
 | Shared | U13 | export and packs |
-
-### U1. Import an API description
-
-Size L, split: OpenAPI documents are done, U44 is left; its other readers (Postman collections, HAR files, `curl` commands) come with C2
-
-**Why.** Writing the first mocks by hand is the main cost. Most teams already have an OpenAPI file, a WSDL, a Postman collection or a HAR capture.
-
-**What.** A document becomes a draft: a service, its rules, and the list of what could not be taken from the document, each with its place and its reason. Reading creates nothing. The user looks at the draft and creates it by the routes a hand-made service takes, so names, targets, quotas and rights are checked by the same code. The three readers share this shape.
-
-**Done when.** U44 is done: a public WSDL imports into a working mock as the Petstore OpenAPI document does, as end-to-end tests check, and nothing is sent anywhere during an import.
-
-### U44. A WSDL read into the same draft
-
-Size M
-
-**Why.** SOAP services are the ones whose mocks cost the most to write by hand.
-
-**What.** A WSDL 1.1 document, its schemas inline, gives one rule per operation, matched on `SOAPAction` and on the element of the body, with a sample envelope generated from the schema. An `import` of another file is listed as not taken; the user can add that file to the same import. The judge is a schema validator on each envelope, used by the tests only.
-
-**Done when.** A public WSDL imports into working mocks through the import screen, and each of their envelopes is valid for its schema.
 
 ### U8. Request coverage and one-click rules from misses
 
@@ -150,6 +130,16 @@ Size S
 **What.** Count hits per rule (shown in the rule list, reset with the log), and an "unmatched requests" view where "Create a rule" fills the rule form from the request.
 
 **Done when.** A 404 from Mimicway can become a working rule in two clicks.
+
+### U45. A SOAP mock that stands alone
+
+Size S
+
+**Why.** Many SOAP clients load the WSDL from the service itself when they start (`?wsdl`), and Mimicway sends that request to the real service: a mock made from a WSDL without a target cannot start them. Their error paths wait for a fault, which the import only names.
+
+**What.** The import offers to keep the WSDL and the files it read as rules of the service, their addresses rewritten to the mock's own, within the size a service may have. Each fault an operation declares becomes a rule with a condition the caller chooses, as `Prefer: code=…` does for a status.
+
+**Done when.** A client generated from a public WSDL by a widely used library starts from the mock's `?wsdl`, calls it, and receives a declared fault on request.
 
 ### U2. Record and replay
 
@@ -641,7 +631,7 @@ Size L, to split (the format, then one import at a time)
 
 **Why.** Requests worth keeping belong with the code they test, reviewed and versioned like it. Clients that keep them in an account, or in one large generated file, make that hard, and have lost the trust of teams whose secrets ended up synchronized.
 
-**What.** A collection is a directory of small text files, one per request, that read and compare line by line, under `DATA_PATH/collections` or in a directory the operator names in a setting (a repository). Environments hold variables. A secret is never written to a request file, a log or a report: in the interface it belongs to the user who typed it, is kept in memory, and is redacted by value in the request log; a running instance never reads its own environment for a request. Imports, one at a time: Postman collections and environments, Bruno collections, `.http` files, `curl` commands and HAR captures, with the readers of U1.
+**What.** A collection is a directory of small text files, one per request, that read and compare line by line, under `DATA_PATH/collections` or in a directory the operator names in a setting (a repository). Environments hold variables. A secret is never written to a request file, a log or a report: in the interface it belongs to the user who typed it, is kept in memory, and is redacted by value in the request log; a running instance never reads its own environment for a request. Imports, one at a time: Postman collections and environments, Bruno collections, `.http` files, `curl` commands and HAR captures, each read into the draft that the import of an API description makes (`src/server/openapi.rs`).
 
 **Done when.** A public Postman collection and a Bruno collection import and send their requests; a test sends a secret in a header and in a body to a mocked service, then searches every saved file and the request log for its value and finds none.
 

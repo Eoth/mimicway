@@ -62,6 +62,7 @@ pub fn routes() -> Router<AppState> {
         .route("/rule-test", post(test_rule))
         .route("/rule-conflicts", post(check_rule_conflicts))
         .route("/import/openapi", post(read_openapi))
+        .route("/import/wsdl", post(read_wsdl))
         .route("/logs", get(get_logs))
         .route("/observation/status", get(get_observation_status))
         .route(
@@ -2013,19 +2014,35 @@ struct ReadOpenApiRequest {
     document: String,
 }
 
-static OPENAPI_READING: tokio::sync::Semaphore = tokio::sync::Semaphore::const_new(1);
+#[derive(serde::Deserialize)]
+struct ReadWsdlRequest {
+    /// The WSDL, and the files it imports.
+    files: Vec<crate::server::wsdl::File>,
+}
 
 async fn read_openapi(JsonBody(req): JsonBody<ReadOpenApiRequest>) -> axum::response::Response {
+    read_description(move || crate::server::openapi::read(&req.document)).await
+}
+
+async fn read_wsdl(JsonBody(req): JsonBody<ReadWsdlRequest>) -> axum::response::Response {
+    read_description(move || crate::server::wsdl::read(&req.files)).await
+}
+
+static DESCRIPTION_READING: tokio::sync::Semaphore = tokio::sync::Semaphore::const_new(1);
+
+async fn read_description(
+    read: impl FnOnce() -> Result<crate::server::openapi::Draft, String> + Send + 'static,
+) -> axum::response::Response {
     // Up to a few hundred milliseconds for the largest documents: off the threads that serve the requests.
     // One at a time: a hostile document takes tens of MiB while it is read. The turn ends with the reading, whether or
     // not the caller is still there.
-    let Ok(turn) = OPENAPI_READING.acquire().await else {
+    let Ok(turn) = DESCRIPTION_READING.acquire().await else {
         return StatusCode::INTERNAL_SERVER_ERROR.into_response();
     };
     let language = crate::i18n::current();
     let read = tokio::task::spawn_blocking(move || {
         let _turn = turn;
-        crate::i18n::work_in_language(language, || crate::server::openapi::read(&req.document))
+        crate::i18n::work_in_language(language, read)
     })
     .await;
     match read {

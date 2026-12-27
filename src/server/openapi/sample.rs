@@ -198,6 +198,12 @@ impl<'a, 'b> Sampler<'a, 'b> {
         }
     }
 
+    /// Pays for the work of a pattern, which makes the body no larger.
+    fn spend_on_pattern(&mut self, steps: usize) -> Result<(), Spent> {
+        self.large_at = self.large_at.saturating_sub(steps);
+        self.spend(steps, 0)
+    }
+
     /// Compiles the patterns of a view, once each for the whole document.
     fn compile(&mut self, view: &mut View<'a>) -> Result<(), Spent> {
         let mut compiled = Some(Vec::new());
@@ -212,7 +218,7 @@ impl<'a, 'b> Sampler<'a, 'b> {
                 let mut regex = None;
                 for (size, steps) in PATTERN_STEPS {
                     if regex.is_none() {
-                        self.spend(steps, 0)?;
+                        self.spend_on_pattern(steps)?;
                         regex = pattern::compiled(pattern, size);
                     }
                 }
@@ -587,8 +593,9 @@ impl<'a, 'b> Sampler<'a, 'b> {
         if let Some(text) = self.budget.texts.get(&asked) {
             return Ok(text.clone());
         }
-        self.spend(PATTERN_STEPS[0].1, 0)?;
-        let text = pattern::matching(view.patterns[0], compiled, view.min_length, max);
+        self.spend_on_pattern(PATTERN_STEPS[0].1)?;
+        let accepts = |text: &str| compiled.iter().all(|regex| regex.is_match(text));
+        let text = pattern::matching(view.patterns[0], view.min_length, max, accepts);
         self.budget.texts.insert(asked, text.clone());
         Ok(text)
     }
@@ -610,7 +617,7 @@ impl<'a, 'b> Sampler<'a, 'b> {
 }
 
 /// Whether a pattern changes how the rest of it is read: `(?` is followed by one of `:=!<` in JSON Schema.
-fn sets_flags(pattern: &str) -> bool {
+pub(in crate::server) fn sets_flags(pattern: &str) -> bool {
     pattern
         .split("(?")
         .skip(1)
@@ -629,7 +636,7 @@ pub(super) fn lost(address: &str) -> String {
 }
 
 /// A text of the document as a remark repeats it.
-pub(super) fn quoted_part(text: &str) -> String {
+pub(in crate::server) fn quoted_part(text: &str) -> String {
     match text.char_indices().nth(MAX_QUOTED) {
         Some((end, _)) => format!("{}…", &text[..end]),
         None => text.to_string(),
@@ -985,7 +992,7 @@ fn of_format(format: &str) -> Option<(&'static str, &'static str)> {
 }
 
 /// The fake data of a field by its name, written in any of the usual ways (`first_name`, `firstName`, `FirstName`).
-fn of_name(name: &str) -> Option<&'static str> {
+pub(in crate::server) fn of_name(name: &str) -> Option<&'static str> {
     let name: String = name
         .chars()
         .filter(char::is_ascii_alphanumeric)

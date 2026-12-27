@@ -458,6 +458,19 @@ fn what_paths_and_references_share_is_paid_each_time_it_is_read() {
     assert_eq!(slow, []);
 }
 
+/// The work of a pattern is not the size of a body: a field that no one requires is still written.
+#[test]
+fn a_pattern_leaves_no_field_out() {
+    let field = json!({ "type": "string", "pattern": "^[A-Z]{3}$" });
+    let schema =
+        json!({ "type": "object", "properties": { "a": field, "b": { "type": "integer" } } });
+    let response =
+        json!({ "description": "", "content": { "application/json": { "schema": schema } } });
+    let draft = draft(json!({ "/a": { "get": { "responses": { "200": response } } } }));
+    assert!(body(&draft.service.rules[0]).contains("\"b\""));
+    assert_eq!(reasons(&draft), []);
+}
+
 #[test]
 fn a_pattern_is_unfolded_once_and_never_with_flags() {
     let schema = |pattern: String| {
@@ -668,6 +681,7 @@ fn the_service_takes_a_name_and_a_target_the_api_accepts() {
     for (title, name) in [
         ("Commandes & Équipe — v2", "commandes-quipe-v2"),
         ("api", "imported-api"),
+        ("API Orders", "imported-api-orders"),
         ("日本", "imported-api"),
         ("", "imported-api"),
     ] {

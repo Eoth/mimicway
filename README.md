@@ -127,7 +127,7 @@ The top bar keeps Logs and Groups in reach. Open **Configuration** for import, e
 | Administration | Import, export, reset, dark mode | [Administration](docs/en/administration.md) |
 | Authentication | Optional Keycloak login, roles per group, super-admins | [Authentication](docs/en/authentication.md) |
 | Kafka (optional) | The same rules applied to Kafka messages, with a message log and a simulator | [Kafka](docs/en/kafka-messaging.md) |
-| Import of an API description | An OpenAPI 3 or Swagger 2 document becomes a service: one rule per operation and status, with a body made from its example or its schema | [API description](docs/en/api-description.md) |
+| Import of an API description | An OpenAPI 3 or Swagger 2 document, or the WSDL of a SOAP service, becomes a service: one rule per operation and status, with a body made from its example or its schema | [API description](docs/en/api-description.md) |
 | Raw TCP (optional) | Fixed answers to binary protocols matched by prefix or regex | [Raw TCP](docs/en/raw-tcp.md) |
 
 All guides: [docs/en/index.md](docs/en/index.md).
@@ -214,6 +214,7 @@ All under `/api`, JSON in and out. Error messages follow the request's `Accept-L
 | GET | `/api/observation/status` | Services under observation. |
 | POST | `/api/rule-test` | Test a draft rule against a captured request. |
 | POST | `/api/import/openapi` | Read an OpenAPI or Swagger document into a draft service; nothing is created. |
+| POST | `/api/import/wsdl` | Read a WSDL 1.1, with the files it imports, into a draft service; nothing is created. |
 | POST | `/api/rule-conflicts` | Overlaps between a draft rule and the service's other rules. |
 | POST | `/api/script/validate` | Compile a Rhai script. |
 | GET | `/api/logs` | Request log (`?limit=`, filtered to what the caller may see). |

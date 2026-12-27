@@ -19,18 +19,19 @@ use crate::models::{
     Rule, RuleAction, Service, WsdlMode,
 };
 use crate::server::validation::{
-    VALID_METHODS, is_reserved_name, target_names_its_host, unrelayed_scheme,
+    VALID_METHODS, is_internal_group_code, is_reserved_name, target_names_its_host,
+    unrelayed_scheme,
 };
 use document::{Looks, Node, Target, follow};
 use sample::{Budget, Sampler, Spent};
 use std::collections::{HashMap, HashSet};
 use std::rc::Rc;
 
-mod document;
+pub(in crate::server) mod document;
 #[cfg(test)]
 mod judge;
-mod pattern;
-mod sample;
+pub(in crate::server) mod pattern;
+pub(in crate::server) mod sample;
 #[cfg(test)]
 mod tests;
 
@@ -72,7 +73,7 @@ const LIMITS: Limits = Limits {
     // The body of a request, less what an interface may add to the service: a group, another name.
     service: 2 * 1024 * 1024 - 4096,
 };
-const MAX_SKIPPED: usize = 200;
+pub(in crate::server) const MAX_SKIPPED: usize = 200;
 const MAX_PATH: usize = 1000;
 const MAX_SERVICE_NAME: usize = 60;
 /// Headers of an answer, types of its content, and named examples, beyond which the others are not looked at.
@@ -143,7 +144,11 @@ fn read_within(text: &str, limits: &Limits) -> Result<Draft, String> {
         });
     }
     let service = Service {
-        name: service_name(root.get("info").and_then(|info| info.get("title"))),
+        name: service_name(
+            root.get("info")
+                .and_then(|info| info.get("title")?.text())
+                .unwrap_or_default(),
+        ),
         listen_path: String::new(),
         real_target_url: target(&root, swagger),
         is_mocked: true,
@@ -682,9 +687,9 @@ fn parts(segment: &str) -> Vec<Part<'_>> {
 }
 
 /// The title as the name of a service: its letters, digits, dashes and underscores.
-fn service_name(title: Option<&Node>) -> String {
+pub(in crate::server) fn service_name(title: &str) -> String {
     let mut name = String::new();
-    for c in title.and_then(Node::text).unwrap_or_default().chars() {
+    for c in title.chars() {
         if name.len() >= MAX_SERVICE_NAME {
             break;
         }
@@ -697,6 +702,10 @@ fn service_name(title: Option<&Node>) -> String {
     let name = name.trim_end_matches('-');
     if name.is_empty() || is_reserved_name(name) {
         return "imported-api".to_string();
+    }
+    // `/api-orders/` would go to Mimicway itself, whose own addresses start like it.
+    if is_internal_group_code(name) {
+        return format!("imported-{name}");
     }
     name.to_string()
 }
@@ -737,10 +746,20 @@ fn target(root: &Node, swagger: bool) -> String {
             Some(address)
         })
     };
-    address
-        .map(|address| address.trim_end_matches('/').to_string())
-        .filter(|address| address.len() <= MAX_PATH && !address.contains(['{', '}']))
-        .filter(|address| address.contains("://"))
-        .filter(|address| target_names_its_host(address) && unrelayed_scheme(address).is_none())
-        .unwrap_or_default()
+    address.map_or_else(String::new, |address| reachable(&address))
+}
+
+/// The address as a target Mimicway relays to; empty when it is none.
+pub(in crate::server) fn reachable(address: &str) -> String {
+    let address = address.trim_end_matches('/');
+    let relayed = address.len() <= MAX_PATH
+        && !address.contains(['{', '}'])
+        && address.contains("://")
+        && target_names_its_host(address)
+        && unrelayed_scheme(address).is_none();
+    if relayed {
+        address.to_string()
+    } else {
+        String::new()
+    }
 }

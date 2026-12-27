@@ -13,6 +13,11 @@ use crate::server::test_support::{auth_disabled, serve, temp_data_dir, test_stat
 use serde_json::{Value, json};
 use std::collections::BTreeSet;
 
+const SMALLEST_WSDL: &str = r#"<definitions xmlns="http://schemas.xmlsoap.org/wsdl/" xmlns:t="urn:a"
+    xmlns:s="http://schemas.xmlsoap.org/wsdl/soap/" targetNamespace="urn:a"><portType name="P"><operation name="Ping"/>
+    </portType><binding name="B" type="t:P"><s:binding transport="http://schemas.xmlsoap.org/soap/http"/>
+    <operation name="Ping"/></binding><service name="S"><port name="p" binding="t:B"/></service></definitions>"#;
+
 #[derive(Clone, Copy, PartialEq, Debug)]
 enum Kind {
     /// The whole configuration replaced: nothing observed carries over.
@@ -167,6 +172,13 @@ fn table() -> Vec<Case> {
             J(json!({
                 "document": r#"{"openapi": "3.0.0", "paths": {"/pets": {"get": {"responses": {"200": {}}}}}}"#
             })),
+            Other,
+        ),
+        case(
+            "POST",
+            "/import/wsdl",
+            "/import/wsdl",
+            J(json!({ "files": [{ "name": "a.wsdl", "text": SMALLEST_WSDL }] })),
             Other,
         ),
         case(

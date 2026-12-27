@@ -2,7 +2,7 @@
 
 # Partir de la description d'une API
 
-Quand l'API à simuler a déjà une description, ses mocks n'ont pas à être écrits à la main. Mimicway lit un document **OpenAPI 3** ou **Swagger 2**, en JSON ou en YAML, et en fait un service avec ses règles, que vous ajustez comme les autres.
+Quand l'API à simuler a déjà une description, ses mocks n'ont pas à être écrits à la main. Mimicway lit un document **OpenAPI 3** ou **Swagger 2**, en JSON ou en YAML, ou le **WSDL 1.1** d'un [service SOAP](#services-soap-depuis-leur-wsdl), et en fait un service avec ses règles, que vous ajustez comme les autres.
 
 ## Créer le service
 
@@ -31,6 +31,21 @@ Chacune est une règle ordinaire avec une condition sur `Prefer` : changez la co
 
 Les adresses du mock reprennent les chemins du document (`/orders/{id}`), sans le chemin de son serveur (`/api/v3`) : l'adresse du mock remplace toute l'adresse du serveur.
 
+## Services SOAP, depuis leur WSDL
+
+Un WSDL se lit sur le même écran, et devient une règle par opération. Quand il importe d'autres fichiers (`.xsd`, ou un autre `.wsdl`), choisissez-les tous d'un coup dans le champ du fichier : ceux qui manquent sont nommés parmi les remarques, et rien n'est téléchargé.
+
+- Une requête SOAP 1.1 se reconnaît à son `SOAPAction` et à l'élément qui ouvre son corps ; une requête SOAP 1.2, à son type de contenu et au même élément. Une opération offerte dans les deux versions a une règle pour chacune.
+- La réponse est une enveloppe entière, écrite depuis les schémas du document et valide pour eux. Une opération qui ne répond rien reçoit un `202`.
+- L'adresse du mock remplace celle du service, quel que soit son chemin : `http://localhost:7342/customers` pour un service nommé `customers`. Une demande de `?wsdl` part vers le vrai service, quand la cible en donne un.
+
+```bash
+curl localhost:7342/customers -H 'Content-Type: text/xml' -H 'SOAPAction: ""' -d '
+<e:Envelope xmlns:e="http://schemas.xmlsoap.org/soap/envelope/"><e:Body>
+  <c:getCustomersByName xmlns:c="http://customerservice.example.com/"/>
+</e:Body></e:Envelope>'
+```
+
 ## Ce que contiennent les réponses
 
 - L'**exemple** du document, quand il en donne un.
@@ -42,7 +57,8 @@ Le texte du document n'est jamais exécuté : `{{…}}` dans un exemple est renv
 
 - Une référence à un autre fichier ou à une autre adresse (`$ref: "./common.yaml#/Order"`) n'est pas suivie : Mimicway n'envoie rien à personne pendant un import. Rassemblez d'abord le document en un seul fichier ; la plupart des outils OpenAPI savent le faire.
 - Un corps qui n'est pas du JSON et n'a pas d'exemple, comme un fichier PDF, reste vide.
+- Dans un WSDL : les erreurs d'une opération (`fault`), les bindings qui n'utilisent pas SOAP ou qu'aucun service ne propose, une opération dont rien ne distingue les requêtes des autres, et ce qu'un schéma laisse ouvert à n'importe quel élément. L'ancien encodage SOAP (`use="encoded"`) est écrit sans le type de chaque valeur.
 - Quelques mots-clés d'un schéma (`not`, `if`, `patternProperties`…) ne sont pas lus : une remarque les nomme.
-- Un document donne 1 000 règles au plus et pèse 2 Mio au plus. Au-delà, découpez-le. La lecture des plus gros prend jusqu'à 50 Mio de mémoire un court instant, un document à la fois.
+- Un import donne 1 000 règles au plus et pèse 2 Mio au plus, tous fichiers compris. Au-delà, découpez-le. La lecture des plus gros prend jusqu'à 50 Mio de mémoire un court instant, un document à la fois.
 
 Le même import se fait aussi [depuis un script](api-tour.md).

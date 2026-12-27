@@ -26,6 +26,7 @@ pub mod request_log;
 pub mod suggestion;
 pub mod ui_files;
 pub mod validation;
+pub mod wsdl;
 
 /// The port Mimicway listens on (`PORT`, 7342 by default), as main.rs binds it and automatic observation reads it.
 pub fn listen_port() -> u16 {

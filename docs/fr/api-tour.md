@@ -59,7 +59,7 @@ c 'localhost:7343/users/42?plan=vip'
 
 ## 5. Partez de la description d'une API
 
-Mimicway lit un document OpenAPI ou Swagger en brouillon et ne crée rien : `service` est le service à envoyer à `/api/services` quand il vous convient, `skipped` dit ce qui n'a pas pu être repris. [En savoir plus](api-description.md).
+Mimicway lit un document OpenAPI ou Swagger en brouillon et ne crée rien : `service` est le service à envoyer à `/api/services` quand il vous convient, `skipped` dit ce qui n'a pas pu être repris. `/api/import/wsdl` fait de même pour un service SOAP, à partir de `{"files":[{"name":…,"text":…}]}` : son WSDL et ce qu'il importe. [En savoir plus](api-description.md).
 
 ```bash
 c localhost:7343/api/import/openapi -d '{"document":"openapi: 3.0.0\ninfo: {title: Orders}\npaths: {/orders: {get: {responses: {200: {content: {application/json: {example: [7]}}}}}}}"}'

@@ -913,8 +913,6 @@
   "Import an API": "Importer une API",
   "Create a service from an API description": "Créer un service depuis la description d'une API",
   "API description": "Description de l'API",
-  "An OpenAPI 3 or Swagger 2 document, in JSON or YAML. Reading it creates nothing, and follows no link that leads outside the document.": "Un document OpenAPI 3 ou Swagger 2, en JSON ou en YAML. Le lire ne crée rien et ne suit aucun lien qui sort du document.",
-  "File": "Fichier",
   "Or its text": "Ou son texte",
   "Reading...": "Lecture...",
   "Read the document": "Lire le document",
@@ -927,5 +925,9 @@
   "Choose none": "Ne rien choisir",
   "{0} remark on what could not be taken": "{0} remarque sur ce qui n'a pas pu être repris",
   "{0} remarks on what could not be taken": "{0} remarques sur ce qui n'a pas pu être repris",
-  "And {0} more.": "Et {0} de plus."
+  "And {0} more.": "Et {0} de plus.",
+  "An OpenAPI 3 or Swagger 2 document, in JSON or YAML, or a WSDL 1.1 with the files it imports, chosen together. Reading them creates nothing and follows no link: a file that is missing is named.": "Un document OpenAPI 3 ou Swagger 2, en JSON ou en YAML, ou un WSDL 1.1 avec les fichiers qu'il importe, choisis ensemble. Les lire ne crée rien et ne suit aucun lien : un fichier qui manque est nommé.",
+  "File, or files": "Fichier, ou fichiers",
+  "Read together: {0}": "Lus ensemble : {0}",
+  "An OpenAPI or Swagger document is read alone: choose one file.": "Un document OpenAPI ou Swagger se lit seul : choisissez un seul fichier."
 }

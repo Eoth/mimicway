@@ -15,7 +15,7 @@ This page is a **quick overview**: a line or two per feature, with a link to the
 | Feature | In short |
 |---|---|
 | [Services and routing](services.md) | Each mocked service has its own URL (`/my-service/...`), with the address of the real backend, whether the mock is on, and the API type (REST or SOAP). |
-| [Starting from an API description](api-description.md) | An OpenAPI or Swagger document becomes a service with its rules, whose answers follow the schemas of the document. |
+| [Starting from an API description](api-description.md) | An OpenAPI or Swagger document, or a WSDL, becomes a service with its rules, whose answers follow the schemas of the document. |
 | [Service groups](groups.md) | Gather related services (all the services of a team, for instance) under one URL prefix, with rights per group. |
 | [Availability check](availability-check.md) | A button that checks whether the real backend can be reached over the network, without ever sending it a real request. |
 

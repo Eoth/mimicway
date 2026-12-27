@@ -73,3 +73,10 @@ path = "fuzz_targets/openapi.rs"
 test = false
 doc = false
 bench = false
+
+[[bin]]
+name = "wsdl"
+path = "fuzz_targets/wsdl.rs"
+test = false
+doc = false
+bench = false
