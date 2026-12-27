@@ -116,19 +116,57 @@ Size M
 
 | Theme | Items, in order | Taken together because |
 |---|---|---|
-| Recorded, without personal data | U24 | what a recording writes, cleaned with the fake data that replaces what it removes |
+| Recorded, without personal data | U24: U47, U48, U49, U50 | what a recording writes, cleaned with the fake data that replaces what it removes |
 | Guided and explained | U18, U19, U28 | the first minute, then the same screens: home, rule list, request log |
 | Shared | U13 | export and packs |
 
 ### U24. Recorded without personal data
 
-Size L, to split (the kinds recognised and their replacement, then the preview)
+Size L, split: U47, U48, U49, U50, in that order
 
 **Why.** Traffic recorded from a real backend carries real people: names, e-mail addresses, phone numbers, bank accounts. Recording leaves out the credentials of the requests, not people nor the tokens an answer holds, so a recorded mock spreads personal data to test machines, exports and repositories, which the team's data protection officer has to refuse.
 
-**What.** In the rules a recording becomes (decision 5) and in the suggestions from observed traffic, a value recognised as personal, by the name of its field and by its shape (e-mail, phone number, IBAN, card number with its checksum, the national identifiers of the locales of the fake data), is replaced by the matching fake-data placeholder in a seeded form, which templates lack today. The seed is a keyed hash of the original value, the key drawn for the recording and never saved: two responses about the same person stay consistent, and the original cannot be found again from the file. The original value is never written to disk. A condition on a personal value becomes a condition on its shape. A preview lists what was replaced, and lets the user add a field or keep one; the replay then holds for every value the preview does not list. The page says what the detection does not see (free text, images, fields named in a way it does not know).
-
 **Done when.** Recording a backend that returns each recognised kind leaves none of the original values in the saved configuration (a test searches its bytes), two recorded responses about the same customer name the same fake customer, and a request recorded with an e-mail address in its query is still answered.
+
+### U47. Fake data that comes back the same
+
+Size S
+
+**Why.** A fake value is drawn again at each answer: two answers about one customer name two people, and a list never agrees with its detail.
+
+**What.** A kind of fake data written with a seed (in a template, a fragment and the script function) always gives the same value, in the locale of the service, on any machine and after a restart. Without a seed, nothing changes.
+
+**Done when.** The same seed gives the same value in two services of the same locale, in a template, a fragment and a script, across two processes, and the values a seed gives today are written in a test, so that a later version cannot change them unseen.
+
+### U48. Personal values replaced in what is recorded
+
+Size M
+
+**Why.** See U24.
+
+**What.** In the rules a recording becomes (decision 5), a value recognised as personal, by the name of its field and by its shape (e-mail, phone number, IBAN, card number with its checksum, the national identifiers of the locales of the fake data), is replaced by the matching seeded placeholder (U47). So is a token held by an answer, by a value of the same length. The seed is a keyed hash of the original value, the key drawn for the recording and never saved: two responses about the same person stay consistent, and the original cannot be found again from the file. The original value is never written to disk. A condition on a personal value becomes a condition on its shape. The replacement keeps every other byte of the answer. A decision record says how a value is found in a body without rewriting it, and what the page says is not seen (free text, images, fields named in a way it does not know).
+
+**Done when.** The first and third proofs of U24 hold for JSON, XML and form texts, and every answer without a recognised value is replayed byte for byte.
+
+### U49. See and choose what is replaced
+
+Size S
+
+**Why.** A detection by names misses some fields and takes others by mistake; only the person recording knows.
+
+**What.** The recording panel lists the fields replaced, with the kind given to each and never the original value, and lets the user add a field or keep one before saving. The replay then holds for every value the list does not show.
+
+**Done when.** A browser test adds a field the detection missed and keeps one it took, saves, and reads both choices in the saved rules.
+
+### U50. Suggestions without personal data
+
+Size S
+
+**Why.** A rule suggested from observed traffic, or saved by automatic mode, holds the same personal data as a recorded one.
+
+**What.** The replacement of U48 applied to suggestions; automatic mode, which nobody reads before it is saved, always applies it.
+
+**Done when.** The proofs of U24 hold for an accepted suggestion and for a rule saved by automatic mode.
 
 ### U18. A guided first mock in the interface
 
@@ -649,7 +687,7 @@ Defects and debts found on the way. They are taken by bundle: the items of a bun
 | Screen reader | E15 | "Accessible" (0.6) |
 | Proxy path and suggestions | E7, E34, E35, E36, E46, E59, E61, E64, E65, E66, E68, E70, E75, E48, E82 | "Recorded, without personal data" (0.7) |
 | Builders and rule engine | E2, E28, E45, and E9, E54 and E67 once decided | "Guided and explained" (0.7) |
-| Tests | E6, E11 | the first theme that touches them |
+| Tests | E6 | the first theme that touches them |
 | Kafka and TCP | E3, E4 | "Protocols" (1.1) |
 | Updates waiting on a release | E78, E80 | as soon as the release is out |
 
@@ -712,16 +750,6 @@ Size S
 **What.** Group the request-scoped values in one struct, and give the entry constructors a parameter struct.
 
 **Done when.** No `too_many_arguments` allowance is left in `src/`.
-
-### E11. Unit tests that depend on the speed of the machine
-
-Size S
-
-**Why.** Under CPU load (another build running), the pseudo-locale test of the application shell (`src/tests/l10n.test.js`, "the application shell, its list and its dialogs") failed once and passed when run again: it waits for the first render with the default one-second `waitFor`, after importing and mounting the whole application. `src/tests/french.test.js` renders the same screens (`src/tests/helpers/screens.js`): with two `cargo test --workspace` of other projects running (CPU at 65 %), "the application shell…" and "the service screens" of both files went past the five-second test timeout, and passed run alone. A test that fails without a defect teaches people to ignore red.
-
-**What.** Find the unit tests that wait on rendering with the default timeout after heavy work, and make them wait on a condition with a timeout sized for a loaded CI runner, or do the heavy import once per file (for the two files above: load the components of `helpers/screens.js` before the timed tests).
-
-**Done when.** The UI unit tests pass ten times in a row while a `cargo build` runs on the same machine.
 
 ### E15. The interface with a screen reader
 
