@@ -21,7 +21,13 @@ export function denyExceptions(text) {
   const section = text.split(/^\[advisories\]\s*$/m)[1]?.split(/^\[/m)[0];
   if (section === undefined) throw new Error('deny.toml: no [advisories] section');
   const list = section.match(/^ignore\s*=\s*\[([\s\S]*?)^\]/m);
-  if (!list) return [];
+  if (!list) {
+    const [line] = section.match(/^[ \t]*ignore\b.*$/m) ?? [];
+    if (line !== undefined && !/^ignore\s*=\s*\[\s*\]\s*$/.test(line)) {
+      throw new Error(`deny.toml: the ignore list must have one entry per line: ${line}`);
+    }
+    return [];
+  }
   const body = list[1]
     .split('\n')
     .filter((line) => !line.trimStart().startsWith('#'))
@@ -40,7 +46,7 @@ export function denyExceptions(text) {
   return entries.map(({ id, date }) => ({ id, date }));
 }
 
-/** The `[[IgnoredVulns]]` entries of osv-scanner.toml: `{ id, date }`, date null without `ignoreUntil`. */
+/** The `[[IgnoredVulns]]` entries of osv-scanner.toml: `{ id, date, reason }`, date null without `ignoreUntil`. */
 export function osvExceptions(text) {
   const blocks = text.split(/^\[\[IgnoredVulns\]\]\s*$/m).slice(1);
   // osv-scanner also reads a header indented, written with spaces or followed by a comment: all are read here, or
@@ -53,7 +59,8 @@ export function osvExceptions(text) {
     const own = block.split(/^\[/m)[0];
     const id = own.match(/^id\s*=\s*"([^"]+)"/m)?.[1];
     if (!id) throw new Error('osv-scanner.toml: an [[IgnoredVulns]] entry has no id');
-    return { id, date: own.match(new RegExp(`^ignoreUntil\\s*=\\s*${DATE.source}`, 'm'))?.[1] ?? null };
+    const reason = own.match(/^reason\s*=\s*"([^"]*)"/m)?.[1] ?? '';
+    return { id, date: own.match(new RegExp(`^ignoreUntil\\s*=\\s*${DATE.source}`, 'm'))?.[1] ?? null, reason };
   });
 }
 

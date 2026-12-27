@@ -89,6 +89,14 @@ test('a list it cannot read whole is refused, never passed', () => {
   ]);
 });
 
+test('an ignore list written on one line is refused, unless it is empty', () => {
+  assert.deepEqual(denyExceptions('[advisories]\nignore = []\n[licenses]\n'), []);
+  assert.deepEqual(denyExceptions('[advisories]\nversion = 2\n[licenses]\n'), []);
+  for (const list of ['ignore = ["RUSTSEC-2000-0001"]', 'ignore = [{ id = "RUSTSEC-2000-0001" }]', ' ignore = ["x"]']) {
+    assert.throws(() => denyExceptions(`[advisories]\n${list}\n[licenses]\n`), /one entry per line/, list);
+  }
+});
+
 test('the exceptions of the repository are dated, today', () => {
   const root = path.join(path.dirname(fileURLToPath(import.meta.url)), '..');
   const today = new Date().toISOString().slice(0, 10);
@@ -96,5 +104,9 @@ test('the exceptions of the repository are dated, today', () => {
   assert.ok('frontend/osv-scanner.toml' in osvTexts);
   const { problems, count } = checkExceptions(denyText, osvTexts, today);
   assert.deepEqual(problems, []);
-  assert.ok(count > 0);
+  // None is a good answer, provided that none is written: identifiers counted without the reader, comments aside.
+  const written = [denyText, ...Object.values(osvTexts)].flatMap((text) =>
+    text.split('\n').filter((line) => !line.trimStart().startsWith('#') && /"(RUSTSEC|GHSA|CVE)-/.test(line)),
+  );
+  assert.equal(count, written.length);
 });
