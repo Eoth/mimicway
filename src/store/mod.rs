@@ -315,6 +315,22 @@ impl MockStore {
         data_dir.join("mock-config.yaml")
     }
 
+    /// The numbers the store reads from its settings, as `mimicway report` prints them.
+    pub(crate) fn limits_in_force() -> Vec<(&'static str, String)> {
+        let interval = Self::backup_min_interval_in(crate::settings::env).as_secs();
+        let mut all = vec![
+            ("BACKUP_MAX_COUNT", Self::backup_max_count().to_string()),
+            ("BACKUP_MIN_INTERVAL_SECS", interval.to_string()),
+        ];
+        let quotas = Quotas::from_lookup(crate::settings::env);
+        all.extend(
+            quotas
+                .in_force()
+                .map(|(name, value)| (name, value.to_string())),
+        );
+        all
+    }
+
     pub fn backup_max_count() -> usize {
         Self::backup_max_count_in(crate::settings::env)
     }

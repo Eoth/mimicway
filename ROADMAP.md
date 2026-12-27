@@ -8,7 +8,7 @@ Every item below is weighed against these promises; an idea that breaks one of t
 
 - **One self-contained program.** No database, no agent, no cloud account, nothing to install next to it.
 - **Quiet by default.** No telemetry, no update check. Every outbound connection is one the user configured, and the [security model](docs/en/security.md) lists them all.
-- **Nothing hidden.** It writes under its data directory, and in a directory the operator names in a setting or on a command line, and nowhere else; it starts no other program, installs nothing, and never touches the settings of another tool. What it does on a machine can be listed and checked (T13).
+- **Nothing hidden.** It writes under its data directory, and in a directory the operator names in a setting or on a command line, and nowhere else; it starts no other program, installs nothing, and never touches the settings of another tool. What it does on a machine can be listed (`mimicway report`) and is checked by the CI under a system-call trace.
 - **Safe on a laptop.** Local-only until told otherwise; a web page cannot drive it.
 - **Light for the machine.** It must stay usable on the smallest hardware a team owns: memory, processor time, image and saved file are measured, against the alternatives too; their budgets go down, and rise only for a stated reason (G1, G2).
 - **Light for the person using it.** A mock should take a minute to write and zero minutes to maintain: import what exists, suggest what can be guessed, explain what went wrong.
@@ -26,7 +26,7 @@ Items are gathered in **themes**: the items of a theme touch the same screens or
 
 | Release | What changes for the user | Themes |
 |---|---|---|
-| [0.6](#release-06-approved-at-first-sight) | A security team can approve it from one page, its weight is proved, and anyone can read its screens | Bounded · Proved · Scored · Lightest, with the proof · Accessible · Words anyone can read |
+| [0.6](#release-06-approved-at-first-sight) | A security team can approve it from one page, its weight is proved, and anyone can read its screens | Proved · Scored · Lightest, with the proof · Accessible · Words anyone can read |
 | [0.7](#release-07-a-first-mock-without-writing-one) | A first mock comes from a file or from real traffic, never from a blank form | From what exists · Recorded, without personal data · Guided and explained · Shared |
 | [0.8](#release-08-mocks-that-behave-like-the-real-service) | Mocks remember, change with the situation, and fail like real services | State and data · Situations and time · Real failures and payloads |
 | [0.9](#release-09-tests-can-rely-on-it) | Automated tests drive it, assert on it, and keep its mocks in their repository | Assert and automate · The saved file · Shipped · See what happened |
@@ -50,21 +50,11 @@ At the maintainers' request, templates in response headers then server-sent even
 
 | Theme | Items, in order | Taken together because |
 |---|---|---|
-| Proved | T13, T15 | the proof a security team asks for, and the page that holds it |
+| Proved | T15 | the page that holds the proof a security team asks for |
 | Scored | R10, R16, R17, R18 | the public scores; most of what is left waits for the maintainer's own steps |
 | Lightest, with the proof | E10 (in the backlog), G1, G2 | one measuring job, its budgets |
 | Accessible | The screen reader bundle | the same judge and the same screens |
 | Words anyone can read | R12, R13, R9, then the forms and messages bundle | the same screens and catalogues, one regeneration of the screenshots |
-
-### T13. Nothing hidden, proved by a test
-
-Size M
-
-**Why.** Security teams now refuse a tool for what it could do unseen: write outside its folder, start other programs, call a vendor, change the settings of another tool. They ask for proof, not for a statement. Mimicway does none of this, but only says so.
-
-**What.** The end-to-end job starts every instance it uses under a system-call trace (`strace` on Linux) and compares what it saw with a short list kept in the repository: files opened for writing (under `DATA_PATH` only), sockets (the listening address and the configured targets only), no program started. The job is red too when the trace lacks what must be there (the bind of the listening address, the write of the configuration file): an empty trace proves nothing. A `mimicway report` command, which reads its arguments without a new crate, prints what this instance does: version, commit, compiled features, listening address, data directory, every outbound flow its configuration allows, the limits in force; the security model points to it. The header of the job says what the trace does not see (other systems than Linux, code paths the suite does not reach).
-
-**Done when.** A write outside `DATA_PATH`, or a connection the list does not hold, added on purpose to the code, turns the job red (seen once), and `mimicway report` lists the flows of the security model and no other.
 
 ### T15. The security reviewer's file
 
@@ -668,7 +658,7 @@ Size M
 
 ## Release 2.0: the request side
 
-Mimicway answers calls; this release also sends them. The aim is to replace a separate API client for the people who already keep Mimicway open, with the same promises: one program, no account, nothing synchronized, nothing hidden. A request is sent by the server, so it is an outbound flow like the proxy's, written in the security model and listed by `mimicway report` (T13).
+Mimicway answers calls; this release also sends them. The aim is to replace a separate API client for the people who already keep Mimicway open, with the same promises: one program, no account, nothing synchronized, nothing hidden. A request is sent by the server, so it is an outbound flow like the proxy's, written in the security model and listed by `mimicway report`.
 
 | Theme | Items, in order | Taken together because |
 |---|---|---|

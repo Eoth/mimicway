@@ -158,6 +158,26 @@ impl Limits {
         self
     }
 
+    /// The numbers of the settings above, as `mimicway report` prints them, before any request took its share.
+    pub(crate) fn in_force(&self) -> Vec<(&'static str, String)> {
+        let mut all = vec![
+            (
+                "MAX_REQUESTS_IN_FLIGHT",
+                self.requests.available_permits().to_string(),
+            ),
+            (
+                "MAX_OPEN_STREAMS",
+                self.streams.available_permits().to_string(),
+            ),
+            (
+                "MAX_BUFFERED_BODY_SIZE",
+                self.body_bytes.available_permits().to_string(),
+            ),
+        ];
+        all.extend(self.rates.in_force());
+        all
+    }
+
     pub fn describe(&self) -> String {
         format!(
             "{} requests in flight, {} bytes of request bodies held, {} event streams open; {}",

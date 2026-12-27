@@ -238,6 +238,11 @@ fn read_timeout(setting: Option<&str>) -> Duration {
 }
 
 impl ProxyClient {
+    /// `PROXY_READ_TIMEOUT_SECS` as it is read.
+    pub(crate) fn read_timeout_secs() -> u64 {
+        read_timeout_from_env().as_secs()
+    }
+
     pub fn new() -> Self {
         Self::with_timeouts(Duration::from_secs(10), read_timeout_from_env())
     }

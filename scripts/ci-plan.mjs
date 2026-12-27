@@ -97,7 +97,7 @@ const RULES = {
     /^frontend\/(\.prettierignore|package(-lock)?\.json)$/,
     /^scripts\/.*\.(js|mjs)$/,
   ],
-  e2e: [...RUST, /^frontend\//],
+  e2e: [...RUST, /^frontend\//, /^scripts\/(traced\.sh|syscall-trace\.mjs)$/],
   // What the Dockerfile copies: the UI (its end-to-end suite aside) and the server.
   docker: [
     /^Dockerfile$/,

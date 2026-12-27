@@ -1,6 +1,6 @@
 // Tests of the accessibility check of the end-to-end suite (frontend/e2e/fixtures.mjs): every spec of the directory,
-// found by reading it, takes `test` from the fixture, so that no screen escapes it; and the dates of its exceptions
-// are judged against the day arithmetic of Date over two years. Run with: node --test scripts/*.test.mjs
+// found by reading it, takes `test` from the fixture, so that no screen escapes it; Mimicway is started in one place; and
+// the dates of its exceptions are judged against the day arithmetic of Date over two years. Run with: node --test scripts/*.test.mjs
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { readdirSync, readFileSync } from 'node:fs';
@@ -16,6 +16,14 @@ test('every spec takes test from the accessibility fixture, never from Playwrigh
     assert.match(source, /import \{[^}]*\btest\b[^}]*\} from '\.\/fixtures\.mjs'/, name);
     assert.doesNotMatch(source, /from '@playwright\/test'/, name);
   }
+});
+
+test('only own-instance.mjs starts Mimicway: an instance started elsewhere would escape the system-call trace', () => {
+  const starters = readdirSync(e2e).filter(
+    (name) => /\.m?js$/.test(name) && readFileSync(new URL(name, e2e), 'utf8').includes('child_process'),
+  );
+  // observed-calls.spec.js runs the curl command the interface copies, nothing else.
+  assert.deepEqual(starters.sort(), ['observed-calls.spec.js', 'own-instance.mjs']);
 });
 
 test('an exception is valid exactly from the day after today to the horizon', () => {

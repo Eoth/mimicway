@@ -62,6 +62,12 @@ test('a change of an end-to-end spec runs the end-to-end jobs, not the unit test
   assert.ok(!jobs.includes('ui') && !jobs.includes('docker') && !jobs.includes('rust'));
 });
 
+test('a change of the system-call trace runs the end-to-end job it judges', () => {
+  for (const file of ['scripts/traced.sh', 'scripts/syscall-trace.mjs']) {
+    assert.ok(jobsOf('push', [file]).includes('e2e'), file);
+  }
+});
+
 test('a change of the code Prettier formats, or of what decides its format, runs the format check', () => {
   for (const file of [
     'frontend/src/lib/components/RuleForm.svelte',

@@ -15,6 +15,7 @@ static ALLOCATOR: mimicway_alloc::Counting = mimicway_alloc::Counting;
 //   engine/    matching, HTTP proxy, templates, Rhai scripts
 //   store/     YAML persistence, backups
 //   server/    management API (/api/*), service interception, browser guard
+//   report     what an instance does, printed by `mimicway report`
 //   settings   settings read from environment variables
 //   i18n       server messages in the language of the request
 //   messaging/ Kafka, compiled only with the "messaging-kafka" feature
@@ -30,6 +31,7 @@ pub mod i18n;
 #[cfg(feature = "messaging-kafka")]
 pub mod messaging;
 pub mod models;
+pub mod report;
 #[cfg(feature = "scale-probe")]
 pub mod scale_probe;
 pub mod server;

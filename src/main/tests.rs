@@ -25,3 +25,13 @@ fn log_filter_reads_the_former_name_as_the_new_one() {
         ("warn,mimicway::script=trace".to_string(), true)
     );
 }
+
+#[test]
+fn the_only_argument_is_report() {
+    let asked = |args: &[&str]| command(args.iter().map(std::ffi::OsString::from));
+    assert_eq!(asked(&[]), Ok(Command::Serve));
+    assert_eq!(asked(&["report"]), Ok(Command::Report));
+    for refused in [&["reprot"][..], &["--help"], &["report", "x"], &[""]] {
+        assert!(asked(refused).is_err(), "{refused:?}");
+    }
+}

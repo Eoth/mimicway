@@ -20,6 +20,7 @@
 import { test as base, expect } from '@playwright/test';
 import AxeBuilder from '@axe-core/playwright';
 import { EXCEPTIONS } from './a11y-exceptions.mjs';
+import { startInstance } from './own-instance.mjs';
 
 export { expect };
 
@@ -113,7 +114,19 @@ const setTheme = (page, theme) =>
   page.evaluate((name) => document.documentElement.setAttribute('data-theme', name), theme);
 
 export const test = base.extend({
-  page: async ({ page }, use, testInfo) => {
+  // Starts an instance for this test alone (own-instance.mjs). `page` depends on it, so that the instances stop after
+  // the copies of their screens are judged: a copy loads its style sheet from the server it was taken on, and without
+  // it every link and button looks too small.
+  startInstance: async ({}, use) => {
+    const started = [];
+    await use(async (...args) => {
+      const instance = await startInstance(...args);
+      started.push(instance);
+      return instance;
+    });
+    await Promise.all(started.map((instance) => instance.stop()));
+  },
+  page: async ({ page, startInstance: _stopsAfterThis }, use, testInfo) => {
     const copies = new Map();
     const unsettled = new Set();
     let queue = Promise.resolve();

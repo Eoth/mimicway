@@ -50,6 +50,16 @@ impl Quotas {
         }
     }
 
+    pub(super) fn in_force(&self) -> [(&'static str, usize); 5] {
+        [
+            ("MAX_CONFIG_BYTES", self.config_bytes),
+            ("MAX_SERVICES_PER_GROUP", self.services_per_group),
+            ("MAX_RULES_PER_GROUP", self.rules_per_group),
+            ("MAX_GROUPS_PER_USER", self.groups_per_user),
+            ("PROTECTED_BACKUP_MAX_COUNT", self.protected_backups),
+        ]
+    }
+
     /// Why `after` may not replace `before`: the first count it takes past its cap while making it grow.
     pub fn refusal(&self, before: &MockConfig, after: &MockConfig) -> Option<String> {
         let (services, rules) = per_group(after);

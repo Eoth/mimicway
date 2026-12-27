@@ -64,6 +64,13 @@ node scripts/npm-audit.mjs frontend       # npm audit, failing from high on, but
 # Where can the process open an outbound connection?
 grep -rn "reqwest::Client\|Client::builder\|TcpStream::connect\|rdkafka" src --include=*.rs
 
+# What does this instance do: version, features, address, directory, outbound flows, limits?
+mimicway report                        # with the environment of the server; nothing is started
+
+# What does it ask of the system while it runs? (Linux, strace; stop the server before judging)
+mkdir /tmp/trace && DATA_PATH=$(mktemp -d) scripts/traced.sh /tmp/trace ./target/debug/mimicway
+node scripts/syscall-trace.mjs /tmp/trace
+
 # Where does it touch the file system?
 grep -rn "std::fs::\|tokio::fs::" src --include=*.rs
 

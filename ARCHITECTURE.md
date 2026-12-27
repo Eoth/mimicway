@@ -25,7 +25,7 @@ Mimicway is one Rust program (`src/`, built with Cargo) that also serves its web
 
 | Part | Where | Role |
 |---|---|---|
-| Startup | `src/main.rs` | Reads the environment, loads the store, builds the router and serves it; on SIGTERM, stops taking requests and writes the pending changes before exiting. |
+| Startup | `src/main.rs`, `src/report.rs` | Reads the environment, loads the store, builds the router and serves it; on SIGTERM, stops taking requests and writes the pending changes before exiting. `mimicway report` prints what an instance would do and starts nothing. |
 | Router | `src/server/mod.rs` | The middleware, in the order a request meets them: CORS, the admission of the request (`limits.rs`: requests in flight, a deadline on its body), the language of the request (`i18n.rs`), security headers and the browser guard (`browser_guard.rs`), authentication (`auth/middleware.rs`), then interception of service traffic; behind them, the calls counted per client (`rate_limits.rs`), the management API's body read within the memory budget (`limits.rs`), `/runtime-config.json`, the management API under `/api` and the interface files (`ui_files.rs`). |
 | Management API | `src/server/api.rs` | Every `/api` endpoint, each with its authorization check; `validation.rs` checks names, reserved routes, paths and expressions before anything is stored. |
 | Service traffic | `src/server/intercept.rs` | Finds the service from the path (`/{name}/...` or `/{group code}/{name}/...`), asks the matcher for the first rule that applies, then renders the mock response or forwards the request. |

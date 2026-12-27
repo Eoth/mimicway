@@ -26,7 +26,9 @@ COPY build.rs ./
 COPY src/ src/
 # build.rs embeds the built UI in the binary.
 COPY --from=frontend /build/frontend/dist frontend/dist
-RUN cargo build --release --locked && mkdir /build/data
+# The commit `mimicway report` names. Its bytes are in the binary: a rebuild gives the same one (SECURITY.md).
+ARG MIMICWAY_COMMIT=
+RUN MIMICWAY_COMMIT="$MIMICWAY_COMMIT" cargo build --release --locked && mkdir /build/data
 
 # The binary alone, for `docker build --target binary --output type=local,dest=<directory> .`: the release workflow
 # builds its Linux binaries this way. Rust and Node.js come from the images above, pinned by digest, and every path is

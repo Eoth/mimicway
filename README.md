@@ -33,6 +33,7 @@ Mimicway is meant for corporate networks where every outbound flow has to be jus
 |---|---|
 | Does it phone home? | No. There is no telemetry, no update check and no vendor server. |
 | What does it connect to? | Only what you configure: the backend of a proxied service, the TCP check of that backend when you click "Test", your Keycloak if authentication is on, your Kafka brokers if that feature is compiled in and enabled. |
+| Can I check it on my instance? | Yes. `mimicway report` lists its outbound flows, the directory it writes in and its limits, without starting it. The CI runs every instance of its end-to-end tests under a system-call trace, and fails if one changes a file outside its data directory, reaches a host it was not given or starts a program. |
 | Who can reach it? | By default it listens on `127.0.0.1` only. Containers opt in to every interface with `BIND_ADDRESS=0.0.0.0`. |
 | Can a web page drive it? | No. The management API refuses cross-site writes, foreign CORS origins and, without authentication, requests addressed to a name other than `localhost`, an IP address or the names of `ALLOWED_HOSTS` (DNS rebinding). |
 | Does it keep secrets from the traffic? | No. `Authorization`, cookies and API-key headers are replaced by `[redacted]` in logs, observation and suggestions; URLs lose their credentials. |

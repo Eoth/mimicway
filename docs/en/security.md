@@ -28,8 +28,12 @@ There is no other one: no telemetry, no update check, no hard-coded host. Outbou
 | Availability ping | A user clicks "test the target" | `real_target_url` of that service, within `PROXY_ALLOWED_TARGETS` when set | TCP connection only, no HTTP request, no TLS handshake; none at all to a target the relay refuses; 3 s timeout; result cached 2 minutes, a refusal excepted |
 | Proxy | A request matches a service in proxy mode, or a rule with `action: proxy` | `real_target_url` of that service, never another host, within `PROXY_ALLOWED_TARGETS` when set; with that list unset, through the HTTP proxy that `HTTP_PROXY`, `HTTPS_PROXY` or `ALL_PROXY` names, if the operator sets one | 10 s to connect, 120 s of silence at most (`PROXY_READ_TIMEOUT_SECS`); redirects are not followed; paths with `.`/`..` segments are refused before forwarding |
 | Target lookup | Saving a new or changed proxy target while `PROXY_ALLOWED_TARGETS` is set | The system's DNS resolver, for the target's name | 5 s; no connection to the target |
-| Keycloak | `AUTH_ENABLED=true` only | `KEYCLOAK_URL` | Login, token refresh, realm key set (cached 5 minutes); 5 s to connect, 10 s overall |
-| Kafka | Built with `--features messaging-kafka` **and** `KAFKA_ENABLED=true` | `KAFKA_BROKERS` | Consumer and producer on the configured topics |
+| Keycloak | `AUTH_ENABLED=true` only | `KEYCLOAK_URL`, never another host; through the HTTP proxy that `HTTP_PROXY`, `HTTPS_PROXY` or `ALL_PROXY` names, if the operator sets one | Login, token refresh, realm key set (cached 5 minutes); 5 s to connect, 10 s overall; redirects are not followed |
+| Kafka | Built with `--features messaging-kafka` **and** `KAFKA_ENABLED=true` | `KAFKA_BROKERS`, and the brokers their cluster names | Consumer and producer on the configured topics |
+
+`mimicway report` prints what an instance does with the settings and the data it is given, without starting it: its version, the commit and the optional features it was built with, the address it listens on, the directory it writes in, each flow of this table with where it leads now, and the limits in force. Run it with the environment of the server, in its container for instance; it prints no secret, and `tests/report.rs` holds its flows to this table.
+
+The end-to-end tests of the CI run every instance under a system-call trace (`scripts/traced.sh`), and `scripts/syscall-trace.mjs` fails them if one of them changed a file outside its data directory, listened elsewhere than on its address, looked up or connected to a host other than its configured targets, or started a program. The trace sees Linux only, and only what those tests make the server do.
 
 ## Where the proxy may connect
 

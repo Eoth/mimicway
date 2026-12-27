@@ -71,7 +71,7 @@ To check a release yourself, on Linux with Docker:
 
 ```bash
 git clone https://github.com/Eoth/mimicway && cd mimicway && git checkout v0.5.3
-docker build --platform linux/amd64 --target binary --output type=local,dest=out .
+docker build --platform linux/amd64 --build-arg MIMICWAY_COMMIT=$(git rev-parse HEAD) --target binary --output type=local,dest=out .
 bash scripts/release-archive.sh out/mimicway x86_64-unknown-linux-musl 0.5.3 dist
 sha256sum dist/*   # the same line as mimicway-0.5.3-x86_64-unknown-linux-musl.tar.gz in SHA256SUMS
 ```

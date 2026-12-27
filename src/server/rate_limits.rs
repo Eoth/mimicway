@@ -259,15 +259,21 @@ impl RateLimits {
     }
 
     pub(crate) fn describe(&self) -> String {
+        let [(_, sign_ins), (_, changes)] = self.in_force();
+        format!(
+            "per client and minute: {sign_ins} failed sign-ins, {changes} API calls that change something"
+        )
+    }
+
+    pub(super) fn in_force(&self) -> [(&'static str, String); 2] {
         let shown = |rate: &Option<Arc<Rate>>| match rate {
             Some(rate) => rate.per_minute.to_string(),
             None => "unlimited".into(),
         };
-        format!(
-            "per client and minute: {} failed sign-ins, {} API calls that change something",
-            shown(&self.login_failures),
-            shown(&self.writes)
-        )
+        [
+            ("LOGIN_FAILURES_PER_MINUTE", shown(&self.login_failures)),
+            ("API_WRITES_PER_MINUTE", shown(&self.writes)),
+        ]
     }
 
     fn address(&self, req: &Request) -> Client {
@@ -279,9 +285,10 @@ impl RateLimits {
         }
     }
 
-    /// Whether `req` seems to come through a reverse proxy nobody named.
-    fn unnamed_proxy(&self, req: &Request) -> bool {
-        req.headers().contains_key("x-forwarded-for")
+    /// Whether `client` is an address that seems to be a reverse proxy's, which nobody named.
+    fn unnamed_proxy(&self, client: &Client, req: &Request) -> bool {
+        matches!(client, Client::Address(_))
+            && req.headers().contains_key("x-forwarded-for")
             && req
                 .extensions()
                 .get::<Peer>()
@@ -300,7 +307,7 @@ impl RateLimits {
                 refused_so_far,
                 "management API calls refused with 429: a client is at its limit"
             );
-            if matches!(client, Client::Address(_)) && self.unnamed_proxy(req) {
+            if self.unnamed_proxy(client, req) {
                 tracing::warn!(
                     "the refused call carries X-Forwarded-For from an address that {PROXIES_SETTING} does not hold: if \
                      it is a reverse proxy's, everyone behind it shares one limit"

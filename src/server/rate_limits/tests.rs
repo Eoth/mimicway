@@ -232,7 +232,13 @@ fn a_reverse_proxy_that_nobody_named_is_told_from_the_others() {
             let value = HeaderValue::from_static("198.51.100.1");
             req.headers_mut().insert("x-forwarded-for", value);
         }
-        assert_eq!(limits.unnamed_proxy(&req), unnamed, "{peer:?} {forwarded}");
+        let client = limits.address(&req);
+        assert_eq!(
+            limits.unnamed_proxy(&client, &req),
+            unnamed,
+            "{peer:?} {forwarded}"
+        );
+        assert!(!limits.unnamed_proxy(&Client::User("alice".into()), &req));
     }
 }
 
@@ -367,6 +373,10 @@ async fn repeated_failed_sign_ins_are_refused_with_the_time_to_wait() {
     let spoofed = app.login("203.0.113.9, 198.51.100.1", "wrong").await;
     assert_eq!(spoofed.status(), 429);
     assert_eq!(app.login("198.51.100.2", PASSWORD).await.status(), 200);
+    // Whoever is signed in there goes on working.
+    let token = app.realm.token_for("alice");
+    let write = app.write("198.51.100.1", Some(&token)).await;
+    assert_eq!(write.status(), 200);
 }
 
 #[tokio::test]

@@ -23,6 +23,21 @@ use std::sync::{Arc, RwLock};
 // authentication is on) and the script engine, then serves HTTP until SIGTERM or Ctrl+C.
 #[tokio::main]
 async fn main() {
+    match command(std::env::args_os().skip(1)) {
+        Ok(Command::Serve) => {}
+        Ok(Command::Report) => {
+            match bind_address().and_then(mimicway::report::report) {
+                Ok(report) => print!("{report}"),
+                Err(message) => exit_with(&message),
+            }
+            return;
+        }
+        Err(usage) => {
+            eprintln!("{usage}");
+            std::process::exit(2)
+        }
+    }
+
     let (filter, legacy_log_filter) = log_filter(std::env::var("RUST_LOG").ok().as_deref());
     tracing_subscriber::fmt()
         .with_env_filter(
@@ -167,6 +182,25 @@ async fn main() {
     // changes. A SIGKILL or a crash can still lose the writes still queued.
     tracing::info!("draining pending config writes before exit");
     store_for_shutdown.flush().await;
+}
+
+#[derive(Debug, PartialEq)]
+enum Command {
+    Serve,
+    Report,
+}
+
+/// What the arguments ask for. Anything else than `report` is refused: a server started by a misspelt argument would
+/// be taken for an answer.
+fn command(mut args: impl Iterator<Item = std::ffi::OsString>) -> Result<Command, &'static str> {
+    match (args.next(), args.next()) {
+        (None, _) => Ok(Command::Serve),
+        (Some(name), None) if name == "report" => Ok(Command::Report),
+        _ => Err(
+            "Usage: mimicway           starts the server, set through environment variables (README.md)\n       \
+             mimicway report    prints what it would do with this environment, and starts nothing",
+        ),
+    }
 }
 
 const DEFAULT_LOG_FILTER: &str = "mimicway=info";

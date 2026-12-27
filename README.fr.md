@@ -33,6 +33,7 @@ Mimicway est pensé pour les réseaux d'entreprise où chaque flux sortant doit 
 |---|---|
 | Contacte-t-il un serveur de l'éditeur ? | Non. Il n'y a ni télémétrie, ni vérification de mise à jour, ni serveur d'éditeur. |
 | À quoi se connecte-t-il ? | Seulement à ce que vous configurez : le backend d'un service relayé, le test TCP de ce backend quand vous cliquez sur « Tester », votre Keycloak si l'authentification est activée, vos brokers Kafka si cette fonctionnalité est compilée et activée. |
+| Puis-je le vérifier sur mon instance ? | Oui. `mimicway report` énumère ses flux sortants, le dossier où elle écrit et ses limites, sans la démarrer. La CI fait tourner chaque instance de ses tests de bout en bout sous une trace de ses appels système, et échoue si l'une d'elles modifie un fichier hors de son dossier de données, joint un hôte qu'on ne lui a pas donné ou lance un programme. |
 | Qui peut l'atteindre ? | Par défaut, il n'écoute que sur `127.0.0.1`. Les conteneurs choisissent d'écouter sur toutes les interfaces avec `BIND_ADDRESS=0.0.0.0`. |
 | Une page web peut-elle le piloter ? | Non. L'API de gestion refuse les écritures intersites, les origines CORS étrangères et, sans authentification, les requêtes adressées à un autre nom que `localhost`, une adresse IP ou les noms d'`ALLOWED_HOSTS` (DNS rebinding). |
 | Garde-t-il des secrets issus du trafic ? | Non. `Authorization`, les cookies et les en-têtes de clé d'API sont remplacés par `[redacted]` dans les journaux, l'observation et les suggestions ; les URL perdent leurs identifiants. |

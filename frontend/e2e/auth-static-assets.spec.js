@@ -1,90 +1,35 @@
 import { test, expect } from './fixtures.mjs';
 import { docsScreenshot } from './docs-screenshot.js';
-import { spawn } from 'node:child_process';
-import { mkdtempSync, rmSync, readdirSync } from 'node:fs';
-import { tmpdir } from 'node:os';
-import { createServer } from 'node:net';
+import { startInstance } from './own-instance.mjs';
+import { readdirSync } from 'node:fs';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 
 // This file starts its own Mimicway, on a port of its own, with AUTH_ENABLED=true: the other specs share the instance
-// on :7342, which runs without authentication. It needs the binary built (`cargo build`) and frontend/dist, like the
-// rest of the suite.
+// on :7342, which runs without authentication.
 //
 // With authentication on, only the management API asks for a token (auth_middleware, src/auth/middleware.rs): the
 // files of the interface load without one, or a browser could not even reach the login screen.
 
-const repoRoot = path.resolve(fileURLToPath(new URL('.', import.meta.url)), '..', '..');
-const binaryPath = path.join(repoRoot, 'target', 'debug', process.platform === 'win32' ? 'mimicway.exe' : 'mimicway');
-const staticDir = path.join(repoRoot, 'frontend', 'dist');
-
-function getFreePort() {
-  return new Promise((resolve, reject) => {
-    const srv = createServer();
-    srv.listen(0, '127.0.0.1', () => {
-      const { port } = srv.address();
-      srv.close(() => resolve(port));
-    });
-    srv.on('error', reject);
-  });
-}
-
-async function waitForHealth(baseUrl, timeoutMs = 15000) {
-  const start = Date.now();
-  let lastError;
-  while (Date.now() - start < timeoutMs) {
-    try {
-      const res = await fetch(`${baseUrl}/api/health`);
-      if (res.ok) return;
-    } catch (e) {
-      lastError = e;
-    }
-    await new Promise((r) => setTimeout(r, 150));
-  }
-  throw new Error(
-    `Mimicway (instance with authentication, started by this spec) did not start in time on ${baseUrl}: ${lastError}`,
-  );
-}
+const staticDir = fileURLToPath(new URL('../dist', import.meta.url));
 
 test.describe('Auth: the files of the interface load without a token (AUTH_ENABLED=true)', () => {
-  let child;
   let baseUrl;
-  let dataDir;
+  let stop;
 
   test.beforeAll(async () => {
-    const port = await getFreePort();
-    baseUrl = `http://127.0.0.1:${port}`;
-    dataDir = mkdtempSync(path.join(tmpdir(), 'mimicway-auth-e2e-'));
-
-    child = spawn(binaryPath, [], {
-      cwd: repoRoot,
-      env: {
-        ...process.env,
-        PORT: String(port),
-        STATIC_DIR: staticDir,
-        DATA_PATH: dataDir,
-        AUTH_ENABLED: 'true',
-        // Never reached, since no login goes to Keycloak here: Mimicway refuses to start with authentication on and
-        // these settings empty (AuthConfig::from_env).
-        KEYCLOAK_URL: 'http://127.0.0.1:1',
-        KEYCLOAK_REALM: 'test-realm',
-        KEYCLOAK_CLIENT_ID: 'mimicway',
-        SUPER_ADMINS: '',
-      },
-      stdio: 'pipe',
-    });
-
-    await waitForHealth(baseUrl);
+    ({ baseUrl, stop } = await startInstance({
+      AUTH_ENABLED: 'true',
+      // Never reached, since no login goes to Keycloak here: Mimicway refuses to start with authentication on and these
+      // settings empty (AuthConfig::from_env).
+      KEYCLOAK_URL: 'http://127.0.0.1:1',
+      KEYCLOAK_REALM: 'test-realm',
+      KEYCLOAK_CLIENT_ID: 'mimicway',
+      SUPER_ADMINS: '',
+    }));
   });
 
-  test.afterAll(() => {
-    if (child) {
-      child.kill();
-    }
-    if (dataDir) {
-      rmSync(dataDir, { recursive: true, force: true });
-    }
-  });
+  test.afterAll(() => stop?.());
 
   test('the home page loads without a token and shows the login screen', async ({ page }) => {
     const response = await page.goto(baseUrl + '/');
