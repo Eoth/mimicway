@@ -1,5 +1,5 @@
 // Client of the Mimicway management API. With authentication on, every request carries the user's access token, and a
-// 401 signs the user out. In development, Vite's proxy forwards /api to http://localhost:7342.
+// 401 to one signs the user out. In development, Vite's proxy forwards /api to http://localhost:7342.
 //
 // Requests go to /api/... on the origin that served the UI, unless /runtime-config.json gives another base URL
 // (runtime-config.js): the infrastructure may route the API to another origin than the UI.
@@ -22,7 +22,8 @@ async function request(method, path, body) {
     opts.body = JSON.stringify(body);
   }
   const res = await fetch(`${getApiBaseUrl()}${BASE}${path}`, opts);
-  if (res.status === 401 && auth.enabled) {
+  // Without a token there is no session to end: a refused sign-in says why it was refused.
+  if (res.status === 401 && auth.enabled && auth.token) {
     logout();
     throw new Error(t('Session expired, please sign in again'));
   }
