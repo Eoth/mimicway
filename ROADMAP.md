@@ -709,7 +709,7 @@ Defects and debts found on the way. They are taken by bundle: the items of a bun
 | The judges | E49 waits for the maintainer | first, before the themes |
 | Where the relay goes | E83 | E80, which it waits for |
 | Screen reader | E15, E43 | "Accessible" (0.6) |
-| Forms and messages | E12, E31 | "Words anyone can read" (0.6) |
+| Forms and messages | E12 | "Words anyone can read" (0.6) |
 | Proxy path and suggestions | E7, E34, E35, E36, E46, E59, E61, E64, E65, E66, E68, E70, E75, E48, E82 | "Recorded, without personal data" (0.7) |
 | Builders and rule engine | E2, E28, E45, and E9, E54 and E67 once decided | "Guided and explained" (0.7) |
 | Tests | E6, E11 | the first theme that touches them |
@@ -815,16 +815,6 @@ Size S
 **What.** Raise the array, map and text limits of a value to what the memory budget of a run allows (for instance 10,000 items and 5,000 entries), measure the slowest and the largest legitimate script again, and describe the limits as totals per value in the guide (both languages) and the README.
 
 **Done when.** A JSON body of 1,000 objects of three fields parses and is written back within the time and memory budget of a run, the regression test of the budget still passes, and the documented limits say that they count a whole value.
-
-### E31. Guide screenshots that show a removed line
-
-Size S
-
-**Why.** `docs/*/screenshots/rule-create-form.png` still shows "Directory URL rewriting" on the service page, a line removed in 0.3.0: the screenshots are kept only when their content changes, and none was taken again after that removal.
-
-**What.** Regenerate the screenshots of the service page in both languages, keep those whose content changes, and add to the review of a removed interface text a search of the screenshots that showed it.
-
-**Done when.** No screenshot shows a text that the interface no longer has, checked against the list of removed catalogue entries.
 
 ### E34. The request log names the rule that forwarded a request
 
