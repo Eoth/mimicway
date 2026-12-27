@@ -80,7 +80,7 @@ A native speaker's review is welcome on every translation pull request.
 ## Releasing
 
 1. Rehearse: push a change of `.github/workflows/release.yml` to `develop`, or run the Release workflow by hand (Actions > Release > Run workflow). It then does everything a tag does except publish: the binaries of the five targets, their archives (named by the commit), the second builds compared with the first, the SBOMs. Only the push of a tag runs the `release` and `image` jobs.
-2. Set the new version in `Cargo.toml` and `frontend/package.json` (run `cargo build` and `npm install` to update the lockfiles), and in the examples of README.md (download section) and SECURITY.md (verifying a release).
+2. Set the new version in `Cargo.toml` and `frontend/package.json` (run `cargo build` and `npm install` to update the lockfiles), and in the examples of README.md (download section), SECURITY.md (verifying a release) and docs/*/security-review.md.
 3. In `CHANGELOG.md`, rename the `Unreleased` section to `[x.y.z] - YYYY-MM-DD` and add a new empty `Unreleased` above it.
 4. Commit, then push a tag `vx.y.z` on that commit.
 5. Approve the deployment: the `release` and `image` jobs run in the `release` environment, which waits for a maintainer's approval (Actions > the run > Review deployments). Nothing is published before it.

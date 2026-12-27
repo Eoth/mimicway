@@ -55,6 +55,10 @@ export function osvExceptions(text) {
   if (headers.length !== blocks.length) {
     throw new Error('osv-scanner.toml: an [[IgnoredVulns]] header is not alone on its line, from its first column');
   }
+  // It can also ignore a whole package, without an advisory, a reason or a date to look at it again.
+  if (/^\s*\[\[\s*PackageOverrides/m.test(text)) {
+    throw new Error('osv-scanner.toml: [[PackageOverrides]] is refused, list each advisory in [[IgnoredVulns]]');
+  }
   return blocks.map((block) => {
     const own = block.split(/^\[/m)[0];
     const id = own.match(/^id\s*=\s*"([^"]+)"/m)?.[1];

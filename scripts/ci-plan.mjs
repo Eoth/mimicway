@@ -52,7 +52,10 @@ const CODEQL_LANGUAGES = ['actions', 'javascript-typescript', 'rust'];
 
 // Read and checked by people only: a change to these runs the always-on jobs alone.
 const DOCUMENTATION = [/\.md$/, /^docs\//, /^LICENSE$/, /^\.github\/ISSUE_TEMPLATE\//];
-// Documentation that a job runs: the Rust job replays "The API in five steps" against the binary it builds.
+// Documentation that the Rust job judges: it replays "The API in five steps" against the binary it builds, and its tests
+// hold the flows of the security model and the access table of the security reviewer's page to the code. The defaults
+// written in the README reach that page too: a change to them changes it (scripts/security-review.mjs).
+const SECURITY_PAGES = [/^docs\/en\/security\.md$/, /^docs\/[^/]+\/security-review\.md$/];
 const API_TOUR = [/^docs\/[^/]+\/api-tour\.md$/, /^scripts\/check-api-tour\.sh$/];
 
 const RUST = [
@@ -75,7 +78,7 @@ export const READ_BY_UI_TESTS = ['src/server/ping.rs', 'src/server/validation.rs
 
 // For each job, the paths it checks. A path may belong to several jobs.
 const RULES = {
-  rust: [...RUST, ...API_TOUR],
+  rust: [...RUST, ...API_TOUR, ...SECURITY_PAGES],
   // The allocator's tests under Miri, which checks every unsafe operation they reach: only its crate has any.
   miri: [/^alloc\//],
   // Builds the UI too: the Kafka specs of the end-to-end suite run against this job's binary.
@@ -86,7 +89,7 @@ const RULES = {
     ...MANIFESTS,
     /^deny\.toml$/,
     /^(.*\/)?osv-scanner\.toml$/,
-    /^scripts\/(npm-audit|check-exception-dates)\.mjs$/,
+    /^scripts\/(npm-audit|check-exception-dates|crate-budget)\.mjs$/,
     /^(.*\/)?\.npmrc$/,
   ],
   ui: [/^frontend\/(?!e2e\/)/, ...READ_BY_UI_TESTS.map((file) => new RegExp(`^${escape(file)}$`))],
@@ -121,6 +124,9 @@ const RULES = {
     /^frontend\/package(-lock)?\.json$/,
     /^frontend\/(vite|svelte)\.config\.js$/,
     /^scripts\/release-archive\.sh$/,
+    // The commands of the security reviewer's page run on that binary, and on the published release.
+    /^docs\/en\/security-review\.md$/,
+    /^scripts\/check-security-review\.sh$/,
     /^\.github\/workflows\/release\.yml$/,
   ],
   kubernetes: [/^k8s\//, /^scripts\/check-k8s-defaults\.mjs$/],
@@ -187,7 +193,7 @@ export function planFor(event, files) {
     for (const language of CODEQL_LANGUAGES) codeql.add(language);
   } else {
     for (const file of files) {
-      if (matches(DOCUMENTATION, file) && !matches(API_TOUR, file)) continue;
+      if (matches(DOCUMENTATION, file) && !matches([...API_TOUR, ...SECURITY_PAGES], file)) continue;
       let claimed = matches(ALWAYS_ONLY, file);
       for (const [job, patterns] of Object.entries(RULES)) {
         if (matches(patterns, file)) {

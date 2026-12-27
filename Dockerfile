@@ -9,7 +9,8 @@ COPY frontend/ ./
 RUN npm run build
 
 FROM rust:1.100-alpine@sha256:8d0e82abfdf9a38071e07cabc5afba4ddbe077631a80e4e742a760c38beadc33 AS backend
-RUN apk add --no-cache musl-dev
+# cargo-auditable writes the list of the dependencies in the binary, for scanners and reviewers.
+RUN apk add --no-cache musl-dev && cargo install --locked cargo-auditable@0.7.8
 WORKDIR /build
 # The dependencies first, built against a placeholder main in a layer of their own: every build whose Cargo.toml and
 # Cargo.lock did not change reuses it. The placeholder's outputs are deleted, or Cargo could take the real sources, older
@@ -20,7 +21,7 @@ COPY Cargo.toml Cargo.lock ./
 COPY tests/scale.rs tests/
 # The counting allocator is a crate of the workspace, a dependency like the others.
 COPY alloc/ alloc/
-RUN mkdir src && echo 'fn main() {}' > src/main.rs && cargo build --release --locked \
+RUN mkdir src && echo 'fn main() {}' > src/main.rs && cargo auditable build --release --locked \
     && rm -rf src target/release/mimicway target/release/deps/mimicway-* target/release/.fingerprint/mimicway-*
 COPY build.rs ./
 COPY src/ src/
@@ -28,7 +29,7 @@ COPY src/ src/
 COPY --from=frontend /build/frontend/dist frontend/dist
 # The commit `mimicway report` names. Its bytes are in the binary: a rebuild gives the same one (SECURITY.md).
 ARG MIMICWAY_COMMIT=
-RUN MIMICWAY_COMMIT="$MIMICWAY_COMMIT" cargo build --release --locked && mkdir /build/data
+RUN MIMICWAY_COMMIT="$MIMICWAY_COMMIT" cargo auditable build --release --locked && mkdir /build/data
 
 # The binary alone, for `docker build --target binary --output type=local,dest=<directory> .`: the release workflow
 # builds its Linux binaries this way. Rust and Node.js come from the images above, pinned by digest, and every path is

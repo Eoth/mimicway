@@ -32,7 +32,7 @@ Mimicway is meant for corporate networks where every outbound flow has to be jus
 | Question | Answer |
 |---|---|
 | Does it phone home? | No. There is no telemetry, no update check and no vendor server. |
-| What does it connect to? | Only what you configure: the backend of a proxied service, the TCP check of that backend when you click "Test", your Keycloak if authentication is on, your Kafka brokers if that feature is compiled in and enabled. |
+| What does it connect to? | Only what you configure: the backend of a proxied service, the TCP check of that backend when you click "Test", your Keycloak if authentication is on, your Kafka brokers if that feature is compiled in and enabled. While automatic observation is on for a service, also the addresses its responses name. |
 | Can I check it on my instance? | Yes. `mimicway report` lists its outbound flows, the directory it writes in and its limits, without starting it. The CI runs every instance of its end-to-end tests under a system-call trace, and fails if one changes a file outside its data directory, reaches a host it was not given or starts a program. |
 | Who can reach it? | By default it listens on `127.0.0.1` only. Containers opt in to every interface with `BIND_ADDRESS=0.0.0.0`. |
 | Can a web page drive it? | No. The management API refuses cross-site writes, foreign CORS origins and, without authentication, requests addressed to a name other than `localhost`, an IP address or the names of `ALLOWED_HOSTS` (DNS rebinding). |
@@ -41,7 +41,7 @@ Mimicway is meant for corporate networks where every outbound flow has to be jus
 | Unsafe code? | `#![forbid(unsafe_code)]` in the application, tests included. One exception: the global allocator that counts the memory of script runs ([`alloc/`](alloc/README.md), checked under Miri). |
 | Supply chain? | `Cargo.lock` and `package-lock.json` committed, CI actions and base images pinned by digest; `cargo-deny` (advisories, licenses, sources), `npm audit`, Trivy and gitleaks run in CI. Releases ship SBOMs, build provenance attestations and a signed image. |
 
-Details, with the code that backs each claim: [security model](docs/en/security.md). A guided path through the code for a reviewer, with commands to check the claims yourself: [REVIEWING.md](REVIEWING.md). Reporting a vulnerability: [SECURITY.md](SECURITY.md).
+To approve it: [the security reviewer's file](docs/en/security-review.md), the usual questions on one page, each with its answer and its proof. Details, with the code that backs each claim: [security model](docs/en/security.md). A guided path through the code for a reviewer, with commands to check the claims yourself: [REVIEWING.md](REVIEWING.md). Reporting a vulnerability: [SECURITY.md](SECURITY.md).
 
 ## Quick start
 

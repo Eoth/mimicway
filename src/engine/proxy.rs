@@ -977,6 +977,10 @@ mod tests {
         // Read from the environment the tests run in, set or not.
         let setting = std::env::var("PROXY_READ_TIMEOUT_SECS").ok();
         assert_eq!(read_timeout_from_env(), read_timeout(setting.as_deref()));
+        assert_eq!(
+            ProxyClient::read_timeout_secs(),
+            read_timeout(setting.as_deref()).as_secs()
+        );
     }
 
     #[test]

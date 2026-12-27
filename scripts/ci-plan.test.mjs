@@ -108,8 +108,14 @@ test('a change of the API tour of the guide, or of the check that runs it, runs 
   assert.deepEqual(jobsOf('push', ['README.md', 'docs/en/api-tour.png']), ['checks', 'secrets']);
 });
 
+test('a change of a page whose tables the Rust tests hold to the code runs the Rust job', () => {
+  for (const file of ['docs/en/security.md', 'docs/en/security-review.md', 'docs/fr/security-review.md']) {
+    assert.ok(jobsOf('push', [file]).includes('rust'), file);
+  }
+});
+
 test('a pull request of documentation also has its workflows analysed by CodeQL, for the SAST check', () => {
-  assert.deepEqual(planFor('pull_request', ['docs/en/security.md']), {
+  assert.deepEqual(planFor('pull_request', ['docs/en/services.md']), {
     jobs: ['checks', 'secrets', 'codeql'],
     codeql: ['actions'],
   });
@@ -175,6 +181,8 @@ test('what decides how the release binary is built runs the two builds compared,
     'frontend/vite.config.js',
     'frontend/svelte.config.js',
     'scripts/release-archive.sh',
+    'scripts/check-security-review.sh',
+    'docs/en/security-review.md',
     '.github/workflows/release.yml',
   ]) {
     assert.ok(jobsOf('push', [file]).includes('reproducible'), file);

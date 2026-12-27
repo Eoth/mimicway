@@ -2316,6 +2316,8 @@ impl IntoResponse for AppError {
 }
 
 #[cfg(test)]
+mod access_tests;
+#[cfg(test)]
 mod authz_tests;
 #[cfg(test)]
 mod identity_tests;

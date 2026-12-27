@@ -262,35 +262,10 @@ fn table() -> Vec<Case> {
     ]
 }
 
-/// Every (method, path) of `routes()` that is not a GET, read from its source.
+/// Every (method, path) of `routes()` that is not a GET.
 fn writing_routes() -> BTreeSet<(String, String)> {
-    let source = include_str!("../api.rs");
-    let start = source
-        .find("pub fn routes() -> Router<AppState> {")
-        .expect("routes()");
-    let end = start
-        + source[start..]
-            .find("\n    router\n}")
-            .expect("the end of routes()");
-    let body = &source[start..end];
-    let mut routes = BTreeSet::new();
-    for part in body.split(".route(").skip(1) {
-        let path = part.split('"').nth(1).expect("a path");
-        // The methods of this route: up to the next route, or the end.
-        for (word, method) in [
-            ("post(", "POST"),
-            ("put(", "PUT"),
-            ("delete(", "DELETE"),
-            ("delete_route(", "DELETE"),
-        ] {
-            let found = part
-                .match_indices(word)
-                .any(|(i, _)| !part[..i].ends_with(|c: char| c.is_alphanumeric() || c == '_'));
-            if found {
-                routes.insert((method.to_string(), path.to_string()));
-            }
-        }
-    }
+    let mut routes = super::access_tests::every_route();
+    routes.retain(|(method, _)| method != "GET");
     routes
 }
 

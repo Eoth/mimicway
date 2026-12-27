@@ -1,5 +1,5 @@
 # Supply-chain policy, enforced in CI with `cargo deny check`: known vulnerabilities and yanked versions fail the
-# build, every dependency comes from crates.io, and every license is permissive. MPL-2.0 (smartstring, through
+# build, every dependency comes from crates.io, and every license is permissive but one. MPL-2.0 (smartstring, through
 # rhai) is file-level copyleft: the MIT-licensed binary can ship it unmodified, its sources staying on crates.io.
 
 [graph]

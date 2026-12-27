@@ -135,9 +135,14 @@ jobs:
         with:
           toolchain: ${{ needs.check.outputs.rust }}
           targets: ${{ matrix.target }}
-      - run: cargo build --release --locked --target ${{ matrix.target }}
+      # The version the Dockerfile builds the Linux binaries with.
+      - run: cargo install --locked cargo-auditable@0.7.8
+      - run: cargo auditable build --release --locked --target ${{ matrix.target }}
         env:
           MIMICWAY_COMMIT: ${{ github.sha }}
+      - name: The list of the dependencies is in the binary
+        shell: bash
+        run: grep --quiet --text --fixed-strings .dep-v0 target/${{ matrix.target }}/release/mimicway*
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
           name: binary-${{ matrix.target }}
@@ -245,6 +250,11 @@ jobs:
         run: |
           npm ci --ignore-scripts
           npx --yes @cyclonedx/cyclonedx-npm@6.0.1 --omit dev --output-file "../dist/mimicway-ui-$VERSION.cdx.json"
+      # The published advisories that do not apply, each with its reason; no file when there is none.
+      - name: Advisories that do not apply (OpenVEX)
+        run: |
+          node scripts/security-review.mjs --vex "$VERSION" > vex.json
+          if [ -s vex.json ]; then mv vex.json "dist/mimicway-$VERSION.openvex.json"; fi
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
           name: sbom
@@ -295,7 +305,8 @@ jobs:
       - name: Sign each archive, SBOM and the checksums
         working-directory: dist
         run: |
-          for file in *.tar.gz *.zip *.cdx.json SHA256SUMS; do
+          shopt -s nullglob
+          for file in *.tar.gz *.zip *.cdx.json *.openvex.json SHA256SUMS; do
             cosign sign-blob --yes --new-bundle-format --bundle "$file.sigstore.json" "$file"
           done
       - name: Release notes from CHANGELOG.md

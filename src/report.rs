@@ -163,8 +163,12 @@ fn flows(auth: &AuthConfig, allowed: Option<&AllowedTargets>, targets: &str) -> 
         Flow {
             name: "Target lookup",
             leads_to: match allowed {
-                Some(_) => "the system's DNS resolver, when a target is saved".into(),
-                None => "never, PROXY_ALLOWED_TARGETS being unset".into(),
+                Some(_) => "the system's DNS resolver, when a target is saved and for the addresses that a service \
+                            observed in automatic mode names"
+                    .into(),
+                None => "the system's DNS resolver, only for the addresses that a service observed in automatic mode \
+                         names"
+                    .into(),
             },
         },
         Flow {

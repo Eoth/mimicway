@@ -89,6 +89,10 @@ test('a list it cannot read whole is refused, never passed', () => {
   ]);
 });
 
+test('a package ignored whole is refused', () => {
+  assert.throws(() => osvExceptions('[[PackageOverrides]]\nname = "x"\nignore = true\n'), /PackageOverrides/);
+});
+
 test('an ignore list written on one line is refused, unless it is empty', () => {
   assert.deepEqual(denyExceptions('[advisories]\nignore = []\n[licenses]\n'), []);
   assert.deepEqual(denyExceptions('[advisories]\nversion = 2\n[licenses]\n'), []);

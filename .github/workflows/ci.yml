@@ -219,6 +219,8 @@ jobs:
       # its date: the list osv-scanner reads above for the same lock file.
       - name: npm audit (every package of the UI, build and test tools included)
         run: node scripts/npm-audit.mjs frontend
+      - name: Third-party crates of the default build (budget)
+        run: node scripts/crate-budget.mjs
 
   ui:
     name: UI (unit tests, build)
@@ -378,6 +380,14 @@ jobs:
           sha256sum out-*/mimicway dist-*/"$archive"
           cmp out-first/mimicway out-second/mimicway
           cmp "dist-first/$archive" "dist-second/$archive"
+      # The security reviewer's page, on the binary the release would publish, then on the release published last.
+      - name: What the binary says of itself, by the commands of the page
+        working-directory: first
+        run: scripts/check-security-review.sh binary ../out-first/mimicway
+      - uses: sigstore/cosign-installer@756fe2d284c7292c4e9b62c8a28f1e5629c59532 # v4.1.3
+      - name: Verify the published release without network, by the commands of the page
+        working-directory: first
+        run: scripts/check-security-review.sh download
       # Both builds, kept a week when they differ: diffoscope shows where.
       - if: failure()
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
