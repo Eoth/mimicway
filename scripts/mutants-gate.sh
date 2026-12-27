@@ -20,12 +20,13 @@
 # makes them allocate without end is stopped by a memory limit, and counts as caught as well.
 set -euo pipefail
 
-# The files the gate covers, each with no surviving mutant left unexplained. A file of src/engine/ joins once a run
+# The files the gate covers, each with no surviving mutant left unexplained. A file joins once a run
 # over it (`cargo mutants -f <file>`) leaves none.
 SCOPE=(
   src/engine/matcher.rs src/engine/template.rs src/engine/script.rs src/engine/script_budget.rs src/engine/renderer.rs
   src/engine/template_dates.rs src/engine/shadowing.rs src/engine/script_json.rs src/engine/proxy.rs
   src/engine/json_pointer.rs src/engine/regex_cache.rs src/engine/proxy/targets.rs src/engine/escape.rs
+  src/server/rate_limits.rs
 )
 
 # A failure is also an annotation of the GitHub job, which anyone reads without a token (its log needs one).
