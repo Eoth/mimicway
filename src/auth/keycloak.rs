@@ -105,8 +105,10 @@ impl std::fmt::Display for AuthError {
 
 impl KeycloakClient {
     pub fn new(config: AuthConfig) -> Self {
-        // Bounded so that a slow or unreachable Keycloak fails the request instead of holding it forever.
+        // Bounded so that a slow or unreachable Keycloak fails the request instead of holding it forever. No redirect is
+        // followed: a 307 would send the user's password again, to whatever address it names.
         let http = reqwest::Client::builder()
+            .redirect(reqwest::redirect::Policy::none())
             .connect_timeout(Duration::from_secs(5))
             .timeout(Duration::from_secs(10))
             .build()

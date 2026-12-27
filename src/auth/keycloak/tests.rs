@@ -267,3 +267,34 @@ async fn an_unreachable_keycloak_is_reported_as_unavailable() {
         Err(AuthError::KeycloakUnavailable(_))
     ));
 }
+
+#[tokio::test]
+async fn a_redirect_never_takes_a_password_or_the_key_set_to_another_address() {
+    use axum::http::{StatusCode, header};
+    use std::sync::atomic::{AtomicUsize, Ordering};
+    let reached = Arc::new(AtomicUsize::new(0));
+    let counter = reached.clone();
+    let elsewhere = crate::server::test_support::serve(axum::Router::new().fallback(move || {
+        counter.fetch_add(1, Ordering::SeqCst);
+        async { StatusCode::OK }
+    }))
+    .await;
+    let keycloak = crate::server::test_support::serve(axum::Router::new().fallback(move || {
+        let to = elsewhere.clone();
+        async move { (StatusCode::TEMPORARY_REDIRECT, [(header::LOCATION, to)]) }
+    }))
+    .await;
+    let client = KeycloakClient::new(AuthConfig {
+        enabled: true,
+        keycloak_url: keycloak,
+        realm: "r".into(),
+        client_id: "c".into(),
+        issuer: String::new(),
+        super_admins: vec![],
+        show_reset_button: false,
+    });
+    assert!(client.login("user", "password").await.is_err());
+    assert!(client.refresh("token").await.is_err());
+    assert!(client.fetch_jwks().await.is_err());
+    assert_eq!(reached.load(Ordering::SeqCst), 0);
+}
