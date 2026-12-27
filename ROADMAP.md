@@ -709,7 +709,7 @@ Defects and debts found on the way. They are taken by bundle: the items of a bun
 | The judges | E49 waits for the maintainer | first, before the themes |
 | Where the relay goes | E83 | E80, which it waits for |
 | Screen reader | E15, E43 | "Accessible" (0.6) |
-| Forms and messages | E12, E21, E31, E32 | "Words anyone can read" (0.6) |
+| Forms and messages | E12, E31, E32 | "Words anyone can read" (0.6) |
 | Proxy path and suggestions | E7, E34, E35, E36, E46, E59, E61, E64, E65, E66, E68, E70, E75, E48, E82 | "Recorded, without personal data" (0.7) |
 | Builders and rule engine | E2, E28, E45, and E9, E54 and E67 once decided | "Guided and explained" (0.7) |
 | Tests | E6, E11 | the first theme that touches them |
@@ -805,16 +805,6 @@ Size M
 **What.** Do the main tasks with NVDA on Windows and VoiceOver on macOS: create a service, write a rule with conditions and a templated response, test it against a captured request, read the request log. Fix what is announced wrong or not at all, and turn each fix into a test where the page can hold it (accessible names, roles, live regions).
 
 **Done when.** The main tasks can be done with a screen reader alone, and each fix has its test.
-
-### E21. Feature buttons that follow the signed-in user
-
-Size S
-
-**Why.** The interface finds out once, when the page loads, whether the binary has Kafka and raw TCP mocks (`init` in `frontend/src/App.svelte`, from `GET /api/messaging/status` and `GET /api/tcp/status`). With authentication on, a first visit has no token yet: both routes answer 401, and the "Kafka messages" and "TCP mock" buttons stay hidden after signing in, until the page is reloaded; signing out and in as another user without reloading keeps the buttons of the previous one (`handleLogin` and `handleLogout` only load or clear the data; read in the code, not yet seen in a browser). And the Kafka page only reads the message log and simulates messages, both reserved to super-admins, yet its button shows to every signed-in user, who then gets an error.
-
-**What.** Check again what the signed-in user may open after signing in and after signing out, and show each button only to the users the server lets use its page.
-
-**Done when.** A unit test of the application signs in on an instance with authentication and finds, without reloading, the buttons the server allows to that user, and none after signing out.
 
 ### E28. Limits of a script value that let a list of objects through
 

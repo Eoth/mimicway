@@ -42,6 +42,7 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/) and 
 - A screen opens at its top, and the list of services comes back where it was left: a service opened from far down the list opened part-way down, its title cut off.
 - The detailed XML and JSON builders give a value the room of a usual XPath: `Envelope/Body/recherche/Siret` showed cut in the middle.
 - On the list of services, a screen reader no longer reads the label or the panel of another service when two groups hold a service of one name, or have names such as `a.b` and `a_b`.
+- With authentication, the buttons of the Kafka and TCP screens show after the sign-in without reloading the page, only to the super-admins the server lets use them, and leave with the user who signs out.
 
 ### Security
 - Mimicway follows no redirect from Keycloak: a sign-in answered by a 307 or a 308 sent the user name and password again to the address it named. If `KEYCLOAK_URL` only answers by a redirect (from `http` to `https`, for instance), set it to the address it leads to.

@@ -125,23 +125,6 @@
       auth.showResetButton = false;
     }
 
-    try {
-      const messagingStatus = await getMessagingStatus();
-      messagingAvailable = !!messagingStatus?.available;
-    } catch {
-      // 404 on a binary built without the "messaging-kafka" feature: the expected default, not an error to show.
-      messagingAvailable = false;
-    }
-
-    try {
-      // 200, with a list that may be empty, on a binary built with "tcp-mock"; 404 otherwise, as for messaging above.
-      // With authentication, 403 for a user who is not a super-admin: the page would refuse them everything.
-      await getTcpStatus();
-      tcpAvailable = true;
-    } catch {
-      tcpAvailable = false;
-    }
-
     const params = new URLSearchParams(window.location.search);
     const silentToken = params.get('token');
     if (silentToken && auth.enabled) {
@@ -167,6 +150,30 @@
   // replaced while the page stayed open is named as it is at the next sign-in.
   let version = $state('');
 
+  // Which optional screens the user may open: asked again each time the data is loaded, like the version, since both
+  // answers depend on the binary and on who is signed in. An answer that arrives once someone else has signed in is
+  // dropped.
+  async function loadOptionalScreens() {
+    const session = auth.token;
+    const [messaging, tcp] = await Promise.all([
+      // 404 on a binary built without the "messaging-kafka" feature: the expected default, not an error to show. The
+      // log and the simulation of a message are for super-admins only, where the status answers anyone signed in.
+      Promise.resolve()
+        .then(() => getMessagingStatus())
+        .then((status) => !!status?.available && (!auth.enabled || auth.isSuperAdmin))
+        .catch(() => false),
+      // 200, with a list that may be empty, on a binary built with "tcp-mock"; 404 otherwise. With authentication, 403
+      // for a user who is not a super-admin: the page would refuse them everything.
+      Promise.resolve()
+        .then(() => getTcpStatus())
+        .then(() => true)
+        .catch(() => false),
+    ]);
+    if (auth.token !== session) return;
+    messagingAvailable = messaging;
+    tcpAvailable = tcp;
+  }
+
   async function loadVersion() {
     try {
       const answer = await getVersion();
@@ -177,8 +184,9 @@
   }
 
   async function loadData() {
-    // Not awaited: the services do not wait for it.
+    // Not awaited: the services do not wait for them.
     loadVersion();
+    loadOptionalScreens();
     try {
       services = await getServices();
       try {
@@ -200,6 +208,8 @@
     services = [];
     groups = [];
     version = '';
+    messagingAvailable = false;
+    tcpAvailable = false;
     view = 'list';
     selectedService = null;
     selectedServiceGroup = null;
