@@ -14,16 +14,15 @@
   let {
     service,
     groupCode = '',
-    groupId = 'ungrouped',
     compact = false,
     onToggle = () => {},
     onSelect = () => {},
     onClone = () => {},
   } = $props();
 
-  // Unique on the page: a service is named by its group and its name, and groupId is already reduced to safe
-  // characters, as service names are.
-  let panelId = $derived(`service-panel-${groupId}-${service.name}`);
+  // Of this instance: two groups may hold a service of the same name.
+  const uid = $props.id();
+  const panelId = `${uid}-panel`;
   let unfolded = $derived(!compact || isServiceUnfolded(service.group_name, service.name));
 
   let testUrl = $derived(buildServiceTestUrl({ name: service.name, listenPath: service.listen_path, groupCode }));

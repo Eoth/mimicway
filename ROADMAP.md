@@ -708,7 +708,7 @@ Defects and debts found on the way. They are taken by bundle: the items of a bun
 |---|---|---|
 | The judges | E49 waits for the maintainer | first, before the themes |
 | Where the relay goes | E83 | E80, which it waits for |
-| Screen reader | E15, E43, E73 | "Accessible" (0.6) |
+| Screen reader | E15, E43 | "Accessible" (0.6) |
 | Forms and messages | E12, E21, E31, E32 | "Words anyone can read" (0.6) |
 | Proxy path and suggestions | E7, E34, E35, E36, E46, E59, E61, E64, E65, E66, E68, E70, E75, E48, E82 | "Recorded, without personal data" (0.7) |
 | Builders and rule engine | E2, E28, E45, and E9, E54 and E67 once decided | "Guided and explained" (0.7) |
@@ -1024,16 +1024,6 @@ Size S
 **What.** The generation is taken with the service it belongs to: read under the same snapshot (the configuration carrying a version that the observation records when it is turned on), or checked against the configuration when the capture is recorded, so that a relay keeps nothing for an observation started after the service it was routed to.
 
 **Done when.** A test that holds a relay between finding its service and reading the generation, deletes the service, creates it again with another target and observes it, finds nothing kept from that relay.
-
-### E73. Element identifiers shared by two services or two groups
-
-Size S
-
-**Why.** A service is named by its group and its name, but some identifiers of the list of services are built from one part only: the label of the mock switch (`toggle-label-mock-<name>`, `ToggleSwitch.svelte` called from `ServiceCard.svelte`) is the same for two services of one name in two groups, and the identifier of a group (`groupId` in `ServiceList.svelte`) turns every character outside letters, digits and `-` into `_`, so that groups `a.b` and `a_b`, or a group named `ungrouped` and the services without a group, share their panel's identifier and the panels of their services. A screen reader then reads the label or the region of another service. Seen by a fresh review of the compact view; there before it.
-
-**What.** Identifiers built from the pair (group, name), each part encoded so that two different pairs never give the same text, and a group named `ungrouped` kept apart from the services without a group.
-
-**Done when.** A unit test renders two services of one name in two groups and groups whose names differ only by a character turned into `_`, and finds every `id` of the page unique and every `aria-labelledby` and `aria-controls` pointing to its own element.
 
 ### E75. Suggestions name the services of other groups
 

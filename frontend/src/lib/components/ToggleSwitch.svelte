@@ -1,7 +1,9 @@
 <script>
   import { t } from '../i18n.svelte.js';
-  // `name` identifies the switch (DOM ids, test id) whatever the language of its label.
+  // `name` identifies the switch for the tests, whatever the language of its label. It may be shared (two services of
+  // one name in two groups), so the label is tied to its switch by an identifier of this instance.
   let { checked = false, label = '', name = null, disabled = false, onchange = () => {} } = $props();
+  const uid = $props.id();
   let key = $derived(name ?? label.replace(/\s+/g, '-'));
 
   function handleClick() {
@@ -18,12 +20,12 @@
 </script>
 
 <div class="toggle-wrapper">
-  <span class="toggle-label" id="toggle-label-{key}">{label}</span>
+  <span class="toggle-label" id="{uid}-label">{label}</span>
   <button
     type="button"
     role="switch"
     aria-checked={checked}
-    aria-labelledby="toggle-label-{key}"
+    aria-labelledby="{uid}-label"
     class="toggle-switch"
     class:active={checked}
     {disabled}

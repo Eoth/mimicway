@@ -132,3 +132,32 @@ describe('ServiceList', () => {
     expect(second.queryByText('insee-api')).not.toBeInTheDocument();
   });
 });
+
+describe('ServiceList: identifiers of the page', () => {
+  beforeEach(() => resetGroupExpansionState());
+
+  it('are unique, and each control names its own label and panel, whatever the groups and services are called', async () => {
+    // Two services of one name in two groups, two groups whose names differ by a character identifiers avoid, and a
+    // group called as the services without a group are.
+    const names = ['a.b', 'a_b', 'ungrouped', null];
+    const services = names.map((group_name) => ({ ...mockServices[0], name: 'same', group_name }));
+    const { container } = render(ServiceList, { props: { services } });
+    for (const header of container.querySelectorAll('.group-header')) await fireEvent.click(header);
+
+    const ids = [...container.querySelectorAll('[id]')].map((element) => element.id);
+    expect(new Set(ids).size).toBe(ids.length);
+
+    const groups = [...container.querySelectorAll('.service-group')];
+    expect(groups).toHaveLength(names.length);
+    for (const group of groups) {
+      const referring = [...group.querySelectorAll('[aria-labelledby], [aria-controls]')];
+      expect(referring.length).toBeGreaterThanOrEqual(3);
+      for (const element of referring) {
+        for (const attribute of ['aria-labelledby', 'aria-controls']) {
+          if (!element.hasAttribute(attribute)) continue;
+          expect(group.contains(document.getElementById(element.getAttribute(attribute)))).toBe(true);
+        }
+      }
+    }
+  });
+});

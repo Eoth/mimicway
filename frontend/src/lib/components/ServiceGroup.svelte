@@ -14,15 +14,19 @@
     onSelect = () => {},
     onClone = () => {},
   } = $props();
+
+  // groupId serves the tests: two names may give the same one ("a.b" and "a_b"), so what ties the header to its panel
+  // is an identifier of this instance.
+  const uid = $props.id();
 </script>
 
 <div class="service-group">
   <button
     type="button"
     class="group-header"
-    id="group-header-{groupId}"
+    id="{uid}-header"
     aria-expanded={expanded}
-    aria-controls="group-panel-{groupId}"
+    aria-controls="{uid}-panel"
     onclick={onToggleGroup}
     data-testid="service-group-header-{groupId}"
   >
@@ -33,16 +37,16 @@
 
   {#if expanded}
     <div
-      id="group-panel-{groupId}"
+      id="{uid}-panel"
       role="region"
-      aria-labelledby="group-header-{groupId}"
+      aria-labelledby="{uid}-header"
       class="group-panel"
       data-testid="service-group-panel-{groupId}"
     >
       <ul class="service-list" class:compact role="list">
         {#each services as service (service.name)}
           <li>
-            <ServiceCard {service} {groupCode} {groupId} {compact} {onToggle} {onSelect} {onClone} />
+            <ServiceCard {service} {groupCode} {compact} {onToggle} {onSelect} {onClone} />
           </li>
         {/each}
       </ul>

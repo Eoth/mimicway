@@ -41,6 +41,7 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/) and 
 - A group's URL code never starts with `api` any more: Mimicway keeps the addresses that start with `/api` for itself, so no call ever reached the services of such a group, and nothing said so. Drawn codes avoid it, creating, renaming or importing a group with such a code is refused with a sentence that says why, and a group saved with one before keeps loading, its card on the groups page saying that its services cannot be reached, with a button that gives it a new code.
 - A screen opens at its top, and the list of services comes back where it was left: a service opened from far down the list opened part-way down, its title cut off.
 - The detailed XML and JSON builders give a value the room of a usual XPath: `Envelope/Body/recherche/Siret` showed cut in the middle.
+- On the list of services, a screen reader no longer reads the label or the panel of another service when two groups hold a service of one name, or have names such as `a.b` and `a_b`.
 
 ### Security
 - Mimicway follows no redirect from Keycloak: a sign-in answered by a 307 or a 308 sent the user name and password again to the address it named. If `KEYCLOAK_URL` only answers by a redirect (from `http` to `https`, for instance), set it to the address it leads to.
