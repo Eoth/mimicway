@@ -47,6 +47,21 @@
   // the selected name, so that currentService, handleServiceUpdate and handleServiceDelete find the right service.
   let selectedServiceGroup = $state(null);
   let view = $state('list');
+
+  // One page, no router: the browser keeps its scroll position when the screen changes. Each screen opens at its top,
+  // and the list comes back where it was left. The position of the list is read before the DOM changes ($effect.pre),
+  // while the page still has the height of the list; the new one is set once the new screen is in place ($effect).
+  let shownView = 'list';
+  let listScroll = 0;
+  $effect.pre(() => {
+    if (view !== shownView && shownView === 'list') listScroll = window.scrollY;
+  });
+  $effect(() => {
+    if (view === shownView) return;
+    shownView = view;
+    window.scrollTo(0, view === 'list' ? listScroll : 0);
+  });
+
   let loading = $state(true);
   let darkMode = $state(initialTheme() === 'dark');
 

@@ -53,7 +53,7 @@ At the maintainers' request, templates in response headers then server-sent even
 | Scored | R10, R16, R17, R18 | the public scores; most of what is left waits for the maintainer's own steps |
 | Lightest, with the proof | G1, G2 | one measuring job, its budgets |
 | Accessible | The screen reader bundle | the same judge and the same screens |
-| Words anyone can read | R12, R13, R9, then the forms and messages bundle | the same screens and catalogues, one regeneration of the screenshots |
+| Words anyone can read | R12, R9, then the forms and messages bundle | the same screens and catalogues, one regeneration of the screenshots |
 
 ### R10. Public supply-chain score
 
@@ -132,16 +132,6 @@ Size S
 **What.** Build the label in `RuleConditionsEditor.svelte` from the source and operator labels the condition form already translates (`Query parameter`, `HTTP header`, `Equals`, `Exists (any value)`…), through `t()` with placeholders, one message per operator shape, as `ObservationSuggestions.svelte` does; translate the new messages in `frontend/src/locales/fr.json`; regenerate the screenshots that show a condition list.
 
 **Done when.** No condition in the interface shows a source or operator type name, in either language, and a Vitest test covers the label of each source and operator.
-
-### R13. Screens open at their top
-
-Size S
-
-**Why.** The interface is one page without a router: switching screens keeps the scroll position. A service opened from far down the list, or reached by saving a long form, opens part-way down with its title and the navigation bar cut off, and the guide's screenshots of the service page show it.
-
-**What.** Scroll to the top when the main screen changes (list, service page, logs, groups, backups, Kafka, TCP), and bring the list back to where it was when the user returns to it, as the expanded groups already are.
-
-**Done when.** An end-to-end test opens a service from below the fold and finds its page at the top, then goes back and finds the list where it left it.
 
 ### R9. Polish the French catalogues
 
