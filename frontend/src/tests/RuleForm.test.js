@@ -1,5 +1,7 @@
 import { render, fireEvent, waitFor } from '@testing-library/svelte';
 import { describe, it, expect, vi } from 'vitest';
+import { fullRule } from './helpers/screens.js';
+import { fakeKinds } from '../lib/template-help.js';
 import RuleForm from '../lib/components/RuleForm.svelte';
 import { getLogs, checkRuleConflicts } from '../lib/api.js';
 
@@ -888,4 +890,11 @@ describe('RuleForm: a rule automatic mode wrote', () => {
     await waitFor(() => expect(onSave).toHaveBeenCalled());
     expect(onSave.mock.calls[0][0]).toMatchObject({ name: 'renamed', automatic: mark });
   });
+});
+
+it('offers the template catalogue and a bounded integer in fake data fragments', () => {
+  const { getByLabelText } = render(RuleForm, { props: { rule: fullRule } });
+  const options = Array.from(getByLabelText('Kind of fake data').options, (option) => option.value);
+  expect(options.sort()).toEqual([...fakeKinds, 'Integer'].sort());
+  expect(options).toContain('Iban');
 });

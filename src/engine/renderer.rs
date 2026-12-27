@@ -1,3 +1,4 @@
+use super::fake::Locale;
 use crate::engine::template::{TemplateContext, render_template};
 use crate::models::{BodyFragment, ChaosConfig, FakeKind, HeaderEntry, MockResponse};
 use axum::http::StatusCode;
@@ -89,17 +90,21 @@ impl TemplateRenderer {
 
     pub fn fake_data(kind: &FakeKind) -> String {
         match kind {
-            FakeKind::FirstName => Self::pick_first_name(),
-            FakeKind::LastName => Self::pick_last_name(),
+            FakeKind::FirstName => Locale::current().first(),
+            FakeKind::LastName => Locale::current().last(),
             FakeKind::Email => Self::gen_email(),
+            FakeKind::PhoneNumber => Locale::current().phone(),
             FakeKind::PhoneNumberFR => Self::gen_phone_fr(),
             FakeKind::Integer { min, max } => Self::gen_integer(*min, *max),
             FakeKind::CompanyName => Self::pick_company_name(),
-            FakeKind::StreetName => Self::pick_street_name(),
-            FakeKind::CityFR => Self::pick_city_fr(),
+            FakeKind::StreetName => Locale::current().street(),
+            FakeKind::City => Locale::current().city(),
+            FakeKind::CityFR => Locale::Fr.city(),
+            FakeKind::Postcode => Locale::current().postcode(),
             FakeKind::PostcodeFR => Self::gen_postcode_fr(),
             FakeKind::Siren => Self::gen_siren(),
             FakeKind::Siret => Self::gen_siret(),
+            FakeKind::FullAddress => Locale::current().address(),
             FakeKind::FullAddressFR => Self::gen_full_address_fr(),
             FakeKind::DatePast => Self::gen_date_offset(PAST_DAYS),
             FakeKind::DateFuture => Self::gen_date_offset(FUTURE_DAYS),
@@ -107,56 +112,16 @@ impl TemplateRenderer {
             FakeKind::BoolRandom => if fastrand::bool() { "true" } else { "false" }.into(),
             FakeKind::LoremSentence => Self::pick_lorem(),
             FakeKind::CountryFR => Self::pick_country_fr(),
+            FakeKind::Iban => Locale::current().iban(),
             FakeKind::IbanFR => Self::gen_iban_fr(),
         }
     }
 
-    fn pick_first_name() -> String {
-        const NAMES: &[&str] = &[
-            "Alice",
-            "Bob",
-            "Claire",
-            "David",
-            "Emma",
-            "François",
-            "Gabrielle",
-            "Hugo",
-            "Isabelle",
-            "Julien",
-            "Karine",
-            "Lucas",
-            "Marie",
-            "Nicolas",
-            "Olivia",
-            "Pierre",
-            "Quentin",
-            "Rose",
-            "Sophie",
-            "Thomas",
-            "Ursule",
-            "Victor",
-            "Wendy",
-            "Xavier",
-        ];
-        NAMES[fastrand::usize(..NAMES.len())].to_string()
-    }
-
-    fn pick_last_name() -> String {
-        const NAMES: &[&str] = &[
-            "Martin", "Bernard", "Dubois", "Thomas", "Robert", "Richard", "Petit", "Durand",
-            "Leroy", "Moreau", "Simon", "Laurent", "Lefebvre", "Michel", "Garcia", "David",
-            "Bertrand", "Roux", "Vincent", "Fournier", "Morel", "Girard", "Andre", "Mercier",
-        ];
-        NAMES[fastrand::usize(..NAMES.len())].to_string()
-    }
-
     // The address of a web form (`<input type="email">`, WHATWG) takes ASCII only before the `@`: the one accented
-    // letter of the names above loses its accent there (`François` -> `francois`).
+    // letter of the French names loses its accent there (`François` -> `francois`).
     fn gen_email() -> String {
-        let first = Self::pick_first_name()
-            .to_ascii_lowercase()
-            .replace('ç', "c");
-        let last = Self::pick_last_name().to_ascii_lowercase();
+        let first = Locale::Fr.first().to_ascii_lowercase().replace('ç', "c");
+        let last = Locale::Fr.last().to_ascii_lowercase();
         let n = fastrand::u16(1..999);
         const DOMAINS: &[&str] = &["example.com", "test.fr", "mock.dev", "fake.org"];
         let domain = DOMAINS[fastrand::usize(..DOMAINS.len())];
@@ -206,66 +171,11 @@ impl TemplateRenderer {
         NAMES[fastrand::usize(..NAMES.len())].to_string()
     }
 
-    fn pick_street_name() -> String {
-        const TYPES: &[&str] = &["Rue", "Avenue", "Boulevard", "Place", "Impasse", "Allee"];
-        const NAMES: &[&str] = &[
-            "de la Republique",
-            "Victor Hugo",
-            "Jean Jaures",
-            "du General de Gaulle",
-            "Pasteur",
-            "des Lilas",
-            "du Commerce",
-            "Gambetta",
-            "de la Liberte",
-            "Voltaire",
-            "Emile Zola",
-            "des Roses",
-            "du Marechal Foch",
-            "de la Paix",
-            "Saint-Michel",
-            "des Champs",
-            "Clemenceau",
-            "Pierre Curie",
-            "de Verdun",
-            "du Moulin",
-        ];
-        let t = TYPES[fastrand::usize(..TYPES.len())];
-        let n = NAMES[fastrand::usize(..NAMES.len())];
-        format!("{t} {n}")
-    }
-
-    fn pick_city_fr() -> String {
-        const CITIES: &[&str] = &[
-            "Paris",
-            "Marseille",
-            "Lyon",
-            "Toulouse",
-            "Nice",
-            "Nantes",
-            "Montpellier",
-            "Strasbourg",
-            "Bordeaux",
-            "Lille",
-            "Rennes",
-            "Reims",
-            "Saint-Etienne",
-            "Toulon",
-            "Le Havre",
-            "Grenoble",
-            "Dijon",
-            "Angers",
-            "Nimes",
-            "Clermont-Ferrand",
-        ];
-        CITIES[fastrand::usize(..CITIES.len())].to_string()
-    }
-
     fn gen_postcode_fr() -> String {
         format!("{:05}", fastrand::u32(1000..99999))
     }
 
-    fn gen_n_digits(n: usize) -> String {
+    pub(super) fn gen_n_digits(n: usize) -> String {
         let mut s = String::with_capacity(n);
         for _ in 0..n {
             s.push(char::from(b'0' + fastrand::u8(..10)));
@@ -302,9 +212,9 @@ impl TemplateRenderer {
 
     fn gen_full_address_fr() -> String {
         let num = fastrand::u16(1..200);
-        let street = Self::pick_street_name();
+        let street = Locale::Fr.street();
         let postcode = Self::gen_postcode_fr();
-        let city = Self::pick_city_fr();
+        let city = Locale::Fr.city();
         format!("{num} {street}, {postcode} {city}")
     }
 
@@ -360,7 +270,7 @@ impl TemplateRenderer {
     // 97 (its published form: 97 minus 89 bank + 15 branch + 3 account, modulo 97). The check digits of the IBAN of
     // such details are then always 76 (ISO 13616: 98 minus the details followed by FR00, F and R read as 15 and 27,
     // modulo 97; the details, a multiple of 97, drop out and leave 98 - 152700 % 97).
-    fn gen_iban_fr() -> String {
+    pub(super) fn gen_iban_fr() -> String {
         let bank: u64 = fastrand::u64(10000..99999);
         let branch: u64 = fastrand::u64(10000..99999);
         let account: u64 = fastrand::u64(10000000000..99999999999);

@@ -943,6 +943,7 @@ mod tests {
                 rewrite_directory_urls: false,
                 group_name: None,
                 wsdl_mode: WsdlMode::default(),
+                fake_data_locale: None,
                 rules: vec![Rule {
                     name: "default".into(),
                     method: "GET".into(),
@@ -1049,6 +1050,7 @@ mod tests {
                     rewrite_directory_urls: false,
                     group_name: None,
                     wsdl_mode: WsdlMode::default(),
+                    fake_data_locale: None,
                     rules: vec![],
                     automatic: None,
                 });
@@ -1740,6 +1742,7 @@ mod tests {
                         rewrite_directory_urls: false,
                         group_name: None,
                         wsdl_mode: WsdlMode::default(),
+                        fake_data_locale: None,
                         rules: vec![],
                         automatic: None,
                     });

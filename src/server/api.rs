@@ -2189,6 +2189,7 @@ struct RuleTestCapturedRequest {
 
 #[derive(serde::Deserialize, Default)]
 struct RuleTestRequest {
+    fake_data_locale: Option<String>,
     method: String,
     sub_path: Option<String>,
     conditions: ConditionGroup,
@@ -2251,6 +2252,11 @@ async fn test_rule(
     Extension(_user): Extension<AuthUser>,
     JsonBody(payload): JsonBody<RuleTestRequest>,
 ) -> Json<RuleTestResponse> {
+    let locale = crate::engine::fake::Locale::of(payload.fake_data_locale.as_deref());
+    crate::engine::fake::LOCALE.sync_scope(locale, || replay_rule(&state, payload))
+}
+
+fn replay_rule(state: &AppState, payload: RuleTestRequest) -> Json<RuleTestResponse> {
     let body_truncated = payload.request.body_truncated;
     let req = RequestData {
         query_params: payload.request.query_params,
@@ -2542,6 +2548,7 @@ mod tests {
             rewrite_directory_urls: false,
             group_name: group.map(|g| g.to_string()),
             wsdl_mode: crate::models::WsdlMode::default(),
+            fake_data_locale: None,
             rules: vec![],
             automatic: None,
         }

@@ -12,6 +12,7 @@ import { setLocale } from '../lib/i18n.svelte.js';
 import fr from '../locales/fr.json';
 import * as api from '../lib/api.js';
 import { SCREEN_GROUPS, answerApi, visibleTexts } from './helpers/screens.js';
+import ServiceForm from '../lib/components/ServiceForm.svelte';
 import RuleTester from '../lib/components/RuleTester.svelte';
 import RequestLog from '../lib/components/RequestLog.svelte';
 import ApiImporter from '../lib/components/ApiImporter.svelte';
@@ -220,4 +221,10 @@ describe('The remarks on an imported description', () => {
     expect(api.readOpenApi).toHaveBeenLastCalledWith('the document');
     expect(getByTestId('api-importer-rule-0')).not.toBeChecked();
   });
+});
+
+it('starts a new service in French when the interface is in French', async () => {
+  await setLocale('fr');
+  const { getByLabelText } = render(ServiceForm);
+  expect(getByLabelText('Langue des données fictives')).toHaveValue('fr-FR');
 });

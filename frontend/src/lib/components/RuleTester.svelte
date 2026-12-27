@@ -77,6 +77,7 @@
     try {
       result = await testRule({
         method: draft.method,
+        fake_data_locale: draft.fakeDataLocale,
         sub_path: draft.subPath || null,
         conditions: { all_of: draft.allOf, any_of: draft.anyOf },
         action: draft.action ?? 'mock',

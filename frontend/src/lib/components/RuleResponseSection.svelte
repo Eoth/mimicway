@@ -187,162 +187,40 @@
     return fragments;
   }
 
-  // Labels are getters, read when rendered, so that they follow a change of language.
-  const fragmentTypes = [
-    {
-      value: 'Template',
-      get label() {
-        return t('Template (expressions)');
-      },
-    },
-    {
-      value: 'Literal',
-      get label() {
-        return t('Fixed text');
-      },
-    },
-    {
-      value: 'Uuid',
-      get label() {
-        return t('UUID v4');
-      },
-    },
-    {
-      value: 'PickFrom',
-      get label() {
-        return t('Random choice');
-      },
-    },
-    {
-      value: 'FakeData',
-      get label() {
-        return t('Fake data');
-      },
-    },
-    {
-      value: 'PathSegment',
-      get label() {
-        return t('URL segment (index)');
-      },
-    },
-  ];
-
-  const fakeKinds = [
-    {
-      value: 'FirstName',
-      get label() {
-        return t('First name');
-      },
-    },
-    {
-      value: 'LastName',
-      get label() {
-        return t('Last name');
-      },
-    },
-    {
-      value: 'Email',
-      get label() {
-        return t('Email address');
-      },
-    },
-    {
-      value: 'PhoneNumberFR',
-      get label() {
-        return t('Phone number (France)');
-      },
-    },
-    {
-      value: 'Integer',
-      get label() {
-        return t('Integer');
-      },
-    },
-    {
-      value: 'CompanyName',
-      get label() {
-        return t('Company name');
-      },
-    },
-    {
-      value: 'StreetName',
-      get label() {
-        return t('Street name');
-      },
-    },
-    {
-      value: 'CityFR',
-      get label() {
-        return t('City (France)');
-      },
-    },
-    {
-      value: 'PostcodeFR',
-      get label() {
-        return t('Postcode (France)');
-      },
-    },
-    {
-      value: 'Siren',
-      get label() {
-        return t('SIREN (French company number, 9 digits)');
-      },
-    },
-    {
-      value: 'Siret',
-      get label() {
-        return t('SIRET (French establishment number, 14 digits)');
-      },
-    },
-    {
-      value: 'FullAddressFR',
-      get label() {
-        return t('Full address (France)');
-      },
-    },
-    {
-      value: 'DatePast',
-      get label() {
-        return t('Past date');
-      },
-    },
-    {
-      value: 'DateFuture',
-      get label() {
-        return t('Future date');
-      },
-    },
-    {
-      value: 'TimestampMs',
-      get label() {
-        return t('Timestamp (ms)');
-      },
-    },
-    {
-      value: 'BoolRandom',
-      get label() {
-        return t('Random boolean');
-      },
-    },
-    {
-      value: 'LoremSentence',
-      get label() {
-        return t('Lorem ipsum sentence');
-      },
-    },
-    {
-      value: 'CountryFR',
-      get label() {
-        return t('French-speaking country');
-      },
-    },
-    {
-      value: 'IbanFR',
-      get label() {
-        return t('IBAN (France)');
-      },
-    },
-  ];
+  const fragmentTypes = $derived([
+    ['Template', t('Template (expressions)')],
+    ['Literal', t('Fixed text')],
+    ['Uuid', t('UUID v4')],
+    ['PickFrom', t('Random choice')],
+    ['FakeData', t('Fake data')],
+    ['PathSegment', t('URL segment (index)')],
+  ]);
+  const fakeKinds = $derived([
+    ['FirstName', t('First name')],
+    ['LastName', t('Last name')],
+    ['Email', t('Email address')],
+    ['PhoneNumber', t('Phone number')],
+    ['PhoneNumberFR', t('Phone number (France)')],
+    ['Integer', t('Integer')],
+    ['CompanyName', t('Company name')],
+    ['StreetName', t('Street name')],
+    ['City', t('City')],
+    ['CityFR', t('City (France)')],
+    ['Postcode', t('Postcode')],
+    ['PostcodeFR', t('Postcode (France)')],
+    ['Siren', t('SIREN (French company number, 9 digits)')],
+    ['Siret', t('SIRET (French establishment number, 14 digits)')],
+    ['FullAddress', t('Full address')],
+    ['FullAddressFR', t('Full address (France)')],
+    ['DatePast', t('Past date')],
+    ['DateFuture', t('Future date')],
+    ['TimestampMs', t('Timestamp (ms)')],
+    ['BoolRandom', t('Random boolean')],
+    ['LoremSentence', t('Lorem ipsum sentence')],
+    ['CountryFR', t('French-speaking country')],
+    ['Iban', t('IBAN')],
+    ['IbanFR', t('IBAN (France)')],
+  ]);
 
   let pendingMode = $state(null);
   let modeKey = $state(0);
@@ -1062,8 +940,8 @@
                   aria-label={t('Type of the fragment {0}', idx + 1)}
                   data-testid="rule-form-fragment-type-select-{idx}"
                 >
-                  {#each fragmentTypes as ft}
-                    <option value={ft.value}>{ft.label}</option>
+                  {#each fragmentTypes as [value, label]}
+                    <option {value}>{label}</option>
                   {/each}
                 </select>
                 <div class="fragment-actions">
@@ -1147,7 +1025,7 @@
                     aria-label={t('Kind of fake data')}
                     data-testid="rule-form-fragment-fake-select-{idx}"
                   >
-                    {#each fakeKinds as fk}<option value={fk.value}>{fk.label}</option>{/each}
+                    {#each fakeKinds as [value, label]}<option {value}>{label}</option>{/each}
                   </select>
                 {:else if frag.type === 'PathSegment'}
                   <label class="inline-label">

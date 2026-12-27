@@ -745,3 +745,19 @@ async fn the_route_answers_in_the_language_of_the_request() {
             .contains("n'est ni du JSON ni du YAML")
     );
 }
+
+#[test]
+fn imported_fields_follow_the_service_locale() {
+    // Shared by the OpenAPI and WSDL readers.
+    for (field, kind) in [
+        ("first_name", "FirstName"),
+        ("surname", "LastName"),
+        ("street", "StreetName"),
+        ("city", "City"),
+        ("zip", "Postcode"),
+        ("telephone", "PhoneNumber"),
+        ("iban", "Iban"),
+    ] {
+        assert_eq!(sample::of_name(field), Some(kind));
+    }
+}

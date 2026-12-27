@@ -17,6 +17,7 @@ réinitialisation
 réordonnancement
 
 # Names, formats and what is written in code
+Allemagne
 Ariane
 automatic
 backend
@@ -31,10 +32,12 @@ dd
 DTD
 else
 Envelope
+Espagne
 event-stream
 exampleJsonToFields
 false
 FR
+France
 get-customer
 HH
 http
@@ -44,6 +47,7 @@ id
 IP
 Ipsum
 ISO
+Italie
 json
 Kafka
 Kio

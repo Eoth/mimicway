@@ -619,6 +619,7 @@ impl<'a> Reader<'a> {
                 rewrite_directory_urls: true,
                 group_name: None,
                 wsdl_mode: WsdlMode::default(),
+                fake_data_locale: None,
                 rules,
                 automatic: None,
             },

@@ -134,7 +134,11 @@ Un champ qui attend une date en millisecondes, en secondes ou en minutes depuis 
 
 ### Données factices (`fake.*`)
 
-Pour remplir une réponse avec des données d'apparence réaliste sans les saisir : prénom, nom, e-mail, numéro de téléphone français, entreprise, rue, ville, code postal, SIREN/SIRET (avec leur chiffre de contrôle, qu'un client qui les vérifie accepte), adresse complète, date passée ou future, horodatage, booléen aléatoire, phrase de remplissage (« lorem »), pays, IBAN français (clé RIB et clé de contrôle calculées). Le constructeur propose aussi un entier dans une plage (`Integer{min,max}`). Plusieurs types suivent aujourd'hui des formats français ; des données factices adaptées à chaque langue sont prévues (voir la [feuille de route](../../ROADMAP.md)).
+La [langue des données fictives du service](services.md) s'applique à `FirstName`, `LastName`, `StreetName`, `City`, `Postcode`, `PhoneNumber`, `FullAddress` et `Iban`. Par exemple, `{{fake.FullAddress}}` peut donner `42 Maple Avenue, Boston MA 02108` en `en-US` ou `Gartenweg 42, 10115 Berlin` en `de-DE`. Utilisez `FullAddress` pour associer la ville à son code postal. Deux expressions séparées tirent leurs valeurs indépendamment. Le même choix vaut pour les en-têtes de réponse, les événements, les réponses Kafka et la fonction de script `fake("City")`.
+
+`PhoneNumber` utilise le format national et les plages réservées à la fiction en France, aux États-Unis, au Royaume-Uni et en Allemagne. Les préfixes espagnol et italien sont hors des attributions actuelles, qui peuvent changer. N'appelez jamais les numéros générés. `Iban` calcule la clé internationale et, selon le pays, les clés nationales françaises, espagnoles ou italiennes. Les États-Unis n'utilisent pas l'IBAN, donc `en-US` renvoie un IBAN français. Ces exemples ne correspondent à aucun compte vérifié.
+
+`PhoneNumberFR`, `CityFR`, `PostcodeFR`, `FullAddressFR`, `CountryFR`, `IbanFR`, `Siren` et `Siret` conservent leur comportement français d'origine dans tous les cas. En particulier, `PhoneNumberFR` tire toujours des numéros mobiles ordinaires. Vous pouvez aussi choisir un e-mail, une entreprise, une date passée ou future, un horodatage, un booléen, du texte de remplissage ou, dans le constructeur, un entier dans une plage (`Integer{min,max}`).
 
 Dans le constructeur, choisissez **Donnée fictive** comme source d'un champ, puis le type de donnée dans le menu voisin. L'expression écrite pour le champ (`{{fake.CompanyName}}`) s'affiche à sa droite, et une nouvelle valeur est tirée à chaque requête.
 

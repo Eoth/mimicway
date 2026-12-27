@@ -985,5 +985,18 @@
   "{0} rule recorded in {1}.": "{0} règle enregistrée dans {1}.",
   "{0} rules recorded in {1}.": "{0} règles enregistrées dans {1}.",
   "sent to the same address with or without its final slash, which rules do not tell apart": "renvoi vers la même adresse avec ou sans sa barre finale, que les règles ne distinguent pas",
-  "it came while the recording was being saved": "arrivé pendant la sauvegarde de l'enregistrement"
+  "it came while the recording was being saved": "arrivé pendant la sauvegarde de l'enregistrement",
+  "Fake data locale": "Langue des données fictives",
+  "Default (France)": "Par défaut (France)",
+  "France": "France",
+  "United States": "États-Unis",
+  "United Kingdom": "Royaume-Uni",
+  "Germany": "Allemagne",
+  "Spain": "Espagne",
+  "Italy": "Italie",
+  "Phone number": "Téléphone",
+  "City": "Ville",
+  "Full address": "Adresse complète",
+  "Postcode": "Code postal",
+  "IBAN": "IBAN"
 }

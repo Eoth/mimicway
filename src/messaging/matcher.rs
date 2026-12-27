@@ -14,7 +14,7 @@ use crate::models::{Rule, Service};
 use std::collections::HashMap;
 
 pub struct MatchedMessage<'a> {
-    pub service_name: &'a str,
+    pub service: &'a Service,
     pub rule: &'a Rule,
 }
 
@@ -42,10 +42,7 @@ pub fn match_message<'a>(
                 r.response.events.is_none() && MatchEngine::matches_group(&r.conditions, &req, None)
             })
         {
-            return Some(MatchedMessage {
-                service_name: &service.name,
-                rule,
-            });
+            return Some(MatchedMessage { service, rule });
         }
     }
     None
@@ -65,6 +62,7 @@ mod tests {
             rewrite_directory_urls: false,
             group_name: None,
             wsdl_mode: WsdlMode::default(),
+            fake_data_locale: None,
             rules: vec![Rule {
                 name: format!("{name}-rule"),
                 method: "ANY".into(),
@@ -103,7 +101,7 @@ mod tests {
         )];
         let payload = br#"{"type":"order.created"}"#;
         let m = match_message(&services, payload, &HashMap::new()).unwrap();
-        assert_eq!(m.service_name, "svc-a");
+        assert_eq!(m.service.name, "svc-a");
         assert_eq!(m.rule.name, "svc-a-rule");
     }
 
@@ -123,7 +121,7 @@ mod tests {
         let mut headers = HashMap::new();
         headers.insert("event-type".to_string(), "created".to_string());
         let m = match_message(&services, b"{}", &headers).unwrap();
-        assert_eq!(m.service_name, "svc-a");
+        assert_eq!(m.service.name, "svc-a");
     }
 
     #[test]
@@ -151,7 +149,7 @@ mod tests {
             "ok",
         )];
         let m = match_message(&services, b"anything", &HashMap::new()).unwrap();
-        assert_eq!(m.service_name, "catch-all");
+        assert_eq!(m.service.name, "catch-all");
     }
 
     #[test]
@@ -171,7 +169,7 @@ mod tests {
             service_with_rule("svc-b", ConditionGroup::default(), "b"),
         ];
         let m = match_message(&services, b"{}", &HashMap::new()).unwrap();
-        assert_eq!(m.service_name, "svc-b");
+        assert_eq!(m.service.name, "svc-b");
     }
 
     #[test]
@@ -199,7 +197,7 @@ mod tests {
             service_with_rule("svc-b", ConditionGroup::default(), "b"),
         ];
         let m = match_message(&services, b"{}", &HashMap::new()).unwrap();
-        assert_eq!(m.service_name, "svc-b");
+        assert_eq!(m.service.name, "svc-b");
     }
 
     #[test]

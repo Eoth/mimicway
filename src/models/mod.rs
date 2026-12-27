@@ -44,6 +44,8 @@ pub struct Service {
     pub rewrite_directory_urls: bool,
     pub group_name: Option<String>,
     pub wsdl_mode: WsdlMode,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub fake_data_locale: Option<String>,
     pub rules: Vec<Rule>,
     /// Set when automatic observation created this service (decision 4): which observation, and the fingerprint of
     /// what it wrote. Absent from a file that never used automatic mode, which loads and is written back unchanged.
@@ -266,14 +268,18 @@ pub enum FakeKind {
     FirstName,
     LastName,
     Email,
+    PhoneNumber,
     PhoneNumberFR,
     Integer { min: i64, max: i64 },
     CompanyName,
     StreetName,
+    City,
     CityFR,
+    Postcode,
     PostcodeFR,
     Siren,
     Siret,
+    FullAddress,
     FullAddressFR,
     DatePast,
     DateFuture,
@@ -281,6 +287,7 @@ pub enum FakeKind {
     BoolRandom,
     LoremSentence,
     CountryFR,
+    Iban,
     IbanFR,
 }
 
@@ -366,6 +373,7 @@ mod tests {
                 rewrite_directory_urls: false,
                 group_name: None,
                 wsdl_mode: WsdlMode::default(),
+                fake_data_locale: None,
                 rules: vec![Rule {
                     name: "rule-login-ok".into(),
                     method: "GET".into(),

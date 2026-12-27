@@ -664,6 +664,7 @@ fn draft(target: String, group: &Option<String>) -> Service {
         rewrite_directory_urls: false,
         group_name: group.clone(),
         wsdl_mode: WsdlMode::Auto,
+        fake_data_locale: None,
         rules: Vec::new(),
         automatic: None,
     }

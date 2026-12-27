@@ -134,7 +134,11 @@ A field that expects a date as a number of milliseconds, seconds or minutes sinc
 
 ### Fake data (`fake.*`)
 
-To fill a response with realistic-looking data without typing it: first name, last name, email, French phone number, company, street, city, postcode, SIREN/SIRET (with their check digit, so that a validating client accepts them), full address, past or future date, timestamp, random boolean, filler sentence ("lorem"), country, French IBAN (its bank details key and check digits computed). The builder also offers an integer in a range (`Integer{min,max}`). Several kinds follow French formats today; locale-aware fake data is planned (see the [roadmap](../../ROADMAP.md)).
+The [service's fake data locale](services.md) applies to `FirstName`, `LastName`, `StreetName`, `City`, `Postcode`, `PhoneNumber`, `FullAddress` and `Iban`. For example, `{{fake.FullAddress}}` might give `42 Maple Avenue, Boston MA 02108` in `en-US` or `Gartenweg 42, 10115 Berlin` in `de-DE`. Use `FullAddress` to keep the city and postcode together. Separate expressions draw independently. The same choice applies to response headers, events, Kafka replies and the script function `fake("City")`.
+
+`PhoneNumber` uses national formatting and ranges set aside for fiction in France, the US, the UK and Germany. The Spanish and Italian prefixes are outside current assignments and may change. Never call generated numbers. `Iban` computes the international check digits and the French, Spanish or Italian domestic checks where applicable. The US has no IBAN, so `en-US` returns a French one. These examples do not identify verified accounts.
+
+`PhoneNumberFR`, `CityFR`, `PostcodeFR`, `FullAddressFR`, `CountryFR`, `IbanFR`, `Siren` and `Siret` keep their original French behaviour in every locale. In particular, `PhoneNumberFR` still draws ordinary mobile numbers. Other choices include email, company, past or future date, timestamp, boolean, filler text and, in the builder, an integer in a range (`Integer{min,max}`).
 
 In the builder, choose **Fake data** as the source of a field, then the kind of data in the menu next to it. The expression it writes for the field (`{{fake.CompanyName}}`) shows on its right, and a new value is drawn for every request.
 

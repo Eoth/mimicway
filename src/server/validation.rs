@@ -116,6 +116,17 @@ pub fn validate_service(service: &Service) -> Result<(), ValidationError> {
     let name = service.name.trim();
     let error = |field, message| Err(ValidationError { field, message });
 
+    if let Some(code) = &service.fake_data_locale
+        && crate::engine::fake::Locale::parse(code).is_none()
+    {
+        return error(
+            "fake_data_locale",
+            tr(
+                "Unknown fake data locale. Choose one of {0}.",
+                &[&"fr-FR, en-US, en-GB, de-DE, es-ES, it-IT"],
+            ),
+        );
+    }
     if name.is_empty() {
         return error("name", tr("The service name is required.", &[]));
     }
@@ -351,6 +362,7 @@ mod tests {
             rewrite_directory_urls: false,
             group_name: None,
             wsdl_mode: WsdlMode::default(),
+            fake_data_locale: None,
             rules: vec![],
             automatic: None,
         }
@@ -755,5 +767,28 @@ mod tests {
         assert!(validate_backup_filename("mock config.yaml").is_err());
         assert!(validate_backup_filename("mock-config.yaml.bak").is_err());
         assert!(validate_backup_filename("caf\u{e9}.yaml").is_err());
+    }
+
+    #[test]
+    fn only_known_fake_data_locales_round_trip() {
+        let mut service = svc("orders", "");
+        assert!(
+            !yaml_serde::to_string(&service)
+                .unwrap()
+                .contains("fake_data_locale")
+        );
+        for code in [
+            "xx", "", "fr", "it-IT", "fr-FR", "de-DE", "es-ES", "en-US", "en-GB",
+        ] {
+            service.fake_data_locale = Some(code.into());
+            let result = validate_service(&service);
+            if matches!(code, "xx" | "" | "fr") {
+                assert_eq!(result.unwrap_err().field, "fake_data_locale");
+            } else {
+                result.unwrap();
+                let yaml = yaml_serde::to_string(&service).unwrap();
+                assert_eq!(yaml_serde::from_str::<Service>(&yaml).unwrap(), service);
+            }
+        }
     }
 }

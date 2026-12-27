@@ -90,7 +90,7 @@ pub async fn process_message(
     let matched = match_message(&config.services, payload, &headers);
 
     let (service_name, rule_name) = match &matched {
-        Some(m) => (Some(m.service_name.to_string()), Some(m.rule.name.clone())),
+        Some(m) => (Some(m.service.name.clone()), Some(m.rule.name.clone())),
         None => (None, None),
     };
 
@@ -119,7 +119,10 @@ pub async fn process_message(
         // Scripts do not run for Kafka messages: {{script}} renders empty.
         script_result: None,
     };
-    let rendered = TemplateRenderer::render_body(&m.rule.response.body, &[], &ctx);
+    let locale = crate::engine::fake::Locale::of(m.service.fake_data_locale.as_deref());
+    let rendered = crate::engine::fake::LOCALE.sync_scope(locale, || {
+        TemplateRenderer::render_body(&m.rule.response.body, &[], &ctx)
+    });
 
     let Some(reply) = reply_topic else { return };
 
@@ -232,6 +235,7 @@ mod tests {
                 rewrite_directory_urls: false,
                 group_name: None,
                 wsdl_mode: WsdlMode::default(),
+                fake_data_locale: None,
                 rules: vec![Rule {
                     name: "rule-a".into(),
                     method: "ANY".into(),
@@ -383,5 +387,29 @@ mod tests {
         let publisher = Publisher::None;
         let result = publisher.publish("t", b"x").await;
         assert!(result.is_err());
+    }
+
+    #[tokio::test]
+    async fn kafka_locale_follows_the_matched_service() {
+        let store = store_with_rule(always_match_conditions(), "").await;
+        let mut config = (*store.snapshot().await).clone();
+        let service = &mut config.services[0];
+        service.fake_data_locale = Some("it-IT".into());
+        service.rules[0].response.body = vec![BodyFragment::Template {
+            template: "{{fake.Iban}}".into(),
+        }];
+        store.replace(config).await.unwrap();
+        let calls = Arc::new(Mutex::new(Vec::new()));
+        process_message(
+            &store,
+            &MessageLog::new(),
+            Some("reply"),
+            &Publisher::Fake(calls.clone()),
+            "orders",
+            b"",
+            HashMap::new(),
+        )
+        .await;
+        assert!(calls.lock().unwrap()[0].1.starts_with(b"IT"));
     }
 }

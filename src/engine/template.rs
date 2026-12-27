@@ -177,13 +177,17 @@ fn resolve_fake(kind: &str) -> String {
         "FirstName" => FakeKind::FirstName,
         "LastName" => FakeKind::LastName,
         "Email" => FakeKind::Email,
+        "PhoneNumber" => FakeKind::PhoneNumber,
         "PhoneNumberFR" => FakeKind::PhoneNumberFR,
         "CompanyName" => FakeKind::CompanyName,
         "StreetName" => FakeKind::StreetName,
+        "City" => FakeKind::City,
         "CityFR" => FakeKind::CityFR,
+        "Postcode" => FakeKind::Postcode,
         "PostcodeFR" => FakeKind::PostcodeFR,
         "Siren" => FakeKind::Siren,
         "Siret" => FakeKind::Siret,
+        "FullAddress" => FakeKind::FullAddress,
         "FullAddressFR" => FakeKind::FullAddressFR,
         "DatePast" => FakeKind::DatePast,
         "DateFuture" => FakeKind::DateFuture,
@@ -191,6 +195,7 @@ fn resolve_fake(kind: &str) -> String {
         "BoolRandom" => FakeKind::BoolRandom,
         "LoremSentence" => FakeKind::LoremSentence,
         "CountryFR" => FakeKind::CountryFR,
+        "Iban" => FakeKind::Iban,
         "IbanFR" => FakeKind::IbanFR,
         _ => return String::new(),
     };
@@ -434,6 +439,8 @@ pub(crate) fn days_from_civil(y: i64, m: u32, d: u32) -> i64 {
 
 #[cfg(test)]
 mod catalog_judge;
+#[cfg(test)]
+mod locale_judge;
 
 #[cfg(test)]
 mod tests {

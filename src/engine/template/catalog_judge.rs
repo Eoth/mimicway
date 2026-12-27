@@ -84,3 +84,43 @@ fn every_fake_kind_gives_a_value() {
         );
     }
 }
+
+#[test]
+fn the_catalogue_offers_each_local_format() {
+    let catalog = catalog();
+    for kind in [
+        "FirstName",
+        "LastName",
+        "StreetName",
+        "City",
+        "Postcode",
+        "FullAddress",
+        "PhoneNumber",
+        "Iban",
+    ] {
+        assert!(
+            catalog["fake"]
+                .as_array()
+                .unwrap()
+                .contains(&Value::from(kind)),
+            "{kind}"
+        );
+    }
+}
+
+#[test]
+fn existing_templates_keep_their_draws() {
+    crate::test_seed::draw_from(1525);
+    // A snapshot of a specific stream has no expected value for an exploration seed.
+    if fastrand::get_seed() != 1525 {
+        return;
+    }
+    let sample = render(
+        "{{fake.FirstName}} {{fake.LastName}} {{fake.StreetName}} {{fake.PhoneNumberFR}} {{fake.CityFR}} {{fake.PostcodeFR}} {{fake.FullAddressFR}} {{fake.IbanFR}} {{fake.Email}}",
+        "",
+    );
+    assert_eq!(
+        sample,
+        "Sophie Petit Place du Commerce 0687222935 Le Havre 77689 174 Impasse Voltaire, 91327 Toulon FR7653468924126523723107239 bob.fournier329@mock.dev"
+    );
+}

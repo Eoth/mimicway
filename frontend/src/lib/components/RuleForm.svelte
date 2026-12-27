@@ -28,6 +28,7 @@
     // Without it (a form rendered alone, in a unit test for instance), the rule is taken as added at the end.
     draftPosition = null,
     serviceName = null,
+    fakeDataLocale,
     groupName = null,
     listenPath = '',
     // A purely mocked service has no target to forward to: the proxy action is removed rather than disabled.
@@ -277,6 +278,7 @@
         // click on "Test" cannot precede in practice; the guard costs nothing.
         const payload = responseSectionRef?.getPayload() ?? {};
         return {
+          fakeDataLocale,
           method: ruleMethod,
           subPath,
           allOf,

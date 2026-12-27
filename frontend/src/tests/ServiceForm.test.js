@@ -367,3 +367,34 @@ describe('ServiceForm: settings the form does not show', () => {
     expect(onSave).toHaveBeenCalledWith(expect.objectContaining({ wsdl_mode: 'auto' }));
   });
 });
+
+describe('Fake data locale', () => {
+  it.each([
+    ['en-GB', 'en-GB'],
+    ['de-DE', 'en-US'],
+  ])('starts in English for a %s browser', async (browser, expected) => {
+    const language = vi.spyOn(navigator, 'language', 'get').mockReturnValue(browser);
+    try {
+      const { getByLabelText } = render(ServiceForm);
+      expect(getByLabelText('Fake data locale')).toHaveValue(expected);
+    } finally {
+      language.mockRestore();
+    }
+  });
+
+  it.each([undefined, 'es-ES'])('keeps %s on edit until a choice is made', async (locale) => {
+    const onSave = vi.fn();
+    const service = { name: 'customers', fake_data_locale: locale };
+    const { getByLabelText, container } = render(ServiceForm, { props: { service, isEdit: true, onSave } });
+    await submitForm(container);
+    expect(onSave.mock.calls[0][0].fake_data_locale).toBe(locale);
+    const select = getByLabelText('Fake data locale');
+    for (const code of ['de-DE', 'fr-FR', 'en-US', 'en-GB', 'es-ES', 'it-IT', '']) {
+      await fireEvent.change(select, { target: { value: code } });
+      await submitForm(container);
+      const saved = onSave.mock.calls.at(-1)[0];
+      if (code) expect(saved.fake_data_locale).toBe(code);
+      else expect(saved).not.toHaveProperty('fake_data_locale');
+    }
+  });
+});

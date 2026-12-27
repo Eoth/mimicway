@@ -4,7 +4,7 @@
   import FormField from './FormField.svelte';
   import ToggleSwitch from './ToggleSwitch.svelte';
   import { buildServiceTestUrl } from '../service-url.js';
-  import { t, tCount, say, textOf, reasonOf } from '../i18n.svelte.js';
+  import { getLocale, t, tCount, say, textOf, reasonOf } from '../i18n.svelte.js';
   import { validateServiceName } from '../service-name.js';
 
   let {
@@ -32,6 +32,14 @@
     }),
   );
   let groupName = $state(untrack(() => service?.group_name ?? ''));
+
+  let fakeDataLocale = $state(
+    untrack(() => {
+      if (isEdit || service?.fake_data_locale) return service?.fake_data_locale ?? '';
+      if (getLocale() === 'fr') return 'fr-FR';
+      return navigator.language.toLowerCase() === 'en-gb' ? 'en-GB' : 'en-US';
+    }),
+  );
 
   const baseUrl = typeof window !== 'undefined' ? window.location.origin : '';
 
@@ -71,6 +79,7 @@
       wsdl_mode: service?.wsdl_mode ?? 'auto',
       rules: service?.rules ?? [],
     };
+    if (fakeDataLocale) payload.fake_data_locale = fakeDataLocale;
     if (groupName) payload.group_name = groupName;
     return keepMark(payload, service);
   }
@@ -256,6 +265,20 @@
       <select {id} bind:value={serviceType} aria-describedby={describedBy} data-testid="service-form-type-select">
         <option value="rest">{t('REST')}</option>
         <option value="soap">{t('SOAP / XML')}</option>
+      </select>
+    {/snippet}
+  </FormField>
+
+  <FormField id="svc-locale" label={t('Fake data locale')}>
+    {#snippet children({ id })}
+      <select {id} bind:value={fakeDataLocale}>
+        <option value="">{t('Default (France)')}</option>
+        <option value="fr-FR">{t('France')}</option>
+        <option value="en-US">{t('United States')}</option>
+        <option value="en-GB">{t('United Kingdom')}</option>
+        <option value="de-DE">{t('Germany')}</option>
+        <option value="es-ES">{t('Spain')}</option>
+        <option value="it-IT">{t('Italy')}</option>
       </select>
     {/snippet}
   </FormField>

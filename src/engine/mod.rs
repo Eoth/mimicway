@@ -1,4 +1,5 @@
 pub(crate) mod escape;
+pub(crate) mod fake;
 pub(crate) mod json_pointer;
 pub(crate) mod matcher;
 mod proxy;

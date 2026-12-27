@@ -148,6 +148,7 @@ mod tests {
             rewrite_directory_urls: false,
             group_name: group.map(String::from),
             wsdl_mode: WsdlMode::default(),
+            fake_data_locale: None,
             rules: vec![],
             automatic: None,
         }

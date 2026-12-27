@@ -104,7 +104,7 @@ describe('suggestions in a free text', () => {
   it('offer the values after {{, filtered by what is typed', () => {
     expect(at('Hi {{').items.map((i) => i.insert)).toContain('query.');
     expect(at('{{qu').items.map((i) => i.insert)).toEqual(['query.']);
-    expect(at('{{fake.Ci').items.map((i) => i.insert)).toEqual(['fake.CityFR']);
+    expect(at('{{fake.Ci').items.map((i) => i.insert)).toEqual(['fake.City', 'fake.CityFR']);
   });
 
   it('offer the pipes after a bar', () => {

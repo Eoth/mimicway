@@ -80,7 +80,7 @@ pub async fn intercept_layer(
 
     match matched {
         Some((service, path_params, remaining, group_code)) => {
-            let mut response = handle_service(
+            let request = handle_service(
                 &state,
                 &service,
                 &path,
@@ -88,8 +88,9 @@ pub async fn intercept_layer(
                 remaining,
                 group_code,
                 req,
-            )
-            .await;
+            );
+            let locale = crate::engine::fake::Locale::of(service.fake_data_locale.as_deref());
+            let mut response = crate::engine::fake::LOCALE.scope(locale, request).await;
             response
                 .extensions_mut()
                 .insert(crate::server::browser_guard::ServiceResponse);
@@ -1082,6 +1083,7 @@ mod tests {
                     rewrite_directory_urls: false,
                     group_name: None,
                     wsdl_mode: WsdlMode::default(),
+                    fake_data_locale: None,
                     rules: vec![],
                     automatic: None,
                 }],
@@ -1184,6 +1186,7 @@ mod tests {
                     rewrite_directory_urls: false,
                     group_name: None,
                     wsdl_mode: WsdlMode::default(),
+                    fake_data_locale: None,
                     rules: vec![Rule {
                         name: "proxy-rule".into(),
                         method: "POST".into(),
@@ -1305,6 +1308,7 @@ mod tests {
                     rewrite_directory_urls: false,
                     group_name: None,
                     wsdl_mode: WsdlMode::default(),
+                    fake_data_locale: None,
                     rules: vec![Rule {
                         name: "mock-rule".into(),
                         method: "GET".into(),
@@ -1444,6 +1448,7 @@ mod tests {
             rewrite_directory_urls: false,
             group_name: None,
             wsdl_mode: WsdlMode::default(),
+            fake_data_locale: None,
             rules,
             automatic: None,
         }
