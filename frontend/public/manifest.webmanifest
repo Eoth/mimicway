@@ -1,0 +1,10 @@
+{
+  "name": "Mimicway",
+  "short_name": "Mimicway",
+  "start_url": "/",
+  "scope": "/",
+  "display": "standalone",
+  "theme_color": "#2d5e3e",
+  "background_color": "#eef0ea",
+  "icons": [{ "src": "/favicon.svg", "sizes": "any", "type": "image/svg+xml" }]
+}
