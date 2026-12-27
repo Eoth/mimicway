@@ -47,6 +47,7 @@ This page is a **quick overview**: a line or two per feature, with a link to the
 |---|---|
 | [Authentication](authentication.md) | Optional: Mimicway can require a login (Keycloak), with different rights per user and group. |
 | [Kafka messaging](kafka-messaging.md) | Optional: beyond HTTP, Mimicway can also answer Kafka messages (needs a build that includes it). |
+| [Raw TCP mocks](raw-tcp.md) | Optional: stand in for a server that speaks a simple binary protocol, one fixed answer per message (needs a build that includes it). |
 | [The API in five steps](api-tour.md) | Everything the interface does, scripted with `curl`: a mocked service, a condition, a forwarded rule, the request log. |
 | [The security reviewer's file](security-review.md) | The questions a security team asks before approving a tool, each with its answer and its proof. |
 | [Security model](security.md) | What Mimicway exposes, what it connects to, what it trusts, and how to harden a deployment. |

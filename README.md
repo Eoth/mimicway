@@ -127,7 +127,7 @@ The top bar keeps Logs and Groups in reach. Open **Configuration** for import, e
 | Administration | Import, export, reset, dark mode | [Administration](docs/en/administration.md) |
 | Authentication | Optional Keycloak login, roles per group, super-admins | [Authentication](docs/en/authentication.md) |
 | Kafka (optional) | The same rules applied to Kafka messages, with a message log and a simulator | [Kafka](docs/en/kafka-messaging.md) |
-| Raw TCP (optional) | Fixed answers to binary protocols matched by prefix or regex | [Optional features](#optional-features) |
+| Raw TCP (optional) | Fixed answers to binary protocols matched by prefix or regex | [Raw TCP](docs/en/raw-tcp.md) |
 
 All guides: [docs/en/index.md](docs/en/index.md).
 
@@ -307,7 +307,7 @@ Restore from the UI (Backups button, super-admins), or by hand: stop Mimicway, c
 Both are compiled out by default: their code and dependencies are not in the standard binary.
 
 - **Kafka** (`cargo build --release --features messaging-kafka`, needs cmake, a C toolchain and, on Linux, the libcurl headers (`libcurl4-openssl-dev`) to build librdkafka): consumes `KAFKA_LISTEN_TOPIC`, matches each message with the same rules and templates as HTTP (scripts excepted), optionally publishes the reply, keeps a message log and offers a simulator in the UI. See [Kafka](docs/en/kafka-messaging.md).
-- **Raw TCP** (`--features tcp-mock`): listens on the ports you declare, on the same interface as HTTP (`BIND_ADDRESS`), and answers each message with fixed bytes, chosen by hexadecimal prefix or regex. No relay mode: a TCP mock never connects anywhere. Configuration lives in `{DATA_PATH}/tcp-config.yaml`. With authentication on, only super-admins see and change TCP mocks: they belong to no group.
+- **Raw TCP** (`--features tcp-mock`): listens on the ports you declare, on the same interface as HTTP (`BIND_ADDRESS`), and answers each message with fixed bytes, chosen by hexadecimal prefix or regex. No relay mode: a TCP mock never connects anywhere. Configuration lives in `{DATA_PATH}/tcp-config.yaml`. With authentication on, only super-admins see and change TCP mocks: they belong to no group. See [Raw TCP](docs/en/raw-tcp.md).
 
 ## Development
 

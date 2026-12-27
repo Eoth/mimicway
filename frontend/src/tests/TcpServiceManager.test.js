@@ -35,7 +35,9 @@ describe('TcpServiceManager', () => {
 
   it('shows a service with its port, its rule count and its listening status', async () => {
     getTcpServices.mockResolvedValue([pingService()]);
-    getTcpStatus.mockResolvedValue([{ name: 'heartbeat', listen_port: 9000, listening: true, error: null }]);
+    getTcpStatus.mockResolvedValue([
+      { name: 'heartbeat', listen_port: 9000, address: '127.0.0.1:9000', listening: true, error: null },
+    ]);
     const { getByTestId, getByText } = render(TcpServiceManager);
 
     await waitFor(() => expect(getByTestId('tcp-manager-item-heartbeat')).toBeInTheDocument());
@@ -45,10 +47,24 @@ describe('TcpServiceManager', () => {
     expect(getByText('Listening')).toBeInTheDocument();
   });
 
+  it.each(['127.0.0.1:41234', '[::1]:41234'])('shows the port the system chose for port 0 (%s)', async (address) => {
+    getTcpServices.mockResolvedValue([pingService({ listen_port: 0 })]);
+    getTcpStatus.mockResolvedValue([{ name: 'heartbeat', listen_port: 0, address, listening: true, error: null }]);
+    const { getByTestId } = render(TcpServiceManager);
+
+    await waitFor(() => expect(getByTestId('tcp-manager-port-heartbeat').textContent).toBe(':41234'));
+  });
+
   it('shows a bind failure badge, with the error as its title, when `listening` is false', async () => {
     getTcpServices.mockResolvedValue([pingService()]);
     getTcpStatus.mockResolvedValue([
-      { name: 'heartbeat', listen_port: 9000, listening: false, error: 'address in use' },
+      {
+        name: 'heartbeat',
+        listen_port: 9000,
+        address: '127.0.0.1:9000',
+        listening: false,
+        error: 'address in use',
+      },
     ]);
     const { getByText } = render(TcpServiceManager);
 

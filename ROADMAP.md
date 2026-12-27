@@ -707,7 +707,7 @@ Defects and debts found on the way. They are taken by bundle: the items of a bun
 |---|---|---|
 | The judges | E49 waits for the maintainer | first, before the themes |
 | Where the relay goes | E83 | E80, which it waits for |
-| Screen reader | E15, E43 | "Accessible" (0.6) |
+| Screen reader | E15 | "Accessible" (0.6) |
 | Proxy path and suggestions | E7, E34, E35, E36, E46, E59, E61, E64, E65, E66, E68, E70, E75, E48, E82 | "Recorded, without personal data" (0.7) |
 | Builders and rule engine | E2, E28, E45, and E9, E54 and E67 once decided | "Guided and explained" (0.7) |
 | Tests | E6, E11 | the first theme that touches them |
@@ -833,16 +833,6 @@ Size S
 **What.** On a stop signal, held responses end at once: a chaos delay answers as if it had elapsed, and an event stream is cut as if its rule said so, so that the drain takes the time of the real work only. A chaos delay gets an upper bound checked when the rule is saved, like the delays of a stream.
 
 **Done when.** A test stops a server holding an open stream and a long chaos delay, and sees it drain and flush within a second; a chaos delay past its bound is refused when saved.
-
-### E43. The raw TCP mock screen seen in a browser
-
-Size S
-
-**Why.** The screen of raw TCP mocks (`frontend/src/lib/components/TcpServiceManager.svelte`) has component tests, but no end-to-end test opens it on a binary built with `tcp-mock`, and no screenshot of the guide shows it: whether it works in a browser was never seen.
-
-**What.** An end-to-end scenario on a `tcp-mock` binary that creates a TCP mock in the screen, sends it a frame from the test and reads the answer, plus the screenshot of the guide in both languages.
-
-**Done when.** The scenario runs in the CI on a `tcp-mock` binary and passes, and the guide shows the screen.
 
 ### E45. A rule hidden by several rules together
 

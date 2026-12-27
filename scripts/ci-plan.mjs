@@ -82,7 +82,7 @@ const RULES = {
   rust: [...RUST, ...API_TOUR, ...SECURITY_PAGES],
   // The allocator's tests under Miri, which checks every unsafe operation they reach: only its crate has any.
   miri: [/^alloc\//],
-  // Builds the UI too: the Kafka specs of the end-to-end suite run against this job's binary.
+  // Builds the UI too: the Kafka and raw TCP specs of the end-to-end suite run against this job's binary.
   kafka: [...RUST, /^frontend\//],
   // The lock files, the exceptions of each tool (an osv-scanner.toml per directory with a lock file), the audit of
   // the interface's packages, which reads its exceptions with check-exception-dates.mjs, and the settings npm reads.

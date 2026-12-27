@@ -127,7 +127,7 @@ La barre du haut garde les boutons Logs et Groupes à portée de main. Ouvrez **
 | Administration | Import, export, réinitialisation, mode sombre | [Administration](docs/fr/administration.md) |
 | Authentification | Connexion Keycloak optionnelle, rôles par groupe, super-admins | [Authentification](docs/fr/authentication.md) |
 | Kafka (optionnel) | Les mêmes règles appliquées aux messages Kafka, avec un journal des messages et un simulateur | [Kafka](docs/fr/kafka-messaging.md) |
-| TCP brut (optionnel) | Réponses fixes à des protocoles binaires, reconnus par préfixe ou par expression régulière | [Fonctionnalités optionnelles](#fonctionnalités-optionnelles) |
+| TCP brut (optionnel) | Réponses fixes à des protocoles binaires, reconnus par préfixe ou par expression régulière | [TCP brut](docs/fr/raw-tcp.md) |
 
 Tous les guides : [docs/fr/index.md](docs/fr/index.md).
 
@@ -307,7 +307,7 @@ Restaurez depuis l'interface (bouton Sauvegardes, super-admins), ou à la main :
 Les deux sont exclues de la compilation par défaut : leur code et leurs dépendances ne sont pas dans le binaire standard.
 
 - **Kafka** (`cargo build --release --features messaging-kafka`, nécessite cmake, une chaîne de compilation C et, sous Linux, les en-têtes de libcurl (`libcurl4-openssl-dev`) pour construire librdkafka) : consomme `KAFKA_LISTEN_TOPIC`, compare chaque message aux mêmes règles et templates que le HTTP (scripts exceptés), publie éventuellement la réponse, tient un journal des messages et propose un simulateur dans l'interface. Voir [Kafka](docs/fr/kafka-messaging.md).
-- **TCP brut** (`--features tcp-mock`) : écoute sur les ports que vous déclarez, sur la même interface que le HTTP (`BIND_ADDRESS`), et répond à chaque message par des octets fixes, choisis par préfixe hexadécimal ou par expression régulière. Pas de mode relais : un mock TCP ne se connecte jamais nulle part. La configuration vit dans `{DATA_PATH}/tcp-config.yaml`. Avec l'authentification, seuls les super-admins voient et modifient les mocks TCP : ils n'appartiennent à aucun groupe.
+- **TCP brut** (`--features tcp-mock`) : écoute sur les ports que vous déclarez, sur la même interface que le HTTP (`BIND_ADDRESS`), et répond à chaque message par des octets fixes, choisis par préfixe hexadécimal ou par expression régulière. Pas de mode relais : un mock TCP ne se connecte jamais nulle part. La configuration vit dans `{DATA_PATH}/tcp-config.yaml`. Avec l'authentification, seuls les super-admins voient et modifient les mocks TCP : ils n'appartiennent à aucun groupe. Voir [TCP brut](docs/fr/raw-tcp.md).
 
 ## Développement
 

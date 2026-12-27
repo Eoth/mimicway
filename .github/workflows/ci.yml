@@ -155,8 +155,8 @@ jobs:
       - run: sudo apt-get update && sudo apt-get install -y cmake libcurl4-openssl-dev
       - run: cargo clippy --features messaging-kafka --all-targets -- -D warnings
       - run: cargo test --features messaging-kafka
-      # The Kafka specs of the end-to-end suite skip themselves against a binary without the feature, which is the one
-      # the e2e job builds: they run here, against this job's build, or they never run at all.
+      # The Kafka and raw TCP specs of the end-to-end suite skip themselves against a binary without the feature, which
+      # is the one the e2e job builds: they run here, against a build with both, or they never run at all.
       - uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7.1.0
         with:
           node-version: 24
@@ -169,8 +169,8 @@ jobs:
           key: playwright-${{ runner.os }}-${{ hashFiles('frontend/package-lock.json') }}
       - working-directory: frontend
         run: npm ci --ignore-scripts && npm run build && npx playwright install --with-deps chromium
-      - run: cargo build --features messaging-kafka
-      - name: Start Mimicway with the Kafka feature
+      - run: cargo build --features messaging-kafka,tcp-mock
+      - name: Start Mimicway with the optional features
         run: |
           # A data directory of its own, outside the checkout, given to the later steps too: the suite refuses to
           # start without it, and without DISPOSABLE_DATA reported by the server.
@@ -178,13 +178,14 @@ jobs:
           mkdir -p "$DATA_PATH" && echo "DATA_PATH=$DATA_PATH" >> "$GITHUB_ENV"
           DISPOSABLE_DATA=true ./target/debug/mimicway > mimicway.log 2>&1 &
           for _ in $(seq 1 50); do
-            if curl -sf http://localhost:7342/api/messaging/status | grep -q '"available":true'; then exit 0; fi
+            if curl -sf http://localhost:7342/api/messaging/status | grep -q '"available":true' &&
+              curl -sf http://localhost:7342/api/tcp/status > /dev/null; then exit 0; fi
             sleep 0.2
           done
           cat mimicway.log; exit 1
-      - name: End-to-end Kafka specs
+      - name: End-to-end specs of the optional features
         working-directory: frontend
-        run: npx playwright test messaging.spec.js
+        run: npx playwright test messaging.spec.js tcp.spec.js
       - if: failure()
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:

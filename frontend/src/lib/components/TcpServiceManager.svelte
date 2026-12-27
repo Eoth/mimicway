@@ -93,12 +93,13 @@
     loadAll();
   });
 
-  function listeningFor(name) {
-    return statuses.find((s) => s.name === name)?.listening ?? null;
-  }
-
   function statusFor(name) {
     return statuses.find((s) => s.name === name) ?? null;
+  }
+
+  // The port to connect to: with port 0, the one the system chose, known only by the address listened on.
+  function portOf(svc, status) {
+    return status?.listening ? status.address.slice(status.address.lastIndexOf(':') + 1) : svc.listen_port;
   }
 
   function startCreate() {
@@ -243,7 +244,9 @@
           id="tcp-form-port"
           label={t('Listen port')}
           required
-          hint={t('0-65535. A port already taken by another process makes listening fail (shown in the status).')}
+          hint={t(
+            '0-65535 (0: a free port chosen by the system, shown in the list). A port already taken by another process makes listening fail (shown in the status).',
+          )}
         >
           {#snippet children({ id })}
             <input
@@ -400,7 +403,7 @@
           <div class="tcp-info">
             <div class="tcp-info-line">
               <span class="tcp-name">{svc.name}</span>
-              <span class="tcp-port">:{svc.listen_port}</span>
+              <span class="tcp-port" data-testid="tcp-manager-port-{svc.name}">:{portOf(svc, st)}</span>
               {#if st === null}
                 <span class="badge-pill badge-unknown">{t('Unknown status')}</span>
               {:else if st.listening}

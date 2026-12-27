@@ -327,7 +327,7 @@
   "TCP service \"{0}\" deleted": "Service TCP « {0} » supprimé",
   "Mocks a simple binary protocol where each connection is ONE message followed by ONE fixed response (ping/heartbeat, handshake). Not suited to LDAP, SMTP or any protocol that sends several messages on the same connection (each one expects its own response, which this mode does not handle).": "Simule un protocole binaire simple où chaque connexion est UN message suivi d'UNE réponse fixe (signal de vie, poignée de main). Ne convient pas à LDAP, à SMTP ni à tout protocole qui enchaîne plusieurs messages sur la même connexion (chaque message y attend sa propre réponse, ce que ce mode ne gère pas).",
   "Listen port": "Port d'écoute",
-  "0-65535. A port already taken by another process makes listening fail (shown in the status).": "0-65535. Un port déjà pris par un autre processus fera échouer l'écoute (visible dans le statut).",
+  "0-65535 (0: a free port chosen by the system, shown in the list). A port already taken by another process makes listening fail (shown in the status).": "0-65535 (0 : un port libre choisi par le système, affiché dans la liste). Un port déjà pris par un autre processus fera échouer l'écoute (visible dans le statut).",
   "Rules (the first match wins)": "Règles (la première qui correspond l'emporte)",
   "Rule {0}": "Règle {0}",
   "Remove the rule {0}": "Retirer la règle {0}",

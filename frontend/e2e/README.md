@@ -20,7 +20,7 @@ npm run test:e2e
 
 The suite resets the configuration of the server it reaches, so it refuses to start unless that server reports `DISPOSABLE_DATA=true` in `/api/health`, and unless `DATA_PATH`, which some specs read back, is the same absolute directory outside the repository for the server and for Playwright (`e2e/global-setup.mjs`). An instance you keep mocks in is never touched.
 
-The suite reads the interface in English, its source language (`playwright.config.js`); `i18n.spec.js` checks the French interface and the language switch. A few specs start their own Mimicway (authentication, API base URL) through the `startInstance` fixture or `own-instance.mjs`, never by themselves; they need `cargo build` first. In the CI, every instance runs under a system-call trace, judged at the end (`scripts/syscall-trace.mjs`). The Kafka specs are skipped unless the binary was built with `--features messaging-kafka`.
+The suite reads the interface in English, its source language (`playwright.config.js`); `i18n.spec.js` checks the French interface and the language switch. A few specs start their own Mimicway (authentication, API base URL) through the `startInstance` fixture or `own-instance.mjs`, never by themselves; they need `cargo build` first. In the CI, every instance runs under a system-call trace, judged at the end (`scripts/syscall-trace.mjs`). The Kafka and raw TCP specs are skipped unless the binary was built with their feature (`--features messaging-kafka,tcp-mock`); a job of the CI builds one with both.
 
 ## Layout
 
@@ -111,7 +111,7 @@ The images of `docs/` are taken by this suite, so they follow the interface inst
 npm run docs:screenshots   # from frontend/, with Mimicway running on :7342
 ```
 
-Images are written to `docs/en/screenshots/` and `docs/fr/screenshots/` under the names the pages reference. CI fails when a page references an image that does not exist (`node scripts/check-doc-links.mjs`), and when an image, a page, a heading or a language link exists in one language only (`node scripts/check-doc-translations.mjs`). The three Kafka images need a binary built with `--features messaging-kafka`. A state of the interface gets its image from the test that reaches it, next to the assertions on what the image shows: a page that describes a state no test reaches has no image to show.
+Images are written to `docs/en/screenshots/` and `docs/fr/screenshots/` under the names the pages reference. CI fails when a page references an image that does not exist (`node scripts/check-doc-links.mjs`), and when an image, a page, a heading or a language link exists in one language only (`node scripts/check-doc-translations.mjs`). The three Kafka images need a binary built with `--features messaging-kafka`, the two raw TCP ones with `--features tcp-mock`. A state of the interface gets its image from the test that reaches it, next to the assertions on what the image shows: a page that describes a state no test reaches has no image to show.
 
 ## The demo of the README
 

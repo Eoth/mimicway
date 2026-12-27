@@ -1,4 +1,4 @@
-// Raw TCP mocks for simple binary protocols: one message in, fixed bytes out (a proprietary heartbeat, a fixed
+// Raw TCP mocks (docs/en/raw-tcp.md) for simple binary protocols: one message in, fixed bytes out (a proprietary heartbeat, a fixed
 // handshake, a small stateless binary RPC). Compiled only with the "tcp-mock" feature, like `messaging/` for Kafka:
 // without it, this module does not exist in the binary. Its schema and behavior live here, apart from
 // `models::MockConfig` (see `config.rs` for why).

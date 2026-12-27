@@ -84,7 +84,9 @@ const logs = [
 export function answerApi(api) {
   api.getAuthStatus.mockResolvedValue({ enabled: false, show_reset_button: true });
   api.getMessagingStatus.mockResolvedValue({ available: true });
-  api.getTcpStatus.mockResolvedValue([{ name: 't1', listen_port: 9000, listening: true, error: null }]);
+  api.getTcpStatus.mockResolvedValue([
+    { name: 't1', listen_port: 9000, address: '127.0.0.1:9000', listening: true, error: null },
+  ]);
   api.getTcpServices.mockResolvedValue([
     { name: 't1', listen_port: 9000, rules: [{ name: 'r1', matcher: { type: 'Any' }, response_hex: '' }] },
   ]);
