@@ -1,9 +1,9 @@
 import assert from 'node:assert/strict';
-import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from 'node:fs';
+import { mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import path from 'node:path';
 import { test } from 'node:test';
-import { interfaceBytes, judge, kib, SLACK, switches } from './budgets.mjs';
+import { BUDGETS, interfaceBytes, judge, kib, SLACK, switches } from './budgets.mjs';
 
 test('a change that adds 1 % is over the budget, wherever the measure stood', () => {
   for (let budget = 1000; budget < 20_000_000; budget = Math.round(budget * 1.7)) {
@@ -18,6 +18,15 @@ test('a change that adds 1 % is over the budget, wherever the measure stood', ()
 
 test('a measure well under its budget asks to lower it', () => {
   assert.match(judge(900, 1000), /lower the budget to 900/);
+});
+
+test('a measure without a budget is refused: a new target gets its own', () => {
+  assert.match(judge(1000, undefined), /1000, and no budget/);
+  const workflow = readFileSync(new URL('../.github/workflows/release.yml', import.meta.url), 'utf8');
+  const targets = [...new Set(workflow.match(/\b(?:x86_64|aarch64)-[a-z0-9]+(?:-[a-z0-9]+)+\b/g))].sort();
+  assert.ok(targets.length >= 5, targets.join(' '));
+  assert.deepEqual(Object.keys(BUDGETS.binary).sort(), targets);
+  assert.ok(BUDGETS.image > 0 && BUDGETS.atRestKib > 0);
 });
 
 test('the interface weighs what is sent: the compressed copy when there is one, never both', () => {

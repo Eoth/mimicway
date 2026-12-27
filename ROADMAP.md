@@ -10,7 +10,7 @@ Every item below is weighed against these promises; an idea that breaks one of t
 - **Quiet by default.** No telemetry, no update check. Every outbound connection is one the user configured, and the [security model](docs/en/security.md) lists them all.
 - **Nothing hidden.** It writes under its data directory, and in a directory the operator names in a setting or on a command line, and nowhere else; it starts no other program, installs nothing, and never touches the settings of another tool. What it does on a machine can be listed (`mimicway report`) and is checked by the CI under a system-call trace.
 - **Safe on a laptop.** Local-only until told otherwise; a web page cannot drive it.
-- **Light for the machine.** It must stay usable on the smallest hardware a team owns: memory, processor time, image and saved file are measured, against the alternatives too; their budgets go down, and rise only for a stated reason (G1, G2).
+- **Light for the machine.** It must stay usable on the smallest hardware a team owns: memory, processor time, image and saved file are measured, against the alternatives too; their budgets go down, and rise only for a stated reason ([budgets](scripts/budgets.mjs), G1).
 - **Light for the person using it.** A mock should take a minute to write and zero minutes to maintain: import what exists, suggest what can be guessed, explain what went wrong.
 - **Usable without a developer.** A tester or a business analyst reads every screen in plain words and finds out alone why a call got its answer; an internal code on a screen is a defect.
 - **Accessible.** Every screen is built for WCAG 2.2 AA, by keyboard alone and with a screen reader; CI checks what a tool can check, a manual audit the rest, and the known gaps are items here (T18).
@@ -51,7 +51,7 @@ At the maintainers' request, templates in response headers then server-sent even
 | Theme | Items, in order | Taken together because |
 |---|---|---|
 | Scored | R10, R16, R17, R18 | the public scores; most of what is left waits for the maintainer's own steps |
-| Lightest, with the proof | G1, G2 | one measuring job, its budgets |
+| Lightest, with the proof | G1 | the budgets hold what Mimicway weighs; what is left compares it |
 | Accessible | The screen reader bundle | the same judge and the same screens |
 
 ### R10. Public supply-chain score
@@ -111,16 +111,6 @@ Size M
 **What.** A script (`scripts/footprint.mjs`) that starts Mimicway and each alternative it names, from their official images pinned by digest, gives each the same mocks and the same calls, and reads from the kernel the peak memory and the processor time, then the size of the image and of the file saved for a reference set of mocks. Each tool runs with the settings its own documentation gives; the method is written beside the table so that anyone can redo it or contest it, and so are its blind spots (desktop applications are not measured, one kind of machine). It runs in a job of its own, weekly and before a release, never on a pull request. The table of both READMEs is generated from its result.
 
 **Done when.** The table of both READMEs comes from the job, and the job is red when Mimicway is not the lightest on memory, processor time or image in its own run; the saved file is shown without a verdict until G3. Each tool is compared with the others on the same machine in the same run; no time is compared with a stored value ([decision 2](decisions/0002-performance-is-judged-by-growth.md)).
-
-### G2. Budgets that go down
-
-Size S
-
-**Why.** Each feature adds a little weight, and no check says when the sum has stopped being light: the binary is about 15 MB, the instance holds 11 MiB at rest, and nothing would notice 20 and 30.
-
-**What.** A file of budgets read by CI, for what gives the same figure on every run: bytes of the release binary per target, bytes of the image, bytes of the interface sent at first load (138 kB), memory at rest with a stated margin, wake-ups per minute at rest (none: no timer, counted over a minute), and a start followed by the reference calls of G1 inside 32 MiB, the memory the Kubernetes manifests request. Time has no budget: its growth is judged by the scale test ([decision 2](decisions/0002-performance-is-judged-by-growth.md)). A budget is lowered when the measure drops, and raised only with a line in the changelog that says what the user gets for it, or the security update that needs it. Build settings for size (`opt-level`, `panic`, `codegen-units`) are tried once, each family of the scale test counted before and after as that decision asks, and kept only if no count worsens: size is not bought with time.
-
-**Done when.** A change that adds 1 % to the binary without raising its budget is red in CI, and the binary answers the reference calls inside 32 MiB.
 
 ## Release 0.7: a first mock without writing one
 

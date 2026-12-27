@@ -31,21 +31,28 @@ export const SLACK = 0.0099;
 export const BUDGETS = {
   // Bytes, compressed as they are sent.
   interface: 142_500,
-  // Bytes of the release binary, by target. A target without a budget is only shown.
-  binary: {},
+  // Bytes of the release binary, by target: those .github/workflows/release.yml builds. Each is the measure and
+  // half a percent, room for corrections.
+  binary: {
+    'x86_64-unknown-linux-musl': 16_700_000,
+    'aarch64-unknown-linux-musl': 13_780_000,
+    'x86_64-apple-darwin': 15_580_000,
+    'aarch64-apple-darwin': 13_990_000,
+    'x86_64-pc-windows-msvc': 17_340_000,
+  },
   // Bytes of every file of the image. Its layers are compressed on the way: a pull costs less.
-  image: undefined,
+  image: 16_700_000,
   // The memory an instance holds for itself at rest, in KiB (RssAnon). The rest of its resident memory is pages of the
   // binary, weighed above, that the system takes back when it needs room and counts differently from one file to the
   // next (9 to 11 MiB for the same code). It moves by 1 % from one start to the next, and with the number of
   // processors, one thread each: hence a margin of its own.
-  atRestKib: undefined,
+  atRestKib: 1_440,
 };
 export const AT_REST_MARGIN = 0.1;
 
 /** The verdict of a measure that is the same on every run. */
 export function judge(measure, budget) {
-  if (budget === undefined) return null;
+  if (budget === undefined) return `${measure}, and no budget: write it in BUDGETS`;
   if (measure > budget) return `${measure} for a budget of ${budget}: over by ${percent(measure / budget - 1)}`;
   if (measure <= budget * (1 - SLACK)) {
     return `${measure} for a budget of ${budget}: lower the budget to ${measure}, or it would hide the next growth`;
