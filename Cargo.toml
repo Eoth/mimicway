@@ -87,6 +87,8 @@ rdkafka = { version = "0.39", features = ["cmake-build"], optional = true }
 tower = { version = "0.5", features = ["util"] }
 
 [dev-dependencies]
+# Read the startup line of the running binary and stop it even if the test fails.
+tokio = { version = "1", features = ["process", "io-util"] }
 # The judge of the values made from an API description (src/server/openapi/judge.rs): a JSON Schema validator written by
 # others. Without its default features, which fetch references from the network.
 jsonschema = { version = "0.66", default-features = false }

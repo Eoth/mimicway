@@ -159,6 +159,16 @@ async fn main() {
     let app = build_router_with(state, ui, guard, limits.clone());
     let addr = std::net::SocketAddr::new(bind_ip, port);
 
+    let listener = tokio::net::TcpListener::bind(&addr)
+        .await
+        .unwrap_or_else(|e| {
+            exit_with(&format!(
+                "cannot listen on {addr}: {e} (another process may use the port; see PORT and BIND_ADDRESS)"
+            ))
+        });
+    let addr = listener
+        .local_addr()
+        .unwrap_or_else(|e| exit_with(&format!("cannot read the listening address: {e}")));
     if bind_ip.is_loopback() {
         tracing::info!(
             addr = %addr,
@@ -167,14 +177,7 @@ async fn main() {
     } else {
         tracing::info!(addr = %addr, "Mimicway listening");
     }
-
-    let listener = tokio::net::TcpListener::bind(&addr)
-        .await
-        .unwrap_or_else(|e| {
-            exit_with(&format!(
-                "cannot listen on {addr}: {e} (another process may use the port; see PORT and BIND_ADDRESS)"
-            ))
-        });
+    println!("Open Mimicway in a browser: {}", interface_url(addr));
 
     mimicway::server::limits::serve(listener, app, &limits, shutdown_signal()).await;
 
@@ -182,6 +185,14 @@ async fn main() {
     // changes. A SIGKILL or a crash can still lose the writes still queued.
     tracing::info!("draining pending config writes before exit");
     store_for_shutdown.flush().await;
+}
+
+fn interface_url(addr: std::net::SocketAddr) -> String {
+    if addr.ip().is_unspecified() {
+        format!("http://localhost:{}/", addr.port())
+    } else {
+        format!("http://{addr}/")
+    }
 }
 
 #[derive(Debug, PartialEq)]

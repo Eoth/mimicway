@@ -1,6 +1,19 @@
 use super::*;
 
 #[test]
+fn only_wildcard_listeners_need_a_substitute_host() {
+    for (listener, host) in [
+        ("0.0.0.0", "localhost"),
+        ("::", "localhost"),
+        ("127.0.0.1", "127.0.0.1"),
+        ("::1", "[::1]"),
+    ] {
+        let addr = std::net::SocketAddr::new(listener.parse().unwrap(), 8123);
+        assert_eq!(interface_url(addr), format!("http://{host}:8123/"));
+    }
+}
+
+#[test]
 fn log_filter_defaults_to_informational_messages() {
     assert_eq!(log_filter(None), ("mimicway=info".to_string(), false));
     assert_eq!(log_filter(Some("  ")), ("mimicway=info".to_string(), false));
