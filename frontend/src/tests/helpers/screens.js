@@ -75,6 +75,18 @@ const logs = [
     status: 502,
     captured: null,
   },
+  {
+    timestamp: 3,
+    service_name: 'b2',
+    group_name: null,
+    method: 'GET',
+    path: '/b2/x9',
+    mode: 'no-rule',
+    rule_matched: null,
+    target_url: null,
+    status: 404,
+    captured: { ...captured, remaining_path: '/x9' },
+  },
 ];
 
 /**
@@ -99,6 +111,7 @@ export function answerApi(api) {
   api.getGroups.mockResolvedValue([group]);
   api.getBackups.mockResolvedValue([{ filename: 'f1.yaml', created_at_ms: 1, size_bytes: 2048, protected: true }]);
   api.getLogs.mockResolvedValue(logs);
+  api.getHits.mockImplementation(async (name) => ({ rules: name === 'b2' ? { r1: 3 } : {}, unmatched: 1 }));
   api.getMessagingLogs.mockResolvedValue([
     {
       timestamp: 1,

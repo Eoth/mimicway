@@ -1,6 +1,8 @@
+use crate::models::Service;
+use crate::store::ConfigChange;
 use serde::Serialize;
-use std::collections::{HashMap, VecDeque};
-use std::sync::{Arc, RwLock};
+use std::collections::{HashMap, HashSet, VecDeque};
+use std::sync::{Arc, Mutex, RwLock};
 
 const MAX_ENTRIES: usize = 200;
 const DEFAULT_MAX_BODY_SIZE: usize = 16 * 1024;
@@ -152,16 +154,112 @@ impl Serialize for StreamRecord {
     }
 }
 
+/// How many requests each rule of a service took since the log was last cleared, and how many none took: what the 200
+/// entries of the log no longer say once a service is busy. A rule taken is counted, whatever it then did: answered,
+/// relayed or failed.
+#[derive(Debug, Default, PartialEq, Serialize)]
+pub struct Hits {
+    pub rules: HashMap<String, u64>,
+    pub unmatched: u64,
+}
+
+/// By group, then by name: what identifies a service, looked up without copying either.
+type HitsByService = HashMap<Option<String>, HashMap<String, Hits>>;
+
 #[derive(Clone)]
 pub struct RequestLog {
     entries: Arc<RwLock<VecDeque<LogEntry>>>,
+    hits: Arc<Mutex<HitsByService>>,
 }
 
 impl RequestLog {
     pub fn new() -> Self {
         Self {
             entries: Arc::new(RwLock::new(VecDeque::with_capacity(MAX_ENTRIES))),
+            hits: Arc::default(),
         }
+    }
+
+    /// Counts a request for the rule that takes it, or for none.
+    pub fn count(&self, service: &Service, rule: Option<&str>) {
+        let mut hits = self.hits.lock().unwrap_or_else(|e| e.into_inner());
+        let known = hits
+            .get_mut(&service.group_name)
+            .and_then(|of_group| of_group.get_mut(&service.name));
+        let of_service = match known {
+            Some(of_service) => of_service,
+            // The names are copied for the first request of a service only.
+            None => hits
+                .entry(service.group_name.clone())
+                .or_default()
+                .entry(service.name.clone())
+                .or_default(),
+        };
+        let Some(rule) = rule else {
+            of_service.unmatched += 1;
+            return;
+        };
+        match of_service.rules.get_mut(rule) {
+            Some(count) => *count += 1,
+            None => drop(of_service.rules.insert(rule.to_string(), 1)),
+        }
+    }
+
+    /// What was counted for a service, each of its rules included: a rule no request took is at zero.
+    pub fn hits(&self, service: &Service) -> Hits {
+        let hits = self.hits.lock().unwrap_or_else(|e| e.into_inner());
+        let of_service = hits
+            .get(&service.group_name)
+            .and_then(|of_group| of_group.get(&service.name));
+        let count = |rule: &str| of_service.and_then(|hits| hits.rules.get(rule));
+        let rules = service.rules.iter().map(|rule| &rule.name);
+        Hits {
+            rules: rules
+                .map(|name| (name.clone(), count(name).copied().unwrap_or(0)))
+                .collect(),
+            unmatched: of_service.map_or(0, |hits| hits.unmatched),
+        }
+    }
+
+    /// Follows a change of the configuration (`MockStore::on_change`): the counts of a service or of a rule that is
+    /// gone, or has another name, go with it. One created later under that name starts at zero, or at the few requests
+    /// that were still being answered under the configuration before the change.
+    pub fn follow(&self, change: &ConfigChange<'_>) {
+        let mut hits = self.hits.lock().unwrap_or_else(|e| e.into_inner());
+        let after = match change {
+            ConfigChange::Replaced => return hits.clear(),
+            ConfigChange::Edited { .. } if hits.is_empty() => return,
+            ConfigChange::Edited { after, .. } => after,
+        };
+        let services: HashMap<(&Option<String>, &str), &Service> = after
+            .services
+            .iter()
+            .map(|service| ((&service.group_name, service.name.as_str()), service))
+            .collect();
+        hits.retain(|group, of_group| {
+            of_group.retain(|name, of_service| {
+                let Some(service) = services.get(&(group, name.as_str())) else {
+                    return false;
+                };
+                let rules: HashSet<&str> = service.rules.iter().map(|r| r.name.as_str()).collect();
+                of_service
+                    .rules
+                    .retain(|rule, _| rules.contains(rule.as_str()));
+                true
+            });
+            !of_group.is_empty()
+        });
+    }
+
+    /// Forgets the entries and the counts of the services `chosen` says (their group, their name).
+    pub fn clear(&self, chosen: impl Fn(Option<&str>, &str) -> bool) {
+        let mut entries = self.entries.write().unwrap();
+        entries.retain(|entry| !chosen(entry.group_name.as_deref(), &entry.service_name));
+        let mut hits = self.hits.lock().unwrap_or_else(|e| e.into_inner());
+        hits.retain(|group, of_group| {
+            of_group.retain(|name, _| !chosen(group.as_deref(), name));
+            !of_group.is_empty()
+        });
     }
 
     pub fn push(&self, entry: LogEntry) {
@@ -298,7 +396,81 @@ mod tests {
         crate::server::test_support::mock_service("svc", "")
     }
     use crate::engine::matcher::RequestData;
+    use crate::models::MockConfig;
     use crate::settings::vars;
+
+    fn service(group: Option<&str>, name: &str, rules: &[&str]) -> Service {
+        let mut service = crate::server::test_support::mock_service(name, "");
+        service.group_name = group.map(str::to_string);
+        let model = service.rules[0].clone();
+        let named = |name: &&str| crate::models::Rule {
+            name: name.to_string(),
+            ..model.clone()
+        };
+        service.rules = rules.iter().map(named).collect();
+        service
+    }
+
+    fn counted(log: &RequestLog, service: &Service) -> (Vec<(String, u64)>, u64) {
+        let hits = log.hits(service);
+        let mut rules: Vec<_> = hits.rules.into_iter().collect();
+        rules.sort();
+        (rules, hits.unmatched)
+    }
+
+    #[test]
+    fn requests_are_counted_per_rule_of_a_service_and_of_its_group() {
+        let log = RequestLog::new();
+        let orders = service(None, "orders", &["a", "b"]);
+        let same_name = service(Some("g"), "orders", &["a"]);
+        for rule in [Some("a"), Some("a"), None] {
+            log.count(&orders, rule);
+        }
+        log.count(&same_name, Some("a"));
+        assert_eq!(
+            counted(&log, &orders),
+            (vec![("a".into(), 2), ("b".into(), 0)], 1)
+        );
+        assert_eq!(counted(&log, &same_name), (vec![("a".into(), 1)], 0));
+        log.clear(|group, name| (group, name) == (None, "orders"));
+        assert_eq!(
+            counted(&log, &orders),
+            (vec![("a".into(), 0), ("b".into(), 0)], 0)
+        );
+        assert_eq!(counted(&log, &same_name), (vec![("a".into(), 1)], 0));
+    }
+
+    #[test]
+    fn a_count_goes_with_its_rule_and_its_service() {
+        let log = RequestLog::new();
+        let orders = service(Some("g"), "orders", &["a", "b"]);
+        let changed = |services: Vec<Service>| MockConfig {
+            services,
+            ..MockConfig::empty()
+        };
+        let follow = |after: MockConfig| {
+            let before = MockConfig::empty();
+            let (before, after) = (&before, &after);
+            log.follow(&ConfigChange::Edited { before, after });
+        };
+        for rule in [Some("a"), Some("b"), None] {
+            log.count(&orders, rule);
+        }
+        // `b` renamed, then given back its name: it starts again.
+        follow(changed(vec![service(Some("g"), "orders", &["a", "c"])]));
+        follow(changed(vec![orders.clone()]));
+        assert_eq!(
+            counted(&log, &orders),
+            (vec![("a".into(), 1), ("b".into(), 0)], 1)
+        );
+        // Moved out of its group and back.
+        follow(changed(vec![service(None, "orders", &["a", "b"])]));
+        follow(changed(vec![orders.clone()]));
+        assert_eq!(counted(&log, &orders).1, 0);
+        log.count(&orders, None);
+        log.follow(&ConfigChange::Replaced);
+        assert_eq!(counted(&log, &orders).1, 0);
+    }
 
     fn req_data(body: &[u8]) -> RequestData {
         RequestData {

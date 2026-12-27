@@ -3,12 +3,21 @@
   // the page, and one call's details in a dialog. Each call is a line that wraps at narrow widths, laid out like the
   // observed calls (ObservedCalls.svelte): long values cut, whole in the details, and the details button always in
   // view, down to 320 CSS pixels. The filters live in lib/log-filters.svelte.js, kept while the page stays open.
-  import { getLogs } from '../api.js';
+  import { clearLogs, getLogs } from '../api.js';
+  import ConfirmDialog from './ConfirmDialog.svelte';
+  import { HTTP_METHODS } from '../http-methods.js';
   import { formatDateTimePrecise } from '../format-date.js';
-  import { t, tCount } from '../i18n.svelte.js';
+  import { reasonOf, say, t, tCount } from '../i18n.svelte.js';
   import { requestLogFilters as filters, activeFilterCount, clearFilters } from '../log-filters.svelte.js';
 
+  let {
+    // Opens the rule form of a service, filled from a request that no rule took.
+    onCreateRule = () => {},
+    onNotify = () => {},
+  } = $props();
+
   let logs = $state([]);
+  let clearing = $state(false);
   let loading = $state(true);
   let detailLog = $state(null);
 
@@ -26,6 +35,16 @@
   $effect(() => {
     refresh();
   });
+
+  async function clear() {
+    clearing = false;
+    try {
+      await clearLogs();
+    } catch (e) {
+      onNotify(say('Error: {0}', reasonOf(e)), 'error');
+    }
+    await refresh();
+  }
 
   // A service is named by its group and its name: two groups may hold services of the same name. The filter keeps
   // the pair as a key; a service kept in the filter stays offered after its calls left the log, so that the filter can
@@ -109,6 +128,14 @@
     <div class="log-controls">
       <button type="button" class="btn btn-sm btn-outline" onclick={refresh} data-testid="request-log-refresh-button">
         {t('Refresh')}
+      </button>
+      <button
+        type="button"
+        class="btn btn-sm btn-outline"
+        onclick={() => (clearing = true)}
+        data-testid="request-log-clear-button"
+      >
+        {t('Clear the log')}
       </button>
     </div>
   </div>
@@ -219,10 +246,24 @@
           <code class="entry-path cut" title={log.path}>{log.path}</code>
           <span class="sr-only">{t('Mode')}</span>
           <span class="entry-mode"><span class="badge {modeBadge(log.mode)}">{log.mode}</span></span>
-          <span class="entry-detail cut" translate="no" title={log.rule_matched || log.target_url || '-'}>
-            <span class="sr-only">{t('Rule / target')}</span>
-            <span>{log.rule_matched || log.target_url || '-'}</span>
-          </span>
+          {#if log.mode === 'no-rule' && HTTP_METHODS.includes(log.method)}
+            <span class="entry-detail">
+              <button
+                type="button"
+                class="btn btn-sm btn-outline"
+                onclick={() => onCreateRule(log)}
+                aria-label={t('Create a rule for {0}', `${log.method} ${log.path}`)}
+                data-testid="request-log-create-rule-button-{idx}"
+              >
+                {t('Create a rule')}
+              </button>
+            </span>
+          {:else}
+            <span class="entry-detail cut" translate="no" title={log.rule_matched || log.target_url || '-'}>
+              <span class="sr-only">{t('Rule / target')}</span>
+              <span>{log.rule_matched || log.target_url || '-'}</span>
+            </span>
+          {/if}
           <span class="status" class:status-ok={log.status < 400} class:status-err={log.status >= 400}>
             <span class="sr-only">{t('Status')}</span> <span>{log.status}</span>
           </span>
@@ -241,6 +282,17 @@
     </ul>
   {/if}
 </section>
+
+<ConfirmDialog
+  open={clearing}
+  title={t('Clear the log')}
+  message={t(
+    'Forget the requests of all your services, whatever the filters, and how many each rule took? The other users of these services lose them too.',
+  )}
+  confirmLabel={t('Yes, clear')}
+  onConfirm={clear}
+  onCancel={() => (clearing = false)}
+/>
 
 {#if detailLog}
   <!-- The dialog itself only listens for Escape and for a click on its backdrop; its buttons are the controls. -->

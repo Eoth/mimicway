@@ -18,6 +18,12 @@ Le bouton de détail ouvre ces mêmes informations pour une entrée. En coulisse
 
 ![Détail d'une entrée du journal : méthode, chemin, mode et règle correspondante](screenshots/request-log-detail.png)
 
+## D'une requête sans règle à une règle
+
+Une requête qu'aucune règle n'a prise est marquée « no-rule », et sa ligne a un bouton **« Créer une règle »** : le formulaire de règle s'ouvre sur le service, rempli avec la méthode et le chemin de la requête, `/` quand elle demandait la racine du service. Enregistrez-la telle quelle et la requête suivante reçoit un 200 ; la réponse, et les conditions si elle ne doit pas répondre à toutes les requêtes sur ce chemin, s'écrivent dans le formulaire comme pour toute règle.
+
+La page d'un service dit **combien de requêtes chacune de ses règles a prises**, pour qu'une règle qui ne répond jamais se voie, et combien n'ont trouvé aucune règle, avec un bouton qui ouvre le journal sur elles. Les compteurs vont au-delà des 200 entrées du journal. Ils partent du démarrage de Mimicway, ou du remplacement de toute la configuration (import, sauvegarde restaurée, réinitialisation) ; une règle qui change de nom, ou dont le service change de nom ou de groupe, repart de zéro. **« Vider le journal »** les remet tous à zéro avec les entrées, pour tous les services auxquels vous avez accès et tous ceux qui les utilisent, quels que soient les filtres : videz-le, rejouez les tests de l'application, et les règles restées à « Aucune requête » sont celles dont les tests n'ont pas besoin.
+
 ## Filtres
 
 Au-dessus de la liste, les entrées se restreignent par service, mode, statut, période (la dernière minute, les cinq dernières minutes ou la dernière heure) et par un texte que contient le chemin. Le bouton « Effacer » dit combien de filtres sont posés et les retire tous. Les filtres restent posés tant que la page est ouverte : quitter le journal, par exemple pour changer la règle du service qu'il montre, puis y revenir les garde. Ils ne sont jamais écrits dans le stockage du navigateur, puisqu'un chemin peut contenir un identifiant, et un rechargement de la page les oublie. Le journal des messages Kafka garde ses propres filtres de la même façon.
@@ -33,4 +39,4 @@ Une requête qui reçoit des [server-sent events](responses-and-templates.md#ser
 - Un corps volumineux est tronqué dans le journal au-delà d'une taille fixée (`REQUEST_LOG_MAX_BODY_SIZE`, 16 Kio par défaut) ; les autres informations (méthode, en-têtes, paramètres) sont toujours complètes.
 - Les identifiants ne sont jamais conservés : les valeurs de `Authorization`, `Cookie`, `Set-Cookie`, des en-têtes de clé d'API et de tout en-tête listé dans `REDACT_HEADERS` s'affichent `[redacted]`.
 - Une requête relayée par un service en mode proxy (aucune règle évaluée) n'a pas de détail conservé, pour ne pas ralentir ce chemin : seul le fait que l'appel a eu lieu est journalisé.
-- Avec l'authentification, chaque utilisateur ne voit que les entrées des services auxquels il a accès.
+- Avec l'authentification, chaque utilisateur ne voit que les entrées des services auxquels il a accès, et ne vide que celles-là.

@@ -1,10 +1,11 @@
-import { render, waitFor } from '@testing-library/svelte';
+import { render, waitFor, fireEvent } from '@testing-library/svelte';
 import { describe, it, expect, vi } from 'vitest';
 import RequestLog from '../lib/components/RequestLog.svelte';
-import { getLogs } from '../lib/api.js';
+import { clearLogs, getLogs } from '../lib/api.js';
 
 vi.mock('../lib/api.js', () => ({
   getLogs: vi.fn(),
+  clearLogs: vi.fn(),
 }));
 
 describe('RequestLog date and time', () => {
@@ -104,5 +105,49 @@ describe('RequestLog: a response sent as server-sent events', () => {
     getByTestId('request-log-detail-button-0').click();
     await waitFor(() => expect(getByTestId('request-log-detail-modal')).toBeInTheDocument());
     expect(queryByTestId('request-log-detail-stream')).not.toBeInTheDocument();
+  });
+});
+
+describe('RequestLog requests without a rule', () => {
+  const entry = (mode, path, method = 'GET') => ({
+    timestamp: 1,
+    service_name: 'svc-a',
+    group_name: null,
+    method,
+    path,
+    mode,
+    rule_matched: mode === 'mock' ? 'r1' : null,
+    target_url: null,
+    status: mode === 'mock' ? 200 : 404,
+  });
+
+  it('offers a rule for each of them, and for no other', async () => {
+    const missed = entry('no-rule', '/svc-a/missed');
+    // No rule may have the method PROPFIND.
+    getLogs.mockResolvedValue([entry('mock', '/svc-a/known'), missed, entry('no-rule', '/svc-a', 'PROPFIND')]);
+    const onCreateRule = vi.fn();
+    const { findByTestId, queryByTestId } = render(RequestLog, { props: { onCreateRule } });
+    const button = await findByTestId('request-log-create-rule-button-1');
+    expect(button).toHaveAccessibleName('Create a rule for GET /svc-a/missed');
+    expect(queryByTestId('request-log-create-rule-button-0')).toBeNull();
+    expect(queryByTestId('request-log-create-rule-button-2')).toBeNull();
+    await fireEvent.click(button);
+    expect(onCreateRule).toHaveBeenCalledWith(missed);
+  });
+
+  it('clears the log once confirmed, and says when it could not', async () => {
+    getLogs.mockResolvedValueOnce([entry('mock', '/svc-a/known')]).mockResolvedValue([]);
+    clearLogs.mockResolvedValueOnce(null).mockRejectedValueOnce(new Error('down'));
+    const onNotify = vi.fn();
+    const { findByText, getByTestId, getByText } = render(RequestLog, { props: { onNotify } });
+    await findByText('/svc-a/known');
+    await fireEvent.click(getByTestId('request-log-clear-button'));
+    expect(clearLogs).not.toHaveBeenCalled();
+    await fireEvent.click(getByText('Yes, clear'));
+    await findByText('No request intercepted yet.');
+    expect(onNotify).not.toHaveBeenCalled();
+    await fireEvent.click(getByTestId('request-log-clear-button'));
+    await fireEvent.click(getByText('Yes, clear'));
+    await waitFor(() => expect(onNotify).toHaveBeenCalledWith(expect.anything(), 'error'));
   });
 });

@@ -7,6 +7,7 @@
   //     chaos), read through getPayload() and validate();
   //   - RuleWarnings.svelte: the non-blocking warnings (stale proxy rule, conflicting rules);
   //   - RuleTester.svelte: replays the draft rule against a captured request.
+  import { HTTP_METHODS } from '../http-methods.js';
   import { keepMark } from '../automatic-marks.js';
   import RuleActionSelector from './RuleActionSelector.svelte';
   import RuleConditionsEditor from './RuleConditionsEditor.svelte';
@@ -54,7 +55,6 @@
   // and never changes `ruleAction`.
   const isStaleProxyRule = untrack(() => isPurelyMocked && init?.action === 'proxy');
 
-  const httpMethods = ['GET', 'POST', 'PUT', 'PATCH', 'DELETE', 'OPTIONS', 'HEAD'];
   let allOf = $state(init?.conditions?.all_of ?? []);
   let anyOf = $state(init?.conditions?.any_of ?? []);
 
@@ -243,7 +243,7 @@
         aria-describedby="rule-method-hint"
         data-testid="rule-form-method-select"
       >
-        {#each httpMethods as m}
+        {#each HTTP_METHODS as m}
           <option value={m}>{m}</option>
         {/each}
       </select>

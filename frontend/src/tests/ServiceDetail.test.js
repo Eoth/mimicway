@@ -1,10 +1,11 @@
 import { render, fireEvent, waitFor } from '@testing-library/svelte';
 import { describe, it, expect, vi } from 'vitest';
 import ServiceDetail from '../lib/components/ServiceDetail.svelte';
-import { updateService, deleteService, reorderRules, undoAutomaticObservation } from '../lib/api.js';
+import { getHits, updateService, deleteService, reorderRules, undoAutomaticObservation } from '../lib/api.js';
 import { notifySpy } from './helpers/notify-spy.js';
 
 vi.mock('../lib/api.js', () => ({
+  getHits: vi.fn(() => Promise.reject(new Error('none'))),
   updateService: vi.fn(),
   deleteService: vi.fn(),
   reorderRules: vi.fn(),
@@ -143,5 +144,55 @@ describe('ServiceDetail - what automatic mode created', () => {
     const plain = svc();
     const { queryByText } = render(ServiceDetail, { props: { service: plain, services: [plain] } });
     expect(queryByText('Undo automatic mode')).toBeNull();
+  });
+});
+
+describe('ServiceDetail - requests counted', () => {
+  const rule = (name) => ({
+    name,
+    method: 'GET',
+    sub_path: '/a',
+    action: 'mock',
+    script: null,
+    conditions: { all_of: [], any_of: [] },
+    response: { status: 200, headers: [], body: [], chaos: null },
+  });
+
+  it('shows what each rule took, those that took nothing, and leads to the requests without a rule', async () => {
+    getHits.mockResolvedValueOnce({ rules: { used: 2, dead: 0 }, unmatched: 1 });
+    const onShowUnmatched = vi.fn();
+    const service = svc({ group_name: 'g', rules: [rule('used'), rule('dead')] });
+    const { findByTestId, getByTestId, getByText } = render(ServiceDetail, { props: { service, onShowUnmatched } });
+    expect(await findByTestId('rule-list-hits-used')).toHaveTextContent('2 requests');
+    expect(getByTestId('rule-list-hits-dead')).toHaveTextContent('No request yet');
+    expect(getHits).toHaveBeenLastCalledWith('svc-a', 'g');
+    getByText('1 request found no rule.');
+    await fireEvent.click(getByTestId('rule-list-unmatched-button'));
+    expect(onShowUnmatched).toHaveBeenCalled();
+  });
+
+  it('keeps the list of rules when the counts cannot be read', async () => {
+    const { getByTestId, queryByTestId } = render(ServiceDetail, {
+      props: { service: svc({ rules: [rule('used')] }) },
+    });
+    await waitFor(() => expect(getHits).toHaveBeenCalled());
+    getByTestId('rule-list-item-used');
+    expect(queryByTestId('rule-list-hits-used')).toBeNull();
+  });
+
+  it('opens the rule form filled from a draft, and saves it after the other rules', async () => {
+    updateService.mockImplementation(async (name, group, service) => service);
+    const service = svc({ rules: [rule('used')] });
+    const ruleDraft = { name: 'GET /missed', method: 'GET', sub_path: '/missed' };
+    const onRuleDraftTaken = vi.fn();
+    const { container } = render(ServiceDetail, { props: { service, ruleDraft, onRuleDraftTaken } });
+    expect(onRuleDraftTaken).toHaveBeenCalledOnce();
+    await fireEvent.submit(container.querySelector('form'));
+    await waitFor(() => expect(updateService).toHaveBeenCalled());
+    const [, , saved] = updateService.mock.lastCall;
+    expect(saved.rules.map((r) => [r.name, r.sub_path, r.response.status])).toEqual([
+      ['used', '/a', 200],
+      ['GET /missed', '/missed', 200],
+    ]);
   });
 });

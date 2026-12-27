@@ -11,7 +11,7 @@
 // Guessing too much is safe: the correlation that follows (`super::suggest_route`) still tells the responses apart by
 // the parameter's value when they differ, one rule per value, so a pattern never answers an observed path otherwise
 // than it was observed. A wrong guess only costs readability.
-use crate::engine::matcher::{MatchEngine, url_decode};
+use crate::engine::matcher::{MatchEngine, PatternSegment, url_decode};
 use crate::server::observation::ObservedExchange;
 use std::cmp::Ordering;
 use std::collections::{BTreeMap, BTreeSet};
@@ -290,14 +290,10 @@ fn identifier(value: &str) -> Option<Identifier> {
     None
 }
 
-/// Whether a value can stand as a literal segment of a pattern: the matcher reads a segment written `:name`, or
-/// `{name}` once decoded, as a parameter and `*` as a wildcard, so such a value can only be matched by a parameter.
+/// Whether a value can stand as a literal segment of a pattern: one the matcher reads as a parameter or as a wildcard
+/// can only be matched by a parameter.
 fn literal_safe(raw: &str) -> bool {
-    if raw.starts_with(':') {
-        return false;
-    }
-    let decoded = url_decode(raw);
-    !(decoded == "*" || decoded.starts_with('{') && decoded.ends_with('}'))
+    matches!(PatternSegment::read(raw), PatternSegment::Literal(_))
 }
 
 /// What a response looks like whatever its values: status, media type, and the keys of a JSON body or the elements

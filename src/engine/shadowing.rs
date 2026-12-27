@@ -32,7 +32,7 @@
 //!
 //! Pair by pair: a later rule only covered by the union of several earlier rules is not reported.
 //! `matcher/conflict_judge.rs` judges all of this against `first_match` on generated rules.
-use crate::engine::matcher::{MatchEngine, normalize_colon_syntax, url_decode};
+use crate::engine::matcher::{MatchEngine, PatternSegment, pattern_segments};
 use crate::models::{Condition, ConditionGroup, ConditionSource, Operator};
 use std::borrow::Cow;
 
@@ -49,12 +49,8 @@ pub(crate) fn hides(earlier: &RuleShape, later: &RuleShape) -> bool {
     if !earlier.method.eq_ignore_ascii_case(later.method) {
         return false;
     }
-    let (Some(e_path), Some(l_path)) = (
-        PathShape::of(earlier.sub_path),
-        PathShape::of(later.sub_path),
-    ) else {
-        return false;
-    };
+    let e_path = PathShape::of(earlier.sub_path);
+    let l_path = PathShape::of(later.sub_path);
     if !l_path.within(&e_path) {
         return false;
     }
@@ -214,51 +210,26 @@ fn field_unsatisfiable(lits: &[&Literal]) -> bool {
     })
 }
 
-#[derive(Debug, PartialEq)]
-enum Token {
-    Literal(String),
-    Param(String),
-}
-
-/// A sub-path pattern as `match_path` reads it: decoded segments up to the first `*`, which accepts any rest (none
-/// included). No sub-path is `open` with no segment.
+/// A sub-path pattern as `matches_sub_path` reads it: its segments up to the first `*`, which accepts any rest (none
+/// included). No sub-path is `open` with no segment, and `/`, the root alone, has no segment either.
 #[derive(Debug)]
 struct PathShape {
-    tokens: Vec<Token>,
+    tokens: Vec<PatternSegment>,
     open: bool,
 }
 
 impl PathShape {
-    /// `None` for a pattern with no segment, which `match_path` never matches.
-    fn of(sub_path: &Option<String>) -> Option<Self> {
-        let Some(pattern) = sub_path else {
-            return Some(PathShape {
-                tokens: Vec::new(),
-                open: true,
-            });
-        };
-        let segments: Vec<String> = normalize_colon_syntax(pattern)
-            .split('/')
-            .filter(|s| !s.is_empty())
-            .map(url_decode)
-            .collect();
-        if segments.is_empty() {
-            return None;
+    fn of(sub_path: &Option<String>) -> Self {
+        let mut tokens = sub_path
+            .as_deref()
+            .map(pattern_segments)
+            .unwrap_or_default();
+        let any = tokens.iter().position(|t| *t == PatternSegment::Any);
+        tokens.truncate(any.unwrap_or(tokens.len()));
+        PathShape {
+            tokens,
+            open: sub_path.is_none() || any.is_some(),
         }
-        let mut tokens = Vec::new();
-        let mut open = false;
-        for seg in segments {
-            if seg == "*" {
-                open = true;
-                break;
-            }
-            tokens.push(if seg.starts_with('{') && seg.ends_with('}') {
-                Token::Param(seg[1..seg.len() - 1].to_string())
-            } else {
-                Token::Literal(seg)
-            });
-        }
-        Some(PathShape { tokens, open })
     }
 
     /// Every path `self` accepts is accepted by `outer`.
@@ -273,11 +244,7 @@ impl PathShape {
                 .tokens
                 .iter()
                 .zip(&self.tokens)
-                .all(|pair| match pair {
-                    (Token::Param(_), _) => true,
-                    (Token::Literal(a), Token::Literal(b)) => a == b,
-                    (Token::Literal(_), Token::Param(_)) => false,
-                })
+                .all(|(outer, inner)| matches!(outer, PatternSegment::Param(_)) || outer == inner)
     }
 
     /// What the pattern itself says of the segments it accepts: a literal fixes one, a parameter needs it present and
@@ -292,8 +259,8 @@ impl PathShape {
             .iter()
             .enumerate()
             .flat_map(|(i, token)| match token {
-                Token::Literal(text) => vec![literal(i, true, Operator::Eq(text.clone()))],
-                Token::Param(_) => vec![
+                PatternSegment::Literal(text) => vec![literal(i, true, Operator::Eq(text.clone()))],
+                PatternSegment::Param(_) | PatternSegment::Any => vec![
                     literal(i, true, Operator::Exists),
                     literal(i, false, Operator::Eq(String::new())),
                 ],
@@ -314,7 +281,7 @@ impl PathShape {
             ConditionSource::PathParam(k) => self
                 .tokens
                 .iter()
-                .rposition(|t| matches!(t, Token::Param(name) if name == k))
+                .rposition(|t| matches!(t, PatternSegment::Param(name) if name == k))
                 .map_or(Field::Listen(k), Field::Segment),
         }
     }

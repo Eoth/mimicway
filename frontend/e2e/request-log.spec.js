@@ -106,4 +106,60 @@ test.describe('Request log', () => {
     await expect(page.getByTestId('request-log-clear-filters-button')).toHaveCount(0);
     await expect(rows.filter({ hasText: '/orders-api/orders/42' }).first()).toBeVisible();
   });
+
+  test('turns a 404 into a rule in two clicks, and counts what each rule takes', async ({ page, request }) => {
+    const missed = `${ROOT}/files/reports/2026%20march?part=1`;
+    const files = { ...ordersService, name: 'files', listen_path: '', rules: ordersService.rules };
+    expect((await request.post(`${API}/services`, { data: files })).ok()).toBe(true);
+    expect((await request.get(missed)).status()).toBe(404);
+
+    await page.goto('/');
+    await page.getByTestId('app-nav-logs-button').click();
+    const row = page.locator('[data-testid^="request-log-row-"]').filter({ hasText: '/files/reports' }).first();
+    await row.getByRole('button', { name: 'Create a rule' }).click();
+    await page.getByTestId('rule-form-submit-button').click();
+
+    // The service lists it after the rule that did not take the request, and has counted that request.
+    await expect(page.getByTestId('rule-list-unmatched-button')).toBeVisible();
+    await expect(page.locator('[data-testid^="rule-list-item-"]').last()).toContainText('GET /reports/2026');
+    expect((await request.get(missed)).status()).toBe(200);
+    expect((await request.get(`${ROOT}/files/other`)).status()).toBe(404);
+    const { rules, unmatched } = await (await request.get(`${API}/services/files/hits`)).json();
+    expect(Object.values(rules).sort()).toEqual([0, 1]);
+    expect(unmatched).toBe(2);
+
+    // From the service to its requests without a rule, and to an empty log.
+    await page.getByTestId('rule-list-unmatched-button').click();
+    await expect(page.getByTestId('request-log-filter-mode')).toHaveValue('no-rule');
+    await expect(page.locator('[data-testid^="request-log-row-"]')).toHaveCount(2);
+    await page.getByTestId('request-log-clear-button').click();
+    await page.getByRole('button', { name: 'Yes, clear' }).click();
+    await expect(page.getByText('No request matches the filters.')).toBeVisible();
+    expect(await (await request.get(`${API}/services/files/hits`)).json()).toMatchObject({ unmatched: 0 });
+  });
+
+  // The server is the judge of the drafts: each rule takes the request it was made from, and no other.
+  test('makes a rule for that path alone, for a service newer than the page', async ({ page, request }) => {
+    const paths = ['/', '/%3Aid', '/%7Bid%7D/%2A', '/end%20', '/100%25/%C3%A9'];
+    await page.goto('/');
+    await page.getByTestId('app-nav-logs-button').click();
+    const fresh = { ...ordersService, name: 'fresh', listen_path: '', rules: [] };
+    expect((await request.post(`${API}/services`, { data: fresh })).ok()).toBe(true);
+    for (const [made, path] of paths.entries()) {
+      for (const later of paths.slice(made)) {
+        expect((await request.get(`${ROOT}/fresh${later}`)).status(), `${later} before ${path}`).toBe(404);
+      }
+      expect((await request.get(`${ROOT}/fresh${path}`)).status()).toBe(404);
+      await page.getByTestId('request-log-refresh-button').click();
+      // Newest first.
+      const row = page.getByTestId('request-log-row-0');
+      await expect(row.locator('.entry-path')).toHaveText(`/fresh${path}`);
+      await row.getByRole('button', { name: 'Create a rule' }).click();
+      await page.getByTestId('rule-form-submit-button').click();
+      await expect(page.locator('[data-testid^="rule-list-item-"]')).toHaveCount(made + 1);
+      expect((await request.get(`${ROOT}/fresh${path}`)).status(), path).toBe(200);
+      await page.getByTestId('app-nav-logs-button').click();
+    }
+    expect((await request.get(`${ROOT}/fresh/other`)).status()).toBe(404);
+  });
 });

@@ -6,9 +6,10 @@
   import UrlHealthBadge from './UrlHealthBadge.svelte';
   import ObservationSuggestions from './ObservationSuggestions.svelte';
   import ConfirmDialog from './ConfirmDialog.svelte';
-  import { updateService, deleteService, reorderRules } from '../api.js';
+  import { getHits, updateService, deleteService, reorderRules } from '../api.js';
   import { buildServiceTestUrl } from '../service-url.js';
   import { t, say, reasonOf } from '../i18n.svelte.js';
+  import { onMount, untrack } from 'svelte';
 
   let {
     service,
@@ -22,7 +23,26 @@
     onServicesChanged = () => {},
     // Every service of the configuration (App.svelte): which of them automatic mode created for this one.
     services = [],
+    // The draft of a rule to open the form with, from a request of the log that no rule took (App.svelte).
+    ruleDraft = null,
+    onRuleDraftTaken = () => {},
+    onShowUnmatched = () => {},
   } = $props();
+
+  let hits = $state(null);
+  // Read again after each change of the service: a rule that has a new name starts again at zero.
+  $effect(() => {
+    if (service) loadHits(service.name, service.group_name);
+  });
+  async function loadHits(name, groupName) {
+    let read = null;
+    try {
+      read = await getHits(name, groupName);
+    } catch {
+      // The list says everything else without them.
+    }
+    if (service?.name === name && service.group_name === groupName) hits = read;
+  }
 
   // The marks of automatic mode that name this service's observation (src/server/automatic.rs): the services it created
   // in this group, and the rules it wrote here.
@@ -56,7 +76,7 @@
   );
   let editing = $state(false);
   let editingRuleIdx = $state(null);
-  let addingRule = $state(false);
+  let addingRule = $state(untrack(() => ruleDraft !== null));
   let confirmDelete = $state(false);
 
   // The handlers read the service's name and group before their first await: `service` is a reactive prop, and
@@ -136,7 +156,9 @@
     clonedRule = ruleDraft;
   }
 
-  let clonedRule = $state(null);
+  let clonedRule = $state(untrack(() => ruleDraft));
+  // Taken once: this screen shown again, after a new sign-in, opens on the service.
+  onMount(() => onRuleDraftTaken());
 
   async function handleDeleteRule(idx) {
     const rules = service.rules.filter((_, i) => i !== idx);
@@ -264,6 +286,8 @@
     {:else}
       <RuleList
         rules={service.rules ?? []}
+        {hits}
+        {onShowUnmatched}
         onReorder={handleReorder}
         onEditRule={(idx) => (editingRuleIdx = idx)}
         onDeleteRule={handleDeleteRule}

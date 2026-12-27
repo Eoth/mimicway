@@ -126,11 +126,21 @@ fn a_rule_that_matches_nothing_is_not_hidden_by_another() {
         &shape("GET", &None, &any),
         &shape("GET", &None, &impossible)
     ));
-    let empty_pattern = Some("/".to_string());
-    assert!(!hides(
-        &shape("GET", &None, &any),
-        &shape("GET", &empty_pattern, &any)
-    ));
+}
+
+#[test]
+fn the_root_alone_is_within_what_accepts_any_path() {
+    let any = group(vec![], vec![]);
+    let hides = |earlier: Option<&str>, later: Option<&str>| {
+        let (earlier, later) = (earlier.map(String::from), later.map(String::from));
+        hides(&shape("GET", &earlier, &any), &shape("GET", &later, &any))
+    };
+    for open in [None, Some("/*")] {
+        assert!(hides(open, Some("/")), "{open:?}");
+        assert!(!hides(Some("/"), open), "{open:?}");
+    }
+    assert!(hides(Some("/"), Some("/")));
+    assert!(!hides(Some("/"), Some("/{id}")) && !hides(Some("/{id}"), Some("/")));
 }
 
 #[test]

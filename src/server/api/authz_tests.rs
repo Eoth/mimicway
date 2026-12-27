@@ -340,6 +340,25 @@ async fn the_configuration_and_the_log_only_show_what_the_user_can_access() {
     let (_, bob_log) = app.get("bob", "/logs").await;
     assert_eq!(bob_log.as_array().unwrap().len(), 1);
     assert_eq!(bob_log[0]["group_name"], "team-a");
+
+    let hits = "/groups/team-a/services/billing/hits";
+    assert_eq!(app.get("carol", hits).await.0, StatusCode::FORBIDDEN);
+    let count = async || app.get("bob", hits).await.1["rules"].clone();
+    let taken = |hits: &Value| {
+        hits.as_object()
+            .unwrap()
+            .values()
+            .map(|n| n.as_u64().unwrap())
+            .sum::<u64>()
+    };
+    assert_eq!(taken(&count().await), 1);
+    // Clearing the log leaves to another team what it alone sees.
+    assert_eq!(app.delete("carol", "/logs").await.0, StatusCode::NO_CONTENT);
+    assert_eq!(taken(&count().await), 1);
+    assert_eq!(app.get("bob", "/logs").await.1.as_array().unwrap().len(), 1);
+    assert_eq!(app.delete("bob", "/logs").await.0, StatusCode::NO_CONTENT);
+    assert_eq!(taken(&count().await), 0);
+    assert_eq!(app.get("root", "/logs").await.1, json!([]));
 }
 
 #[tokio::test]

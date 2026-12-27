@@ -11,6 +11,7 @@
 //! fragments, and the one template a rewritten rule gains is written here (`MIMICWAY_BASE`), never taken from the
 //! traffic.
 use super::{EndpointSuggestion, Suggestion, observed_routes};
+use crate::engine::matcher::PatternSegment;
 use crate::models::{BodyFragment, HeaderEntry, MockConfig, MockResponse};
 use crate::server::observation::{ObservationKey, ObservedExchange};
 use std::collections::{BTreeMap, BTreeSet};
@@ -214,9 +215,9 @@ struct Cover {
 /// The services of a configuration, to tell which of them a backend's address reaches.
 pub struct Covers {
     covers: Vec<Cover>,
-    /// The effective pattern of every service, decoded into segments (`matcher::pattern_segments`), in the order the
+    /// The effective pattern of every service, read into segments (`matcher::pattern_segments`), in the order the
     /// interception tries them, with the index of its cover.
-    patterns: Vec<(Vec<String>, Option<usize>)>,
+    patterns: Vec<(Vec<PatternSegment>, Option<usize>)>,
 }
 
 impl Covers {

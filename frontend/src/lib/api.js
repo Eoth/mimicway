@@ -173,6 +173,16 @@ export function getLogs(limit = 50) {
   return request('GET', `/logs?limit=${limit}`);
 }
 
+/** Clears the log and the counts of `getHits`, for the services the user can see. */
+export function clearLogs() {
+  return request('DELETE', '/logs');
+}
+
+/** How many requests each rule of a service took, and how many none did: `{ rules: { name: count }, unmatched }`. */
+export function getHits(name, groupName = null) {
+  return request('GET', servicePath(name, groupName, '/hits'));
+}
+
 // Rule tester: runs a draft rule, saved or not, against a request taken from the log, and changes nothing. The
 // endpoint is stateless and loads no service, hence no servicePath().
 export function testRule(payload) {

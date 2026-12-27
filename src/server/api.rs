@@ -9,7 +9,7 @@ use crate::i18n::tr;
 use crate::models::{ConditionGroup, Group, MockConfig, RuleAction, Service};
 use crate::server::AppState;
 use crate::server::json_body::JsonBody;
-use crate::server::request_log::LogEntry;
+use crate::server::request_log::{Hits, LogEntry};
 use crate::server::validation::{validate_backup_filename, validate_service};
 use axum::Extension;
 use axum::extract::{Path, Query, State};
@@ -63,7 +63,12 @@ pub fn routes() -> Router<AppState> {
         .route("/rule-conflicts", post(check_rule_conflicts))
         .route("/import/openapi", post(read_openapi))
         .route("/import/wsdl", post(read_wsdl))
-        .route("/logs", get(get_logs))
+        .route("/logs", get(get_logs).delete(clear_logs))
+        .route("/services/{name}/hits", get(get_hits))
+        .route(
+            "/groups/{group}/services/{name}/hits",
+            get(get_hits_grouped),
+        )
         .route("/observation/status", get(get_observation_status))
         .route(
             "/services/{name}/observe",
@@ -495,6 +500,59 @@ async fn get_logs(
     Json(entries)
 }
 
+/// Clears the log and the counts of the services the user can access: another team keeps its own.
+async fn clear_logs(
+    State(state): State<AppState>,
+    Extension(user): Extension<AuthUser>,
+) -> StatusCode {
+    if !state.auth_config.enabled || user.is_super_admin {
+        state.request_log.clear(|_, _| true);
+        return StatusCode::NO_CONTENT;
+    }
+    let config = state.store.snapshot().await;
+    // Gathered before the log is locked: the requests being answered wait for it.
+    let accessible: std::collections::HashSet<(Option<&str>, &str)> = config
+        .services
+        .iter()
+        .filter(|s| can_access_service(&user.username, false, s, &config.groups))
+        .map(|s| (s.group_name.as_deref(), s.name.as_str()))
+        .collect();
+    state
+        .request_log
+        .clear(|group, name| accessible.contains(&(group, name)));
+    StatusCode::NO_CONTENT
+}
+
+async fn get_hits_impl(
+    state: AppState,
+    user: AuthUser,
+    group: Option<String>,
+    name: String,
+) -> Result<Json<Hits>, AppError> {
+    let config = readable_service_config(&state, &user, group.as_deref(), &name).await?;
+    let mut services = config.services.iter();
+    let service = services.find(|s| service_matches(s, group.as_deref(), &name));
+    service
+        .map(|service| Json(state.request_log.hits(service)))
+        .ok_or(AppError::NotFound)
+}
+
+async fn get_hits(
+    State(state): State<AppState>,
+    Extension(user): Extension<AuthUser>,
+    Path(name): Path<String>,
+) -> Result<Json<Hits>, AppError> {
+    get_hits_impl(state, user, None, name).await
+}
+
+async fn get_hits_grouped(
+    State(state): State<AppState>,
+    Extension(user): Extension<AuthUser>,
+    Path((group, name)): Path<(String, String)>,
+) -> Result<Json<Hits>, AppError> {
+    get_hits_impl(state, user, Some(group), name).await
+}
+
 // --------------- Traffic observation (service-level proxy) ---------------
 // Turned on and off by a user (automatic mode also turns it on for the services it creates, `server::automatic`), and
 // only for a pure proxy (is_mocked=false), the one path that
@@ -776,9 +834,9 @@ type ObservedTraffic = Vec<(
     Vec<crate::server::observation::ObservedExchange>,
 )>;
 
-/// The configuration, once the caller may see the service whose observation they read: the one check of every route
-/// that reads what observation kept (suggestions, linked backends, calls).
-async fn observed_service_config(
+/// The configuration, once the caller may see the service they read: the one check of every route that reads what the
+/// server kept of its traffic (suggestions, linked backends, calls, counts).
+async fn readable_service_config(
     state: &AppState,
     user: &AuthUser,
     group: Option<&str>,
@@ -806,7 +864,7 @@ async fn observed_endpoints(
     group: Option<&str>,
     name: &str,
 ) -> Result<(Arc<MockConfig>, ObservedTraffic), AppError> {
-    let config = observed_service_config(state, user, group, name).await?;
+    let config = readable_service_config(state, user, group, name).await?;
     Ok((config, state.observation.endpoints(group, name)))
 }
 
@@ -909,7 +967,7 @@ async fn get_observed_calls_impl(
     group: Option<String>,
     name: String,
 ) -> Result<Json<Vec<crate::server::observation::calls::CallSummary>>, AppError> {
-    observed_service_config(&state, &user, group.as_deref(), &name).await?;
+    readable_service_config(&state, &user, group.as_deref(), &name).await?;
     if !state.observation.toggle.is_enabled(group.as_deref(), &name) {
         return Ok(Json(Vec::new()));
     }
@@ -940,7 +998,7 @@ async fn get_observed_call_impl(
     name: String,
     id: u64,
 ) -> Result<Json<crate::server::observation::calls::CallDetail>, AppError> {
-    observed_service_config(&state, &user, group.as_deref(), &name).await?;
+    readable_service_config(&state, &user, group.as_deref(), &name).await?;
     if !state.observation.toggle.is_enabled(group.as_deref(), &name) {
         return Err(AppError::NotFound);
     }

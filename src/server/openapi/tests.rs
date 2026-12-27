@@ -620,10 +620,6 @@ fn what_is_not_an_api_description_is_refused_with_why() {
         ("{\"swagger\": \"1.2\"}", "OpenAPI"),
         ("openapi: 3.0.0\npaths: {}", "no operation"),
         ("openapi: 3.0.0\npaths:\n  /a:\n    get: {}", "GET /a"),
-        (
-            "openapi: 3.0.0\npaths:\n  /:\n    get:\n      responses:\n        200: {}",
-            "root path",
-        ),
     ] {
         let refusal = read(text).unwrap_err();
         assert!(refusal.contains(part), "{text:?}: {refusal}");
@@ -654,19 +650,22 @@ fn a_document_of_several_texts_or_with_a_byte_order_mark_is_read_or_refused_neve
 }
 
 #[test]
-fn a_part_of_a_path_that_a_rule_reads_otherwise_is_left_out_and_said() {
-    let draft = draft(json!({
+fn a_part_of_a_path_that_a_rule_reads_otherwise_is_encoded_and_the_root_is_alone() {
+    let service = draft(json!({
+        "/": { "get": answers(&["200"]) },
         "/files/*": { "get": answers(&["200"]) },
         "/files/:id": { "get": answers(&["200"]) },
-        "/files": { "get": answers(&["200"]) },
-    }));
-    assert_eq!(draft.service.rules.len(), 1);
-    let mut places: Vec<&str> = reasons(&draft)
-        .into_iter()
-        .map(|(place, _)| place)
-        .collect();
-    places.sort_unstable();
-    assert_eq!(places, ["/files/*", "/files/:id"]);
+    }))
+    .service;
+    let answered = |path| answered(&service, "GET", path, &[]);
+    assert_eq!(service.rules.len(), 3);
+    for path in ["", "/files/*", "/files/:id"] {
+        assert!(answered(path).is_some(), "{path:?}");
+    }
+    assert_ne!(answered("/files/*"), answered("/files/:id"));
+    for path in ["/files", "/files/7", "/other"] {
+        assert_eq!(answered(path), None, "{path:?}");
+    }
 }
 
 #[test]

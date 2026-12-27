@@ -7,6 +7,9 @@
     onDeleteRule = () => {},
     onCloneRule = () => {},
     onAddRule = () => {},
+    // How many requests each rule took, by name, and how many none did (`getHits`); null until they are known.
+    hits = null,
+    onShowUnmatched = () => {},
   } = $props();
 
   let dragIdx = $state(null);
@@ -85,6 +88,20 @@
     </button>
   </div>
 
+  {#if hits?.unmatched}
+    <p class="unmatched">
+      <span>{tCount(hits.unmatched, '{0} request found no rule.', '{0} requests found no rule.')}</span>
+      <button
+        type="button"
+        class="btn btn-sm btn-outline"
+        onclick={onShowUnmatched}
+        data-testid="rule-list-unmatched-button"
+      >
+        {t('See them in the log')}
+      </button>
+    </p>
+  {/if}
+
   {#if rules.length === 0}
     <p class="empty-rules" role="status" data-testid="rule-list-empty-message">
       {t('No rule defined. Requests will get 404.')}
@@ -93,6 +110,11 @@
     <p class="rule-hint" id="rule-order-hint">
       {t('The first matching rule wins. Reorder by drag and drop or with the buttons.')}
     </p>
+    {#if hits}
+      <p class="rule-hint" data-testid="rule-list-hits-hint">
+        {t('Requests are counted since Mimicway started, or since its log was cleared.')}
+      </p>
+    {/if}
     <ol class="rule-list" aria-describedby="rule-order-hint" role="list">
       {#each rules as rule, idx (rule.name)}
         <li
@@ -136,6 +158,13 @@
                 {t('Catch-all')}
               {/if}
             </span>
+            {#if hits}
+              <span class="rule-hits" class:unused={!hits.rules[rule.name]} data-testid="rule-list-hits-{rule.name}">
+                {hits.rules[rule.name]
+                  ? tCount(hits.rules[rule.name], '{0} request', '{0} requests')
+                  : t('No request yet')}
+              </span>
+            {/if}
           </div>
 
           <div class="rule-actions">
@@ -280,6 +309,7 @@
   .rule-content {
     flex: 1;
     display: flex;
+    flex-wrap: wrap;
     align-items: center;
     gap: var(--space-2);
     min-width: 0;
@@ -301,6 +331,7 @@
   }
   .rule-name {
     font-weight: var(--weight-strong);
+    max-width: 100%;
     white-space: nowrap;
     overflow: hidden;
     text-overflow: ellipsis;
@@ -309,6 +340,22 @@
     font-size: var(--text-s);
     color: var(--color-text-muted);
     white-space: nowrap;
+  }
+
+  .rule-hits {
+    font-size: var(--text-s);
+    white-space: nowrap;
+  }
+  .rule-hits.unused {
+    color: var(--color-text-muted);
+    font-style: italic;
+  }
+  .unmatched {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    gap: var(--space-2);
+    margin: 0 0 var(--space-2);
   }
 
   .rule-actions {

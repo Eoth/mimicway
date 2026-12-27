@@ -32,6 +32,8 @@
   import ConfirmDialog from './lib/components/ConfirmDialog.svelte';
   import { t, getLocale, setLocale, LOCALES, say, reasonOf, SaidError } from './lib/i18n.svelte.js';
   import { applyTheme, initialTheme, saveTheme } from './lib/theme.js';
+  import { requestLogFilters, clearFilters } from './lib/log-filters.svelte.js';
+  import { ruleFromRequest } from './lib/rule-from-request.js';
   import { findRemovedScriptBlock } from './lib/removed-script-blocks.js';
 
   let services = $state([]);
@@ -231,10 +233,37 @@
   // saving or cancelling goes back there, where refreshing the suggestions is the next step.
   let createdFrom = $state(null);
 
+  // The draft the rule form of the service screen opens with, until that screen has taken it.
+  let ruleDraft = $state(null);
+
   function handleSelect(name, groupName) {
     selectedService = name;
     selectedServiceGroup = groupName ?? null;
     view = 'detail';
+  }
+  // From the log to the rule form of the service, filled from a request that no rule took. The log is newer than the
+  // services this page read: one created or changed since is read again.
+  async function handleCreateRule(log) {
+    await loadData();
+    if (view !== 'logs') return;
+    const group = log.group_name ?? null;
+    const service = services.find((s) => s.name === log.service_name && (s.group_name ?? null) === group);
+    if (!service) {
+      showNotification(say('The service "{0}" is not there any more.', log.service_name), 'error');
+      return;
+    }
+    handleSelect(service.name, group);
+    ruleDraft = ruleFromRequest(
+      log,
+      service.rules.map((rule) => rule.name),
+    );
+  }
+  // The requests of the open service that no rule took, in the log.
+  function handleShowUnmatched() {
+    clearFilters(requestLogFilters);
+    requestLogFilters.service = JSON.stringify([selectedServiceGroup, selectedService]);
+    requestLogFilters.mode = 'no-rule';
+    view = 'logs';
   }
   function handleBack() {
     selectedService = null;
@@ -741,7 +770,7 @@
     <Notification message={notification.message} type={notification.type} visible={notification.visible} />
 
     {#if view === 'logs'}
-      <RequestLog />
+      <RequestLog onCreateRule={handleCreateRule} onNotify={showNotification} />
     {:else if view === 'messaging'}
       <MessagingLog onNotify={showNotification} onBack={handleBack} />
     {:else if view === 'tcp'}
@@ -785,6 +814,9 @@
         onServicesCreated={(created) => (services = [...services, ...created])}
         onServicesChanged={loadData}
         {services}
+        {ruleDraft}
+        onRuleDraftTaken={() => (ruleDraft = null)}
+        onShowUnmatched={handleShowUnmatched}
       />
     {:else}
       <div class="list-header">

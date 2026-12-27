@@ -124,14 +124,20 @@ impl MatchEngine {
         rule_method.eq_ignore_ascii_case(request_method)
     }
 
-    /// Shared with the rule tester as well.
+    /// Shared with the rule tester as well. No sub-path accepts any path, and `/` the root of the service alone.
     pub(crate) fn matches_sub_path(
         sub_path: &Option<String>,
         remaining: &str,
     ) -> Option<HashMap<String, String>> {
         match sub_path {
             None => Some(HashMap::new()),
-            Some(pattern) => match_path(pattern, remaining).map(|(params, _)| params),
+            Some(pattern) => {
+                let (pattern, remaining) = (pattern_segments(pattern), path_segments(remaining));
+                if pattern.is_empty() {
+                    return remaining.is_empty().then(HashMap::new);
+                }
+                match_segments(&pattern, &remaining).map(|(params, _)| params)
+            }
         }
     }
 
@@ -533,21 +539,51 @@ pub(crate) fn path_segments(path: &str) -> Vec<String> {
         .collect()
 }
 
-/// The segments of a pattern, decoded, as `match_path` reads it (`:name` read as `{name}`).
-pub(crate) fn pattern_segments(listen_path: &str) -> Vec<String> {
-    path_segments(&normalize_colon_syntax(listen_path))
+/// A segment of a pattern. What makes a parameter or a wildcard is read before the decoding: `%7Bid%7D`, `%3Aid` and
+/// `%2A` are the way to write a segment that is `{id}`, `:id` or `*` itself.
+#[derive(Debug, Clone, PartialEq)]
+pub(crate) enum PatternSegment {
+    /// `*`: any rest, none included. What follows it is never read.
+    Any,
+    /// `{name}` or `:name`.
+    Param(String),
+    Literal(String),
+}
+
+impl PatternSegment {
+    pub(crate) fn read(raw: &str) -> Self {
+        let braced = |raw: &str| raw.strip_prefix('{')?.strip_suffix('}').map(url_decode);
+        if raw == "*" {
+            Self::Any
+        } else if let Some(name) = raw.strip_prefix(':') {
+            Self::Param(url_decode(name))
+        } else if let Some(name) = braced(raw) {
+            Self::Param(name)
+        } else {
+            Self::Literal(url_decode(raw))
+        }
+    }
+}
+
+/// The segments of a pattern, as `match_path` reads it: empty ones left out.
+pub(crate) fn pattern_segments(pattern: &str) -> Vec<PatternSegment> {
+    pattern
+        .split('/')
+        .filter(|s| !s.is_empty())
+        .map(PatternSegment::read)
+        .collect()
 }
 
 /// Whether a pattern's segments accept a request's (both from `pattern_segments` and `path_segments`), as
 /// `match_path` decides, without building what it returns: for a caller that tries many patterns against one path.
-pub(crate) fn segments_match(pattern: &[String], request: &[String]) -> bool {
+pub(crate) fn segments_match(pattern: &[PatternSegment], request: &[String]) -> bool {
     match_segments(pattern, request).is_some()
 }
 
 /// The parameters a pattern captures from a request and the number of request segments it matched, `None` when it
 /// does not match.
 fn match_segments(
-    pattern_segs: &[String],
+    pattern_segs: &[PatternSegment],
     request_segs: &[String],
 ) -> Option<(HashMap<String, String>, usize)> {
     if pattern_segs.is_empty() {
@@ -559,19 +595,18 @@ fn match_segments(
     let mut matched_count = 0;
 
     for (i, pat) in pattern_segs.iter().enumerate() {
-        if pat == "*" {
+        if *pat == PatternSegment::Any {
             has_wildcard = true;
             matched_count = i;
             break;
         }
-        if i >= request_segs.len() {
-            return None;
-        }
-        if pat.starts_with('{') && pat.ends_with('}') {
-            let name = &pat[1..pat.len() - 1];
-            params.insert(name.to_string(), request_segs[i].clone());
-        } else if *pat != request_segs[i] {
-            return None;
+        let segment = request_segs.get(i)?;
+        match pat {
+            PatternSegment::Param(name) => {
+                params.insert(name.clone(), segment.clone());
+            }
+            PatternSegment::Literal(text) if text == segment => {}
+            _ => return None,
         }
         matched_count = i + 1;
     }
@@ -580,19 +615,6 @@ fn match_segments(
         return None;
     }
     Some((params, matched_count))
-}
-
-pub(crate) fn normalize_colon_syntax(s: &str) -> String {
-    s.split('/')
-        .map(|seg| {
-            if let Some(name) = seg.strip_prefix(':') {
-                format!("{{{name}}}")
-            } else {
-                seg.to_string()
-            }
-        })
-        .collect::<Vec<_>>()
-        .join("/")
 }
 
 #[cfg(test)]
@@ -1231,6 +1253,33 @@ mod tests {
             assert!(params.is_empty(), "{pattern}");
             assert!(match_path(pattern, "/orders/42").is_none(), "{pattern}");
         }
+    }
+
+    #[test]
+    fn an_encoded_segment_of_a_pattern_is_the_text_itself() {
+        for (pattern, text) in [
+            ("/%7Bid%7D", "/{id}"),
+            ("/%3Aid", "/:id"),
+            ("/%2A", "/*"),
+            ("/a%20", "/a "),
+        ] {
+            let (params, _) = match_path(pattern, text).unwrap();
+            assert!(params.is_empty(), "{pattern}");
+            assert!(match_path(pattern, "/other").is_none(), "{pattern}");
+        }
+        let (params, _) = match_path("/:a%20b/{c%20d}", "/1/2").unwrap();
+        assert_eq!((&params["a b"][..], &params["c d"][..]), ("1", "2"));
+    }
+
+    #[test]
+    fn a_sub_path_of_one_slash_is_the_root_of_the_service_alone() {
+        let accepts = |sub_path: Option<&str>, remaining: &str| {
+            MatchEngine::matches_sub_path(&sub_path.map(String::from), remaining).is_some()
+        };
+        assert!(accepts(Some("/"), "") && accepts(Some("/"), "/"));
+        assert!(!accepts(Some("/"), "/orders"));
+        assert!(!accepts(Some("/{id}"), ""));
+        assert!(accepts(None, "") && accepts(None, "/orders"));
     }
 
     // --- evaluate_group / ConditionEvaluation (rule tester) ---

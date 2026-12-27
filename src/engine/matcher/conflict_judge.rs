@@ -89,6 +89,7 @@ fn arb_rule(name: &'static str, sources: [ConditionSource; 3]) -> impl Strategy<
             Just("/*"),
             Just("/{id}/*"),
             Just("/x/y"),
+            Just("/"),
         ]
         .prop_map(|p| Some(p.to_string())),
     ];
@@ -350,7 +351,8 @@ fn every_pair_of_single_condition_rules_is_judged() {
 }
 
 // Every pair of sub-paths out of patterns `match_path` reads, odd ones included: a brace on one side of a segment
-// only (`{x`, `x}`, `{`) is a literal segment there, `{}` captures under an empty name, `%7Bid%7D` is decoded first.
+// only (`{x`, `x}`, `{`) is a literal segment there, `{}` captures under an empty name, `%7Bid%7D`,
+// `%3Aid` and `%2A` are the segments `{id}`, `:id` and `*` themselves, `/` is the root alone.
 #[test]
 fn every_pair_of_sub_paths_is_judged() {
     let patterns = [
@@ -365,6 +367,8 @@ fn every_pair_of_sub_paths_is_judged() {
         Some("/{"),
         Some("/}"),
         Some("/%7Bid%7D"),
+        Some("/%3Aid"),
+        Some("/%2A"),
         Some("/x/{id}"),
         Some("/x/y"),
         Some("/x/*"),
@@ -373,7 +377,9 @@ fn every_pair_of_sub_paths_is_judged() {
         Some("/"),
     ];
     // The paths of the universe, and each odd pattern as a path of its own, so that a literal one answers some request.
-    let odd = ["/{x", "/x}", "/{", "/}", "/{}", "/{id}", "/x/{id}"];
+    let odd = [
+        "/{x", "/x}", "/{", "/}", "/{}", "/{id}", "/x/{id}", "/:id", "/*",
+    ];
     let requests: Vec<RequestData> = PATHS
         .iter()
         .chain(&odd)

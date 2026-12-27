@@ -18,6 +18,12 @@ The details button opens the same information for one entry. Behind it, Mimicway
 
 ![Details of a log entry: method, path, mode and matching rule](screenshots/request-log-detail.png)
 
+## From a request without a rule to a rule
+
+A request that no rule took is marked "no-rule", and its line has a button **"Create a rule"**: the rule form opens on the service, filled with the method and the path of the request, `/` when it asked for the root of the service. Save it as it is and the next request gets a 200; the answer, and the conditions if it should not answer every request on that path, are written in the form as for any rule.
+
+The page of a service says **how many requests each of its rules took**, so that a rule that never answers is seen, and how many found no rule, with a button that opens the log on them. The counts go on past the 200 entries of the log. They start when Mimicway does, or when the configuration is replaced as a whole (import, restored backup, reset); a rule that changes name, or whose service changes name or group, starts again at zero. **"Clear the log"** sets them all back to zero with the entries, for every service you can access and everyone who uses them, whatever the filters: clear it, replay the application's tests, and the rules left at "No request yet" are those the tests do not need.
+
 ## Filters
 
 Above the list, the entries can be narrowed by service, mode, status, period (the last minute, five minutes or hour) and a text the path holds. The button "Clear" says how many filters are set and removes them all. The filters stay set while the page is open: leaving the log, to change the rule of the service it shows for instance, and coming back keeps them. They are never written to the browser's storage, since a path can hold an identifier, and a reload of the page forgets them. The Kafka message log keeps its own filters the same way.
@@ -33,4 +39,4 @@ A request answered with [server-sent events](responses-and-templates.md#server-s
 - A large body is truncated in the log beyond a set size (`REQUEST_LOG_MAX_BODY_SIZE`, 16 KiB by default); the other details (method, headers, parameters) are always complete.
 - Credentials are never kept: the values of `Authorization`, `Cookie`, `Set-Cookie`, API-key headers and any header listed in `REDACT_HEADERS` are shown as `[redacted]`.
 - A request relayed by a service in proxy mode (no rule evaluated) has no details kept, so as not to slow that path down: only the fact that the call happened is logged.
-- With authentication on, each user only sees the entries of the services they can access.
+- With authentication on, each user only sees the entries of the services they can access, and only clears those.

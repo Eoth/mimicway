@@ -116,20 +116,10 @@ Size M
 
 | Theme | Items, in order | Taken together because |
 |---|---|---|
-| From what exists | U8, U45 | both fill rules from something that already exists |
+| From what exists | U45, U46 | rules and counts made from something that already exists |
 | Recorded, without personal data | U2, U15, U24 | one recording path, cleaned as it is written, with the fake data that replaces what it removes |
 | Guided and explained | U29, U18, U19, U28 | the first minute, then the same screens: home, rule list, request log |
 | Shared | U13 | export and packs |
-
-### U8. Request coverage and one-click rules from misses
-
-Size S
-
-**Why.** Users do not know which rules are dead, nor what the application asked that no rule answered.
-
-**What.** Count hits per rule (shown in the rule list, reset with the log), and an "unmatched requests" view where "Create a rule" fills the rule form from the request.
-
-**Done when.** A 404 from Mimicway can become a working rule in two clicks.
 
 ### U45. A SOAP mock that stands alone
 
@@ -140,6 +130,16 @@ Size S
 **What.** The import offers to keep the WSDL and the files it read as rules of the service, their addresses rewritten to the mock's own, within the size a service may have. Each fault an operation declares becomes a rule with a condition the caller chooses, as `Prefer: code=…` does for a status.
 
 **Done when.** A client generated from a public WSDL by a widely used library starts from the mock's `?wsdl`, calls it, and receives a declared fault on request.
+
+### U46. The root of a service, and a service that comes back
+
+Size S
+
+**Why.** Two leftovers of the request log. A rule suggested from traffic seen at the root of a service has no sub-path, so it answers every path of the service, where `/` would answer the root alone. And the entries of a deleted service stay in the log, shown under a service created later with the same name and group, whose users may be others.
+
+**What.** Suggestions and automatic mode write `/` for traffic seen at the root, once checked that a SOAP service, called at the root with or without a final slash, still gets its rules, and that rules already saved without a sub-path are still recognised. The log forgets the entries of a service with its counts (`RequestLog::follow`).
+
+**Done when.** A suggestion made from the root does not answer another path, and a service created again under a deleted one's name shows none of its requests.
 
 ### U2. Record and replay
 

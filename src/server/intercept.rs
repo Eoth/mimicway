@@ -594,6 +594,8 @@ async fn handle_service(
     let captured = Some(CapturedRequest::from_request_data(&request_data));
 
     let matched = MatchEngine::first_match(&service.rules, &request_data);
+    let taken_by = matched.as_ref().map(|(rule, _)| rule.name.as_str());
+    state.request_log.count(service, taken_by);
 
     let Some((rule, sub_params)) = matched else {
         tracing::warn!(

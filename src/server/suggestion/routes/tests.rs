@@ -82,10 +82,10 @@ fn identifiers_are_recognized_by_their_look() {
 
 #[test]
 fn a_value_the_matcher_would_read_as_a_parameter_cannot_stay_literal() {
-    for unsafe_value in [":id", "%7Bid%7D", "{id}", "*", "%2A"] {
+    for unsafe_value in [":id", "{id}", "{}", "*"] {
         assert!(!literal_safe(unsafe_value), "{unsafe_value}");
     }
-    for safe in ["orders", "a%2Fb", "{open", "id}", "a:b"] {
+    for safe in ["orders", "a%2Fb", "{open", "id}", "a:b", "%7Bid%7D", "%2A"] {
         assert!(literal_safe(safe), "{safe}");
     }
     let routes = patterns(&["/files/:x"], text);

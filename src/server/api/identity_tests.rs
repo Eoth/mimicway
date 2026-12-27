@@ -165,6 +165,7 @@ fn table() -> Vec<Case> {
             Other,
         ),
         case("POST", "/rule-test", "/rule-test", J(json!({})), Other),
+        case("DELETE", "/logs", "/logs", N, Other),
         case(
             "POST",
             "/import/openapi",

@@ -242,17 +242,12 @@ impl<'a> Reader<'a> {
             if found.is_empty() {
                 continue;
             }
-            match rule_path(path) {
-                Ok(rule_path) => {
-                    let order: Rc<str> = rule_path.order.into();
-                    operations.extend(
-                        found
-                            .into_iter()
-                            .map(|(m, op)| (order.clone(), path, m, op)),
-                    );
-                }
-                Err(reason) => self.skip(path, reason),
-            }
+            let order: Rc<str> = rule_path(path).order.into();
+            operations.extend(
+                found
+                    .into_iter()
+                    .map(|(m, op)| (order.clone(), path, m, op)),
+            );
         }
         // An operation without an answer has no rule: many of them end here, before each is read.
         if operations.len() / 4 > self.limits.rules {
@@ -268,8 +263,7 @@ impl<'a> Reader<'a> {
                 continue;
             }
             // Read again for each operation rather than kept: short, and `Condition` is moved into its rule.
-            let Ok(path) = rule_path(path) else { continue };
-            self.operation(&method, &place, &path, operation, &mut rules)?;
+            self.operation(&method, &place, &rule_path(path), operation, &mut rules)?;
         }
         if self.looks.spent() {
             return Err(document::too_large());
@@ -601,8 +595,8 @@ fn is_json_block(text: &str) -> bool {
         && serde_json::from_str::<serde::de::IgnoredAny>(text).is_ok()
 }
 
-/// A path of the document as a rule matches it, or why no rule can.
-fn rule_path(path: &str) -> Result<RulePath, String> {
+/// A path of the document as a rule matches it.
+fn rule_path(path: &str) -> RulePath {
     let mut pattern = String::new();
     let mut conditions = Vec::new();
     let mut order = String::new();
@@ -612,14 +606,13 @@ fn rule_path(path: &str) -> Result<RulePath, String> {
         order.push('\0');
         let parts = parts(segment);
         match parts.as_slice() {
-            [Part::Text(text)] if text.starts_with(':') || *text == "*" => {
-                return Err(tr(
-                    "The part \"{0}\" of this path means something else in a rule.",
-                    &[&text],
-                ));
-            }
             [Part::Text(text)] => {
-                pattern.push_str(text);
+                // Encoded where a rule would read a parameter or a wildcard (`PatternSegment::read`).
+                match text.strip_prefix(':') {
+                    Some(name) => pattern.push_str(&format!("%3A{name}")),
+                    None if *text == "*" => pattern.push_str("%2A"),
+                    None => pattern.push_str(text),
+                }
                 order.push('0');
                 order.push_str(text);
             }
@@ -650,15 +643,15 @@ fn rule_path(path: &str) -> Result<RulePath, String> {
             }
         }
     }
-    if order.is_empty() {
-        return Err(tr("A rule cannot answer the root path alone.", &[]));
+    if pattern.is_empty() {
+        pattern.push('/');
     }
-    Ok(RulePath {
+    RulePath {
         pattern,
         conditions,
         written: path.to_string(),
         order,
-    })
+    }
 }
 
 #[derive(Debug, PartialEq)]

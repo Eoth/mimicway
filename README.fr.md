@@ -209,6 +209,7 @@ Tout est sous `/api`, en JSON à l'entrée comme à la sortie. Les messages d'er
 | POST, DELETE | `…/{name}/observe` | Démarrer, arrêter l'observation de trafic. |
 | GET | `…/{name}/suggestions` | Règles suggérées à partir du trafic observé. |
 | GET | `…/{name}/linked-backends` | Backends que désignent les réponses observées, et qui les sert. |
+| GET | `…/{name}/hits` | Combien de requêtes chaque règle a prises, et combien aucune, depuis que le journal a été vidé. |
 | GET | `…/{name}/observed-calls` | Appels gardés par l'observation, relais en échec compris, le plus récent d'abord. |
 | GET | `…/{name}/observed-calls/{id}` | Un appel gardé : sa requête, et sa réponse ou la raison de son absence. |
 | GET | `/api/observation/status` | Services en cours d'observation. |
@@ -218,6 +219,7 @@ Tout est sous `/api`, en JSON à l'entrée comme à la sortie. Les messages d'er
 | POST | `/api/rule-conflicts` | Chevauchements entre un brouillon de règle et les autres règles du service. |
 | POST | `/api/script/validate` | Compiler un script Rhai. |
 | GET | `/api/logs` | Journal des requêtes (`?limit=`, filtré selon ce que l'appelant peut voir). |
+| DELETE | `/api/logs` | Vide le journal et les compteurs de `…/hits`, pour les services que l'appelant peut voir. |
 | GET, POST | `/api/groups` | Lister, créer des groupes. |
 | GET, PUT, DELETE | `/api/groups/{name}` | Lire, modifier, supprimer un groupe. |
 | PUT | `/api/groups/{name}/members` | Fixer les administrateurs et les membres d'un groupe. |

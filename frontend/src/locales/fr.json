@@ -929,5 +929,16 @@
   "An OpenAPI 3 or Swagger 2 document, in JSON or YAML, or a WSDL 1.1 with the files it imports, chosen together. Reading them creates nothing and follows no link: a file that is missing is named.": "Un document OpenAPI 3 ou Swagger 2, en JSON ou en YAML, ou un WSDL 1.1 avec les fichiers qu'il importe, choisis ensemble. Les lire ne crée rien et ne suit aucun lien : un fichier qui manque est nommé.",
   "File, or files": "Fichier, ou fichiers",
   "Read together: {0}": "Lus ensemble : {0}",
-  "An OpenAPI or Swagger document is read alone: choose one file.": "Un document OpenAPI ou Swagger se lit seul : choisissez un seul fichier."
+  "An OpenAPI or Swagger document is read alone: choose one file.": "Un document OpenAPI ou Swagger se lit seul : choisissez un seul fichier.",
+  "Clear the log": "Vider le journal",
+  "Yes, clear": "Oui, vider",
+  "Forget the requests of all your services, whatever the filters, and how many each rule took? The other users of these services lose them too.": "Oublier les requêtes de tous vos services, quels que soient les filtres, et combien chaque règle en a pris ? Les autres utilisateurs de ces services les perdent aussi.",
+  "Create a rule": "Créer une règle",
+  "Create a rule for {0}": "Créer une règle pour {0}",
+  "Requests are counted since Mimicway started, or since its log was cleared.": "Les requêtes sont comptées depuis le démarrage de Mimicway, ou depuis que son journal a été vidé.",
+  "No request yet": "Aucune requête",
+  "{0} request found no rule.": "{0} requête n'a trouvé aucune règle.",
+  "{0} requests found no rule.": "{0} requêtes n'ont trouvé aucune règle.",
+  "See them in the log": "Les voir dans le journal",
+  "The service \"{0}\" is not there any more.": "Le service « {0} » n'existe plus."
 }

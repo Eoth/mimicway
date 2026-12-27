@@ -209,6 +209,7 @@ All under `/api`, JSON in and out. Error messages follow the request's `Accept-L
 | POST, DELETE | `…/{name}/observe` | Start, stop traffic observation. |
 | GET | `…/{name}/suggestions` | Rules suggested from observed traffic. |
 | GET | `…/{name}/linked-backends` | Backends the observed responses point to, and who serves them. |
+| GET | `…/{name}/hits` | How many requests each rule took, and how many none did, since the log was cleared. |
 | GET | `…/{name}/observed-calls` | Calls kept by observation, failed relays included, the most recent first. |
 | GET | `…/{name}/observed-calls/{id}` | One call kept: its request, and its response or why none came. |
 | GET | `/api/observation/status` | Services under observation. |
@@ -218,6 +219,7 @@ All under `/api`, JSON in and out. Error messages follow the request's `Accept-L
 | POST | `/api/rule-conflicts` | Overlaps between a draft rule and the service's other rules. |
 | POST | `/api/script/validate` | Compile a Rhai script. |
 | GET | `/api/logs` | Request log (`?limit=`, filtered to what the caller may see). |
+| DELETE | `/api/logs` | Clears the log and the counts of `…/hits`, for the services the caller may see. |
 | GET, POST | `/api/groups` | List, create groups. |
 | GET, PUT, DELETE | `/api/groups/{name}` | Read, update, delete a group. |
 | PUT | `/api/groups/{name}/members` | Set a group's admins and members. |
