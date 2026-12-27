@@ -620,9 +620,10 @@
     min-width: 5rem;
     background: var(--color-surface);
   }
+  /* Wide enough for a usual XPath or JSON pointer: with less room left on the line, the value goes to the next one. */
   .value-input {
-    flex: 1;
-    min-width: 6rem;
+    flex: 1 1 16rem;
+    min-width: min(16rem, 100%);
     padding: var(--space-1) var(--space-2);
     border: var(--line-thin) solid var(--color-control);
     border-radius: var(--radius-m);

@@ -396,7 +396,7 @@
         { "action": "selectOption", "target": "xmlBuilder.sourceSelect", "params": { "path": "0" }, "value": "xpath" },
         { "action": "fill", "target": "xmlBuilder.valueInput", "params": { "path": "0" }, "value": "Envelope/Body/recherche/Siret" },
         { "action": "fill", "target": "xmlBuilder.pipeInput", "params": { "path": "0" }, "value": "substr(0,9)" },
-        { "action": "screenshot", "file": "response-xml-xpath-source.png", "target": ["xmlBuilder.sourceSelect", "xmlBuilder.pipeInput"], "params": { "path": "0" } },
+        { "action": "screenshot", "file": "response-xml-xpath-source.png", "target": ["xmlBuilder.sourceSelect", "xmlBuilder.valueInput", "xmlBuilder.pipeInput"], "params": { "path": "0" } },
         { "action": "click", "target": "ruleForm.submitButton" },
         { "action": "assertVisible", "target": "ruleList.item", "params": { "name": "operation-recherche-echo" } }
       ]

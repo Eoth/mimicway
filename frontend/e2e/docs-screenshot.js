@@ -80,6 +80,11 @@ function subjectBox(selector) {
       problem: `hides part of its content (${clipped.scrollHeight} px of content in ${clipped.clientHeight} px)`,
     };
   }
+  // A field on one line shows the start of a value longer than it.
+  const cut = elements
+    .flatMap((element) => [element, ...element.querySelectorAll('input')])
+    .find((element) => element.localName === 'input' && element.scrollWidth > element.clientWidth + 1);
+  if (cut) return { problem: `cuts the value "${cut.value}" (${cut.scrollWidth} px in ${cut.clientWidth} px)` };
   return {
     top: Math.min(...rects.map((rect) => rect.top)),
     bottom: Math.max(...rects.map((rect) => rect.bottom)),

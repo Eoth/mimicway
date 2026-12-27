@@ -22,6 +22,7 @@ line 6</textarea>
   <p id="below">Below the fold</p>
   <div id="tall" style="height: 1500px">Taller than the view</div>
   <p id="hidden" hidden>Hidden</p>
+  <p id="path"><input style="width: 100px" value="Envelope/Body/recherche/Siret"></p>
 </body>`;
 
 test.describe('Documentation screenshots: the image must show its whole subject', () => {
@@ -80,6 +81,12 @@ test.describe('Documentation screenshots: the image must show its whole subject'
     const resize = { action: 'resizeToContent', target: 'rhaiScriptEditor.textarea', params: { id: 'demo' } };
     await runScenario(page, { scenario: 'Show the whole script', steps: [resize] });
     await docsScreenshot(page, 'script.png', SCRIPT);
+  });
+
+  test('a field that cuts its value fails the capture, until it has room for it', async ({ page }) => {
+    await expect(docsScreenshot(page, 'path.png', '#path')).rejects.toThrow(/cuts the value "Envelope\/Body/);
+    await page.locator('#path input').evaluate((input) => (input.style.width = '300px'));
+    await docsScreenshot(page, 'path.png', '#path');
   });
 
   test('a missing or hidden subject fails the capture', async ({ page }) => {

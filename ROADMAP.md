@@ -709,7 +709,7 @@ Defects and debts found on the way. They are taken by bundle: the items of a bun
 | The judges | E49 waits for the maintainer | first, before the themes |
 | Where the relay goes | E83 | E80, which it waits for |
 | Screen reader | E15, E43, E73 | "Accessible" (0.6) |
-| Forms and messages | E8, E12, E21, E31, E32 | "Words anyone can read" (0.6) |
+| Forms and messages | E12, E21, E31, E32 | "Words anyone can read" (0.6) |
 | Proxy path and suggestions | E7, E34, E35, E36, E46, E59, E61, E64, E65, E66, E68, E70, E75, E48, E82 | "Recorded, without personal data" (0.7) |
 | Builders and rule engine | E2, E28, E45, and E9, E54 and E67 once decided | "Guided and explained" (0.7) |
 | Tests | E6, E11 | the first theme that touches them |
@@ -725,16 +725,6 @@ Size M
 **What.** Make the by-example level fully editable, then add a side-by-side preview that highlights the field being edited.
 
 **Done when.** A pasted sample can be reshaped without switching to the detailed level.
-
-### E8. Room for long values in the detailed XML builder
-
-Size S
-
-**Why.** In the detailed XML builder, a node holds its tag, type, source, value and transformation on one line, and the value field gets what is left: an XPath such as `Envelope/Body/recherche/Siret` shows cut after `Envelope/Body/recherche/S` in English and after `Envelope/Body/re` in French (`response-xml-xpath-source.png`), so the user cannot read back what they typed.
-
-**What.** Give the value field a minimum width that fits a usual XPath, letting the line wrap before the value instead of shrinking it, and check the JSON builder's rows the same way.
-
-**Done when.** The XPath of `response-xml-xpath-source.png` shows whole in both languages, the image's subject includes the value field, and the screenshot guard fails on an input whose value overflows it.
 
 ### E9. The WSDL mode in the service form
 
