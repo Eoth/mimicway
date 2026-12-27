@@ -221,21 +221,31 @@ impl RequestLog {
         }
     }
 
-    /// Follows a change of the configuration (`MockStore::on_change`): the counts of a service or of a rule that is
-    /// gone, or has another name, go with it. One created later under that name starts at zero, or at the few requests
-    /// that were still being answered under the configuration before the change.
+    /// Follows a change of the configuration (`MockStore::on_change`): the entries and the counts of a service that is
+    /// gone, or has another name or group, go with it, and so does the count of such a rule. A service created later
+    /// under that name, whose users may be others, shows none of them, nor what was still being answered when the
+    /// first one went (a service must be there before the change and after it); only a request answered after the
+    /// second one is created would show.
     pub fn follow(&self, change: &ConfigChange<'_>) {
-        let mut hits = self.hits.lock().unwrap_or_else(|e| e.into_inner());
-        let after = match change {
-            ConfigChange::Replaced => return hits.clear(),
-            ConfigChange::Edited { .. } if hits.is_empty() => return,
-            ConfigChange::Edited { after, .. } => after,
+        let (before, after) = match change {
+            ConfigChange::Replaced => return self.clear(|_, _| true),
+            ConfigChange::Edited { before, after } => (before, after),
         };
+        let known: HashSet<(&Option<String>, &str)> = before
+            .services
+            .iter()
+            .map(|service| (&service.group_name, service.name.as_str()))
+            .collect();
         let services: HashMap<(&Option<String>, &str), &Service> = after
             .services
             .iter()
+            .filter(|service| known.contains(&(&service.group_name, service.name.as_str())))
             .map(|service| ((&service.group_name, service.name.as_str()), service))
             .collect();
+        let mut entries = self.entries.write().unwrap();
+        entries.retain(|e| services.contains_key(&(&e.group_name, e.service_name.as_str())));
+        drop(entries);
+        let mut hits = self.hits.lock().unwrap_or_else(|e| e.into_inner());
         hits.retain(|group, of_group| {
             of_group.retain(|name, of_service| {
                 let Some(service) = services.get(&(group, name.as_str())) else {
@@ -440,36 +450,76 @@ mod tests {
         assert_eq!(counted(&log, &same_name), (vec![("a".into(), 1)], 0));
     }
 
+    fn config(services: Vec<Service>) -> MockConfig {
+        MockConfig {
+            services,
+            ..MockConfig::empty()
+        }
+    }
+
     #[test]
     fn a_count_goes_with_its_rule_and_its_service() {
         let log = RequestLog::new();
         let orders = service(Some("g"), "orders", &["a", "b"]);
-        let changed = |services: Vec<Service>| MockConfig {
-            services,
-            ..MockConfig::empty()
-        };
-        let follow = |after: MockConfig| {
-            let before = MockConfig::empty();
-            let (before, after) = (&before, &after);
-            log.follow(&ConfigChange::Edited { before, after });
+        let mut before = config(vec![orders.clone()]);
+        let mut follow = |services: Vec<Service>| {
+            let after = config(services);
+            log.follow(&ConfigChange::Edited {
+                before: &before,
+                after: &after,
+            });
+            before = after;
         };
         for rule in [Some("a"), Some("b"), None] {
             log.count(&orders, rule);
         }
         // `b` renamed, then given back its name: it starts again.
-        follow(changed(vec![service(Some("g"), "orders", &["a", "c"])]));
-        follow(changed(vec![orders.clone()]));
+        follow(vec![service(Some("g"), "orders", &["a", "c"])]);
+        follow(vec![orders.clone()]);
         assert_eq!(
             counted(&log, &orders),
             (vec![("a".into(), 1), ("b".into(), 0)], 1)
         );
         // Moved out of its group and back.
-        follow(changed(vec![service(None, "orders", &["a", "b"])]));
-        follow(changed(vec![orders.clone()]));
+        follow(vec![service(None, "orders", &["a", "b"])]);
+        follow(vec![orders.clone()]);
         assert_eq!(counted(&log, &orders).1, 0);
         log.count(&orders, None);
         log.follow(&ConfigChange::Replaced);
         assert_eq!(counted(&log, &orders).1, 0);
+    }
+
+    #[test]
+    fn an_entry_goes_with_its_service() {
+        let log = RequestLog::new();
+        let (orders, same_name) = (
+            service(Some("g"), "orders", &[]),
+            service(None, "orders", &[]),
+        );
+        let mut before = config(vec![orders.clone(), same_name.clone()]);
+        let mut follow = |services: Vec<Service>| {
+            let after = config(services);
+            log.follow(&ConfigChange::Edited {
+                before: &before,
+                after: &after,
+            });
+            before = after;
+        };
+        log.log_no_rule(&orders, "GET", "/orders", None);
+        log.log_no_rule(&same_name, "GET", "/orders", None);
+        follow(vec![same_name.clone(), orders.clone()]);
+        assert_eq!(log.recent(9).len(), 2);
+        // Deleted, then created again: nothing of what the first one received, an answer that came late included.
+        follow(vec![same_name.clone()]);
+        log.log_no_rule(&orders, "GET", "/late", None);
+        log.count(&orders, None);
+        follow(vec![same_name.clone(), orders.clone()]);
+        let left = log.recent(9);
+        assert_eq!(left.len(), 1);
+        assert_eq!(left[0].group_name, None);
+        assert_eq!(counted(&log, &orders).1, 0);
+        log.follow(&ConfigChange::Replaced);
+        assert!(log.recent(9).is_empty());
     }
 
     fn req_data(body: &[u8]) -> RequestData {

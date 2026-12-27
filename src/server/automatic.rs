@@ -783,11 +783,7 @@ pub(crate) fn wake(state: &AppState, group: Option<&str>, name: &str) {
 
 /// The route of a suggestion as the panel names it: `GET /lookup`, `POST / GetOrder`.
 fn route_label(suggestion: &EndpointSuggestion) -> String {
-    let path = if suggestion.sub_path.is_empty() {
-        "/"
-    } else {
-        &suggestion.sub_path
-    };
+    let path = &suggestion.sub_path;
     match &suggestion.operation {
         Some(operation) => format!("{} {path} {operation}", suggestion.method),
         None => format!("{} {path}", suggestion.method),
@@ -796,7 +792,7 @@ fn route_label(suggestion: &EndpointSuggestion) -> String {
 
 /// Where a rule answers: its method, its sub-path, and the SOAP operation it names (an `Exists` condition on
 /// `Envelope/Body/{operation}`, as the suggestions write it). Automatic mode writes no rule where a rule it did not
-/// write, or one changed since, answers.
+/// write, or one changed since, answers. A rule without a sub-path answers the root too, as suggestions wrote it once.
 fn rule_place(rule: &Rule) -> (String, String, Option<String>) {
     let operation = rule
         .conditions
@@ -811,7 +807,10 @@ fn rule_place(rule: &Rule) -> (String, String, Option<String>) {
         });
     (
         rule.method.trim().to_ascii_uppercase(),
-        rule.sub_path.clone().unwrap_or_default(),
+        rule.sub_path
+            .clone()
+            .filter(|path| !path.is_empty())
+            .unwrap_or_else(|| "/".into()),
         operation,
     )
 }
@@ -829,7 +828,7 @@ fn to_rule(rule: &SuggestedRule) -> Rule {
     Rule {
         name: String::new(),
         method: rule.method.clone(),
-        sub_path: Some(rule.sub_path.clone()).filter(|p| !p.is_empty()),
+        sub_path: Some(rule.sub_path.clone()),
         action: RuleAction::Mock,
         script: rule.script.clone(),
         response_mode: rule.script.as_ref().map(|_| ResponseEditorMode::Advanced),

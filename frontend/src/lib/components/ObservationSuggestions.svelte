@@ -552,7 +552,7 @@
       {/if}
 
       {#each suggestions as suggestion, i (i)}
-        {#if suggestion.path_count > 1 || suggestion.paths[0] !== suggestion.sub_path}
+        {#if suggestion.sub_path !== '/' && (suggestion.path_count > 1 || suggestion.paths[0] !== suggestion.sub_path)}
           <p class="suggestion-paths" data-testid="observation-suggestion-paths-{serviceName}-{i}">
             {tCount(
               suggestion.path_count,

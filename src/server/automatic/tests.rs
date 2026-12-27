@@ -651,6 +651,42 @@ fn the_fingerprint_tells_a_change_and_leaves_out_the_mark_the_rules_and_the_mock
     assert!(intact_rule(&read));
 }
 
+/// A rule saved for the root before suggestions wrote `/` has no sub-path: automatic mode still knows its own, which the
+/// new one replaces, and leaves the place to a user's.
+#[test]
+fn a_rule_saved_for_the_root_without_a_sub_path_keeps_its_place() {
+    let root = ObservationRef {
+        name: "svc".into(),
+        group_name: None,
+    };
+    let mut service: Service = serde_json::from_value(json!({
+        "name": "svc", "listen_path": "", "real_target_url": "http://h/", "is_mocked": false,
+        "rewrite_directory_urls": false, "group_name": null, "wsdl_mode": "auto", "rules": []
+    }))
+    .unwrap();
+    let mut at_the_root = rule("", "GET", "new");
+    at_the_root.sub_path = Some("/".into());
+    let wanted = [(
+        rule_place(&at_the_root),
+        "GET /".to_string(),
+        at_the_root.clone(),
+    )];
+    for sub_path in [None, Some(String::new())] {
+        let mut old = rule("GET /", "GET", "old");
+        old.sub_path = sub_path;
+        service.rules = vec![old.clone()];
+        assert_eq!(merged(&service, &wanted, &root).0, vec![old.clone()]);
+        old.automatic = Some(AutomaticMark {
+            observation: root.clone(),
+            fingerprint: rule_fingerprint(&old),
+        });
+        service.rules = vec![old];
+        let (rules, _) = merged(&service, &wanted, &root);
+        assert_eq!(rules.len(), 1);
+        assert_eq!(rules[0].sub_path.as_deref(), Some("/"));
+    }
+}
+
 #[test]
 fn the_rules_automatic_mode_writes_in_one_service_stop_at_their_bound() {
     let root = ObservationRef {

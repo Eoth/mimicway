@@ -43,6 +43,8 @@ Les paramètres du modèle sont les premiers champs avec lesquels Mimicway tente
 
 ![Une seule règle proposée pour tous les noms d'un annuaire, sa réponse reprenant le nom](screenshots/observation-route-suggestion.png)
 
+Les appels à la racine du service, avec ou sans barre finale, forment une seule route, écrite `/`, dont les règles ne répondent qu'à la racine.
+
 Un chemin littéral voisin d'un modèle, comme `/users/me` à côté de `/users/{id}`, est proposé en premier : les règles s'appliquent dans leur ordre, et la plus précise doit venir d'abord.
 
 ## Opérations SOAP et champs du corps

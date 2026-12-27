@@ -462,6 +462,42 @@ fn a_literal_route_comes_before_the_pattern_that_would_also_match_it() {
     assert_eq!(patterns, vec!["/users/me", "/users/{id}"]);
 }
 
+/// The root of a service is asked with or without a final slash: one route, whose rules answer both and no other path.
+#[test]
+fn the_rules_of_the_root_answer_the_root_alone() {
+    let calls: Vec<_> = ["", "/"]
+        .into_iter()
+        .map(|path| {
+            let calls = ["Ping", "Book"].map(|operation| {
+                let answer = soap_answer(&format!("<{operation}Response>OK</{operation}Response>"));
+                posted(&soap(operation, ""), 200, &answer)
+            });
+            let calls = calls.iter().cloned().cycle().take(6).collect();
+            (key("POST", path), calls)
+        })
+        .collect();
+    replay::check(&calls).unwrap();
+    let suggestions = suggest_for_service(&calls);
+    let rules: Vec<crate::models::Rule> = suggestions
+        .iter()
+        .flat_map(|s| rules_of(&s.outcome))
+        .enumerate()
+        .map(|(i, rule)| replay::as_rule(i, rule))
+        .collect();
+    assert!(suggestions.iter().all(|s| s.sub_path == "/"));
+    let answers = |path: &str| {
+        let call = &calls[0].1[0];
+        replay::answer(
+            &rules,
+            &key("POST", path),
+            call,
+            call.request_body.as_bytes(),
+        )
+    };
+    assert!(answers("").is_some() && answers("/").is_some());
+    assert_eq!(answers("/orders"), None);
+}
+
 #[test]
 fn a_route_parameter_never_reuses_a_listen_path_parameter_name() {
     // At run time a rule's own parameter hides the listen path's one of the same name.

@@ -7,12 +7,12 @@ use crate::engine::{MatchEngine, RequestData, TemplateContext, TemplateRenderer}
 use crate::models::{Rule, RuleAction};
 use crate::server::observation::{ObservationKey, ObservedExchange};
 
-/// The rule the form would save from a suggested one: the root's empty sub-path becomes no sub-path, as the form does.
+/// The rule the form would save from a suggested one.
 pub(crate) fn as_rule(i: usize, suggested: &SuggestedRule) -> Rule {
     Rule {
         name: format!("suggested-{i}"),
         method: suggested.method.clone(),
-        sub_path: (!suggested.sub_path.is_empty()).then(|| suggested.sub_path.clone()),
+        sub_path: Some(suggested.sub_path.clone()),
         action: RuleAction::Mock,
         script: suggested.script.clone(),
         response_mode: None,
@@ -98,9 +98,8 @@ pub(crate) fn check_received(
         .collect();
     for suggestion in &suggestions {
         for path in &suggestion.paths {
-            if !suggestion.sub_path.is_empty()
-                && crate::engine::matcher::match_path(&suggestion.sub_path, path).is_none()
-            {
+            let pattern = Some(suggestion.sub_path.clone());
+            if MatchEngine::matches_sub_path(&pattern, path).is_none() {
                 return Err(format!("{} does not match {path}", suggestion.sub_path));
             }
         }

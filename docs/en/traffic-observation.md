@@ -43,6 +43,8 @@ The pattern's parameters are the first fields Mimicway tries to explain the resp
 
 ![A single suggested rule for every name of a directory, its response repeating the name](screenshots/observation-route-suggestion.png)
 
+Calls at the root of the service, with or without a final slash, are one route written `/`, whose rules answer the root alone.
+
 A literal path next to a pattern, such as `/users/me` next to `/users/{id}`, is suggested first: rules apply in their order, and the more specific one must come first.
 
 ## SOAP operations and fields of the body

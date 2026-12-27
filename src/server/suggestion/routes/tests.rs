@@ -232,10 +232,16 @@ fn paths_of_different_lengths_are_different_routes() {
 
 #[test]
 fn the_root_route_comes_last() {
-    // Its rule has no sub-path: it would match every path if it came first.
+    // The other rules read in the order of their paths, whatever the root answers.
     let routes = patterns(&["", "/a"], text);
     let order: Vec<&str> = routes.iter().map(|(p, _)| p.as_str()).collect();
-    assert_eq!(order, vec!["/a", ""]);
+    assert_eq!(order, vec!["/a", "/"]);
+}
+
+#[test]
+fn the_root_is_one_route_written_with_its_slash() {
+    let expected = vec![("/".to_string(), owned(&["", "/"]))];
+    assert_eq!(patterns(&["", "/"], text), expected);
 }
 
 #[test]

@@ -466,6 +466,13 @@ describe('ObservationSuggestions', () => {
         outcome: 'Unconditional',
         rule: { ...rule, sub_path: '/health' },
       }),
+      routeSuggestion({
+        sub_path: '/',
+        paths: ['', '/'],
+        path_count: 2,
+        outcome: 'Unconditional',
+        rule: { ...rule, sub_path: '/' },
+      }),
     ]);
 
     await waitFor(() =>
@@ -473,8 +480,9 @@ describe('ObservationSuggestions', () => {
         'GET /service/{hash}/status stands for the observed path /service/9f86d081/status',
       ),
     );
-    // A literal path needs no explanation.
+    // Neither a literal path nor the root, asked with or without its slash, needs an explanation.
     expect(queryByTestId('observation-suggestion-paths-svc-a-1')).not.toBeInTheDocument();
+    expect(queryByTestId('observation-suggestion-paths-svc-a-2')).not.toBeInTheDocument();
   });
 
   it('labels a condition on a path parameter', async () => {

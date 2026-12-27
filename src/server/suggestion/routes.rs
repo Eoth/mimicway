@@ -44,8 +44,12 @@ pub(super) struct Route {
 }
 
 impl Route {
-    /// The pattern in the syntax of a rule's sub-path: `/orders/{id}`, or the empty string for the service's root.
+    /// The pattern in the syntax of a rule's sub-path: `/orders/{id}`, or `/` for the service's root, with or without
+    /// a final slash (a rule without a sub-path would answer every path of the service).
     pub fn pattern(&self) -> String {
+        if self.segments.is_empty() {
+            return "/".into();
+        }
         self.segments
             .iter()
             .map(|segment| match segment {
@@ -220,7 +224,7 @@ impl<'p> Inference<'_, 'p> {
 }
 
 /// Where two patterns of the same length differ first: a literal before a parameter, then by text. The service's root
-/// goes last: a rule cannot match the root alone, so its suggested rule has no sub-path and matches any path.
+/// goes last.
 fn specificity(a: &[Segment], b: &[Segment]) -> Ordering {
     match (a.is_empty(), b.is_empty()) {
         (true, false) => return Ordering::Greater,

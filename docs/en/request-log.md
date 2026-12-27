@@ -40,3 +40,4 @@ A request answered with [server-sent events](responses-and-templates.md#server-s
 - Credentials are never kept: the values of `Authorization`, `Cookie`, `Set-Cookie`, API-key headers and any header listed in `REDACT_HEADERS` are shown as `[redacted]`.
 - A request relayed by a service in proxy mode (no rule evaluated) has no details kept, so as not to slow that path down: only the fact that the call happened is logged.
 - With authentication on, each user only sees the entries of the services they can access, and only clears those.
+- The entries of a service go with it when it is deleted, renamed or moved to another group, or when its group is renamed or deleted, and all of them go when the configuration is replaced as a whole: a service created later under the same name does not show them.

@@ -40,3 +40,4 @@ Une requête qui reçoit des [server-sent events](responses-and-templates.md#ser
 - Les identifiants ne sont jamais conservés : les valeurs de `Authorization`, `Cookie`, `Set-Cookie`, des en-têtes de clé d'API et de tout en-tête listé dans `REDACT_HEADERS` s'affichent `[redacted]`.
 - Une requête relayée par un service en mode proxy (aucune règle évaluée) n'a pas de détail conservé, pour ne pas ralentir ce chemin : seul le fait que l'appel a eu lieu est journalisé.
 - Avec l'authentification, chaque utilisateur ne voit que les entrées des services auxquels il a accès, et ne vide que celles-là.
+- Les entrées d'un service partent avec lui quand il est supprimé, renommé ou changé de groupe, ou quand son groupe est renommé ou supprimé, et toutes partent quand la configuration est remplacée en entier : un service créé plus tard sous le même nom ne les montre pas.
