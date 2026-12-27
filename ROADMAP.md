@@ -50,22 +50,12 @@ At the maintainers' request, templates in response headers then server-sent even
 
 | Theme | Items, in order | Taken together because |
 |---|---|---|
-| Bounded | T6, T10 | how often the instance may be asked, and the last unmaintained library |
+| Bounded | T10 | the last unmaintained library |
 | Proved | T13, T15 | the proof a security team asks for, and the page that holds it |
 | Scored | R10, R16, R17, R18 | the public scores; most of what is left waits for the maintainer's own steps |
 | Lightest, with the proof | E10 (in the backlog), G1, G2 | one measuring job, its budgets |
 | Accessible | The screen reader bundle | the same judge and the same screens |
 | Words anyone can read | R12, R13, R9, then the forms and messages bundle | the same screens and catalogues, one regeneration of the screenshots |
-
-### T6. Rate limits
-
-Size S
-
-**Why.** The login endpoint and the management API have no throttling.
-
-**What.** Per-client limits on `/api/auth/login` and on mutating API calls, with `429` and `Retry-After`; mocked services stay unlimited unless a rule asks for it (see U11).
-
-**Done when.** Repeated failed logins are slowed down, as a test shows, without any cost on mocked traffic.
 
 ### T10. Leave the deprecated YAML crate
 
@@ -1042,7 +1032,7 @@ Size S
 
 Size S
 
-**Why.** Both relays (`forward` and `forward_with_capture`, `src/engine/proxy.rs`) pass the caller's `x-forwarded-host` and `x-forwarded-proto` on, then add their own after them (`forwarding_headers`, held by the test `both_relays_tell_the_backend_where_the_caller_reached_mimicway`). A backend that reads the first value believes what the caller wrote: a request sent over plain HTTP can claim `https`, or another host. This is the behaviour the code documents, not a regression; whether it should stay is not decided.
+**Why.** Both relays (`forward` and `forward_with_capture`, `src/engine/proxy.rs`) pass the caller's `x-forwarded-host` and `x-forwarded-proto` on, then add their own after them (`forwarding_headers`, held by the test `both_relays_tell_the_backend_where_the_caller_reached_mimicway`). A backend that reads the first value believes what the caller wrote: a request sent over plain HTTP can claim `https`, or another host. This is the behaviour the code documents, not a regression; whether it should stay is not decided. `x-forwarded-for` is passed on as the caller wrote it, without the caller's own address: a service that relays to a Mimicway which trusts it as a proxy (`TRUSTED_PROXIES`) lets its callers choose the address their failed sign-ins count under.
 
 **What.** Decide, in the code or an ADR, whether a caller's forwarding headers are kept (a chain of proxies before Mimicway), replaced, or kept only from trusted addresses, and what the relay judge (`src/engine/proxy/judge.rs`) then allows.
 

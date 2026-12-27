@@ -15,7 +15,7 @@ Read along the path a request takes, from the outside in. Production code lives 
 
 | Order | File | What to check |
 |---|---|---|
-| 1 | `src/main.rs`, `src/server/limits.rs` | Configuration from the environment, bind address (loopback by default), graceful shutdown on SIGTERM; the connection loop with its header read timeout, the body deadline, the limits of requests in flight and of bodies held in memory. |
+| 1 | `src/main.rs`, `src/server/limits.rs` | Configuration from the environment, bind address (loopback by default), graceful shutdown on SIGTERM; the connection loop with its header read timeout, the body deadline, the limits of requests in flight and of bodies held in memory. `src/server/rate_limits.rs`: failed sign-ins and changes counted per client, and which address a client is (`TRUSTED_PROXIES`). |
 | 2 | `src/server/mod.rs`, `src/server/ui_files.rs`, `build.rs` | Router and middleware order: CORS, admission, security headers, browser guard, authentication, service interception, API routes; the UI files embedded at build time and served by exact name. |
 | 3 | `src/server/browser_guard.rs` | CORS per path, refusal of cross-site writes, DNS-rebinding guard, response headers. |
 | 4 | `src/auth/middleware.rs`, `src/auth/keycloak.rs` | Which paths require a token; local JWT validation (algorithms, issuer, expiry, client); key-set refresh limits. |
@@ -79,7 +79,7 @@ grep -rhn "env::var(\"" src --include=*.rs | grep -o "\"[A-Z_]*\"" | sort -u
 
 | Crate | Purpose |
 |---|---|
-| `axum`, `tower-http`, `http`, `http-body-util`, `tokio`, `futures-util` | HTTP server, middleware (CORS, static files), async runtime |
+| `axum`, `tower-http`, `http`, `http-body-util`, `tower`, `tokio`, `futures-util` | HTTP server, middleware (CORS, static files), async runtime |
 | `reqwest` (rustls, no OpenSSL) | Proxy and Keycloak client |
 | `jsonwebtoken` | Access token validation; its cryptography is AWS-LC (C and assembly), through `aws-lc-rs` |
 | `serde`, `serde_json`, `serde_yaml` | API payloads and configuration file |
@@ -92,8 +92,8 @@ grep -rhn "env::var(\"" src --include=*.rs | grep -o "\"[A-Z_]*\"" | sort -u
 | `tracing`, `tracing-subscriber` | Logs |
 | `rdkafka` (optional) | Kafka |
 
-Development only: `proptest` (property tests of the rule engine and the suggestions, each drawing from a seed written beside it, `src/test_seed.rs`), `base64` (with `ring`, signing tokens for the fake Keycloak realm of the tests), and `tower` (requests sent to the router without a socket by the scale test; optional, behind the `scale-probe` feature, already in the graph through axum).
+Development only: `proptest` (property tests of the rule engine and the suggestions, each drawing from a seed written beside it, `src/test_seed.rs`), and `base64` (with `ring`, signing tokens for the fake Keycloak realm of the tests).
 
 ## Out of scope of the code
 
-TLS termination, rate limiting and network egress control are left to the deployment (ingress, service mesh, network policies); [docs/en/security.md](docs/en/security.md) lists what to configure.
+TLS termination, rate limiting of the mocked services (the management API has its own limits, `src/server/rate_limits.rs`) and network egress control are left to the deployment (ingress, service mesh, network policies); [docs/en/security.md](docs/en/security.md) lists what to configure.

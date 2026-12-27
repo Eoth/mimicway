@@ -29,7 +29,7 @@ kubectl -n mimicway get pods -l app.kubernetes.io/name=mimicway
 kubectl -n mimicway logs -l app.kubernetes.io/name=mimicway
 ```
 
-Edit the host name in `ingress/ingress.yaml` (or `gloo-edge/virtualservice.yaml`), and the settings in `base/configmap.yaml` (see the configuration table of the [README](../README.md#configuration)). Authentication is on: set `KEYCLOAK_URL`, `KEYCLOAK_REALM` and `KEYCLOAK_CLIENT_ID` there (and `SUPER_ADMINS`), or the pod stops at startup with a message naming what is missing, and allow the pod to reach Keycloak (see [Network policy](#network-policy)). The `mimicway-tls` secret may also come from cert-manager or any tool that writes a `kubernetes.io/tls` secret.
+Edit the host name in `ingress/ingress.yaml` (or `gloo-edge/virtualservice.yaml`), and the settings in `base/configmap.yaml` (see the configuration table of the [README](../README.md#configuration)). Authentication is on: set `KEYCLOAK_URL`, `KEYCLOAK_REALM` and `KEYCLOAK_CLIENT_ID` there (and `SUPER_ADMINS`), or the pod stops at startup with a message naming what is missing, set `TRUSTED_PROXIES` to the addresses the ingress controller connects from (and no wider: a client in that list chooses the address it is counted as), so that failed sign-ins are counted per client, and allow the pod to reach Keycloak (see [Network policy](#network-policy)). The `mimicway-tls` secret may also come from cert-manager or any tool that writes a `kubernetes.io/tls` secret.
 
 On a cluster of your own, the `local` overlay needs neither Keycloak nor certificate:
 

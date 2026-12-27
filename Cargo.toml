@@ -76,9 +76,9 @@ ring = "0.17"
 # librdkafka (C) from source, which needs cmake, a C toolchain and, on Linux, the libcurl headers.
 rdkafka = { version = "0.39", features = ["cmake-build"], optional = true }
 
-# Sends requests to the router without a socket (ServiceExt::oneshot), for the scale test only ("scale-probe"). Already
-# in the graph through axum, with this feature: nothing new to build.
-tower = { version = "0.5", features = ["util"], optional = true }
+# Gives each request the address of its connection (server::limits), and sends requests to the router without a socket
+# for the scale test. Already in the graph through axum, with this feature: nothing new to build.
+tower = { version = "0.5", features = ["util"] }
 
 [dev-dependencies]
 # Property-based tests of the code that reads untrusted backend responses (rule suggestions). Pure Rust, runs on
@@ -88,10 +88,9 @@ proptest = "1"
 # through the HTTP stack (same version), so it adds nothing to build.
 base64 = "0.22"
 # The judge of the browser guard's cross-site write rule (src/server/browser_guard/csrf_judge.rs) runs tower-http's
-# CSRF layer, an implementation of the same scheme written by others, as a tower service. Both crates are already in
+# CSRF layer, an implementation of the same scheme written by others, as a tower service. The crate is already in
 # the dependency graph through axum; the feature is built for the tests only.
 tower-http = { version = "0.7", features = ["csrf"] }
-tower = { version = "0.5", features = ["util"] }
 
 [features]
 # Kafka messaging (consumer, publisher, message log). Off by default: without it, rdkafka is neither downloaded
@@ -104,7 +103,7 @@ tcp-mock = ["tokio/io-util"]
 
 # Workloads of the scale test (src/scale_probe.rs, tests/scale.rs), counted by Callgrind from scripts/scale-test.mjs.
 # Never part of the shipped binary.
-scale-probe = ["dep:tower"]
+scale-probe = []
 
 [[test]]
 name = "scale"

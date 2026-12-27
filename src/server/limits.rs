@@ -24,6 +24,10 @@
 //!   connection until its last event, up to ten minutes, after its request has left the count of requests in
 //!   flight. The next stream is answered 503 at once, with `Retry-After`. A stream holds its connection and the
 //!   events it has rendered, at most 1 MiB (`server::event_stream`).
+//!
+//! How often one client may ask the management API is in `server::rate_limits`.
+use super::rate_limits::{Peer, RateLimits};
+use super::validation::is_management_api_route;
 use axum::Router;
 use axum::body::{Body, Bytes};
 use axum::extract::{Request, State};
@@ -63,6 +67,7 @@ pub struct Limits {
     body_grace: Duration,
     body_min_rate: u64,
     refusals: Arc<Refusals>,
+    rates: RateLimits,
 }
 
 impl Default for Limits {
@@ -75,14 +80,20 @@ impl Default for Limits {
 }
 
 impl Limits {
-    /// The limits the server runs with: the defaults, or `MAX_REQUESTS_IN_FLIGHT`, `MAX_BUFFERED_BODY_SIZE` and
-    /// `MAX_OPEN_STREAMS`.
-    pub fn from_env() -> Self {
-        Self::from_lookup(crate::settings::env)
+    /// The limits the server runs with: the defaults, or `MAX_REQUESTS_IN_FLIGHT`, `MAX_BUFFERED_BODY_SIZE`,
+    /// `MAX_OPEN_STREAMS` and the settings of `server::rate_limits`, one of which can be unreadable.
+    pub fn from_env() -> Result<Self, String> {
+        Self::from_lookup(|name| {
+            // Read even when it is not UTF-8, to be refused rather than taken as unset.
+            if name == super::rate_limits::PROXIES_SETTING {
+                return std::env::var_os(name).map(|value| value.to_string_lossy().into_owned());
+            }
+            crate::settings::env(name)
+        })
     }
 
-    fn from_lookup(lookup: impl Fn(&str) -> Option<String>) -> Self {
-        Self::new(
+    fn from_lookup(lookup: impl Fn(&str) -> Option<String>) -> Result<Self, String> {
+        let mut limits = Self::new(
             crate::settings::number(
                 &lookup,
                 "MAX_REQUESTS_IN_FLIGHT",
@@ -98,7 +109,9 @@ impl Limits {
             &lookup,
             "MAX_OPEN_STREAMS",
             DEFAULT_MAX_OPEN_STREAMS,
-        ))
+        ));
+        limits.rates = RateLimits::from_lookup(&lookup)?;
+        Ok(limits)
     }
 
     /// Zero, which would refuse every request, reads as one; values past what a semaphore holds are cut to it.
@@ -112,7 +125,18 @@ impl Limits {
             body_grace: BODY_GRACE,
             body_min_rate: BODY_MIN_RATE,
             refusals: Arc::default(),
+            rates: RateLimits::default(),
         }
+    }
+
+    pub(crate) fn rates(&self) -> &RateLimits {
+        &self.rates
+    }
+
+    #[cfg(test)]
+    pub(crate) fn with_rates(mut self, rates: RateLimits) -> Self {
+        self.rates = rates;
+        self
     }
 
     /// Zero reads as one, as for the other limits.
@@ -136,10 +160,11 @@ impl Limits {
 
     pub fn describe(&self) -> String {
         format!(
-            "{} requests in flight, {} bytes of request bodies held, {} event streams open",
+            "{} requests in flight, {} bytes of request bodies held, {} event streams open; {}",
             self.requests.available_permits(),
             self.body_bytes.available_permits(),
-            self.streams.available_permits()
+            self.streams.available_permits(),
+            self.rates.describe()
         )
     }
 }
@@ -155,6 +180,7 @@ pub async fn serve(
     use hyper_util::rt::{TokioExecutor, TokioIo, TokioTimer};
     use hyper_util::server::conn::auto::Builder;
     use hyper_util::service::TowerToHyperService;
+    use tower::ServiceExt;
 
     let (stop_tx, stop_rx) = tokio::sync::watch::channel(false);
     tokio::spawn(async move {
@@ -172,9 +198,9 @@ pub async fn serve(
 
     let mut stop = stop_rx.clone();
     loop {
-        let stream = tokio::select! {
+        let (stream, peer) = tokio::select! {
             accepted = listener.accept() => match accepted {
-                Ok((stream, _)) => stream,
+                Ok(accepted) => accepted,
                 Err(e) => {
                     accept_error(e).await;
                     continue;
@@ -182,7 +208,17 @@ pub async fn serve(
             },
             _ = stopped(&mut stop) => break,
         };
-        let service = TowerToHyperService::new(app.clone());
+        // Only the management API counts calls per address: a service's request pays nothing for it.
+        let peer = Peer(peer.ip());
+        let service = app
+            .clone()
+            .map_request(move |mut req: axum::http::Request<_>| {
+                if is_management_api_route(req.uri().path()) {
+                    req.extensions_mut().insert(peer);
+                }
+                req
+            });
+        let service = TowerToHyperService::new(service);
         let builder = builder.clone();
         let mut stop = stop_rx.clone();
         let drained = drained_rx.clone();
@@ -287,32 +323,37 @@ pub(crate) fn busy() -> Response {
 }
 
 /// Counts refused requests, and logs them at most once per `REFUSAL_LOG_INTERVAL_SECS`.
-#[derive(Default)]
-struct Refusals {
+#[derive(Debug, Default)]
+pub(crate) struct Refusals {
     count: AtomicU64,
     last_logged_secs: AtomicU64,
 }
 
 impl Refusals {
     fn note(&self, limit: &'static str) {
-        let count = self.count.fetch_add(1, Ordering::Relaxed) + 1;
-        let now = std::time::SystemTime::now()
-            .duration_since(std::time::UNIX_EPOCH)
-            .map(|d| d.as_secs())
-            .unwrap_or_default();
-        let last = self.last_logged_secs.load(Ordering::Relaxed);
-        if now >= last + REFUSAL_LOG_INTERVAL_SECS
-            && self
-                .last_logged_secs
-                .compare_exchange(last, now, Ordering::Relaxed, Ordering::Relaxed)
-                .is_ok()
-        {
+        if let Some(count) = self.count_one() {
             tracing::warn!(
                 limit,
                 refused_so_far = count,
                 "requests refused with 503: the server is at its limit"
             );
         }
+    }
+
+    /// One more refusal; the count so far when it is time to log it.
+    pub(crate) fn count_one(&self) -> Option<u64> {
+        let count = self.count.fetch_add(1, Ordering::Relaxed) + 1;
+        let now = std::time::SystemTime::now()
+            .duration_since(std::time::UNIX_EPOCH)
+            .map(|d| d.as_secs())
+            .unwrap_or_default();
+        let last = self.last_logged_secs.load(Ordering::Relaxed);
+        let due = now >= last + REFUSAL_LOG_INTERVAL_SECS
+            && self
+                .last_logged_secs
+                .compare_exchange(last, now, Ordering::Relaxed, Ordering::Relaxed)
+                .is_ok();
+        due.then_some(count)
     }
 }
 

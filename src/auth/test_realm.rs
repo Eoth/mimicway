@@ -1,16 +1,17 @@
 //! A fake Keycloak realm for tests: it publishes real signing keys (EC P-256, generated per test) on the realm's
 //! `certs` endpoint and signs real access tokens with them. Its `userinfo` endpoint accepts any bearer token, as
 //! Keycloak does for a token issued to any client of the realm, so that a validation falling back to it would be
-//! caught by the tests.
+//! caught by the tests. Its token endpoint signs in any user whose password is `PASSWORD`.
 use base64::Engine;
 use base64::engine::general_purpose::URL_SAFE_NO_PAD;
 use jsonwebtoken::{Algorithm, EncodingKey, Header};
 use ring::signature::{ECDSA_P256_SHA256_FIXED_SIGNING, EcdsaKeyPair, KeyPair};
 use std::sync::atomic::{AtomicUsize, Ordering};
-use std::sync::{Arc, RwLock};
+use std::sync::{Arc, OnceLock, RwLock};
 
 pub(crate) const REALM: &str = "test-realm";
 pub(crate) const CLIENT_ID: &str = "mimicway";
+pub(crate) const PASSWORD: &str = "right";
 
 pub(crate) struct SigningKey {
     kid: String,
@@ -55,18 +56,37 @@ impl SigningKey {
 pub(crate) struct FakeRealm {
     /// Keycloak's base URL (what `KEYCLOAK_URL` would hold).
     pub(crate) url: String,
-    pub(crate) key: SigningKey,
+    pub(crate) key: Arc<SigningKey>,
     published: Arc<RwLock<Vec<serde_json::Value>>>,
     pub(crate) certs_fetches: Arc<AtomicUsize>,
 }
 
 impl FakeRealm {
     pub(crate) async fn start() -> Self {
-        let key = SigningKey::generate("k1");
+        let key = Arc::new(SigningKey::generate("k1"));
         let published = Arc::new(RwLock::new(vec![key.jwk.clone()]));
         let certs_fetches = Arc::new(AtomicUsize::new(0));
         let (keys, fetches) = (published.clone(), certs_fetches.clone());
+        // Known once the realm listens.
+        let issuer = Arc::new(OnceLock::<String>::new());
+        let (signer, own_issuer) = (key.clone(), issuer.clone());
         let app = axum::Router::new()
+            .route(
+                &format!("/realms/{REALM}/protocol/openid-connect/token"),
+                axum::routing::post(move |body: String| async move {
+                    let form: std::collections::HashMap<_, _> =
+                        url::form_urlencoded::parse(body.as_bytes())
+                            .into_owned()
+                            .collect();
+                    if form["password"] != PASSWORD {
+                        return Err(axum::http::StatusCode::UNAUTHORIZED);
+                    }
+                    let claims = claims(own_issuer.get().unwrap(), &form["username"]);
+                    Ok(axum::Json(serde_json::json!({
+                        "access_token": signer.sign(&claims), "expires_in": 300,
+                    })))
+                }),
+            )
             .route(
                 &format!("/realms/{REALM}/protocol/openid-connect/certs"),
                 axum::routing::get(move || {
@@ -82,6 +102,7 @@ impl FakeRealm {
                 }),
             );
         let url = crate::server::test_support::serve(app).await;
+        issuer.set(issuer_of(&url)).unwrap();
         Self {
             url,
             key,
@@ -91,19 +112,12 @@ impl FakeRealm {
     }
 
     pub(crate) fn issuer(&self) -> String {
-        format!("{}/realms/{REALM}", self.url)
+        issuer_of(&self.url)
     }
 
     /// Claims of a valid token issued by this realm to Mimicway's client, as Keycloak shapes them by default.
     pub(crate) fn claims(&self, username: &str) -> serde_json::Value {
-        let now = std::time::SystemTime::now()
-            .duration_since(std::time::UNIX_EPOCH)
-            .unwrap()
-            .as_secs();
-        serde_json::json!({
-            "iss": self.issuer(), "azp": CLIENT_ID, "aud": "account", "exp": now + 300, "iat": now,
-            "preferred_username": username,
-        })
+        claims(&self.issuer(), username)
     }
 
     pub(crate) fn token_for(&self, username: &str) -> String {
@@ -125,4 +139,19 @@ impl FakeRealm {
             show_reset_button: false,
         }
     }
+}
+
+fn issuer_of(url: &str) -> String {
+    format!("{url}/realms/{REALM}")
+}
+
+fn claims(issuer: &str, username: &str) -> serde_json::Value {
+    let now = std::time::SystemTime::now()
+        .duration_since(std::time::UNIX_EPOCH)
+        .unwrap()
+        .as_secs();
+    serde_json::json!({
+        "iss": issuer, "azp": CLIENT_ID, "aud": "account", "exp": now + 300, "iat": now,
+        "preferred_username": username,
+    })
 }

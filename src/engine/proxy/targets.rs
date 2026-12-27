@@ -17,13 +17,21 @@ const SAVE_LOOKUP_TIMEOUT: Duration = Duration::from_secs(5);
 
 /// Addresses whose first `prefix` bits are those of `network`. An IPv4 address mapped in IPv6 is held as IPv4.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
-struct Range {
+pub(crate) struct Range {
     network: IpAddr,
     prefix: u8,
 }
 
 impl Range {
-    fn holds(&self, address: IpAddr) -> bool {
+    /// An address or a range alone, as an entry of the list writes it, or why `text` is neither.
+    pub(crate) fn parse(text: &str) -> Result<Self, &'static str> {
+        match entry(text)? {
+            Entry::Range(range) => Ok(range),
+            _ => Err("is not an address or a range"),
+        }
+    }
+
+    pub(crate) fn holds(&self, address: IpAddr) -> bool {
         match (self.network, address) {
             (IpAddr::V4(n), IpAddr::V4(a)) => {
                 same_prefix(n.to_bits().into(), a.to_bits().into(), self.prefix, 32)

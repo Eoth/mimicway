@@ -85,8 +85,9 @@ pub fn unrelayed_scheme(target: &str) -> Option<String> {
 /// requires a token when authentication is enabled. Matched by path segment, so a service named `apis` or
 /// `api-gateway` is not mistaken for it.
 pub fn is_management_api_route(path: &str) -> bool {
-    let lower = path.to_ascii_lowercase();
-    lower == "/api" || lower.starts_with("/api/")
+    path.get(..4)
+        .is_some_and(|start| start.eq_ignore_ascii_case("/api"))
+        && matches!(path.as_bytes().get(4), None | Some(b'/'))
 }
 
 /// True when a segment of `path` is `.` or `..`, literally or percent-encoded (`%2e`, any case). Such a request

@@ -5,6 +5,7 @@
 //   browser_guard.rs what a web page may do with the management API (CORS, cross-site writes, DNS rebinding)
 //   validation.rs    names, reserved routes and paths, before anything is stored or forwarded
 //   limits.rs        how long a client may take and how much it may hold (connections, requests, bodies)
+//   rate_limits.rs   how often one client may fail to sign in or change something through the management API
 //   request_log.rs   the last 200 requests, in memory, credentials redacted (redaction.rs)
 mod api;
 pub mod automatic;
@@ -17,6 +18,7 @@ mod intercept;
 pub mod limits;
 pub mod observation;
 pub mod ping;
+pub(crate) mod rate_limits;
 pub mod redaction;
 pub mod request_log;
 pub mod suggestion;
@@ -123,7 +125,16 @@ pub fn build_router_with(
         .store
         .on_change(move |change| observation.follow(change));
     let cors = guard.cors_layer();
-    let api_routes = api::routes().layer(axum::middleware::from_fn(limits::buffer_api_body));
+    let api_routes = api::routes()
+        .layer(axum::middleware::from_fn_with_state(
+            limits.rates().clone(),
+            rate_limits::throttle_sign_ins,
+        ))
+        .layer(axum::middleware::from_fn(limits::buffer_api_body))
+        .layer(axum::middleware::from_fn_with_state(
+            limits.rates().clone(),
+            rate_limits::throttle_changes,
+        ));
 
     let auth_config = state.auth_config.clone();
     let keycloak = state.keycloak.clone();

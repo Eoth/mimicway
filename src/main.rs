@@ -138,7 +138,8 @@ async fn main() {
     );
     log_host_check(guard.host_names(), bind_ip.is_loopback(), auth_enabled);
     tracing::info!(ui = %ui.describe(), "serving the UI");
-    let limits = mimicway::server::limits::Limits::from_env();
+    let limits =
+        mimicway::server::limits::Limits::from_env().unwrap_or_else(|message| exit_with(&message));
     tracing::info!(limits = %limits.describe(), "bounds on clients");
     let app = build_router_with(state, ui, guard, limits.clone());
     let addr = std::net::SocketAddr::new(bind_ip, port);

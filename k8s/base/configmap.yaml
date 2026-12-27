@@ -20,6 +20,10 @@ data:
   # KEYCLOAK_CLIENT_ID: "mimicway"                 # required
   # KEYCLOAK_ISSUER: "https://login.example.com/realms/my-realm"   # only when tokens carry another URL
   # SUPER_ADMINS: "alice,bob"
+  # The addresses the ingress controller connects from, so that failed sign-ins are counted for the client that made them;
+  # unset, everyone behind the ingress shares one limit. Those addresses only: a client in this list chooses the address
+  # it is counted as.
+  # TRUSTED_PROXIES: "10.244.3.17,10.244.5.9"
   # Only when the UI and the API are exposed on different hosts (see README.md, "Split UI and API"):
   # API_BASE_URL: "https://mimicway-api.example.com"      # on the instance that serves the UI
   # CORS_ALLOWED_ORIGINS: "https://mimicway.example.com"  # on the instance that serves the API

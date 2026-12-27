@@ -7,6 +7,8 @@ use axum::http::StatusCode;
 use axum::middleware::Next;
 use axum::response::{IntoResponse, Response};
 
+const ANONYMOUS: &str = "anonymous";
+
 #[derive(Debug, Clone)]
 pub struct AuthUser {
     pub username: String,
@@ -16,9 +18,15 @@ pub struct AuthUser {
 impl AuthUser {
     pub fn anonymous() -> Self {
         Self {
-            username: "anonymous".into(),
+            username: ANONYMOUS.into(),
             is_super_admin: true,
         }
+    }
+
+    /// Whether a token named this user. A realm user called "anonymous" reads as no one, which only changes what its
+    /// calls are counted under (`server::rate_limits`).
+    pub(crate) fn signed_in(&self) -> bool {
+        self.username != ANONYMOUS
     }
 }
 

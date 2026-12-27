@@ -175,6 +175,14 @@ pub const FAMILIES: &[Family] = &[
         run: evictions,
     },
     Family {
+        name: "rate-limited-clients",
+        n: 500,
+        growth: Growth::Linear,
+        about: "one call each from 4n clients, by a rate limit that remembers n of them: the least limited are forgotten",
+        env: &[],
+        run: rate_limited_clients,
+    },
+    Family {
         name: "observed-calls",
         n: 200,
         growth: Growth::Linear,
@@ -882,6 +890,24 @@ fn evictions(n: usize) {
         }
         assert_eq!(store.key_count(), n, "the first n endpoints evicted");
         black_box(store);
+    });
+}
+
+/// The bound follows n, as for `evictions`: a pass over the clients for each newcomer grows with n squared.
+fn rate_limited_clients(n: usize) {
+    use crate::server::rate_limits::{Client, Rate};
+    let clients: Vec<Client> = (0..4 * n)
+        .map(|i| Client::Address(std::net::Ipv4Addr::from_bits(i as u32).into()))
+        .collect();
+    let start = std::time::Instant::now();
+    warm_then_measure(&mut || {
+        let rate = Rate::remembering(10, n).expect("a limit");
+        for (i, client) in clients.iter().enumerate() {
+            let now = start + std::time::Duration::from_nanos(i as u64);
+            rate.take(client, now).expect("a first call");
+        }
+        assert!(rate.clients() <= n, "bounded");
+        black_box(rate);
     });
 }
 

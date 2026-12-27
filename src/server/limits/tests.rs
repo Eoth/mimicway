@@ -339,7 +339,7 @@ async fn a_body_streamed_to_a_backend_holds_no_share_of_the_budget() {
 #[test]
 fn the_limits_come_from_the_environment_with_safe_fallbacks() {
     use crate::settings::vars;
-    let limits = Limits::from_lookup(vars(&[]));
+    let limits = Limits::from_lookup(vars(&[])).unwrap();
     assert_eq!(
         limits.requests.available_permits(),
         DEFAULT_MAX_REQUESTS_IN_FLIGHT
@@ -351,13 +351,15 @@ fn the_limits_come_from_the_environment_with_safe_fallbacks() {
     let limits = Limits::from_lookup(vars(&[
         ("MAX_REQUESTS_IN_FLIGHT", "8"),
         ("MAX_BUFFERED_BODY_SIZE", "4096"),
-    ]));
+    ]))
+    .unwrap();
     assert_eq!(limits.requests.available_permits(), 8);
     assert_eq!(limits.body_bytes.available_permits(), 4096);
     let limits = Limits::from_lookup(vars(&[
         ("MAX_REQUESTS_IN_FLIGHT", "0"),
         ("MAX_BUFFERED_BODY_SIZE", "lots"),
-    ]));
+    ]))
+    .unwrap();
     assert_eq!(
         limits.requests.available_permits(),
         1,
@@ -366,5 +368,10 @@ fn the_limits_come_from_the_environment_with_safe_fallbacks() {
     assert_eq!(
         limits.body_bytes.available_permits(),
         DEFAULT_MAX_BUFFERED_BODY_SIZE
+    );
+    let refused = Limits::from_lookup(vars(&[("TRUSTED_PROXIES", "10.0.0.1, ingress")]));
+    assert_eq!(
+        refused.err().as_deref(),
+        Some("TRUSTED_PROXIES: \"ingress\" is not an address or a range")
     );
 }
