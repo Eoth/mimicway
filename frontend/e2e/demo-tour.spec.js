@@ -46,7 +46,7 @@ const testId = (id) => `[data-testid="${id}"]`;
 
 // The subject outlined, as a presenter would point at it; only in the page of the test, never in the interface.
 async function frame(page, caption, subject) {
-  // A notification keeps the language it appeared in: the frame waits until it closes, as a viewer would.
+  // A notification would close between two languages: the frame waits until it has, as a viewer would.
   await expect(page.locator(testId('notification'))).toBeHidden({ timeout: 10_000 });
   captions.push(caption);
   const name = `${String(captions.length).padStart(2, '0')}.png`;

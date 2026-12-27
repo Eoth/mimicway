@@ -4,7 +4,7 @@
   import FormField from './FormField.svelte';
   import ToggleSwitch from './ToggleSwitch.svelte';
   import { buildServiceTestUrl } from '../service-url.js';
-  import { t, tCount } from '../i18n.svelte.js';
+  import { t, tCount, say, textOf, reasonOf } from '../i18n.svelte.js';
   import { validateServiceName } from '../service-name.js';
 
   let {
@@ -80,7 +80,7 @@
     try {
       await onSave(payload);
     } catch (e) {
-      error = e.message;
+      error = reasonOf(e);
     } finally {
       saving = false;
     }
@@ -100,7 +100,7 @@
     }
 
     if (!purelyMocked && !realTargetUrl.trim()) {
-      error = t('The target URL is required.');
+      error = say('The target URL is required.');
       return;
     }
 
@@ -136,14 +136,14 @@
   aria-label={isEdit ? t('Edit the service {0}', name) : t('Add a service')}
 >
   {#if error}
-    <div class="form-error" role="alert" aria-live="assertive" data-testid="service-form-error">{error}</div>
+    <div class="form-error" role="alert" aria-live="assertive" data-testid="service-form-error">{textOf(error)}</div>
   {/if}
 
   <FormField
     id="svc-name"
     label={t('Service name')}
     hint={t('Unique identifier, also the URL prefix: /{name}/...')}
-    error={nameError}
+    error={textOf(nameError)}
   >
     {#snippet children({ id, describedBy, invalid })}
       <input

@@ -411,7 +411,15 @@ export const SCREEN_GROUPS = [
           await click(c, 'tcp-manager-add-button');
         },
       },
-      { id: 'login-form', component: component('LoginForm') },
+      {
+        id: 'login-form',
+        component: component('LoginForm'),
+        // Submitted empty: the form says what is missing.
+        open: async (c) => {
+          await fireEvent.submit(c.querySelector('form'));
+          await appeared(c, 'login-form-error');
+        },
+      },
     ],
   },
 ];

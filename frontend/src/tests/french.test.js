@@ -3,9 +3,9 @@
 // texts sit together.
 //
 // It shows the screens of the pseudo-locale test (helpers/screens.js) as a French user sees them after picking the
-// language: each screen is mounted in English, switched to French the way the language select does it, then opened.
-// A message already on screen when the language changes (a form error, a notification) keeps the language it was
-// written in, which is why the states are opened after the switch.
+// language: each screen is mounted and opened in English, then switched to French the way the language select does it.
+// So a message already on screen when the language changes (a form error, a notification) must follow it too: a
+// component stores it with `say`, never the text that `t` gave (lib/i18n.svelte.js).
 import { render, fireEvent, waitFor, cleanup } from '@testing-library/svelte';
 import { describe, it, expect, vi, beforeAll, afterEach } from 'vitest';
 import { setLocale } from '../lib/i18n.svelte.js';
@@ -46,7 +46,7 @@ const FRENCH_TEXTS = {
   'backup-manager': ['Sauvegardes de configuration', 'Restaurer'],
   'tcp-manager': ['Mock TCP brut', 'Écoute active'],
   'tcp-manager-new': ["Port d'écoute", 'Créer'],
-  'login-form': ['Connexion requise', 'Se connecter'],
+  'login-form': ['Connexion requise', 'Se connecter', "Le nom d'utilisateur est requis."],
 };
 
 // The English messages whose French differs and that are no French text themselves: one of them on a French screen
@@ -103,8 +103,8 @@ describe('the main screens in French', () => {
       for (const screen of screens) {
         await setLocale('en');
         const { container } = render(await screen.component(), { props: screen.props ?? {} });
-        await switchToFrench(screen, container);
         await screen.open?.(container);
+        await switchToFrench(screen, container);
         await new Promise((resolve) => setTimeout(resolve, 0));
         const texts = shownTexts(container);
         expect(englishLeft(texts), screen.id).toEqual([]);

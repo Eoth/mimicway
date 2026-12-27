@@ -12,7 +12,7 @@
   import { textToHex, hexToTextOrNull, isValidHex } from '../hex-utils.js';
   import ConfirmDialog from './ConfirmDialog.svelte';
   import FormField from './FormField.svelte';
-  import { t, tCount } from '../i18n.svelte.js';
+  import { t, tCount, say, textOf, reasonOf } from '../i18n.svelte.js';
 
   let { onNotify = () => {}, onBack = () => {} } = $props();
 
@@ -83,7 +83,7 @@
       services = svcList;
       statuses = statusList;
     } catch (e) {
-      onNotify(t('Error while loading the TCP services: {0}', e.message), 'error');
+      onNotify(say('Error while loading the TCP services: {0}', reasonOf(e)), 'error');
     } finally {
       loading = false;
     }
@@ -139,31 +139,31 @@
 
     const name = formName.trim();
     if (!name) {
-      formError = t('The service name is required.');
+      formError = say('The service name is required.');
       return;
     }
 
     const port = Number.parseInt(formPort, 10);
     if (!Number.isInteger(port) || port < 0 || port > 65535) {
-      formError = t('The port must be a number between 0 and 65535.');
+      formError = say('The port must be a number between 0 and 65535.');
       return;
     }
 
     if (formRules.length === 0) {
-      formError = t('At least one rule is required (otherwise no connection gets an answer).');
+      formError = say('At least one rule is required (otherwise no connection gets an answer).');
       return;
     }
     for (const r of formRules) {
       if (!r.name.trim()) {
-        formError = t('Every rule needs a name.');
+        formError = say('Every rule needs a name.');
         return;
       }
       if (r.matcherType === 'Prefix' && r.matcherMode === 'hex' && !isValidHex(r.matcherValue)) {
-        formError = t('Rule "{0}": the hexadecimal prefix is invalid.', r.name);
+        formError = say('Rule "{0}": the hexadecimal prefix is invalid.', r.name);
         return;
       }
       if (r.responseMode === 'hex' && !isValidHex(r.responseValue)) {
-        formError = t('Rule "{0}": the hexadecimal response is invalid.', r.name);
+        formError = say('Rule "{0}": the hexadecimal response is invalid.', r.name);
         return;
       }
     }
@@ -175,16 +175,16 @@
       if (editingName) {
         const updated = await updateTcpService(editingName, payload);
         services = services.map((s) => (s.name === editingName ? updated : s));
-        onNotify(t('TCP service "{0}" updated', updated.name), 'success');
+        onNotify(say('TCP service "{0}" updated', updated.name), 'success');
       } else {
         const created = await createTcpService(payload);
         services = [...services, created];
-        onNotify(t('TCP service "{0}" created', created.name), 'success');
+        onNotify(say('TCP service "{0}" created', created.name), 'success');
       }
       await loadAll();
       mode = 'list';
     } catch (err) {
-      formError = err.message;
+      formError = reasonOf(err);
     } finally {
       saving = false;
     }
@@ -197,9 +197,9 @@
       await deleteTcpService(name);
       services = services.filter((s) => s.name !== name);
       statuses = statuses.filter((s) => s.name !== name);
-      onNotify(t('TCP service "{0}" deleted', name), 'success');
+      onNotify(say('TCP service "{0}" deleted', name), 'success');
     } catch (e) {
-      onNotify(t('Error: {0}', e.message), 'error');
+      onNotify(say('Error: {0}', reasonOf(e)), 'error');
     }
   }
 </script>
@@ -371,7 +371,7 @@
       </button>
 
       {#if formError}
-        <p class="form-error" role="alert" data-testid="tcp-manager-form-error">{formError}</p>
+        <p class="form-error" role="alert" data-testid="tcp-manager-form-error">{textOf(formError)}</p>
       {/if}
 
       <div class="form-actions">

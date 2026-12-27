@@ -91,12 +91,12 @@ function messageOf(argument) {
   return value;
 }
 
-const MESSAGE_ARGUMENTS = { t: [0], tCount: [1, 2] };
+const MESSAGE_ARGUMENTS = { t: [0], say: [0], tCount: [1, 2], sayCount: [1, 2] };
 const messages = new Map();
 const unextractable = [];
 for (const file of sourceFiles(SRC)) {
   const text = readFileSync(file, 'utf8');
-  const call = /(^|[^.\w$])(tCount|t)\(/g;
+  const call = /(^|[^.\w$])(sayCount|say|tCount|t)\(/g;
   let match;
   while ((match = call.exec(text)) !== null) {
     const open = match.index + match[0].length - 1;
@@ -125,6 +125,16 @@ describe('translations', () => {
   it('extracts every message as a literal', () => {
     expect(unextractable).toEqual([]);
     expect(messages.size).toBeGreaterThan(500);
+  });
+
+  // The French test opens the screens before it switches; it does not raise the fifty notifications one by one.
+  it('stores no translated text: a notification or an error takes `say`, which follows the language', () => {
+    const stored = /(?:\b(?:onNotify|showNotification)\(|\b\w*[eE]rror = |\bnew \w*Error\()\s*t(?:Count)?\(/g;
+    const found = sourceFiles(SRC).flatMap((file) =>
+      [...readFileSync(file, 'utf8').matchAll(stored)].map((m) => `${relative(SRC, file)}: ${m[0]}`),
+    );
+    // An error of api.js crosses to any caller as a plain Error, worded when the request failed, like the server's own.
+    expect(found).toEqual([`${join('lib', 'api.js')}: new Error(t(`]);
   });
 
   it('reads a message the same in single and double quotes', () => {

@@ -28,7 +28,7 @@
   import { validateScript as apiValidateScript } from '../api.js';
   import { RHAI_FUNCTIONS } from '../rhai-functions.js';
   import Sentence from './Sentence.svelte';
-  import { t } from '../i18n.svelte.js';
+  import { t, say, textOf, reasonOf, SaidError } from '../i18n.svelte.js';
 
   let { visible = true, initRule = null } = $props();
 
@@ -120,7 +120,7 @@
     } catch {
       /* reported below */
     }
-    throw new TypeError(t('The JSON must be an object to be shown in the guided view.'));
+    throw new SaidError(say('The JSON must be an object to be shown in the guided view.'));
   }
 
   const { mode: initialMode, structured: initialStructured } = computeInitialEditorState();
@@ -159,18 +159,20 @@
 
   async function validateScriptCode(code) {
     if (!code.trim()) {
-      return { status: 'error', message: t('The script is empty.') };
+      return { status: 'error', message: say('The script is empty.') };
     }
     try {
       const result = await apiValidateScript(code);
-      return result.valid ? { status: 'ok', message: t('Valid script.') } : { status: 'error', message: result.error };
+      return result.valid
+        ? { status: 'ok', message: say('Valid script.') }
+        : { status: 'error', message: result.error };
     } catch (e) {
-      return { status: 'error', message: e.message };
+      return { status: 'error', message: reasonOf(e) };
     }
   }
 
   async function handleValidateScript() {
-    scriptValidation = { status: 'pending', message: t('Validating...') };
+    scriptValidation = { status: 'pending', message: say('Validating...') };
     scriptValidation = await validateScriptCode(scriptCode);
   }
 
@@ -542,13 +544,13 @@
     if (from === 'xml-guided' && to === 'json-guided') {
       return {
         ok: false,
-        reason: t('Converting XML to guided JSON is not supported. Go through the advanced template mode.'),
+        reason: say('Converting XML to guided JSON is not supported. Go through the advanced template mode.'),
       };
     }
     if ((from === 'xml-guided' || from === 'xml-paste') && to === 'json-paste') {
       return {
         ok: false,
-        reason: t('Converting XML to JSON is not supported. Go through the advanced template mode.'),
+        reason: say('Converting XML to JSON is not supported. Go through the advanced template mode.'),
       };
     }
     return { ok: false };
@@ -561,14 +563,17 @@
     if (jsonErr) {
       return {
         ok: false,
-        reason: t('Cannot convert: {0}. Check the braces: { and } are literal, {{ and }} enclose a variable.', jsonErr),
+        reason: say(
+          'Cannot convert: {0}. Check the braces: { and } are literal, {{ and }} enclose a variable.',
+          jsonErr,
+        ),
       };
     }
     try {
       const r = readJsonTemplate(tpl);
       return { ok: true, jsonFields: r.fields, jsonArrayRoot: r.arrayRoot };
     } catch (e) {
-      return { ok: false, reason: t('Cannot convert: {0}', e.message) };
+      return { ok: false, reason: say('Cannot convert: {0}', reasonOf(e)) };
     }
   }
 
@@ -580,7 +585,7 @@
     if (!tpl.trim()) return { ok: true, xmlFields: [] };
     const xmlErr = validateTemplateAsXml(tpl);
     if (xmlErr) {
-      return { ok: false, reason: t('Cannot convert: {0}', xmlErr) };
+      return { ok: false, reason: say('Cannot convert: {0}', xmlErr) };
     }
     try {
       const parsed = templateToXmlFields(tpl);
@@ -591,7 +596,7 @@
         xmlRootAttributes: parsed.rootAttributes,
       };
     } catch (e) {
-      return { ok: false, reason: t('Cannot convert: {0}', e.message) };
+      return { ok: false, reason: say('Cannot convert: {0}', reasonOf(e)) };
     }
   }
 
@@ -604,7 +609,7 @@
     } catch {
       return {
         ok: false,
-        reason: t('The JSON structure holds elements XML cannot express (arrays of scalar values).'),
+        reason: say('The JSON structure holds elements XML cannot express (arrays of scalar values).'),
       };
     }
   }
@@ -705,15 +710,15 @@
 
   export function validate() {
     if (responseMode === 'events' && streamEvents.length === 0) {
-      return t('An event stream needs at least one event.');
+      return say('An event stream needs at least one event.');
     }
     if (responseMode === 'json-paste') {
       const err = validateTemplateAsJson(structuredTemplate(responseMode));
-      if (err) return t('Invalid example JSON: {0}', err);
+      if (err) return say('Invalid example JSON: {0}', err);
     }
     if (responseMode === 'json-guided') {
       const err = validateTemplateAsJson(structuredTemplate(responseMode));
-      if (err) return t('Invalid guided JSON: {0}', err);
+      if (err) return say('Invalid guided JSON: {0}', err);
     }
     if (responseMode === 'xml-paste' || responseMode === 'xml-guided') {
       const err = validateTemplateAsXml(structuredTemplate(responseMode));
@@ -724,11 +729,11 @@
       const ct = respHeaders.find((h) => h.name?.toLowerCase() === 'content-type')?.value?.toLowerCase() || '';
       if (ct.includes('json') && tpl.trim()) {
         const err = validateTemplateAsJson(tpl);
-        if (err) return t('JSON Content-Type but invalid template: {0}', err);
+        if (err) return say('JSON Content-Type but invalid template: {0}', err);
       }
       if (ct.includes('xml') && tpl.trim()) {
         const xmlErr = validateTemplateAsXml(tpl);
-        if (xmlErr) return t('XML Content-Type but invalid template: {0}', xmlErr);
+        if (xmlErr) return say('XML Content-Type but invalid template: {0}', xmlErr);
       }
     }
     return null;
@@ -865,7 +870,7 @@
       {#if pendingMode}
         <div class="callout callout-warning" role="alert">
           <p id="format-warning">
-            {pendingConvMessage || t('Switching to the "{0}" mode may lose data.', pendingLabel)}
+            {textOf(pendingConvMessage) || t('Switching to the "{0}" mode may lose data.', pendingLabel)}
           </p>
           <div class="callout-actions">
             <button

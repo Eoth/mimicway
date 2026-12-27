@@ -1,6 +1,7 @@
 import { render, fireEvent, waitFor } from '@testing-library/svelte';
 import { describe, it, expect, vi, beforeEach } from 'vitest';
 import ObservationSuggestions from '../lib/components/ObservationSuggestions.svelte';
+import { notifySpy } from './helpers/notify-spy.js';
 import {
   observeService,
   unobserveService,
@@ -134,7 +135,7 @@ describe('ObservationSuggestions', () => {
     getObservationStatus.mockResolvedValue([automaticEntry()]);
     toggleService.mockResolvedValue({});
     const onServicesChanged = vi.fn();
-    const onNotify = vi.fn();
+    const onNotify = notifySpy();
     const { getByText, findByText } = render(ObservationSuggestions, {
       props: { serviceName: 'directory', groupName: 'team-a', isMocked: false, onServicesChanged, onNotify },
     });
@@ -142,7 +143,9 @@ describe('ObservationSuggestions', () => {
 
     await fireEvent.click(getByText('Switch the whole chain to mock'));
 
-    await waitFor(() => expect(onNotify).toHaveBeenCalledWith('The 3 services of the chain are mocked.', 'success'));
+    await waitFor(() =>
+      expect(onNotify.texts).toHaveBeenCalledWith('The 3 services of the chain are mocked.', 'success'),
+    );
     expect(toggleService.mock.calls).toEqual([
       ['directory', 'team-a', true],
       ['Orders', 'team-a', true],

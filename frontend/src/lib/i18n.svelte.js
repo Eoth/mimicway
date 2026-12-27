@@ -99,6 +99,38 @@ export function tCount(n, one, many, ...args) {
   return n === 1 ? t(one, n, ...args) : t(many, n, ...args);
 }
 
+/**
+ * A message to store rather than to show at once (an error of a form, a notification): it keeps what it says and its
+ * values, not their translation, and `textOf` translates it each time it is rendered. A stored `t(...)` would keep the
+ * language it was written in after a switch. Its values are read when it is said; a value may be such a message too.
+ */
+export function say(message, ...args) {
+  return () => t(message, ...args.map(textOf));
+}
+
+/** `say`, for a count: see `tCount`. */
+export function sayCount(n, one, many, ...args) {
+  return () => tCount(n, one, many, ...args.map(textOf));
+}
+
+/** The text of a stored message, in the current language; any other value (a text worded by the server) as it is. */
+export function textOf(message) {
+  return typeof message === 'function' ? message() : message;
+}
+
+/** An error whose reason follows the language, for a caller that shows it: see `reasonOf`. */
+export class SaidError extends TypeError {
+  constructor(said) {
+    super(textOf(said));
+    this.said = said;
+  }
+}
+
+/** What to store of a caught error: its message as said, else its text (the server's stays in its own language). */
+export function reasonOf(error) {
+  return error.said ?? error.message;
+}
+
 /** Locale for dates and numbers: the UI's language when it has a regional form, else the browser's own. */
 export function intlLocale() {
   return state.locale === 'fr' ? 'fr-FR' : undefined;

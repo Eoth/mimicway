@@ -39,7 +39,7 @@
     getLinkedBackends,
   } from '../api.js';
   import { conditionLabel, sourceLabel } from '../condition-labels.js';
-  import { t, tCount } from '../i18n.svelte.js';
+  import { t, tCount, say, sayCount, textOf, reasonOf } from '../i18n.svelte.js';
   import ObservedCalls from './ObservedCalls.svelte';
   import LinkedServicesCreator from './LinkedServicesCreator.svelte';
   import { toServiceDraft } from '../service-draft.js';
@@ -72,7 +72,8 @@
   // The observation whose undo awaits a confirmation, null when none does.
   let confirmUndo = $state(null);
   let chainBusy = $state(false);
-  let chainMessage = $state('');
+  // What undoing removed and kept: one message each, or none.
+  let chainMessage = $state([]);
   let statusLoaded = $state(false);
   let toggling = $state(false);
   let suggestions = $state([]);
@@ -121,7 +122,7 @@
         if (chosen === 'automatic') await refreshStatus();
       }
     } catch (e) {
-      error = e.message;
+      error = reasonOf(e);
     } finally {
       toggling = false;
     }
@@ -138,7 +139,7 @@
       mode = next;
       await refreshStatus();
     } catch (e) {
-      error = e.message;
+      error = reasonOf(e);
     } finally {
       toggling = false;
     }
@@ -175,19 +176,19 @@
     const members = [name, ...new Set([...chain, ...(automatic?.services ?? [])])];
     chainBusy = true;
     error = '';
-    chainMessage = '';
+    chainMessage = [];
     try {
       for (const member of members) {
         await toggleService(member, group, true);
       }
       // Said by the application: once the service is mocked, this panel shows the undo only.
       onNotify(
-        tCount(members.length, 'The service is mocked.', 'The {0} services of the chain are mocked.'),
+        sayCount(members.length, 'The service is mocked.', 'The {0} services of the chain are mocked.'),
         'success',
       );
       onServicesChanged();
     } catch (e) {
-      error = e.message;
+      error = reasonOf(e);
     } finally {
       chainBusy = false;
     }
@@ -199,28 +200,26 @@
     confirmUndo = null;
     chainBusy = true;
     error = '';
-    chainMessage = '';
+    chainMessage = [];
     try {
       const undone = await undoAutomaticObservation(name, group);
       const removed = undone.services_removed ?? [];
       const kept = undone.services_kept ?? [];
       chainMessage = [
-        t('Removed: {0} services ({1}), {2} rules.', removed.length, removed.join(', ') || '-', undone.rules_removed),
+        say('Removed: {0} services ({1}), {2} rules.', removed.length, removed.join(', ') || '-', undone.rules_removed),
         kept.length || undone.rules_kept
-          ? t(
+          ? say(
               'Kept, changed by a user: {0} services ({1}), {2} rules.',
               kept.length,
               kept.join(', ') || '-',
               undone.rules_kept,
             )
-          : '',
-      ]
-        .filter(Boolean)
-        .join(' ');
+          : null,
+      ].filter(Boolean);
       await refreshStatus();
       onServicesChanged();
     } catch (e) {
-      error = e.message;
+      error = reasonOf(e);
     } finally {
       chainBusy = false;
     }
@@ -257,7 +256,7 @@
         onServicesChanged();
       }
     } catch (e) {
-      error = e.message;
+      error = reasonOf(e);
     } finally {
       loadingSuggestions = false;
     }
@@ -527,8 +526,10 @@
       </div>
     {/if}
     {@render chainActions(true)}
-    {#if chainMessage}
-      <p class="panel-hint" role="status" data-testid="observation-chain-message-{serviceName}">{chainMessage}</p>
+    {#if chainMessage.length}
+      <p class="panel-hint" role="status" data-testid="observation-chain-message-{serviceName}">
+        {chainMessage.map(textOf).join(' ')}
+      </p>
     {/if}
 
     {#if observing}
@@ -695,7 +696,7 @@
     {/if}
 
     {#if error}
-      <p class="panel-error" role="alert" data-testid="observation-error-{serviceName}">{error}</p>
+      <p class="panel-error" role="alert" data-testid="observation-error-{serviceName}">{textOf(error)}</p>
     {/if}
   </section>
 {:else if hasChain() || creator()}
@@ -705,11 +706,13 @@
     data-testid="observation-automatic-mocked-{serviceName}"
   >
     {@render chainActions(false)}
-    {#if chainMessage}
-      <p class="panel-hint" role="status" data-testid="observation-chain-message-{serviceName}">{chainMessage}</p>
+    {#if chainMessage.length}
+      <p class="panel-hint" role="status" data-testid="observation-chain-message-{serviceName}">
+        {chainMessage.map(textOf).join(' ')}
+      </p>
     {/if}
     {#if error}
-      <p class="panel-error" role="alert" data-testid="observation-error-{serviceName}">{error}</p>
+      <p class="panel-error" role="alert" data-testid="observation-error-{serviceName}">{textOf(error)}</p>
     {/if}
   </section>
 {/if}

@@ -44,6 +44,7 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/) and 
 - On the list of services, a screen reader no longer reads the label or the panel of another service when two groups hold a service of one name, or have names such as `a.b` and `a_b`.
 - With authentication, the buttons of the Kafka and TCP screens show after the sign-in without reloading the page, only to the super-admins the server lets use them, and leave with the user who signs out.
 - A request body the management API refuses is answered as `{ "error": … }`, in the language of the request, and the interface shows it: an import with a missing field says which (`services[0].listen_path`), where it said "422 Unprocessable Entity".
+- A message on screen follows a switch of language: the errors of the forms and the notifications kept the language they appeared in.
 
 ### Security
 - Mimicway follows no redirect from Keycloak: a sign-in answered by a 307 or a 308 sent the user name and password again to the address it named. If `KEYCLOAK_URL` only answers by a redirect (from `http` to `https`, for instance), set it to the address it leads to.

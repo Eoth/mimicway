@@ -15,7 +15,7 @@
   import RuleTester from './RuleTester.svelte';
   import { getLogs, checkRuleConflicts } from '../api.js';
   import { combinePathParamNames } from '../path-params.js';
-  import { t } from '../i18n.svelte.js';
+  import { t, say, textOf } from '../i18n.svelte.js';
 
   import { untrack } from 'svelte';
 
@@ -130,11 +130,11 @@
 
     const trimmedName = name.trim();
     if (!trimmedName) {
-      formError = t('The rule name is required.');
+      formError = say('The rule name is required.');
       return;
     }
     if (existingRuleNames.some((n) => n.toLowerCase() === trimmedName.toLowerCase())) {
-      formError = t('A rule named "{0}" already exists in this service.', trimmedName);
+      formError = say('A rule named "{0}" already exists in this service.', trimmedName);
       return;
     }
 
@@ -217,7 +217,7 @@
 
 <form class="rule-form" onsubmit={handleSubmit} aria-label={init ? t('Edit the rule {0}', init.name) : t('New rule')}>
   {#if formError}
-    <div class="form-error" role="alert" aria-live="assertive">{formError}</div>
+    <div class="form-error" role="alert" aria-live="assertive">{textOf(formError)}</div>
   {/if}
 
   <div class="form-field">

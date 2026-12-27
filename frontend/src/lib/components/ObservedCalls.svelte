@@ -7,7 +7,7 @@
   // opened. What is shown is what the server kept: credentials already [redacted], bodies cut at
   // TRAFFIC_OBSERVATION_MAX_BODY_SIZE, which the screen says, with the real size.
   import { getObservedCalls, getObservedCall } from '../api.js';
-  import { t, tCount } from '../i18n.svelte.js';
+  import { t, tCount, say, textOf, reasonOf } from '../i18n.svelte.js';
   import { formatDateTimePrecise } from '../format-date.js';
   import { curlCommand, commandRefusal, bodyFileName, bodyNeedsFile } from '../curl.js';
 
@@ -35,7 +35,7 @@
       calls = await getObservedCalls(name, group);
       loaded = true;
     } catch (e) {
-      error = e.message;
+      error = reasonOf(e);
     } finally {
       loading = false;
     }
@@ -352,7 +352,7 @@
   {/if}
 
   {#if error}
-    <p class="panel-error" role="alert" data-testid="observed-calls-error-{serviceName}">{error}</p>
+    <p class="panel-error" role="alert" data-testid="observed-calls-error-{serviceName}">{textOf(error)}</p>
   {/if}
 </div>
 

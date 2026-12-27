@@ -12,7 +12,7 @@
   // the suggestions refreshed after a creation change the list of backends, not the result just shown. The panel is
   // hidden rather than removed, so that closing it keeps what was typed until the next creation.
   import { createService, observeService } from '../api.js';
-  import { t, tCount } from '../i18n.svelte.js';
+  import { t, tCount, say, textOf, reasonOf } from '../i18n.svelte.js';
   import { toServiceDraft } from '../service-draft.js';
   import { validateServiceName } from '../service-name.js';
 
@@ -82,7 +82,7 @@
       const key = JSON.stringify([l.group, name]);
       if (local || names.has(key)) {
         l.status = 'refused';
-        l.message = local ?? t('Another line already has this name.');
+        l.message = local ?? say('Another line already has this name.');
         refused += 1;
         continue;
       }
@@ -97,17 +97,17 @@
         if (thenObserve) {
           try {
             await observeService(service.name, service.group_name ?? null);
-            l.message = t('Created and observed.');
+            l.message = say('Created and observed.');
           } catch (e) {
             unobserved += 1;
-            l.message = t('Created, but not observed: {0}', e.message);
+            l.message = say('Created, but not observed: {0}', reasonOf(e));
           }
         } else {
-          l.message = t('Created.');
+          l.message = say('Created.');
         }
       } catch (e) {
         l.status = 'refused';
-        l.message = e.message;
+        l.message = reasonOf(e);
         refused += 1;
       }
     }
@@ -210,7 +210,7 @@
                     id="{id}-result"
                     data-testid="observation-create-all-result-{serviceName}-{l.key}"
                   >
-                    {l.message}
+                    {textOf(l.message)}
                   </p>
                 {/if}
               </li>

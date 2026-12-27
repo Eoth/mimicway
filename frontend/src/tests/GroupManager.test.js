@@ -2,6 +2,7 @@ import { render, fireEvent, waitFor } from '@testing-library/svelte';
 import { describe, it, expect, vi, beforeEach } from 'vitest';
 import GroupManager from '../lib/components/GroupManager.svelte';
 import { getGroups, createGroup, updateGroup, updateService } from '../lib/api.js';
+import { notifySpy } from './helpers/notify-spy.js';
 
 vi.mock('../lib/api.js', () => ({
   getGroups: vi.fn(),
@@ -35,7 +36,7 @@ describe('GroupManager - creation form', () => {
 
   it('creates a group from its name alone, sending an empty code for the server to generate', async () => {
     createGroup.mockResolvedValue({ name: 'Internal APIs', code: 'ab3f9', admins: [], members: [] });
-    const onNotify = vi.fn();
+    const onNotify = notifySpy();
     const { getByText, container } = render(GroupManager, { props: { onNotify } });
     await waitFor(() =>
       expect(getByText('No group. Create one to organize your services by domain.')).toBeInTheDocument(),
@@ -55,7 +56,7 @@ describe('GroupManager - creation form', () => {
         members: [],
       }),
     );
-    expect(onNotify).toHaveBeenCalledWith('Group "Internal APIs" created', 'success');
+    expect(onNotify.texts).toHaveBeenCalledWith('Group "Internal APIs" created', 'success');
   });
 
   it('sends a name with accents and spaces as typed', async () => {
@@ -167,7 +168,7 @@ describe('GroupManager - a group whose code is a route of Mimicway', () => {
 
   it('asks the server for a new code, then stops warning', async () => {
     updateGroup.mockResolvedValue({ name: 'legacy', code: 'k2m81', admins: ['alice'], members: [] });
-    const onNotify = vi.fn();
+    const onNotify = notifySpy();
     const onGroupsChange = vi.fn();
     const { findByTestId, queryByTestId, getByText } = render(GroupManager, { props: { onNotify, onGroupsChange } });
     await fireEvent.click(await findByTestId('group-manager-new-code-button-legacy'));
@@ -175,7 +176,7 @@ describe('GroupManager - a group whose code is a route of Mimicway', () => {
     await waitFor(() => expect(queryByTestId('group-manager-unreachable-legacy')).toBeNull());
     expect(updateGroup).toHaveBeenCalledWith('legacy', { name: 'legacy', code: '', admins: ['alice'], members: [] });
     expect(getByText('/k2m81')).toBeInTheDocument();
-    expect(onNotify).toHaveBeenCalledWith('The group "legacy" is now reached at /k2m81', 'success');
+    expect(onNotify.texts).toHaveBeenCalledWith('The group "legacy" is now reached at /k2m81', 'success');
     expect(onGroupsChange).toHaveBeenLastCalledWith([
       { name: 'legacy', code: 'k2m81', admins: ['alice'], members: [] },
       { name: 'team-a', code: 'tmaaa', admins: [], members: [] },

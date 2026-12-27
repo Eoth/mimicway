@@ -202,8 +202,8 @@ async function captureReopened(page, language, filename, subject, waitFor, direc
  * displayed, hides part of its own content (a text area scrolled inside), or does not fit entirely in the view in one
  * of the languages.
  *
- * Texts written before the switch keep their language, so they are refused or redone rather than captured as they are:
- * - a notification holds a sentence chosen when it appeared: a visible one is an error (wait until it closes);
+ * What would not be the same picture in both languages is refused or redone rather than captured as it is:
+ * - a notification closes by itself, between two captures: a visible one is an error (wait until it closes);
  * - a text worded by the server follows the language of the request that fetched it: `options.afterSwitch(page)` runs
  *   after every switch (back to English included) to fetch it again, as the user would by repeating the action.
  * `options.directory`: writes <directory>/<language>/<filename> instead of the guide's screenshots.
@@ -224,7 +224,7 @@ export async function docsScreenshot(page, filename, subject, options = {}) {
   }
   if (await inViewport(page, NOTIFICATION)) {
     throw new Error(
-      `docsScreenshot(${filename}): a notification is in view and would keep its language; wait for it to close`,
+      `docsScreenshot(${filename}): a notification is in view and would close between two languages; wait for it to close`,
     );
   }
   await capture(page, source.code, filename, options.directory);

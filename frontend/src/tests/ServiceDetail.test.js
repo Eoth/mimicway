@@ -2,6 +2,7 @@ import { render, fireEvent, waitFor } from '@testing-library/svelte';
 import { describe, it, expect, vi } from 'vitest';
 import ServiceDetail from '../lib/components/ServiceDetail.svelte';
 import { updateService, deleteService, reorderRules, undoAutomaticObservation } from '../lib/api.js';
+import { notifySpy } from './helpers/notify-spy.js';
 
 vi.mock('../lib/api.js', () => ({
   updateService: vi.fn(),
@@ -32,7 +33,7 @@ describe('ServiceDetail - deletion', () => {
         resolveDelete = resolve;
       }),
     );
-    const onNotify = vi.fn();
+    const onNotify = notifySpy();
     const onDelete = vi.fn();
 
     const { getByText, rerender } = render(ServiceDetail, {
@@ -47,16 +48,16 @@ describe('ServiceDetail - deletion', () => {
     await rerender({ service: null, onNotify, onDelete });
 
     resolveDelete();
-    await waitFor(() => expect(onNotify).toHaveBeenCalled());
+    await waitFor(() => expect(onNotify.texts).toHaveBeenCalled());
 
-    expect(onNotify).toHaveBeenCalledWith(expect.stringContaining('svc-a'), 'success');
-    expect(onNotify).not.toHaveBeenCalledWith(expect.stringContaining('Cannot read'), 'error');
+    expect(onNotify.texts).toHaveBeenCalledWith(expect.stringContaining('svc-a'), 'success');
+    expect(onNotify.texts).not.toHaveBeenCalledWith(expect.stringContaining('Cannot read'), 'error');
     expect(onDelete).toHaveBeenCalledWith('svc-a', null);
   });
 
   it('deletes through the group route when the service belongs to a group', async () => {
     deleteService.mockResolvedValue(null);
-    const onNotify = vi.fn();
+    const onNotify = notifySpy();
     const onDelete = vi.fn();
 
     const { getByText } = render(ServiceDetail, {

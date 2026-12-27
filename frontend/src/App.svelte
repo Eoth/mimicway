@@ -29,7 +29,7 @@
   import GroupManager from './lib/components/GroupManager.svelte';
   import BackupManager from './lib/components/BackupManager.svelte';
   import ConfirmDialog from './lib/components/ConfirmDialog.svelte';
-  import { t, getLocale, setLocale, LOCALES } from './lib/i18n.svelte.js';
+  import { t, getLocale, setLocale, LOCALES, say, reasonOf, SaidError } from './lib/i18n.svelte.js';
   import { applyTheme, initialTheme, saveTheme } from './lib/theme.js';
   import { findRemovedScriptBlock } from './lib/removed-script-blocks.js';
 
@@ -133,7 +133,7 @@
         const result = await validateToken(silentToken);
         setAuth(result);
       } catch {
-        showNotification(t('Invalid token'), 'error');
+        showNotification(say('Invalid token'), 'error');
       }
     }
 
@@ -195,7 +195,7 @@
         groups = [];
       }
     } catch (e) {
-      showNotification(t('Loading error: {0}', e.message), 'error');
+      showNotification(say('Loading error: {0}', reasonOf(e)), 'error');
     }
   }
 
@@ -219,9 +219,9 @@
     try {
       const updated = await toggleService(name, groupName, isMocked);
       services = services.map((s) => (s.name === name && s.group_name === groupName ? updated : s));
-      showNotification(t('{0}: {1} mode on', name, isMocked ? 'mock' : 'proxy'), 'success');
+      showNotification(say('{0}: {1} mode on', name, isMocked ? 'mock' : 'proxy'), 'success');
     } catch (e) {
-      showNotification(t('Error: {0}', e.message), 'error');
+      showNotification(say('Error: {0}', reasonOf(e)), 'error');
     }
   }
 
@@ -286,16 +286,16 @@
         selectedServiceGroup = createdFrom.groupName;
         createdFrom = null;
         showNotification(
-          t('Service "{0}" created: refresh the suggestions to send the application to it', result.name),
+          say('Service "{0}" created: refresh the suggestions to send the application to it', result.name),
           'success',
         );
         return;
       }
       selectedService = result.name;
       selectedServiceGroup = result.group_name ?? null;
-      showNotification(t('Service "{0}" created', result.name), 'success');
+      showNotification(say('Service "{0}" created', result.name), 'success');
     } catch (e) {
-      showNotification(t('Error: {0}', e.message), 'error');
+      showNotification(say('Error: {0}', reasonOf(e)), 'error');
       throw e;
     }
   }
@@ -304,9 +304,9 @@
     try {
       const result = await createService(demoService);
       services = [...services, result];
-      showNotification(t('Demo service loaded (users-api with a mock, a proxy and a Rhai script)'), 'success');
+      showNotification(say('Demo service loaded (users-api with a mock, a proxy and a Rhai script)'), 'success');
     } catch (e) {
-      showNotification(t('Error: {0}', e.message), 'error');
+      showNotification(say('Error: {0}', reasonOf(e)), 'error');
     }
   }
 
@@ -321,9 +321,9 @@
       a.download = `mimicway-config-${new Date().toISOString().slice(0, 10)}.json`;
       a.click();
       URL.revokeObjectURL(url);
-      showNotification(t('Configuration exported'), 'success');
+      showNotification(say('Configuration exported'), 'success');
     } catch (e) {
-      showNotification(t('Export error: {0}', e.message), 'error');
+      showNotification(say('Export error: {0}', reasonOf(e)), 'error');
     }
   }
 
@@ -357,13 +357,13 @@
       const text = await file.text();
       const config = JSON.parse(text);
       if (!config.services || !Array.isArray(config.services)) {
-        throw new Error(t('Invalid format: "services" expected'));
+        throw new SaidError(say('Invalid format: "services" expected'));
       }
       if (!config.groups) config.groups = [];
       const removed = findRemovedScriptBlock(config);
       if (removed) {
-        throw new Error(
-          t(
+        throw new SaidError(
+          say(
             'the rule "{0}" of the service "{1}" has code in its {2} block, which Mimicway no longer runs: move that code into the rule\'s script, then import the file again',
             removed.rule,
             removed.service,
@@ -378,7 +378,7 @@
         await doImportMerge(config);
       }
     } catch (e) {
-      showNotification(t('Import error: {0}', e.message), 'error');
+      showNotification(say('Import error: {0}', reasonOf(e)), 'error');
     }
     e.target.value = '';
   }
@@ -388,12 +388,12 @@
     try {
       await putConfig(config);
       await loadData();
-      showNotification(t('Configuration replaced ({0} services)', config.services.length), 'success');
+      showNotification(say('Configuration replaced ({0} services)', config.services.length), 'success');
       view = 'list';
       selectedService = null;
       selectedServiceGroup = null;
     } catch (e) {
-      showNotification(t('Import error: {0}', e.message), 'error');
+      showNotification(say('Import error: {0}', reasonOf(e)), 'error');
     }
   }
 
@@ -418,12 +418,12 @@
           added++;
         }
       }
-      showNotification(t('{0} service(s) and {1} group(s) added', added, addedGroups), 'success');
+      showNotification(say('{0} service(s) and {1} group(s) added', added, addedGroups), 'success');
       view = 'list';
       selectedService = null;
       selectedServiceGroup = null;
     } catch (e) {
-      showNotification(t('Import error: {0}', e.message), 'error');
+      showNotification(say('Import error: {0}', reasonOf(e)), 'error');
     }
   }
 
@@ -442,9 +442,9 @@
       selectedService = null;
       selectedServiceGroup = null;
       view = 'list';
-      showNotification(t('Configuration reset: every service removed'), 'success');
+      showNotification(say('Configuration reset: every service removed'), 'success');
     } catch (e) {
-      showNotification(t('Reset error: {0}', e.message), 'error');
+      showNotification(say('Reset error: {0}', reasonOf(e)), 'error');
     }
   }
 

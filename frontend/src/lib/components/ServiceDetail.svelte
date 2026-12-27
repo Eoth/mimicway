@@ -8,7 +8,7 @@
   import ConfirmDialog from './ConfirmDialog.svelte';
   import { updateService, deleteService, reorderRules } from '../api.js';
   import { buildServiceTestUrl } from '../service-url.js';
-  import { t } from '../i18n.svelte.js';
+  import { t, say, reasonOf } from '../i18n.svelte.js';
 
   let {
     service,
@@ -69,9 +69,9 @@
       const result = await updateService(name, groupName, updated);
       onUpdate(result, groupName);
       editing = false;
-      onNotify(t('Service "{0}" updated', result.name), 'success');
+      onNotify(say('Service "{0}" updated', result.name), 'success');
     } catch (e) {
-      onNotify(t('Error: {0}', e.message), 'error');
+      onNotify(say('Error: {0}', reasonOf(e)), 'error');
     }
   }
 
@@ -81,10 +81,10 @@
     const groupName = service.group_name;
     try {
       await deleteService(name, groupName);
-      onNotify(t('Service "{0}" deleted', name), 'success');
+      onNotify(say('Service "{0}" deleted', name), 'success');
       onDelete(name, groupName);
     } catch (e) {
-      onNotify(t('Error: {0}', e.message), 'error');
+      onNotify(say('Error: {0}', reasonOf(e)), 'error');
     }
   }
 
@@ -95,7 +95,7 @@
       const result = await reorderRules(name, groupName, order);
       onUpdate(result, groupName);
     } catch (e) {
-      onNotify(t('Reordering error: {0}', e.message), 'error');
+      onNotify(say('Reordering error: {0}', reasonOf(e)), 'error');
     }
   }
 
@@ -114,9 +114,9 @@
       onUpdate(result, groupName);
       editingRuleIdx = null;
       addingRule = false;
-      onNotify(t('Rule "{0}" saved', rule.name), 'success');
+      onNotify(say('Rule "{0}" saved', rule.name), 'success');
     } catch (e) {
-      onNotify(t('Error: {0}', e.message), 'error');
+      onNotify(say('Error: {0}', reasonOf(e)), 'error');
     }
   }
 
@@ -146,9 +146,9 @@
     try {
       const result = await updateService(name, groupName, updated);
       onUpdate(result, groupName);
-      onNotify(t('Rule deleted'), 'success');
+      onNotify(say('Rule deleted'), 'success');
     } catch (e) {
-      onNotify(t('Error: {0}', e.message), 'error');
+      onNotify(say('Error: {0}', reasonOf(e)), 'error');
     }
   }
 </script>

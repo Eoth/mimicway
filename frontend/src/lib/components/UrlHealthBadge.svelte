@@ -1,6 +1,6 @@
 <script>
   import { pingService } from '../api.js';
-  import { t } from '../i18n.svelte.js';
+  import { t, textOf, reasonOf } from '../i18n.svelte.js';
 
   // PING_TTL_MS of src/server/ping.rs, repeated here rather than read from the server: a display constant is not worth
   // a request of its own. UrlHealthBadge.test.js fails when the two differ.
@@ -39,7 +39,7 @@
     try {
       status = await pingService(serviceName, groupName);
     } catch (e) {
-      error = e.message;
+      error = reasonOf(e);
     } finally {
       loading = false;
     }
@@ -90,7 +90,7 @@
     {t('Test the target (network only)')}
   </button>
   {#if error}
-    <span class="ping-error" role="alert" data-testid="url-health-badge-error-{serviceName}">{error}</span>
+    <span class="ping-error" role="alert" data-testid="url-health-badge-error-{serviceName}">{textOf(error)}</span>
   {/if}
   {#if status && !isExpired && status.refused}
     <p class="ping-warning" role="alert" data-testid="url-health-badge-refused-{serviceName}">

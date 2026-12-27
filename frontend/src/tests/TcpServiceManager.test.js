@@ -2,6 +2,7 @@ import { render, fireEvent, waitFor } from '@testing-library/svelte';
 import { describe, it, expect, vi, beforeEach } from 'vitest';
 import TcpServiceManager from '../lib/components/TcpServiceManager.svelte';
 import { getTcpServices, getTcpStatus, createTcpService, updateTcpService, deleteTcpService } from '../lib/api.js';
+import { notifySpy } from './helpers/notify-spy.js';
 
 vi.mock('../lib/api.js', () => ({
   getTcpServices: vi.fn(),
@@ -194,7 +195,7 @@ describe('TcpServiceManager', () => {
     getTcpServices.mockResolvedValue([pingService()]);
     getTcpStatus.mockResolvedValue([]);
     deleteTcpService.mockResolvedValue(null);
-    const onNotify = vi.fn();
+    const onNotify = notifySpy();
     const { getByTestId, getByRole } = render(TcpServiceManager, { props: { onNotify } });
 
     await waitFor(() => expect(getByTestId('tcp-manager-delete-button-heartbeat')).toBeInTheDocument());
@@ -206,7 +207,7 @@ describe('TcpServiceManager', () => {
     await fireEvent.click(getByTestId('confirm-dialog-confirm-button'));
 
     await waitFor(() => expect(deleteTcpService).toHaveBeenCalledWith('heartbeat'));
-    expect(onNotify).toHaveBeenCalledWith('TCP service "heartbeat" deleted', 'success');
+    expect(onNotify.texts).toHaveBeenCalledWith('TCP service "heartbeat" deleted', 'success');
   });
 
   it('calls onBack when Back is clicked', async () => {

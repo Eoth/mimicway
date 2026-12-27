@@ -1,6 +1,7 @@
 import { readFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { describe, it, expect } from 'vitest';
+import { textOf } from '../lib/i18n.svelte.js';
 import {
   RESERVED_NAMES,
   RESERVED_PATH_PREFIXES,
@@ -52,12 +53,12 @@ describe('the name of a service', () => {
 
   it('refuses each reserved name in any case, and accepts a plain name', () => {
     for (const reserved of rustList('RESERVED_NAMES')) {
-      expect(validateServiceName(reserved.toUpperCase())).toMatch(/reserved/);
+      expect(textOf(validateServiceName(reserved.toUpperCase()))).toMatch(/reserved/);
     }
     expect(validateServiceName(' orders-v2_b ')).toBeNull();
-    expect(validateServiceName('a/b')).toMatch(/separator/);
-    expect(validateServiceName('a.b')).toMatch(/letters, digits/);
-    expect(validateServiceName('  ')).toMatch(/required/);
+    expect(textOf(validateServiceName('a/b'))).toMatch(/separator/);
+    expect(textOf(validateServiceName('a.b'))).toMatch(/letters, digits/);
+    expect(textOf(validateServiceName('  '))).toMatch(/required/);
   });
 });
 

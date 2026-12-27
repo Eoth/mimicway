@@ -2,6 +2,7 @@ import { render, waitFor, fireEvent } from '@testing-library/svelte';
 import { describe, it, expect, vi, beforeEach } from 'vitest';
 import MessagingLog from '../lib/components/MessagingLog.svelte';
 import { getMessagingLogs, simulateMessage } from '../lib/api.js';
+import { notifySpy } from './helpers/notify-spy.js';
 
 vi.mock('../lib/api.js', () => ({
   getMessagingLogs: vi.fn(),
@@ -80,7 +81,7 @@ describe('MessagingLog', () => {
   it('sends a simulation from the form and refreshes the log', async () => {
     getMessagingLogs.mockResolvedValue([]);
     simulateMessage.mockResolvedValue(null);
-    const onNotify = vi.fn();
+    const onNotify = notifySpy();
     const { getByLabelText, getByText, container } = render(MessagingLog, { onNotify });
     await waitFor(() => expect(getMessagingLogs).toHaveBeenCalledTimes(1));
 
@@ -91,18 +92,18 @@ describe('MessagingLog', () => {
 
     await waitFor(() => expect(simulateMessage).toHaveBeenCalledWith('orders.in', expect.any(String)));
     await waitFor(() => expect(getMessagingLogs).toHaveBeenCalledTimes(2));
-    expect(onNotify).toHaveBeenCalledWith(expect.stringContaining('orders.in'), 'success');
+    expect(onNotify.texts).toHaveBeenCalledWith(expect.stringContaining('orders.in'), 'success');
   });
 
   it('refuses to simulate without a topic', async () => {
     getMessagingLogs.mockResolvedValue([]);
-    const onNotify = vi.fn();
+    const onNotify = notifySpy();
     const { getByText } = render(MessagingLog, { onNotify });
     await waitFor(() => expect(getMessagingLogs).toHaveBeenCalled());
 
     await fireEvent.click(getByText('Simulate'));
 
     expect(simulateMessage).not.toHaveBeenCalled();
-    expect(onNotify).toHaveBeenCalledWith('A topic is required to simulate a message.', 'error');
+    expect(onNotify.texts).toHaveBeenCalledWith('A topic is required to simulate a message.', 'error');
   });
 });

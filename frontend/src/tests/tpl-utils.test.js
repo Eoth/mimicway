@@ -13,6 +13,7 @@ import {
   exampleXmlToFields,
   templateToXmlFields,
 } from '../lib/tpl-utils.js';
+import { textOf } from '../lib/i18n.svelte.js';
 
 // ── fieldsToTemplate ─────────────────────────────────────────────────
 
@@ -129,7 +130,7 @@ describe('validateTemplateAsJson', () => {
   it('rejects malformed JSON', () => {
     const err = validateTemplateAsJson('{"name":}');
     expect(err).not.toBeNull();
-    expect(err).toMatch(/^Invalid JSON: ./);
+    expect(textOf(err)).toMatch(/^Invalid JSON: ./);
   });
 
   it('rejects unbalanced braces', () => {

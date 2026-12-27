@@ -15,7 +15,7 @@
   import { untrack } from 'svelte';
   import { buildExpr as sharedBuildExpr, xmlFieldsToTemplate, exampleXmlToFields } from '../tpl-utils.js';
   import Sentence from './Sentence.svelte';
-  import { t, tCount } from '../i18n.svelte.js';
+  import { t, tCount, say, textOf, reasonOf } from '../i18n.svelte.js';
 
   // startParsed, rootTag and rootAttributes: the parent holds them (rebuilt from a saved template by
   // templateToXmlFields in RuleResponseSection.svelte, or kept from the other view). Read once, when the component is
@@ -183,7 +183,7 @@
     parseError = '';
     const text = pasteInput.trim();
     if (!text) {
-      parseError = t('Paste valid XML.');
+      parseError = say('Paste valid XML.');
       return;
     }
     try {
@@ -197,7 +197,7 @@
       onRootChange({ rootTag, rootAttributes });
       emit();
     } catch (e) {
-      parseError = e.message;
+      parseError = reasonOf(e);
     }
   }
 
@@ -291,7 +291,7 @@
         placeholder={t('<response>\n  <id>42</id>\n  <name>ACME Corp</name>\n</response>')}
         data-testid="xml-paste-builder-textarea"></textarea>
       {#if parseError}
-        <div class="form-error" role="alert" data-testid="xml-paste-builder-error">{parseError}</div>
+        <div class="form-error" role="alert" data-testid="xml-paste-builder-error">{textOf(parseError)}</div>
       {/if}
       <button
         type="button"

@@ -4,7 +4,7 @@
   // (require_super_admin on the server).
   import { getBackups, restoreBackup } from '../api.js';
   import { formatDateTime } from '../format-date.js';
-  import { t, intlLocale } from '../i18n.svelte.js';
+  import { t, intlLocale, say, reasonOf } from '../i18n.svelte.js';
   import ConfirmDialog from './ConfirmDialog.svelte';
 
   let { onNotify = () => {}, onBack = () => {} } = $props();
@@ -19,7 +19,7 @@
     try {
       backups = await getBackups();
     } catch (e) {
-      onNotify(t('Error while loading the backups: {0}', e.message), 'error');
+      onNotify(say('Error while loading the backups: {0}', reasonOf(e)), 'error');
     } finally {
       loading = false;
     }
@@ -31,10 +31,10 @@
     restoring = true;
     try {
       await restoreBackup(filename);
-      onNotify(t('Configuration restored from "{0}"', filename), 'success');
+      onNotify(say('Configuration restored from "{0}"', filename), 'success');
       await loadBackups();
     } catch (e) {
-      onNotify(t('Restore error: {0}', e.message), 'error');
+      onNotify(say('Restore error: {0}', reasonOf(e)), 'error');
     } finally {
       restoring = false;
     }

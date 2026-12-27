@@ -1,4 +1,7 @@
 <script>
+  import { textOf } from '../i18n.svelte.js';
+
+  // `message`: a text, or a message kept with `say`, which then follows a switch of language while it shows.
   let { message = '', type = 'info', visible = false } = $props();
 </script>
 
@@ -7,7 +10,7 @@
     <span class="notification-icon">
       {#if type === 'success'}&#10003;{:else if type === 'error'}&#10007;{:else}&#9432;{/if}
     </span>
-    <span class="notification-message">{message}</span>
+    <span class="notification-message">{textOf(message)}</span>
   </div>
 {/if}
 

@@ -1,7 +1,7 @@
 <script>
   import TemplateTextInput from './TemplateTextInput.svelte';
   import { fakeKinds as fakeOptions } from '../template-help.js';
-  import { t, tCount } from '../i18n.svelte.js';
+  import { t, tCount, say, textOf, reasonOf } from '../i18n.svelte.js';
   // The by-example JSON view: edits only the values (source, pipe) of the fields found in the pasted sample. No key is
   // renamed, added, removed, moved or retyped here, unlike the detailed view (JsonResponseBuilder.svelte), which edits
   // the same shape of fields in full. The "Edit in detail" button of RuleResponseSection.svelte hands this component's
@@ -119,14 +119,14 @@
     parseError = '';
     const text = pasteInput.trim();
     if (!text) {
-      parseError = t('Paste valid JSON.');
+      parseError = say('Paste valid JSON.');
       return;
     }
     try {
       const data = JSON.parse(text);
       if (Array.isArray(data)) {
         if (data.length === 0) {
-          parseError = t('The array is empty. Paste an array with at least one element.');
+          parseError = say('The array is empty. Paste an array with at least one element.');
           return;
         }
         isArrayRoot = true;
@@ -135,14 +135,14 @@
         isArrayRoot = false;
         fields = exampleJsonToFields(data);
       } else {
-        parseError = t('The JSON must be an object or an array.');
+        parseError = say('The JSON must be an object or an array.');
         return;
       }
       parsed = true;
       onArrayRootChange(isArrayRoot);
       emit();
     } catch (e) {
-      parseError = t('Invalid JSON: {0}', e.message);
+      parseError = say('Invalid JSON: {0}', reasonOf(e));
     }
   }
 
@@ -197,7 +197,7 @@
         placeholder={t('{\n  "id": "42",\n  "name": "ACME Corp",\n  "status": "active"\n}')}
         data-testid="json-paste-builder-textarea"></textarea>
       {#if parseError}
-        <div class="form-error" role="alert" data-testid="json-paste-builder-error">{parseError}</div>
+        <div class="form-error" role="alert" data-testid="json-paste-builder-error">{textOf(parseError)}</div>
       {/if}
       <button
         type="button"

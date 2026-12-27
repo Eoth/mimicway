@@ -3,7 +3,7 @@
   // and the list of functions) through the `help` snippet.
   import ToggleSwitch from './ToggleSwitch.svelte';
   import RhaiScriptEditor from './RhaiScriptEditor.svelte';
-  import { t } from '../i18n.svelte.js';
+  import { t, textOf } from '../i18n.svelte.js';
 
   let {
     id,
@@ -38,11 +38,11 @@
         </button>
         {#if validation.status === 'ok'}
           <span class="script-valid" role="status" data-testid="rule-form-script-valid-{id}">
-            &#10003; {validation.message}
+            &#10003; {textOf(validation.message)}
           </span>
         {:else if validation.status === 'error'}
           <span class="script-invalid" role="alert" data-testid="rule-form-script-invalid-{id}">
-            {validation.message}
+            {textOf(validation.message)}
           </span>
         {/if}
       </div>

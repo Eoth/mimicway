@@ -1,4 +1,4 @@
-import { t } from './i18n.svelte.js';
+import { say, SaidError } from './i18n.svelte.js';
 /**
  * Template utilities for Mimicway's template format.
  *
@@ -169,7 +169,7 @@ export function validateTemplateAsJson(tpl) {
     JSON.parse(testStr);
     return null;
   } catch (e) {
-    return t('Invalid JSON: {0}', e.message);
+    return say('Invalid JSON: {0}', e.message);
   }
 }
 
@@ -180,11 +180,11 @@ export function validateTemplateAsXml(tpl) {
     const parser = new DOMParser();
     const doc = parser.parseFromString(testXml, 'application/xml');
     if (doc.querySelector('parsererror')) {
-      return t('Invalid XML: check the tags (empty names, wrong nesting).');
+      return say('Invalid XML: check the tags (empty names, wrong nesting).');
     }
     return null;
   } catch {
-    return t('Malformed XML.');
+    return say('Malformed XML.');
   }
 }
 
@@ -234,7 +234,7 @@ export function templateToFields(tpl) {
   const testStr = templateToTestJson(trimmed);
   const parsed = JSON.parse(testStr);
   if (typeof parsed !== 'object' || Array.isArray(parsed)) {
-    throw new TypeError(t('The JSON must be an object to be shown in the guided view.'));
+    throw new SaidError(say('The JSON must be an object to be shown in the guided view.'));
   }
   return parseTplObject(trimmed);
 }
@@ -344,7 +344,7 @@ export function varNameToSource(varName) {
 
 export function exampleJsonToFields(value) {
   if (value === null || typeof value !== 'object' || Array.isArray(value)) {
-    throw new TypeError(t('The example must be a JSON object at its root.'));
+    throw new SaidError(say('The example must be a JSON object at its root.'));
   }
   return objectToFields(value);
 }
@@ -621,20 +621,20 @@ function rawXmlAttribute(text) {
 export function exampleXmlToFields(xmlString) {
   const text = xmlString.trim();
   if (!text) {
-    throw new TypeError(t('Paste valid XML.'));
+    throw new SaidError(say('Paste valid XML.'));
   }
   const parser = new DOMParser();
   const doc = parser.parseFromString(text, 'application/xml');
   if (doc.querySelector('parsererror')) {
-    throw new TypeError(t('Invalid XML: check the tags (empty names, wrong nesting).'));
+    throw new SaidError(say('Invalid XML: check the tags (empty names, wrong nesting).'));
   }
   const root = doc.documentElement;
   if (!root) {
-    throw new TypeError(t('Invalid XML: no root element found.'));
+    throw new SaidError(say('Invalid XML: no root element found.'));
   }
   const childElements = Array.from(root.children || []);
   if (childElements.length === 0) {
-    throw new TypeError(t('The XML root holds no nested element. Paste XML with at least one child element.'));
+    throw new SaidError(say('The XML root holds no nested element. Paste XML with at least one child element.'));
   }
   return {
     rootTag: root.tagName,
@@ -653,16 +653,16 @@ export function exampleXmlToFields(xmlString) {
 export function templateToXmlFields(tpl) {
   const text = tpl.trim();
   if (!text) {
-    throw new TypeError(t('Empty XML template.'));
+    throw new SaidError(say('Empty XML template.'));
   }
   const parser = new DOMParser();
   const doc = parser.parseFromString(text, 'application/xml');
   if (doc.querySelector('parsererror')) {
-    throw new TypeError(t('Invalid XML template: it cannot be parsed back into the structured view.'));
+    throw new SaidError(say('Invalid XML template: it cannot be parsed back into the structured view.'));
   }
   const root = doc.documentElement;
   if (!root) {
-    throw new TypeError(t('Invalid XML template: no root element found.'));
+    throw new SaidError(say('Invalid XML template: no root element found.'));
   }
   return {
     rootTag: root.tagName,

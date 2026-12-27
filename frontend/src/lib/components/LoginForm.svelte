@@ -1,7 +1,7 @@
 <script>
   import { login as apiLogin } from '../api.js';
   import { setAuth } from '../auth.svelte.js';
-  import { t } from '../i18n.svelte.js';
+  import { t, say, textOf, reasonOf } from '../i18n.svelte.js';
 
   let { onLogin = () => {} } = $props();
 
@@ -15,11 +15,11 @@
     error = '';
 
     if (!username.trim()) {
-      error = t('The user name is required.');
+      error = say('The user name is required.');
       return;
     }
     if (!password) {
-      error = t('The password is required.');
+      error = say('The password is required.');
       return;
     }
 
@@ -29,7 +29,7 @@
       setAuth(result);
       onLogin(result);
     } catch (e) {
-      error = e.message;
+      error = reasonOf(e);
     } finally {
       loading = false;
     }
@@ -43,7 +43,7 @@
 
     <form class="login-form" onsubmit={handleSubmit}>
       {#if error}
-        <div class="form-error" role="alert" aria-live="assertive" data-testid="login-form-error">{error}</div>
+        <div class="form-error" role="alert" aria-live="assertive" data-testid="login-form-error">{textOf(error)}</div>
       {/if}
 
       <div class="form-field">

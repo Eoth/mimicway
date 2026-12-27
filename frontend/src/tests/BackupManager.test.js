@@ -2,6 +2,7 @@ import { render, fireEvent, waitFor } from '@testing-library/svelte';
 import { describe, it, expect, vi, beforeEach } from 'vitest';
 import BackupManager from '../lib/components/BackupManager.svelte';
 import { getBackups, restoreBackup } from '../lib/api.js';
+import { notifySpy } from './helpers/notify-spy.js';
 
 vi.mock('../lib/api.js', () => ({
   getBackups: vi.fn(),
@@ -58,7 +59,7 @@ describe('BackupManager', () => {
       { filename: 'mock-config-1-000001.yaml', protected: false, size_bytes: 100, created_at_ms: 1690000000000 },
     ]);
     restoreBackup.mockResolvedValue(null);
-    const onNotify = vi.fn();
+    const onNotify = notifySpy();
     const { getByText } = render(BackupManager, { props: { onNotify } });
 
     await waitFor(() => expect(getByText('mock-config-1-000001.yaml')).toBeInTheDocument());
@@ -71,7 +72,7 @@ describe('BackupManager', () => {
 
     await waitFor(() => expect(restoreBackup).toHaveBeenCalledWith('mock-config-1-000001.yaml'));
     await waitFor(() => expect(getBackups).toHaveBeenCalledTimes(2));
-    expect(onNotify).toHaveBeenCalledWith('Configuration restored from "mock-config-1-000001.yaml"', 'success');
+    expect(onNotify.texts).toHaveBeenCalledWith('Configuration restored from "mock-config-1-000001.yaml"', 'success');
   });
 
   it('cancels without calling the API', async () => {
@@ -89,10 +90,10 @@ describe('BackupManager', () => {
 
   it('reports an error when loading the backups is refused', async () => {
     getBackups.mockRejectedValue(new Error('Access denied'));
-    const onNotify = vi.fn();
+    const onNotify = notifySpy();
     render(BackupManager, { props: { onNotify } });
 
-    await waitFor(() => expect(onNotify).toHaveBeenCalledWith(expect.stringContaining('Access denied'), 'error'));
+    await waitFor(() => expect(onNotify.texts).toHaveBeenCalledWith(expect.stringContaining('Access denied'), 'error'));
   });
 
   it('reports an error when the restore is refused', async () => {
@@ -100,7 +101,7 @@ describe('BackupManager', () => {
       { filename: 'mock-config-1-000001.yaml', protected: false, size_bytes: 100, created_at_ms: 1690000000000 },
     ]);
     restoreBackup.mockRejectedValue(new Error('Access denied'));
-    const onNotify = vi.fn();
+    const onNotify = notifySpy();
     const { getByText } = render(BackupManager, { props: { onNotify } });
 
     await waitFor(() => expect(getByText('mock-config-1-000001.yaml')).toBeInTheDocument());
@@ -109,7 +110,7 @@ describe('BackupManager', () => {
     await fireEvent.input(keywordInput, { target: { value: 'RESTORE' } });
     await fireEvent.click(getByText('Restore', { selector: '.btn-danger' }));
 
-    await waitFor(() => expect(onNotify).toHaveBeenCalledWith(expect.stringContaining('Access denied'), 'error'));
+    await waitFor(() => expect(onNotify.texts).toHaveBeenCalledWith(expect.stringContaining('Access denied'), 'error'));
   });
 
   it('calls `onBack` on Back', async () => {

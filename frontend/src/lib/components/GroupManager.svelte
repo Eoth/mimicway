@@ -4,7 +4,7 @@
   import ConfirmDialog from './ConfirmDialog.svelte';
   import RemovableList from './RemovableList.svelte';
   import FormField from './FormField.svelte';
-  import { t, tCount } from '../i18n.svelte.js';
+  import { t, tCount, say, textOf, reasonOf } from '../i18n.svelte.js';
 
   let {
     services = [],
@@ -38,7 +38,7 @@
       const loaded = await getGroups();
       setGroups(loaded);
     } catch (e) {
-      onNotify(t('Error while loading the groups: {0}', e.message), 'error');
+      onNotify(say('Error while loading the groups: {0}', reasonOf(e)), 'error');
     } finally {
       loading = false;
     }
@@ -49,7 +49,7 @@
     formError = '';
     const name = newGroupName.trim();
     if (!name) {
-      formError = t('The group name is required.');
+      formError = say('The group name is required.');
       return;
     }
 
@@ -58,9 +58,9 @@
       setGroups([...groups, created]);
       newGroupName = '';
       showForm = false;
-      onNotify(t('Group "{0}" created', name), 'success');
+      onNotify(say('Group "{0}" created', name), 'success');
     } catch (e) {
-      formError = e.message;
+      formError = reasonOf(e);
     }
   }
 
@@ -73,9 +73,9 @@
       for (const svc of services.filter((s) => s.group_name === name)) {
         onServiceUpdate({ ...svc, group_name: null }, svc.group_name);
       }
-      onNotify(t('Group "{0}" deleted, its services are now ungrouped', name), 'success');
+      onNotify(say('Group "{0}" deleted, its services are now ungrouped', name), 'success');
     } catch (e) {
-      onNotify(t('Error: {0}', e.message), 'error');
+      onNotify(say('Error: {0}', reasonOf(e)), 'error');
     }
   }
 
@@ -85,9 +85,9 @@
     try {
       const updated = await updateGroup(group.name, { ...group, code: '' });
       setGroups(groups.map((g) => (g.name === group.name ? updated : g)));
-      onNotify(t('The group "{0}" is now reached at /{1}', updated.name, updated.code), 'success');
+      onNotify(say('The group "{0}" is now reached at /{1}', updated.name, updated.code), 'success');
     } catch (e) {
-      onNotify(t('Error: {0}', e.message), 'error');
+      onNotify(say('Error: {0}', reasonOf(e)), 'error');
     }
   }
 
@@ -103,9 +103,9 @@
     try {
       const updated = await updateService(svc.name, svc.group_name, { ...svc, group_name: groupName || null });
       onServiceUpdate(updated, svc.group_name);
-      onNotify(t('Service "{0}" added to the group "{1}"', svc.name, groupName), 'success');
+      onNotify(say('Service "{0}" added to the group "{1}"', svc.name, groupName), 'success');
     } catch (e) {
-      onNotify(t('Error: {0}', e.message), 'error');
+      onNotify(say('Error: {0}', reasonOf(e)), 'error');
     }
   }
 
@@ -115,9 +115,9 @@
       delete payload.group_name;
       const updated = await updateService(svc.name, svc.group_name, payload);
       onServiceUpdate(updated, svc.group_name);
-      onNotify(t('Service "{0}" removed from the group', svc.name), 'success');
+      onNotify(say('Service "{0}" removed from the group', svc.name), 'success');
     } catch (e) {
-      onNotify(t('Error: {0}', e.message), 'error');
+      onNotify(say('Error: {0}', reasonOf(e)), 'error');
     }
   }
 
@@ -127,7 +127,7 @@
     const group = groups.find((g) => g.name === groupName);
     if (!group) return;
     if (group.members.includes(username) || group.admins.includes(username)) {
-      onNotify(t('"{0}" is already in the group', username), 'error');
+      onNotify(say('"{0}" is already in the group', username), 'error');
       return;
     }
     try {
@@ -138,7 +138,7 @@
       setGroups(groups.map((g) => (g.name === groupName ? updated : g)));
       newMember = '';
     } catch (e) {
-      onNotify(t('Error: {0}', e.message), 'error');
+      onNotify(say('Error: {0}', reasonOf(e)), 'error');
     }
   }
 
@@ -148,7 +148,7 @@
     const group = groups.find((g) => g.name === groupName);
     if (!group) return;
     if (group.admins.includes(username)) {
-      onNotify(t('"{0}" is already an admin', username), 'error');
+      onNotify(say('"{0}" is already an admin', username), 'error');
       return;
     }
     try {
@@ -160,7 +160,7 @@
       setGroups(groups.map((g) => (g.name === groupName ? updated : g)));
       newAdmin = '';
     } catch (e) {
-      onNotify(t('Error: {0}', e.message), 'error');
+      onNotify(say('Error: {0}', reasonOf(e)), 'error');
     }
   }
 
@@ -173,7 +173,7 @@
       const updated = await updateGroupMembers(groupName, { admins, members });
       setGroups(groups.map((g) => (g.name === groupName ? updated : g)));
     } catch (e) {
-      onNotify(t('Error: {0}', e.message), 'error');
+      onNotify(say('Error: {0}', reasonOf(e)), 'error');
     }
   }
 
@@ -209,7 +209,7 @@
         id="new-group-name"
         label={t('Group name')}
         required
-        error={formError}
+        error={textOf(formError)}
         hint={t('A 5-character URL code is generated from the name.')}
       >
         {#snippet children({ id, describedBy, invalid })}

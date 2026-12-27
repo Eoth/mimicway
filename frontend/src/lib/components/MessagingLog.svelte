@@ -7,7 +7,7 @@
   // too (e2e/messaging.spec.js). The filters live in lib/log-filters.svelte.js, kept while the page stays open.
   import { getMessagingLogs, simulateMessage } from '../api.js';
   import { formatDateTimePrecise } from '../format-date.js';
-  import { t, tCount } from '../i18n.svelte.js';
+  import { t, tCount, say, reasonOf } from '../i18n.svelte.js';
   import { messagingLogFilters as filters, activeFilterCount, clearFilters } from '../log-filters.svelte.js';
 
   let { onNotify = () => {}, onBack = () => {} } = $props();
@@ -71,16 +71,16 @@
 
   async function handleSimulate() {
     if (!simTopic.trim()) {
-      onNotify(t('A topic is required to simulate a message.'), 'error');
+      onNotify(say('A topic is required to simulate a message.'), 'error');
       return;
     }
     simulating = true;
     try {
       await simulateMessage(simTopic.trim(), simPayload);
-      onNotify(t('Message simulated on "{0}"', simTopic.trim()), 'success');
+      onNotify(say('Message simulated on "{0}"', simTopic.trim()), 'success');
       await refresh();
     } catch (e) {
-      onNotify(t('Simulation error: {0}', e.message), 'error');
+      onNotify(say('Simulation error: {0}', reasonOf(e)), 'error');
     } finally {
       simulating = false;
     }

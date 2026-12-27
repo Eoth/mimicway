@@ -53,7 +53,6 @@ At the maintainers' request, templates in response headers then server-sent even
 | Scored | R10, R16, R17, R18 | the public scores; most of what is left waits for the maintainer's own steps |
 | Lightest, with the proof | G1, G2 | one measuring job, its budgets |
 | Accessible | The screen reader bundle | the same judge and the same screens |
-| Words anyone can read | The forms and messages bundle | the same screens and catalogues, one regeneration of the screenshots |
 
 ### R10. Public supply-chain score
 
@@ -709,7 +708,6 @@ Defects and debts found on the way. They are taken by bundle: the items of a bun
 | The judges | E49 waits for the maintainer | first, before the themes |
 | Where the relay goes | E83 | E80, which it waits for |
 | Screen reader | E15, E43 | "Accessible" (0.6) |
-| Forms and messages | E12 | "Words anyone can read" (0.6) |
 | Proxy path and suggestions | E7, E34, E35, E36, E46, E59, E61, E64, E65, E66, E68, E70, E75, E48, E82 | "Recorded, without personal data" (0.7) |
 | Builders and rule engine | E2, E28, E45, and E9, E54 and E67 once decided | "Guided and explained" (0.7) |
 | Tests | E6, E11 | the first theme that touches them |
@@ -785,16 +783,6 @@ Size S
 **What.** Find the unit tests that wait on rendering with the default timeout after heavy work, and make them wait on a condition with a timeout sized for a loaded CI runner, or do the heavy import once per file (for the two files above: load the components of `helpers/screens.js` before the timed tests).
 
 **Done when.** The UI unit tests pass ten times in a row while a `cargo build` runs on the same machine.
-
-### E12. Messages on screen follow a language switch
-
-Size M
-
-**Why.** Switching languages re-renders the whole interface at once, except the messages already on screen: they keep the language they were written in. The error of the by-example JSON and XML builders stays English after switching to French, so does the sign-in form's "The user name is required." (both checked in a unit test), and the same holds wherever a component stores a translated sentence rather than what it says: 17 form and parse errors (service, rule, group, TCP and sign-in forms, by-example builders) and about fifty notifications translated before they are shown. The leftover reads as a missed translation.
-
-**What.** Store what a message says, not its translation: a function that translates it (`() => t("…")`, which keeps the message a literal for the extraction), called when rendering; notifications accept the same form. An error text sent by the server stays in the language of the request that got it.
-
-**Done when.** `frontend/src/tests/french.test.js` opens each screen's state before switching languages (today it opens them after, because of this) and still finds no English text left.
 
 ### E15. The interface with a screen reader
 

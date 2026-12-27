@@ -1,4 +1,5 @@
 <script>
+  import { textOf } from '../i18n.svelte.js';
   // Label, hint and error around any kind of control: the caller renders the control (input, select, textarea) in the
   // `children` snippet, which receives { id, describedBy, invalid } to set on it (for and id, aria-describedby,
   // aria-invalid), so that no form repeats that wiring.
@@ -18,6 +19,6 @@
     <span class="field-hint" id={hintId} data-testid="form-field-hint-{id}">{hint}</span>
   {/if}
   {#if error}
-    <span class="form-error" id={errorId} role="alert" data-testid="form-field-error-{id}">{error}</span>
+    <span class="form-error" id={errorId} role="alert" data-testid="form-field-error-{id}">{textOf(error)}</span>
   {/if}
 </div>
