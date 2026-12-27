@@ -55,12 +55,27 @@ thread_local! {
     static RUN: Cell<Option<(Instant, i64)>> = const { Cell::new(None) };
 }
 
+#[cfg(not(test))]
+fn time_budget() -> Duration {
+    TIME_BUDGET
+}
+
+/// Longer in the unit tests, which share the machine with each other and with whatever else it runs: a test of another
+/// limit, or of what a script answers, must not stop at this one. The tests of the deadline ask for the real one.
+#[cfg(test)]
+fn time_budget() -> Duration {
+    match tests::REAL_DEADLINE.get() {
+        true => TIME_BUDGET,
+        false => 40 * TIME_BUDGET,
+    }
+}
+
 /// The deadline and the memory budget of one run, set on its thread for as long as the value lives.
 pub(crate) struct RunClock;
 
 impl RunClock {
     pub(crate) fn start() -> Self {
-        let started = (Instant::now() + TIME_BUDGET, mimicway_alloc::live_bytes());
+        let started = (Instant::now() + time_budget(), mimicway_alloc::live_bytes());
         RUN.with(|run| run.set(Some(started)));
         RunClock
     }

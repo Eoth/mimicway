@@ -1,6 +1,12 @@
 use crate::engine::script::{ScriptContext, ScriptEngine};
+use std::cell::Cell;
 use std::collections::HashMap;
 use std::time::{Duration, Instant};
+
+thread_local! {
+    /// Whether the runs of this test have the time of a production run: the tests of that limit only.
+    pub(super) static REAL_DEADLINE: Cell<bool> = const { Cell::new(false) };
+}
 
 fn run(script: &str) -> Result<String, String> {
     run_with_body(script, "")
@@ -243,6 +249,7 @@ fn parse_xml_items_stops_at_the_limits_of_a_value() {
 
 #[test]
 fn a_run_stops_at_its_time_limit() {
+    REAL_DEADLINE.set(true);
     // Each call hashes 1 MiB: within the operation limit, the run would last seconds.
     let script = format!("{DOUBLED}let n = 0; loop {{ n += seeded_int(s, 0, 9); }}");
     let started = Instant::now();
@@ -257,6 +264,7 @@ fn a_run_stops_at_its_time_limit() {
 
 #[test]
 fn the_time_limit_does_not_outlive_its_run() {
+    REAL_DEADLINE.set(true);
     let engine = ScriptEngine::new();
     let context = ScriptContext {
         body: String::new(),
