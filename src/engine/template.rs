@@ -490,6 +490,33 @@ mod tests {
     }
 
     #[test]
+    fn the_address_of_the_request_needs_a_host_and_stops_at_its_longest() {
+        let empty = HashMap::new();
+        let host = |length: usize| HashMap::from([("host".to_string(), "h".repeat(length))]);
+        let address = |headers: &HashMap<String, String>, request_path: &str| {
+            let ctx = TemplateContext {
+                path_params: &empty,
+                query_params: &empty,
+                headers,
+                request_body: b"",
+                request_path,
+                seq_counter: 0,
+                script_result: None,
+            };
+            eval_expression("self_url", &ctx)
+        };
+        assert_eq!(address(&host(3), "/orders"), "http://hhh/orders");
+        assert_eq!(address(&empty, "/orders"), "");
+        let path = "/p".repeat(MAX_SELF_URL / 4);
+        let room = MAX_SELF_URL - path.len();
+        assert_eq!(
+            address(&host(room), &path),
+            format!("http://{}{path}", "h".repeat(room))
+        );
+        assert_eq!(address(&host(room + 1), &path), "");
+    }
+
+    #[test]
     fn script_variable_resolves_from_populated_result() {
         let (p, q, h) = empty_ctx();
         let sr = ScriptResult {
