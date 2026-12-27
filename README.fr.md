@@ -18,7 +18,7 @@ Mimicway se place entre l'application que vous testez et les services qu'elle ap
 - **Mock et proxy côte à côte** : un service entier, ou une seule règle, peut basculer entre une réponse simulée et le vrai backend. Simulez seulement les appels dont vous avez besoin ; laissez passer le reste.
 - **Des règles qui lisent la requête** : conditions sur les paramètres de chemin, la query, les en-têtes, le corps JSON, le corps XML (XPath, SOAP) et les champs de formulaire, combinées en ET/OU.
 - **Des réponses qui ont l'air vraies** : templates avec valeurs de la requête et données factices, constructeur visuel JSON/XML, scripts Rhai optionnels pour des valeurs calculées ou déterministes, mode Chaos pour la latence et les erreurs.
-- **Du trafic réel aux mocks** : observez ce qu'un service relayé renvoie vraiment et acceptez les règles suggérées au lieu de les écrire à la main, puis suivez les services que ses réponses désignent.
+- **Du trafic réel aux mocks** : enregistrez une session avec le vrai service et rejouez-la sans lui, ou observez ce qu'un service relayé renvoie vraiment et acceptez les règles suggérées au lieu de les écrire à la main, puis suivez les services que ses réponses désignent.
 - **Conçu pour être audité** : aucune télémétrie, quatre flux sortants documentés, local uniquement par défaut, aucun code `unsafe` hormis l'allocateur de 100 lignes qui borne la mémoire des scripts, dépendances vérifiées en CI. Voir [La confiance en bref](#la-confiance-en-bref).
 
 > Mimicway s'appelait lightMock jusqu'à la version 0.1. La mise à jour conserve vos données, vos URL et vos réglages ; [MIGRATING.md](MIGRATING.md) (en anglais) liste les quelques noms à mettre à jour.
@@ -121,6 +121,7 @@ La barre du haut garde les boutons Logs et Groupes à portée de main. Ouvrez **
 | Scripts | Un script Rhai en bac à sable par règle, autocomplétion au clavier, valeurs déterministes par graine, dates, aides JSON/XML | [Scripts Rhai](docs/fr/rhai-scripts.md) |
 | Testeur de règle et conflits | Rejouer un brouillon de règle contre une requête capturée avec un verdict par condition ; avertissement quand une nouvelle règle en chevauche une autre | [Testeur de règle](docs/fr/rule-tester-and-conflicts.md) |
 | Journal des requêtes | Les 200 dernières requêtes : mode, règle correspondante (ou aucune), statut, et la requête capturée pour le testeur de règle | [Journal des requêtes](docs/fr/request-log.md) |
+| Enregistrer et rejouer | Enregistrer ce que répond un service relayé, puis répondre aux mêmes requêtes sans lui | [Enregistrer et rejouer](docs/fr/record-and-replay.md) |
 | Observation de trafic | Observer un service relayé et transformer ce qu'il renvoie vraiment en règles | [Observation de trafic](docs/fr/traffic-observation.md) |
 | Test de disponibilité | Un test de connexion TCP vers le backend, jamais une requête HTTP | [Test de disponibilité](docs/fr/availability-check.md) |
 | Sauvegardes | Rotation automatique avant chaque changement, restauration en un clic | [Sauvegardes](docs/fr/backups-and-restore.md) |
@@ -207,6 +208,8 @@ Tout est sous `/api`, en JSON à l'entrée comme à la sortie. Les messages d'er
 | POST | `…/{name}/ping` | Test de disponibilité TCP du backend. |
 | PUT | `…/{name}/rules/reorder` | Réordonner les règles. |
 | POST, DELETE | `…/{name}/observe` | Démarrer, arrêter l'observation de trafic. |
+| GET, POST, DELETE | `…/{name}/recording` | Ce que contient un enregistrement et les règles qu'il deviendrait ; le commencer, l'abandonner. |
+| POST | `…/{name}/recording/save` | Enregistrer en règles : `replace` remplace celles du service, `mock` répond avec elles. |
 | GET | `…/{name}/suggestions` | Règles suggérées à partir du trafic observé. |
 | GET | `…/{name}/linked-backends` | Backends que désignent les réponses observées, et qui les sert. |
 | GET | `…/{name}/hits` | Combien de requêtes chaque règle a prises, et combien aucune, depuis que le journal a été vidé. |

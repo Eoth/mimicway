@@ -491,19 +491,35 @@ async fn handle_service(
 
     if !service.is_mocked {
         // Service-level proxy: the request is streamed, nothing is buffered, so the request log keeps no details for the
-        // rule tester on this path. The one opt-in exception is observation: when a user turned it on for this service,
-        // `do_proxy` captures bounded copies to suggest mock rules (`server::observation`).
+        // rule tester on this path. Two opt-in exceptions: observation, when a user turned it on for this service
+        // (`do_proxy` captures bounded copies to suggest mock rules, `server::observation`), and recording, below.
+        // A service being recorded has each exchange copied on its way, around the relay (`server::recording`).
+        let group = service.group_name.as_deref();
+        let recorder = state.observation.recording.recorder(
+            group,
+            &service.name,
+            &service.real_target_url,
+            &remaining,
+            &path_params,
+        );
         let observe = state
             .observation
             .toggle
-            .observed(service.group_name.as_deref(), &service.name)
+            .observed(group, &service.name)
             .map(|observed| ObservedRoute {
                 generation: observed.generation,
                 mode: observed.mode,
                 sub_path: remaining,
                 path_params,
             });
-        return do_proxy(
+        let (recorder, req) = match recorder {
+            Some(mut recorder) => {
+                let req = recorder.prepare(req);
+                (Some(recorder), req)
+            }
+            None => (None, req),
+        };
+        let resp = do_proxy(
             state,
             service,
             path,
@@ -515,6 +531,10 @@ async fn handle_service(
             observe,
         )
         .await;
+        return match recorder {
+            Some(recorder) => recorder.record(resp),
+            None => resp,
+        };
     }
 
     if is_wsdl_request(req.uri().query()) {

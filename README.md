@@ -18,7 +18,7 @@ Mimicway sits between the application you test and the services it calls. Each s
 - **Mock and proxy side by side**: a whole service, or a single rule, can switch between a mocked answer and the real backend. Mock only the calls you need; let the rest through.
 - **Rules that read the request**: conditions on path parameters, query, headers, JSON body, XML body (XPath, SOAP) and form fields, combined with AND/OR.
 - **Responses that look real**: templates with request values and fake data, a visual JSON/XML builder, optional Rhai scripts for computed or deterministic values, chaos mode for latency and errors.
-- **From real traffic to mocks**: observe what a proxied service actually returns and accept suggested rules instead of writing them by hand, then follow the services its responses point to.
+- **From real traffic to mocks**: record a session with the real service and replay it without that service, or observe what a proxied service actually returns and accept suggested rules instead of writing them by hand, then follow the services its responses point to.
 - **Built to be audited**: no telemetry, four documented outbound flows, local-only by default, no `unsafe` code but the 100-line allocator that bounds script memory, dependencies checked in CI. See [Trust at a glance](#trust-at-a-glance).
 
 > Mimicway was called lightMock until version 0.1. Upgrading keeps your data, URLs and settings; [MIGRATING.md](MIGRATING.md) lists the few names to update.
@@ -121,6 +121,7 @@ The top bar keeps Logs and Groups in reach. Open **Configuration** for import, e
 | Scripts | A sandboxed Rhai script per rule, keyboard completion, deterministic values per seed, dates, JSON/XML helpers | [Rhai scripts](docs/en/rhai-scripts.md) |
 | Rule tester and conflicts | Replay a draft rule against a captured request with a per-condition verdict; warning when a new rule overlaps another | [Rule tester](docs/en/rule-tester-and-conflicts.md) |
 | Request log | The last 200 requests: mode, matching rule (or none), status, and the captured request for the rule tester | [Request log](docs/en/request-log.md) |
+| Record and replay | Record what a proxied service answers, then answer the same requests without it | [Record and replay](docs/en/record-and-replay.md) |
 | Traffic observation | Watch a proxied service and turn what it really returns into rules | [Traffic observation](docs/en/traffic-observation.md) |
 | Availability check | A TCP connection test to the backend, never an HTTP request | [Availability check](docs/en/availability-check.md) |
 | Backups | Automatic rotation before every change, one-click restore | [Backups](docs/en/backups-and-restore.md) |
@@ -207,6 +208,8 @@ All under `/api`, JSON in and out. Error messages follow the request's `Accept-L
 | POST | `…/{name}/ping` | TCP availability check of the backend. |
 | PUT | `…/{name}/rules/reorder` | Reorder rules. |
 | POST, DELETE | `…/{name}/observe` | Start, stop traffic observation. |
+| GET, POST, DELETE | `…/{name}/recording` | What a recording holds and the rules it would become; start it, discard it. |
+| POST | `…/{name}/recording/save` | Save a recording as rules: `replace` those of the service, `mock` to answer with them. |
 | GET | `…/{name}/suggestions` | Rules suggested from observed traffic. |
 | GET | `…/{name}/linked-backends` | Backends the observed responses point to, and who serves them. |
 | GET | `…/{name}/hits` | How many requests each rule took, and how many none did, since the log was cleared. |

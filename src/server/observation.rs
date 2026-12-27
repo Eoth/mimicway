@@ -916,13 +916,15 @@ impl Default for ObservationToggle {
     }
 }
 
-/// Both observation states in one `AppState` field, like `messaging::MessagingState`, and what automatic mode keeps
-/// beside them (`server::automatic`).
+/// Both observation states in one `AppState` field, like `messaging::MessagingState`, with what automatic mode keeps
+/// beside them (`server::automatic`) and the recordings (`server::recording`).
 #[derive(Clone)]
 pub struct ObservationState {
     pub toggle: ObservationToggle,
     pub store: ObservationStore,
     pub automatic: crate::server::automatic::AutomaticState,
+    /// The recordings in progress, which follow the identity of their service as observation does.
+    pub recording: crate::server::recording::RecordingState,
 }
 
 impl ObservationState {
@@ -931,6 +933,7 @@ impl ObservationState {
             toggle: ObservationToggle::new(),
             store: ObservationStore::new(),
             automatic: Default::default(),
+            recording: Default::default(),
         }
     }
 
@@ -948,6 +951,7 @@ impl ObservationState {
         self.toggle.clear_all();
         self.store.clear();
         self.automatic.retain(|_, _| false);
+        self.recording.retain(|_, _| false);
     }
 
     /// The exchanges observed for a service, by endpoint, nothing while it is not observed, and without the calls cut
@@ -1013,6 +1017,7 @@ impl ObservationState {
                 self.toggle.retain(exists);
                 self.store.retain_services(exists);
                 self.automatic.retain(exists);
+                self.recording.retain(exists);
                 // The right that turned automatic mode on (`check_service_scope`), read again in the new configuration.
                 self.toggle
                     .demote(|owner, group| owner.may_create_in(after, group));

@@ -2,7 +2,7 @@
 
 # Traffic observation and rule suggestions
 
-For a service in **pure proxy** mode (not mocked at all yet), Mimicway can watch the traffic really exchanged with the real backend and **suggest mock rules** from what it saw, instead of having you write them all by hand. Nothing starts by itself: you turn it on explicitly, service by service.
+For a service in **pure proxy** mode (not mocked at all yet), Mimicway can watch the traffic really exchanged with the real backend and **suggest mock rules** from what it saw, instead of having you write them all by hand. Nothing starts by itself: you turn it on explicitly, service by service. To copy a whole session in one go instead of building rules one at a time, see [Record and replay](record-and-replay.md).
 
 ![The "Rule suggestions from real traffic" panel, observation off](screenshots/observation-panel-off.png)
 

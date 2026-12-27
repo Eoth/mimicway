@@ -242,6 +242,17 @@ pub fn request_operation(exchange: &ObservedExchange) -> Option<String> {
     body_fields::operation(&exchange.request_body, unread(exchange))
 }
 
+/// The fields of a request body and their values, and the SOAP operation it names.
+pub(crate) type RequestFields = (Vec<(ConditionSource, String)>, Option<String>);
+
+pub(crate) use body_fields::MAX_FIELD_VALUE;
+
+/// The first fields of a whole request body that a condition reads back (`body_fields`), and the SOAP operation it names.
+pub(crate) fn request_fields(body: &str) -> RequestFields {
+    let read = body_fields::read(body, false);
+    (read.fields, read.operation)
+}
+
 /// Whether the request body of an exchange is left unread by suggestions: cut at the size limit of observation (its
 /// end was never seen), or not UTF-8 text (the rules read its bytes, which are not the text kept).
 fn unread(exchange: &ObservedExchange) -> bool {
@@ -639,13 +650,21 @@ const NEVER_SUGGESTED_RESPONSE_HEADERS: &[&str] = &["content-length", "date"];
 /// Values are written as literal text (`literal_template`): header values are rendered when a rule answers, and what a
 /// backend sent never becomes a template.
 fn suggested_headers(exchange: &ObservedExchange) -> Vec<HeaderEntry> {
-    exchange
-        .response_headers
-        .iter()
-        .filter(|(name, _)| {
-            !NEVER_SUGGESTED_RESPONSE_HEADERS.contains(&name.to_lowercase().as_str())
-                && !crate::server::redaction::is_sensitive_header(name)
-        })
+    literal_headers(exchange.response_headers.iter())
+}
+
+/// Whether a rule made from a backend's answer keeps this header.
+pub(crate) fn is_kept_header(name: &str) -> bool {
+    !NEVER_SUGGESTED_RESPONSE_HEADERS.contains(&name.to_lowercase().as_str())
+        && !crate::server::redaction::is_sensitive_header(name)
+}
+
+/// The headers of a backend's answer as a rule holds them, credentials left out (`suggested_headers`).
+pub(crate) fn literal_headers<'a>(
+    headers: impl Iterator<Item = (&'a String, &'a String)>,
+) -> Vec<HeaderEntry> {
+    headers
+        .filter(|(name, _)| is_kept_header(name))
         .map(|(name, value)| HeaderEntry {
             name: name.clone(),
             value: crate::engine::template::literal_template(value),

@@ -137,6 +137,11 @@ pub enum FailureCause {
     Other,
 }
 
+/// Marks, among its extensions, a response that came from the backend: an answer Mimicway wrote itself (a relay that
+/// failed or was refused) carries none, and a recording leaves it out (`server::recording`).
+#[derive(Debug, Clone, Copy)]
+pub(crate) struct RelayedResponse;
+
 /// What `forward_with_capture` answers when the relay fails: the error the caller gets, and for observation, why, the
 /// HTTP client's own words, and the request as it was buffered.
 #[derive(Debug)]
@@ -500,7 +505,9 @@ impl ProxyClient {
         let status = StatusCode::from_u16(upstream_resp.status().as_u16())
             .unwrap_or(StatusCode::BAD_GATEWAY);
 
-        let mut response = Response::builder().status(status);
+        let mut response = Response::builder()
+            .status(status)
+            .extension(RelayedResponse);
         for (name, value) in upstream_resp.headers() {
             if !is_hop_by_hop(name.as_str()) {
                 response = response.header(name, value);
@@ -649,7 +656,9 @@ impl ProxyClient {
             .map(|s| s.to_string());
         let response_content_length = upstream_resp.content_length();
 
-        let mut response_builder = Response::builder().status(status);
+        let mut response_builder = Response::builder()
+            .status(status)
+            .extension(RelayedResponse);
         let mut response_headers = HashMap::new();
         for (name, value) in upstream_resp.headers() {
             let name_str = name.as_str();

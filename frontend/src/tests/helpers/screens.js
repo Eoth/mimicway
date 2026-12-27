@@ -126,6 +126,42 @@ export function answerApi(api) {
     },
   ]);
   api.getObservationStatus.mockResolvedValue([{ group_name: 'g1', service_name: 'a1' }]);
+  api.getRecording.mockResolvedValue({
+    recording: true,
+    calls: 24,
+    requests: 22,
+    changed: 1,
+    ambiguous: 1,
+    left_out: Object.fromEntries(
+      [
+        'not_text',
+        'encoded',
+        'partial',
+        'too_large',
+        'full',
+        'interrupted',
+        'no_answer',
+        'method',
+        'slash',
+        'saving',
+      ].map((r) => [r, 1]),
+    ),
+    rule_count: 22,
+    rules: Array.from({ length: 21 }, (_, i) => ({
+      method: 'GET',
+      sub_path: '/x1',
+      conditions: {
+        all_of: i ? [{ source: { type: 'QueryParam', key: 'q' }, operator: { type: 'Eq', value: String(i) } }] : [],
+        any_of: [],
+      },
+      status: 200,
+      size: 2,
+      calls: i + 1,
+      redirected_to: i ? [] : [{ name: 'x5', group_name: 'g1' }],
+    })),
+    existing_rules: 1,
+    covered_rules: 1,
+  });
   api.getLinkedBackends.mockResolvedValue([
     {
       origin: 'http://10.0.0.2',

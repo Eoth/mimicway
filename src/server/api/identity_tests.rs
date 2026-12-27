@@ -1,4 +1,4 @@
-//! What traffic observation keeps follows the identity of each service (group, name) through every route that writes
+//! What traffic observation and recording keep follows the identity of each service (group, name) through every route that writes
 //! the configuration. The routes come from the source of `routes()`, compared with the table below: a route added
 //! tomorrow that writes, without a line here, fails `every_writing_route_is_in_the_table`. Each route of the table runs
 //! once on a server where two proxy services are observed, each with a failed call kept (one in a group, one without);
@@ -233,6 +233,48 @@ fn table() -> Vec<Case> {
         ),
         case(
             "POST",
+            "/services/{name}/recording",
+            "/services/orders/recording",
+            N,
+            Other,
+        ),
+        case(
+            "POST",
+            "/groups/{group}/services/{name}/recording",
+            "/groups/team-a/services/billing/recording",
+            N,
+            Other,
+        ),
+        case(
+            "DELETE",
+            "/services/{name}/recording",
+            "/services/orders/recording",
+            N,
+            Other,
+        ),
+        case(
+            "DELETE",
+            "/groups/{group}/services/{name}/recording",
+            "/groups/team-a/services/billing/recording",
+            N,
+            Other,
+        ),
+        case(
+            "POST",
+            "/services/{name}/recording/save",
+            "/services/orders/recording/save",
+            J(json!({})),
+            Other,
+        ),
+        case(
+            "POST",
+            "/groups/{group}/services/{name}/recording/save",
+            "/groups/team-a/services/billing/recording/save",
+            J(json!({})),
+            Other,
+        ),
+        case(
+            "POST",
             "/groups",
             "/groups",
             J(json!({"name": "team-b", "code": "tmbbb", "admins": [], "members": []})),
@@ -359,6 +401,13 @@ async fn no_call_outlives_the_identity_of_its_service_whatever_the_route() {
                 .await
                 .unwrap();
             assert_eq!(on.status().as_u16(), 204, "{case_name}: {observe}");
+            let record = observe.replace("/observe", "/recording");
+            let on = client
+                .post(format!("{root}/api{record}"))
+                .send()
+                .await
+                .unwrap();
+            assert_eq!(on.status().as_u16(), 204, "{case_name}: {record}");
             let relayed = client
                 .post(format!("{root}{call}"))
                 .body("<call/>")
@@ -369,6 +418,8 @@ async fn no_call_outlives_the_identity_of_its_service_whatever_the_route() {
         }
         let before = store.snapshot().await;
         for (group, name) in identities(&before) {
+            // The backend is closed: a rule to save comes from here.
+            observation.recording.hold_a_call(group.as_deref(), &name);
             assert_eq!(
                 observation.store.calls(group.as_deref(), &name).len(),
                 1,
@@ -404,6 +455,14 @@ async fn no_call_outlives_the_identity_of_its_service_whatever_the_route() {
                 case.kind == Kind::Replaces || !old.contains(identity) || !new.contains(identity);
             let calls = observation.store.calls(group, name).len();
             let observed = observation.toggle.is_enabled(group, name);
+            let recorded = observation.recording.is_recording(group, name);
+            let ended = (case.path.ends_with("/recording") && case.method == "DELETE")
+                || case.path.ends_with("/recording/save");
+            assert_eq!(
+                recorded,
+                !changed && !(ended && case.path.contains(name)),
+                "{case_name}: {identity:?} recorded"
+            );
             if changed {
                 assert_eq!(
                     (calls, observed),

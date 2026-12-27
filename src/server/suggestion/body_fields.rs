@@ -30,7 +30,7 @@ pub(super) const MAX_FIELD_DEPTH: usize = 16;
 /// Longest path of a field (its XPath, or its JSON pointer once escaped), in bytes. Also the longest operation name.
 pub(super) const MAX_FIELD_PATH: usize = 256;
 /// Longest value of a field, in bytes: a value that decides an answer is a name, a code or an identifier.
-pub(super) const MAX_FIELD_VALUE: usize = 256;
+pub(crate) const MAX_FIELD_VALUE: usize = 256;
 /// Distinct element paths followed in one XML body: each costs one entry and its path (`MAX_FIELD_PATH` at most).
 const MAX_XML_PATHS: usize = 4 * MAX_BODY_FIELDS;
 /// Object keys of one JSON body kept to find a key written twice, each `MAX_FIELD_PATH` bytes at most: the keys whose

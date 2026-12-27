@@ -352,6 +352,18 @@ pub struct OwnAddress {
 }
 
 impl OwnAddress {
+    /// From the `Host` of a call, when a URL can hold it, and whether the caller reached Mimicway over HTTPS.
+    pub(crate) fn of(host: &str, https: bool) -> Option<Self> {
+        let parsed = Url::parse(&format!("http://{host}")).ok()?;
+        if parsed.path() != "/" || !parsed.username().is_empty() || parsed.query().is_some() {
+            return None;
+        }
+        Some(Self {
+            proto: if https { "https" } else { "http" },
+            host: host.to_string(),
+        })
+    }
+
     /// From the latest observed call that carried a `Host` a URL can hold.
     pub fn latest(endpoints: &[(ObservationKey, Vec<ObservedExchange>)]) -> Option<Self> {
         let exchange = endpoints
@@ -359,23 +371,11 @@ impl OwnAddress {
             .flat_map(|(_, exchanges)| exchanges)
             .filter(|e| e.request_host.is_some())
             .max_by_key(|e| e.timestamp)?;
-        let host = exchange.request_host.as_deref()?;
-        let parsed = Url::parse(&format!("http://{host}")).ok()?;
-        if parsed.path() != "/" || !parsed.username().is_empty() || parsed.query().is_some() {
-            return None;
-        }
-        let proto = match exchange
-            .request_headers
-            .get("x-forwarded-proto")
-            .map(String::as_str)
-        {
-            Some("https") => "https",
-            _ => "http",
-        };
-        Some(Self {
-            proto,
-            host: host.to_string(),
-        })
+        let forwarded = exchange.request_headers.get("x-forwarded-proto");
+        Self::of(
+            exchange.request_host.as_deref()?,
+            forwarded.is_some_and(|proto| proto == "https"),
+        )
     }
 }
 
@@ -450,7 +450,7 @@ fn redirect_header(
 
 /// A suggested response with the addresses that a service covers sent to that service in Mimicway; returns those
 /// services. Only `Literal` fragments are read: the other ones were written by the suggestion, not observed.
-fn redirect_response(
+pub(crate) fn redirect_response(
     response: &mut MockResponse,
     covers: &Covers,
     own: Option<&OwnAddress>,

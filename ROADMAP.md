@@ -116,19 +116,9 @@ Size M
 
 | Theme | Items, in order | Taken together because |
 |---|---|---|
-| Recorded, without personal data | U2, U15, U24 | one recording path, cleaned as it is written, with the fake data that replaces what it removes |
+| Recorded, without personal data | U15, U24 | what a recording writes, cleaned with the fake data that replaces what it removes |
 | Guided and explained | U29, U18, U19, U28 | the first minute, then the same screens: home, rule list, request log |
 | Shared | U13 | export and packs |
-
-### U2. Record and replay
-
-Size M
-
-**Why.** Traffic observation suggests rules but leaves each one to accept by hand. Teams often want a faithful snapshot of a real backend in one go.
-
-**What.** A "record" switch on a proxied service that turns every distinct exchange into a rule (grouped by the same correlation as suggestions), credentials removed, then switches the service to mock mode on demand.
-
-**Done when.** Recording a session against a real backend, then cutting the network, replays the same responses for the same requests.
 
 ### U15. Fake data in every locale
 
@@ -144,9 +134,9 @@ Size M
 
 Size L, to split (the kinds recognised and their replacement, then the preview)
 
-**Why.** Traffic recorded from a real backend carries real people: names, e-mail addresses, phone numbers, bank accounts. Recording removes credentials, not people, so a recorded mock spreads personal data to test machines, exports and repositories, which the team's data protection officer has to refuse.
+**Why.** Traffic recorded from a real backend carries real people: names, e-mail addresses, phone numbers, bank accounts. Recording leaves out the credentials of the requests, not people nor the tokens an answer holds, so a recorded mock spreads personal data to test machines, exports and repositories, which the team's data protection officer has to refuse.
 
-**What.** While recording (U2) and in the suggestions from observed traffic, a value recognised as personal, by the name of its field and by its shape (e-mail, phone number, IBAN, card number with its checksum, the national identifiers of the locales of U15), is replaced by the matching fake-data placeholder in a seeded form, which templates lack today. The seed is a keyed hash of the original value, the key drawn for the recording and never saved: two responses about the same person stay consistent, and the original cannot be found again from the file. The original value is never written to disk. A condition on a personal value becomes a condition on its shape. A preview lists what was replaced, and lets the user add a field or keep one; the replay of U2 then holds for every value the preview does not list. The page says what the detection does not see (free text, images, fields named in a way it does not know).
+**What.** In the rules a recording becomes (decision 5) and in the suggestions from observed traffic, a value recognised as personal, by the name of its field and by its shape (e-mail, phone number, IBAN, card number with its checksum, the national identifiers of the locales of U15), is replaced by the matching fake-data placeholder in a seeded form, which templates lack today. The seed is a keyed hash of the original value, the key drawn for the recording and never saved: two responses about the same person stay consistent, and the original cannot be found again from the file. The original value is never written to disk. A condition on a personal value becomes a condition on its shape. A preview lists what was replaced, and lets the user add a field or keep one; the replay then holds for every value the preview does not list. The page says what the detection does not see (free text, images, fields named in a way it does not know).
 
 **Done when.** Recording a backend that returns each recognised kind leaves none of the original values in the saved configuration (a test searches its bytes), two recorded responses about the same customer name the same fake customer, and a request recorded with an e-mail address in its query is still answered.
 

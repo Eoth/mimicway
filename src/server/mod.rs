@@ -21,6 +21,7 @@ pub mod observation;
 pub mod openapi;
 pub mod ping;
 pub(crate) mod rate_limits;
+pub mod recording;
 pub mod redaction;
 pub mod request_log;
 pub mod suggestion;

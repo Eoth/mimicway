@@ -94,7 +94,7 @@ fn body_of(method: &str, path: &str) -> Option<Value> {
         }
     };
     Some(match (method, path.rsplit('/').next().unwrap()) {
-        ("GET" | "DELETE", _) | (_, "ping" | "observe" | "undo") => return None,
+        ("GET" | "DELETE", _) | (_, "ping" | "observe" | "undo" | "recording") => return None,
         // Without credentials to try: whoever may sign in is told that they are missing.
         ("POST", "login" | "rule-test" | "rule-conflicts") => json!({}),
         ("POST", "validate") => json!({"script": "1"}),

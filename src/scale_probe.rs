@@ -174,6 +174,39 @@ pub const FAMILIES: &[Family] = &[
         env: &[],
         run: evictions,
     },
+    // 4n stays under the requests and the bytes one recording keeps, in this family and the next two.
+    Family {
+        name: "recordings",
+        n: 150,
+        growth: Growth::Linear,
+        about: "a service recorded while n requests of one path, of ten fields each, get n answers, then the rules they become",
+        env: &[],
+        run: recordings,
+    },
+    Family {
+        name: "recorded-fields",
+        n: 14,
+        growth: Growth::Linear,
+        about: "the rules of 60 recorded requests of one path, whose n fields all differ from one to the next",
+        env: &[],
+        run: recorded_fields,
+    },
+    Family {
+        name: "recorded-form",
+        n: 200,
+        growth: Growth::Linear,
+        about: "the rules of n recorded forms of one path, one of which has 5n fields of its own",
+        env: &[],
+        run: recorded_form,
+    },
+    Family {
+        name: "recorded-text",
+        n: 1_000,
+        growth: Growth::Linear,
+        about: "the rules of recorded bodies made of n times each sign that a credential is looked for by",
+        env: &[],
+        run: recorded_text,
+    },
     Family {
         name: "rate-limited-clients",
         n: 500,
@@ -920,6 +953,104 @@ fn observations(n: usize) {
         assert_eq!(store.key_count(), n, "no endpoint evicted");
         black_box(store);
     });
+}
+
+/// The JSON bodies of `requests` calls, each with `fields` fields of its own values.
+fn json_bodies(requests: usize, fields: usize) -> Vec<String> {
+    let body = |i: usize| {
+        let values: Vec<String> = (0..fields)
+            .map(|f| format!(r#""field{f}":"value {i} {f}""#))
+            .collect();
+        format!("{{{}}}", values.join(","))
+    };
+    (0..requests).map(body).collect()
+}
+
+/// Records one call of one path per body, each with an answer of its own, as the relay does, then plans their rules.
+fn record_and_plan(rt: &tokio::runtime::Runtime, content_type: &str, bodies: &[String]) {
+    let state = crate::server::recording::RecordingState::default();
+    state.start(None, "recorded");
+    rt.block_on(async {
+        for (i, body) in bodies.iter().enumerate() {
+            let request = axum::http::Request::post("/recorded/ws")
+                .header("content-type", content_type)
+                .body(Body::from(body.clone()))
+                .expect("a request");
+            let mut recorder = state
+                .recorder(
+                    None,
+                    "recorded",
+                    "http://backend.example",
+                    "/ws",
+                    &Default::default(),
+                )
+                .expect("a recording in progress");
+            let sent = recorder.prepare(request);
+            axum::body::to_bytes(sent.into_body(), usize::MAX)
+                .await
+                .expect("the request relayed");
+            let mut answer = axum::response::Response::new(Body::from(format!("answer {i}")));
+            answer
+                .extensions_mut()
+                .insert(crate::engine::RelayedResponse);
+            axum::body::to_bytes(recorder.record(answer).into_body(), usize::MAX)
+                .await
+                .expect("the answer relayed");
+        }
+    });
+    let held = state.snapshot(None, "recorded").expect("the recording");
+    assert_eq!(held.entries.len(), bodies.len(), "every request recorded");
+    let covers =
+        crate::server::suggestion::links::Covers::from_config(&config(Vec::new(), Vec::new()));
+    let planned = crate::server::recording::rules::plan(&held.entries, &covers);
+    assert_eq!(planned.rules.len(), bodies.len(), "a rule per request");
+    black_box(planned);
+}
+
+fn recordings(n: usize) {
+    let rt = runtime();
+    let bodies = json_bodies(n, 10);
+    warm_then_measure(&mut || record_and_plan(&rt, "application/json", &bodies));
+}
+
+/// Each size stays under the fields one body gives (`body_fields::MAX_BODY_FIELDS`).
+fn recorded_fields(n: usize) {
+    let rt = runtime();
+    let bodies = json_bodies(60, n);
+    warm_then_measure(&mut || record_and_plan(&rt, "application/json", &bodies));
+}
+
+fn recorded_form(n: usize) {
+    let rt = runtime();
+    let wide: String = (0..5 * n).map(|f| format!("&f{f}=")).collect();
+    let bodies: Vec<String> = (0..n)
+        .map(|i| format!("a={i}{}", if i == 0 { wide.as_str() } else { "" }))
+        .collect();
+    let form = "application/x-www-form-urlencoded";
+    warm_then_measure(&mut || record_and_plan(&rt, form, &bodies));
+}
+
+fn recorded_text(n: usize) {
+    let rt = runtime();
+    let pieces = [
+        "&",
+        "%",
+        "\\",
+        "<",
+        "<a b='c",
+        "://",
+        "a:",
+        "password ",
+        "password[",
+        "$password:a",
+        "bearer ",
+        "basic a",
+        "eyJ.",
+        "&amp;",
+        "\u{e9}&",
+    ];
+    let bodies: Vec<String> = pieces.iter().map(|piece| piece.repeat(n)).collect();
+    warm_then_measure(&mut || record_and_plan(&rt, "text/plain", &bodies));
 }
 
 /// The bound is given to the store directly rather than through the environment: it has to follow n, at half the

@@ -463,6 +463,16 @@ impl MockStore {
         }
     }
 
+    /// Why a cap would refuse to replace `before`, the configuration in memory, by `after`: what `try_update` checks,
+    /// without writing anything. Serializes `after`: to be called on a thread for blocking work.
+    pub fn refusal(&self, before: &MockConfig, after: &MockConfig) -> Option<String> {
+        self.quotas.refusal(before, after).or_else(|| {
+            let bytes = yaml_serde::to_string(after).map_or(0, |yaml| yaml.len());
+            let before = self.yaml_len.load(Ordering::Relaxed);
+            self.quotas.size_refusal(before, bytes)
+        })
+    }
+
     pub async fn update<F>(&self, f: F) -> Result<Arc<MockConfig>, StoreError>
     where
         F: FnOnce(&mut MockConfig),
@@ -493,6 +503,26 @@ impl MockStore {
     where
         F: FnOnce(&mut MockConfig) -> Result<(), E>,
     {
+        self.try_change(BackupWhen::OncePerBurst, f).await
+    }
+
+    /// `try_update` for a change that removes what users wrote: the configuration is backed up as it was just before,
+    /// however recent the last backup.
+    pub async fn try_replacing<F, E>(&self, f: F) -> Result<Result<Arc<MockConfig>, E>, StoreError>
+    where
+        F: FnOnce(&mut MockConfig) -> Result<(), E>,
+    {
+        self.try_change(BackupWhen::Always, f).await
+    }
+
+    async fn try_change<F, E>(
+        &self,
+        when: BackupWhen,
+        f: F,
+    ) -> Result<Result<Arc<MockConfig>, E>, StoreError>
+    where
+        F: FnOnce(&mut MockConfig) -> Result<(), E>,
+    {
         let mut guard = self.config.write().await;
         let mut cfg = (**guard).clone();
         if let Err(refusal) = f(&mut cfg) {
@@ -502,9 +532,7 @@ impl MockStore {
             return Ok(Ok(guard.clone()));
         }
         self.check_quotas(&guard, &cfg)?;
-        let yaml = self
-            .prepare_and_backup(&cfg, BackupWhen::OncePerBurst, Capped::Yes)
-            .await?;
+        let yaml = self.prepare_and_backup(&cfg, when, Capped::Yes).await?;
         let before = std::mem::replace(&mut *guard, Arc::new(cfg));
         self.tell(ConfigChange::Edited {
             before: &before,

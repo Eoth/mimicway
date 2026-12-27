@@ -4,6 +4,7 @@
   import RuleList from './RuleList.svelte';
   import RuleForm from './RuleForm.svelte';
   import UrlHealthBadge from './UrlHealthBadge.svelte';
+  import RecordingPanel from './RecordingPanel.svelte';
   import ObservationSuggestions from './ObservationSuggestions.svelte';
   import ConfirmDialog from './ConfirmDialog.svelte';
   import { getHits, updateService, deleteService, reorderRules } from '../api.js';
@@ -296,6 +297,13 @@
           addingRule = true;
           clonedRule = null;
         }}
+      />
+      <RecordingPanel
+        serviceName={service.name}
+        groupName={service.group_name}
+        isMocked={service.is_mocked}
+        {onServicesChanged}
+        {onNotify}
       />
       <ObservationSuggestions
         serviceName={service.name}

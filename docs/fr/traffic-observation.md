@@ -2,7 +2,7 @@
 
 # Observation de trafic et suggestions de règles
 
-Pour un service en mode **proxy pur** (pas encore simulé du tout), Mimicway peut observer le trafic réellement échangé avec le vrai backend et **proposer des règles de mock** à partir de ce qu'il a vu, au lieu de vous les faire toutes écrire à la main. Rien ne démarre tout seul : vous l'activez explicitement, service par service.
+Pour un service en mode **proxy pur** (pas encore simulé du tout), Mimicway peut observer le trafic réellement échangé avec le vrai backend et **proposer des règles de mock** à partir de ce qu'il a vu, au lieu de vous les faire toutes écrire à la main. Rien ne démarre tout seul : vous l'activez explicitement, service par service. Pour copier une session entière en une fois au lieu de construire les règles une à une, voir [Enregistrer et rejouer](record-and-replay.md).
 
 ![Le panneau « Suggestions de règles à partir du trafic réel », observation désactivée](screenshots/observation-panel-off.png)
 

@@ -1,0 +1,1213 @@
+// The recording judged by the backend it was taken from: a real backend is called through the real router while its
+// service is recorded, then it stops, the recording is saved with mock mode on, and the same requests, sent again in
+// another order, must get the same status, headers and body from Mimicway alone. The requests are drawn (`Call`), and
+// the backend answers from what it receives, whole or in chunks of unknown length.
+//
+// What this does not see: HTTP/2, TLS, a backend whose answers change with time (the last one is kept, tested by
+// hand below), and a value a rule cannot read (`rules::tests`).
+use super::*;
+use crate::models::MockConfig;
+use crate::server::AppState;
+use crate::server::test_support::{auth_disabled, serve, temp_data_dir, test_state};
+use axum::http::StatusCode;
+use axum::response::IntoResponse;
+use futures_util::StreamExt;
+use proptest::prelude::*;
+use proptest::strategy::ValueTree;
+use serde_json::{Value, json};
+
+struct App {
+    root: String,
+    state: AppState,
+    client: reqwest::Client,
+    data_dir: std::path::PathBuf,
+}
+
+impl App {
+    /// Mimicway with one service in proxy mode, `s`, in front of `target`, recorded from now on.
+    async fn recording(target: &str) -> Self {
+        let app = Self::proxying(target).await;
+        let started = app.api("POST", "", None).await;
+        assert_eq!(started.0, 204, "{}", started.1);
+        app
+    }
+
+    async fn proxying(target: &str) -> Self {
+        let service = json!({
+            "name": "s", "listen_path": "", "real_target_url": target, "is_mocked": false,
+            "rewrite_directory_urls": false, "group_name": null, "wsdl_mode": "auto", "rules": []
+        });
+        let config = MockConfig {
+            services: vec![serde_json::from_value(service).unwrap()],
+            groups: vec![],
+        };
+        let data_dir = temp_data_dir("recording");
+        let state = test_state(&data_dir, config, auth_disabled()).await;
+        let root = serve(crate::server::build_router(state.clone(), &data_dir)).await;
+        let client = reqwest::Client::builder()
+            .redirect(reqwest::redirect::Policy::none())
+            .build()
+            .unwrap();
+        Self {
+            root,
+            state,
+            client,
+            data_dir,
+        }
+    }
+
+    /// Calls `/recording{rest}` of the service: the status and the body, `null` when it is not JSON.
+    async fn api(&self, method: &str, rest: &str, body: Option<Value>) -> (u16, Value) {
+        let url = format!("{}/api/services/s/recording{rest}", self.root);
+        let mut request = self.client.request(method.parse().unwrap(), url);
+        if let Some(body) = body {
+            request = request.json(&body);
+        }
+        let response = request.send().await.unwrap();
+        let status = response.status().as_u16();
+        (status, response.json().await.unwrap_or(Value::Null))
+    }
+
+    async fn get(&self, path: &str) -> (u16, String) {
+        let url = format!("{}/s{path}", self.root);
+        let response = self.client.get(url).send().await.unwrap();
+        let status = response.status().as_u16();
+        (status, response.text().await.unwrap_or_default())
+    }
+
+    /// What the recording left out, by reason.
+    async fn left_out(&self) -> Value {
+        self.api("GET", "", None).await.1["left_out"].clone()
+    }
+}
+
+/// A local backend, stopped with the returned handle.
+async fn backend(app: axum::Router) -> (String, tokio::task::JoinHandle<()>) {
+    let listener = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
+    let address = listener.local_addr().unwrap();
+    let task = tokio::spawn(async move { axum::serve(listener, app).await.unwrap() });
+    (format!("http://{address}"), task)
+}
+
+fn answering<F>(answer: F) -> axum::Router
+where
+    F: Fn(&axum::http::request::Parts, &str) -> Response + Clone + Send + Sync + 'static,
+{
+    axum::Router::new().fallback(move |req: Request<Body>| {
+        let answer = answer.clone();
+        async move {
+            let (parts, body) = req.into_parts();
+            let body = axum::body::to_bytes(body, usize::MAX).await.unwrap();
+            answer(&parts, &String::from_utf8_lossy(&body))
+        }
+    })
+}
+
+/// A body sent in pieces, without a length.
+fn in_chunks(text: String) -> Body {
+    let pieces: Vec<Result<Bytes, std::io::Error>> = text
+        .into_bytes()
+        .chunks(3)
+        .map(|c| Ok(Bytes::copy_from_slice(c)))
+        .collect();
+    Body::from_stream(futures_util::stream::iter(pieces))
+}
+
+#[derive(Debug, Clone)]
+struct Call {
+    method: &'static str,
+    target: String,
+    body: Option<(&'static str, String)>,
+}
+
+fn any_call() -> impl Strategy<Value = Call> {
+    let value = prop::sample::select(vec!["1", "2", "a%20b", "", "%C3%A9", "%7B%7Bx%7D%7D"]);
+    let name = prop::sample::select(vec!["p", "q", "ts"]);
+    let query = prop::collection::vec((name, value), 0..3).prop_map(|pairs| {
+        pairs
+            .iter()
+            .map(|(k, v)| format!("{k}={v}"))
+            .collect::<Vec<_>>()
+            .join("&")
+    });
+    let path = prop::sample::select(vec!["", "/", "/a", "/a/%7Bid%7D", "/a/b", "/a/*"]);
+    let id = 0..3u8;
+    let body = prop_oneof![
+        Just(None),
+        id.clone().prop_map(|i| Some(("application/json", format!("{{\"id\": {i}, \"none\": null}}")))),
+        id.clone().prop_map(|i| Some((
+            "text/xml; charset=utf-8",
+            format!("<e:Envelope xmlns:e=\"u\"><e:Body><Get{}><id>{i}</id></Get{}></e:Body></e:Envelope>", i % 2, i % 2)
+        ))),
+        id.clone().prop_map(|i| Some(("application/x-www-form-urlencoded", format!("id={i}&x=")))),
+        id.prop_map(|i| Some(("text/plain", format!("line {i}\n{{{{seq}}}}")))),
+    ];
+    (
+        prop::sample::select(vec!["GET", "POST", "PUT", "DELETE", "HEAD"]),
+        path,
+        query,
+        body,
+    )
+        .prop_map(|(method, path, query, body)| Call {
+            method,
+            target: if query.is_empty() {
+                path.into()
+            } else {
+                format!("{path}?{query}")
+            },
+            body: body.filter(|_| matches!(method, "POST" | "PUT")),
+        })
+}
+
+static CALLS: AtomicUsize = AtomicUsize::new(0);
+
+/// The backend of the property: what it answers depends on everything the request says, on its path and `q` alone, or
+/// on nothing (`rule`); a quarter of its answers are errors, half have no length, and with `rule` 3 it says by a header
+/// alone what differs. Each answer has an identifier of its own.
+fn echoing(rule: u8) -> axum::Router {
+    answering(move |parts, body| {
+        let query = parts.uri.query().unwrap_or("");
+        let q = url::form_urlencoded::parse(query.as_bytes())
+            .filter(|(k, _)| k == "q")
+            .last()
+            .map(|(_, v)| v.into_owned());
+        // As a rule reads it: the last value of a name, and the names in no order.
+        let read: BTreeMap<String, String> = url::form_urlencoded::parse(query.as_bytes())
+            .into_owned()
+            .collect();
+        let segments = crate::engine::matcher::path_segments(parts.uri.path());
+        let said = match rule {
+            0 => format!("{} {segments:?} {read:?} {body}", parts.method),
+            1 | 3 => format!("{segments:?} {q:?}"),
+            _ => format!("{} {segments:?}", parts.method),
+        };
+        let sum: usize = said.bytes().map(usize::from).sum();
+        let status = match rule {
+            3 => 302,
+            _ => [200, 201, 404, 503][sum % 4],
+        };
+        let text = match rule {
+            3 => String::new(),
+            _ => format!("{{{{path.0}}}} {said} é"),
+        };
+        let builder = Response::builder()
+            .status(status)
+            .header("content-type", "text/plain; charset=utf-8")
+            .header("x-sum", sum)
+            .header("x-request-id", CALLS.fetch_add(1, Ordering::Relaxed))
+            .header("x-many", "1")
+            .header("x-many", "{{seq}}")
+            .header("set-cookie", "session=s3cr3t");
+        let body = if sum.is_multiple_of(2) {
+            Body::from(text)
+        } else {
+            in_chunks(text)
+        };
+        builder.body(body).unwrap()
+    })
+}
+
+type Answer = (u16, Vec<(String, String)>, String);
+
+/// An answer without what recording leaves out on purpose (credentials, the date) nor what says how it was carried, and
+/// without what Mimicway adds to every answer.
+async fn send(app: &App, call: &Call) -> Answer {
+    let url = format!("{}/s{}", app.root, call.target);
+    let mut request = app.client.request(call.method.parse().unwrap(), url);
+    if let Some((content_type, body)) = &call.body {
+        request = request
+            .header("content-type", *content_type)
+            .body(body.clone());
+    }
+    let response = request.send().await.unwrap();
+    let status = response.status().as_u16();
+    let mut headers: Vec<(String, String)> = response
+        .headers()
+        .iter()
+        .filter(|(name, _)| {
+            ![
+                "set-cookie",
+                "date",
+                "content-length",
+                "transfer-encoding",
+                "x-request-id",
+            ]
+            .contains(&name.as_str())
+        })
+        .map(|(name, value)| (name.to_string(), value.to_str().unwrap().to_string()))
+        .collect();
+    headers.sort();
+    (status, headers, response.text().await.unwrap())
+}
+
+#[tokio::test(flavor = "multi_thread", worker_threads = 4)]
+async fn a_recorded_session_is_answered_again_without_its_backend() {
+    let mut runner =
+        proptest::test_runner::TestRunner::new(crate::test_seed::config(1, 0x7265_636f_7264_0002));
+    let mut fewer_rules = 0;
+    for round in 0..45u8 {
+        let calls = prop::collection::vec(any_call(), 1..25)
+            .new_tree(&mut runner)
+            .unwrap()
+            .current();
+        // Two rounds in three, every call to one address: there, a field may be found to change nothing.
+        let calls: Vec<Call> = calls
+            .into_iter()
+            .map(|call| match call.target.split_once('?') {
+                Some((_, query)) if round % 3 != 0 => Call {
+                    method: "GET",
+                    target: format!("/a?{query}"),
+                    body: None,
+                },
+                _ => call,
+            })
+            .collect();
+        let (target, running) = backend(echoing(round % 4)).await;
+        let app = App::recording(&target).await;
+        let mut recorded = Vec::new();
+        for call in &calls {
+            recorded.push(send(&app, call).await);
+        }
+        let (_, view) = app.api("GET", "", None).await;
+        assert_eq!(
+            (&view["calls"], &view["left_out"]),
+            (&json!(calls.len()), &json!({})),
+            "{calls:#?}"
+        );
+        running.abort();
+        let _ = running.await;
+        let (status, saved) = app.api("POST", "/save", Some(json!({"mock": true}))).await;
+        assert_eq!((status, &saved["mocked"]), (200, &json!(true)), "{saved}");
+        if view["rule_count"].as_u64() < view["requests"].as_u64() {
+            fewer_rules += 1;
+        }
+        for (call, before) in calls.iter().zip(&recorded).rev() {
+            let after = send(&app, call).await;
+            assert_eq!(&after, before, "{call:?} among {calls:#?}\n{view:#}");
+        }
+        assert_eq!(app.state.observation.recording.held(), 0);
+        let config = serde_json::to_string(&*app.state.store.snapshot().await).unwrap();
+        assert!(!config.contains("s3cr3t"));
+    }
+    assert!(fewer_rules >= 5, "{fewer_rules}");
+}
+
+#[tokio::test]
+async fn the_backend_is_asked_for_a_whole_answer_in_clear_and_the_caller_gets_it_unchanged() {
+    let (target, _running) = backend(answering(|parts, _| {
+        let sent = [
+            "accept-encoding",
+            "if-none-match",
+            "if-modified-since",
+            "accept",
+            "authorization",
+        ]
+        .map(|name| format!("{name}={:?}", text(&parts.headers, name)));
+        ([("etag", "\"1\"")], sent.join(" ")).into_response()
+    }))
+    .await;
+    let app = App::recording(&target).await;
+    let response = app
+        .client
+        .get(format!("{}/s/x", app.root))
+        .header("accept-encoding", "gzip, br")
+        .header("if-none-match", "\"1\"")
+        .header("if-modified-since", "Sun, 01 Nov 2026 00:00:00 GMT")
+        .header("accept", "text/plain")
+        .header("authorization", "Bearer t")
+        .send()
+        .await
+        .unwrap();
+    assert_eq!(response.headers()["etag"], "\"1\"");
+    assert_eq!(
+        response.text().await.unwrap(),
+        "accept-encoding=Some(\"identity\") if-none-match=None if-modified-since=None accept=Some(\"text/plain\") \
+         authorization=Some(\"Bearer t\")"
+    );
+}
+
+#[tokio::test]
+async fn what_is_not_recorded_is_relayed_and_said() {
+    let (target, running) = backend(answering(|parts, _| {
+        let big = "x".repeat(MAX_RECORDING_BYTES + 1);
+        match parts.uri.path() {
+            "/image" => vec![0x89, b'P', 0xff].into_response(),
+            "/gzip" => ([("content-encoding", "gzip")], "packed").into_response(),
+            "/part" => (StatusCode::PARTIAL_CONTENT, "par").into_response(),
+            "/same" => StatusCode::NOT_MODIFIED.into_response(),
+            "/big" => big.into_response(),
+            "/big-chunks" => {
+                let pieces =
+                    futures_util::stream::iter([big, "end".into()].map(Ok::<_, std::io::Error>));
+                Body::from_stream(pieces).into_response()
+            }
+            "/cut" => {
+                // Cut once the head and the first bytes are gone: before, the caller would get no answer at all.
+                let half = futures_util::stream::iter([Ok(Bytes::from("half"))]);
+                let cut = futures_util::stream::once(async {
+                    tokio::time::sleep(std::time::Duration::from_millis(100)).await;
+                    Err(std::io::Error::other("cut"))
+                });
+                Body::from_stream(half.chain(cut)).into_response()
+            }
+            _ => "ok".into_response(),
+        }
+    }))
+    .await;
+    let app = App::recording(&target).await;
+    let size = |(status, body): (u16, String)| (status, body.len());
+    for path in ["/image", "/gzip", "/part", "/same", "/cut", "/ok"] {
+        app.get(path).await;
+    }
+    assert_eq!(size(app.get("/big").await), (200, MAX_RECORDING_BYTES + 1));
+    assert_eq!(
+        size(app.get("/big-chunks").await),
+        (200, MAX_RECORDING_BYTES + 4)
+    );
+    let odd = app
+        .client
+        .request("PROPFIND".parse().unwrap(), format!("{}/s/x", app.root));
+    odd.send().await.unwrap();
+    running.abort();
+    let _ = running.await;
+    assert_eq!(app.get("/gone").await.0, 502);
+    assert_eq!(
+        app.left_out().await,
+        json!({"not_text": 1, "encoded": 1, "partial": 2, "too_large": 2, "interrupted": 1, "method": 1, "no_answer": 1})
+    );
+    let (_, view) = app.api("GET", "", None).await;
+    assert_eq!(
+        (&view["calls"], &view["rules"][0]["sub_path"]),
+        (&json!(1), &json!("/ok"))
+    );
+}
+
+#[tokio::test]
+async fn a_caller_that_leaves_before_the_end_records_nothing() {
+    let (send_rest, rest) = tokio::sync::oneshot::channel::<()>();
+    let rest = Arc::new(Mutex::new(Some(rest)));
+    let (target, _running) = backend(answering(move |_, _| {
+        let rest = rest.lock().unwrap().take();
+        let head = futures_util::stream::iter([Ok::<_, std::io::Error>(Bytes::from("half"))]);
+        let tail = futures_util::stream::once(async move {
+            if let Some(rest) = rest {
+                let _ = rest.await;
+            }
+            Ok(Bytes::from("rest"))
+        });
+        Body::from_stream(head.chain(tail)).into_response()
+    }))
+    .await;
+    let app = App::recording(&target).await;
+    let response = app
+        .client
+        .get(format!("{}/s/x", app.root))
+        .send()
+        .await
+        .unwrap();
+    let mut body = response.bytes_stream();
+    assert_eq!(body.next().await.unwrap().unwrap(), "half");
+    drop(body);
+    for _ in 0..200 {
+        if app.left_out().await == json!({"interrupted": 1}) {
+            break;
+        }
+        tokio::time::sleep(std::time::Duration::from_millis(20)).await;
+    }
+    assert_eq!(app.left_out().await, json!({"interrupted": 1}));
+    assert_eq!(app.state.observation.recording.held(), 0);
+    drop(send_rest);
+}
+
+#[tokio::test]
+async fn a_request_sent_again_keeps_the_last_answer_and_is_said_to_have_changed() {
+    let count = Arc::new(AtomicUsize::new(0));
+    let counted = count.clone();
+    let (target, _running) = backend(answering(move |_, _| {
+        // 1, 1, 2, 2, 3...
+        (counted.fetch_add(1, Ordering::SeqCst) / 2 + 1)
+            .to_string()
+            .into_response()
+    }))
+    .await;
+    let app = App::recording(&target).await;
+    for _ in 0..5 {
+        app.get("/x").await;
+    }
+    let (_, view) = app.api("GET", "", None).await;
+    let of = |name: &str| view[name].as_u64().unwrap();
+    assert_eq!(
+        (of("calls"), of("requests"), of("changed"), of("rule_count")),
+        (5, 1, 2, 1)
+    );
+    assert_eq!(view["rules"][0]["calls"], 5);
+    app.api("POST", "/save", Some(json!({"mock": true}))).await;
+    assert_eq!(app.get("/x").await, (200, "3".into()));
+}
+
+/// Records what `answer` says to each of `calls` (method, path, headers, body), stops the backend, saves the rules and
+/// returns what the same calls get then, with the application.
+async fn replayed(
+    answer: impl Fn(&axum::http::request::Parts, &str) -> Response + Clone + Send + Sync + 'static,
+    calls: &[Sent<'_>],
+) -> (App, Vec<Heard>, Vec<Heard>) {
+    let (target, running) = backend(answering(answer)).await;
+    let app = App::recording(&target).await;
+    let mut before = Vec::new();
+    for call in calls {
+        before.push(app.hear(call).await);
+    }
+    running.abort();
+    let _ = running.await;
+    let saved = app.api("POST", "/save", Some(json!({"mock": true}))).await;
+    assert_eq!(saved.0, 200, "{}", saved.1);
+    let mut after = Vec::new();
+    for call in calls {
+        after.push(app.hear(call).await);
+    }
+    (app, before, after)
+}
+
+type Pairs<'a> = &'a [(&'a str, &'a str)];
+/// A method, a path, headers and a body.
+type Sent<'a> = (&'a str, &'a str, Pairs<'a>, &'a str);
+/// A status, a `Location` and a body.
+type Heard = (u16, Option<String>, String);
+
+impl App {
+    async fn hear(&self, (method, path, headers, body): &Sent<'_>) -> Heard {
+        let url = format!("{}/s{path}", self.root);
+        let mut request = self.client.request(method.parse().unwrap(), url);
+        for (name, value) in *headers {
+            request = request.header(*name, *value);
+        }
+        let response = request.body(body.to_string()).send().await.unwrap();
+        let location = response.headers().get("location");
+        let location = location.map(|v| String::from_utf8_lossy(v.as_bytes()).into_owned());
+        (
+            response.status().as_u16(),
+            location,
+            response.text().await.unwrap(),
+        )
+    }
+
+    async fn saved(&self) -> String {
+        serde_json::to_string(&*self.state.store.snapshot().await).unwrap()
+    }
+}
+
+const FORM: Pairs = &[("content-type", "application/x-www-form-urlencoded")];
+const JSON: Pairs = &[("content-type", "application/json")];
+
+#[tokio::test]
+async fn a_condition_on_what_the_backend_holds_is_relayed_as_it_is() {
+    let guard = |parts: &axum::http::request::Parts, _: &str| {
+        let guard = text(&parts.headers, "if-none-match");
+        format!("{} {guard:?}", parts.method).into_response()
+    };
+    let (target, _running) = backend(answering(guard)).await;
+    let app = App::recording(&target).await;
+    let only_if_absent: Pairs = &[("if-none-match", "*")];
+    for (method, heard) in [("PUT", "PUT Some(\"*\")"), ("GET", "GET None")] {
+        let answer = app.hear(&(method, "/doc", only_if_absent, "")).await;
+        assert_eq!(answer.2, heard);
+    }
+}
+
+#[tokio::test]
+async fn no_secret_a_request_sends_is_saved_nor_shown() {
+    let secret = "Zx81-hidden-Q";
+    let long = "a1B2c3D4e5F6a7B8c9D0";
+    let forms = [
+        "password=SHORT&password_confirmation=SHORT",
+        "passwordConfirm=SHORT",
+        "password1=SHORT",
+        "motDePasse=SHORT&mdp=SHORT",
+        "pin=SHORT",
+        "secretKey=SHORT&user_token=SHORT&authenticity_token=SHORT",
+        "next_access_token=SHORT&async_token=SHORT&credentials[value]=SHORT",
+        "code=LONG&key=LONG&auth=SHORT",
+    ];
+    let bodies = [
+        "{\"credentials\":[{\"type\":\"password\",\"value\":\"SHORT\"}]}",
+        "{\"password\":{\"value\":\"SHORT\"}}",
+        "<Login><Password><Text>SHORT</Text></Password></Login>",
+        "<Password><Value>SHORT</Value></Password>",
+        "<Envelope><Body><Token><Value>SHORT</Value></Token></Body></Envelope>",
+        // Not read as a field, its value being too long, and its name written with the number of a letter.
+        "{\"pa\\u0073sword\":\"SHORT FILL\"}",
+        "{\"pa\\u0073sword\":\"SHORT FILL!\"}",
+    ];
+    let fill = |text: &str| {
+        text.replace("SHORT", secret)
+            .replace("LONG", long)
+            .replace("FILL", &"q".repeat(400))
+    };
+    let mut sent: Vec<(&str, String, Pairs, String)> = Vec::new();
+    for form in forms {
+        sent.push(("GET", format!("/q?{}", fill(form)), &[], String::new()));
+        sent.push(("POST", "/form".into(), FORM, fill(form)));
+    }
+    for body in bodies {
+        sent.push(("POST", "/body".into(), JSON, fill(body)));
+    }
+    let calls: Vec<_> = sent
+        .iter()
+        .map(|(method, path, headers, body)| (*method, path.as_str(), *headers, body.as_str()))
+        .collect();
+    let echo = |_: &axum::http::request::Parts, body: &str| body.len().to_string().into_response();
+    let (target, _running) = backend(answering(echo)).await;
+    let app = App::recording(&target).await;
+    for call in &calls {
+        app.hear(call).await;
+    }
+    let (_, view) = app.api("GET", "", None).await;
+    assert_eq!(app.api("POST", "/save", Some(json!({}))).await.0, 200);
+    for said in [view.to_string(), app.saved().await] {
+        assert!(!said.contains(secret) && !said.contains(long), "{said}");
+    }
+}
+
+#[tokio::test]
+async fn a_recorded_wsdl_is_answered_without_the_backend_beside_any_rule() {
+    let (target, running) = backend(answering(|parts, _| {
+        parts
+            .uri
+            .query()
+            .unwrap_or("none")
+            .to_string()
+            .into_response()
+    }))
+    .await;
+    let app = App::recording(&target).await;
+    let own = |name: &str, relays: bool| {
+        let mut rule = crate::server::test_support::mock_service("s", "mine")
+            .rules
+            .remove(0);
+        rule.name = name.into();
+        rule.sub_path = Some(if relays { "/*" } else { "/own" }.into());
+        rule.action = if relays {
+            crate::models::RuleAction::Proxy
+        } else {
+            rule.action
+        };
+        rule
+    };
+    let set = |cfg: &mut MockConfig| {
+        // Its third rule would take every request: the recorded ones go before the relay, after the first one.
+        cfg.services[0].rules = vec![own("first", false), own("relay", true), own("last", false)];
+        Ok::<(), ()>(())
+    };
+    app.state.store.try_update(set).await.unwrap().unwrap();
+    let asked = [
+        "/ws?wsdl",
+        "/ws?WSDL",
+        "/ws?wsdl&v=1",
+        "/own?wsdl",
+        "/ws?q=1",
+        "/own",
+    ];
+    for path in asked {
+        app.get(path).await;
+    }
+    running.abort();
+    let _ = running.await;
+    let saved = app
+        .api("POST", "/save", Some(json!({"mock": true})))
+        .await
+        .1;
+    assert_eq!(
+        (&saved["rules_added"], &saved["rules_covered"]),
+        (&json!(5), &json!(1))
+    );
+    let mut answers = Vec::new();
+    for path in asked {
+        answers.push(app.get(path).await.1);
+    }
+    assert_eq!(answers, ["wsdl", "WSDL", "wsdl&v=1", "wsdl", "q=1", "mine"]);
+}
+
+#[tokio::test]
+async fn what_was_recorded_without_a_word_can_be_saved() {
+    let headers = |_: &axum::http::request::Parts, _: &str| {
+        let mut answer = Response::builder();
+        for i in 0..12 {
+            answer = answer.header(format!("x-h{i}"), "v");
+        }
+        answer
+            .body(Body::from("{\n  \"a\": 1\n}\n".repeat(20)))
+            .unwrap()
+    };
+    let (target, _running) = backend(answering(headers)).await;
+    let app = App::recording(&target).await;
+    let parameters: String = (0..13).map(|i| format!("&p{i}=v")).collect();
+    for i in 0..600 {
+        app.get(&format!("/items/{i}?x{parameters}")).await;
+    }
+    // Bodies of short lines, each indented in the file.
+    for i in 0..8 {
+        let lines = format!("{}{i}", "a\n".repeat(60_000));
+        app.hear(&("POST", "/lines", &[("content-type", "text/plain")], &lines))
+            .await;
+    }
+    let (_, view) = app.api("GET", "", None).await;
+    assert!(
+        view["left_out"]["full"].as_u64() > Some(0),
+        "{}",
+        view["left_out"]
+    );
+    let saved = app.api("POST", "/save", Some(json!({}))).await;
+    assert_eq!(
+        (saved.0, &saved.1["rules_added"]),
+        (200, &view["rule_count"]),
+        "{}",
+        saved.1
+    );
+}
+
+#[tokio::test]
+async fn requests_a_rule_reads_alike_are_not_mixed_up() {
+    // A redirect that only adds the final `/`: given to both addresses, it would send the caller round for ever.
+    let (app, _, after) = replayed(
+        |parts, _| match (parts.uri.path(), text(&parts.headers, "accept").as_deref()) {
+            ("/a", _) => (StatusCode::MOVED_PERMANENTLY, [("location", "/a/")]).into_response(),
+            // Elsewhere, under a name that ends alike: an answer as any other.
+            ("/c", _) => (StatusCode::FOUND, [("location", "/other/c/")]).into_response(),
+            ("/b", _) => (StatusCode::FOUND, [("location", "/login/?été")]).into_response(),
+            (_, accept) => format!("{} {accept:?}", parts.uri.path()).into_response(),
+        },
+        &[
+            ("GET", "/a/", &[], ""),
+            ("GET", "/a", &[], ""),
+            ("GET", "/b", &[], ""),
+            ("GET", "/x%20", &[], ""),
+            ("GET", "/x", &[], ""),
+            // The last line of a header sent twice is the one a rule reads.
+            (
+                "GET",
+                "/n",
+                &[("accept", "text/html"), ("accept", "text/plain")],
+                "",
+            ),
+            ("GET", "/n", &[("accept", "application/json")], ""),
+            ("GET", "/c", &[], ""),
+        ],
+    )
+    .await;
+    let page = |text: &str| (200, None, text.to_string());
+    assert_eq!(after[0], page("/a/ Some(\"*/*\")"));
+    assert_eq!(after[1], page("/a/ Some(\"*/*\")"));
+    assert_eq!(after[2], (302, Some("/login/?été".into()), String::new()));
+    assert_eq!(after[3], page("/x%20 Some(\"*/*\")"));
+    assert_eq!(after[4], page("/x Some(\"*/*\")"));
+    assert_eq!(after[6], page("/n Some(\"application/json\")"));
+    assert_eq!(after[7], (302, Some("/other/c/".into()), String::new()));
+    assert_eq!(app.api("GET", "", None).await.1["recording"], false);
+}
+
+#[test]
+fn a_redirect_moves_the_slash_only_when_it_leads_to_the_same_address() {
+    for (target, sub_path, own_path, location, moves) in [
+        ("http://h", "/a", "/s/a", "/a/", true),
+        ("http://h/svc", "/a", "/s/a", "/svc/a/", true),
+        ("http://h/svc/", "/a/", "/s/a/", "http://h/svc/a?x=1", true),
+        ("http://h/svc", "", "/s", "/svc/", true),
+        // Followed by the caller from the address it asked: a relative one, or one the backend took from `Host`.
+        ("http://h/svc", "/a", "/s/a", "a/", true),
+        ("http://h/svc", "/a/", "/s/a/", "../a", true),
+        ("http://h/svc", "/a", "/s/a", "/s/a/", true),
+        (
+            "http://h/svc",
+            "/a",
+            "/s/a",
+            "http://mimicway:7342/s/a/",
+            true,
+        ),
+        (
+            "http://h/svc",
+            "/a",
+            "/s/a",
+            "http://mimicway:7342/svc/a/",
+            false,
+        ),
+        ("http://h/svc", "/a", "/s/a", "/a/", false),
+        ("http://h", "/a", "/s/a", "/b/a/", false),
+        ("http://h", "/a", "/s/a", "http://other/a/", false),
+        ("http://h", "/a", "/s/a", "/a", false),
+        ("http://h:8080", "/a", "/s/a", "http://h:9090/a/", false),
+        ("http://h:8080", "/a", "/s/a", "https://h/a/", true),
+        ("http://h", "", "/s/", "/login/", false),
+        ("", "/a", "/s/a", "/a/", false),
+    ] {
+        let asked = AskedAddress {
+            target,
+            sub_path,
+            own: Some("mimicway:7342"),
+            own_path,
+        };
+        let found = only_moves_the_slash(&asked, location);
+        assert_eq!(found, moves, "{target} {sub_path} {own_path} {location}");
+    }
+}
+
+#[test]
+fn an_answer_is_another_one_by_what_it_says_never_by_the_mark_of_its_call() {
+    let state = RecordingState::default();
+    let answered = |body: &str, headers: Vec<(&str, String)>| {
+        let mut entry = sized(&state, "/a", 1);
+        entry.answer = body.into();
+        entry.headers = headers.into_iter().map(|(n, v)| (n.into(), v)).collect();
+        entry
+    };
+    let same = |body: &str, name: &'static str| {
+        let [one, two] = ["1", "2"].map(|v| answered(body, vec![(name, v.to_string())]));
+        one.answered() == two.answered()
+    };
+    // Whatever a server, a cache or a proxy adds to each call.
+    for name in [
+        "date",
+        "age",
+        "cf-ray",
+        "x-amz-cf-id",
+        "x-amzn-requestid",
+        "x-amzn-trace-id",
+        "x-azure-ref",
+        "x-served-by",
+        "x-cache",
+        "x-cache-hits",
+        "x-timer",
+        "x-ratelimit-remaining",
+        "ratelimit-reset",
+        "content-security-policy",
+        "x-request-id",
+        "x-correlation-id",
+        "traceparent",
+        "server-timing",
+        "x-envoy-upstream-service-time",
+        "via",
+        "nel",
+        "expires",
+        "last-modified",
+        "x-kong-proxy-latency",
+        "x-cloud-trace-context",
+        "x-b3-spanid",
+        "x-transaction-id",
+        "x-process-time",
+        "x-amz-id-2",
+        "report-to",
+        "set-cookie",
+    ] {
+        assert!(same("text", name) && same("", name), "{name}");
+    }
+    for name in [
+        "location",
+        "content-type",
+        "link",
+        "retry-after",
+        "x-total-count",
+    ] {
+        assert!(!same("text", name) && !same("", name), "{name}");
+    }
+    // Without a body, the headers are the answer.
+    for name in ["etag", "x-exists"] {
+        assert!(same("text", name) && !same("", name), "{name}");
+    }
+}
+
+#[tokio::test]
+async fn a_save_that_a_cap_would_refuse_is_said_before_it_is_asked() {
+    let (target, _running) = backend(answering(|parts, _| {
+        parts.uri.path().to_string().into_response()
+    }))
+    .await;
+    let app = App::recording(&target).await;
+    for i in 0..3 {
+        app.get(&format!("/items/{i}")).await;
+    }
+    let refusals = async || {
+        let view = app.api("GET", "", None).await.1;
+        [&view["refusal"], &view["refusal_replacing"]].map(|r| r.as_str().map(str::to_string))
+    };
+    assert_eq!(refusals().await, [None, None]);
+    // The rules the service has leave no room for those of the recording.
+    let filled = app.state.store.update(|config| {
+        let mut rule = crate::server::test_support::mock_service("s", "mine")
+            .rules
+            .remove(0);
+        config.services[0].rules = (0..999)
+            .map(|i| {
+                rule.name = format!("r{i}");
+                rule.sub_path = Some(format!("/own/{i}"));
+                rule.clone()
+            })
+            .collect();
+    });
+    filled.await.unwrap();
+    let [beside, instead] = refusals().await;
+    assert!(beside.as_ref().unwrap().contains("MAX_RULES_PER_GROUP"));
+    assert_eq!(instead, None);
+    let refused = app.api("POST", "/save", Some(json!({}))).await;
+    assert_eq!(
+        (refused.0, refused.1["error"].as_str()),
+        (409, beside.as_deref())
+    );
+    let saved = app
+        .api("POST", "/save", Some(json!({"replace": true})))
+        .await;
+    assert_eq!((saved.0, &saved.1["rules_removed"]), (200, &json!(999)));
+}
+
+#[tokio::test]
+async fn an_address_of_mimicway_is_the_one_its_own_caller_used() {
+    let address = Arc::new(std::sync::OnceLock::<String>::new());
+    let known = address.clone();
+    let (target, running) = backend(answering(move |parts, _| {
+        let to = format!("{}{}/next", known.get().unwrap(), parts.uri.path());
+        (StatusCode::FOUND, [("location", to)]).into_response()
+    }))
+    .await;
+    address.set(target.clone()).unwrap();
+    let app = App::recording(&target).await;
+    app.hear(&("GET", "/a", &[], "")).await;
+    app.hear(&("GET", "/b", &[("host", "other.example")], ""))
+        .await;
+    running.abort();
+    app.api("POST", "/save", Some(json!({"mock": true}))).await;
+    let location = |heard: Heard| heard.1.unwrap();
+    assert_eq!(
+        location(app.hear(&("GET", "/a", &[], "")).await),
+        format!("{}/s/a/next", app.root)
+    );
+    assert_eq!(
+        location(app.hear(&("GET", "/b", &[], "")).await),
+        "http://other.example/s/b/next"
+    );
+}
+
+#[tokio::test]
+async fn an_empty_recording_never_takes_the_place_of_the_rules_of_the_service() {
+    let (target, running) = backend(axum::Router::new()).await;
+    running.abort();
+    let app = App::recording(&target).await;
+    let own = crate::server::test_support::mock_service("s", "mine").rules;
+    let filled = app
+        .state
+        .store
+        .update(|config| config.services[0].rules = own);
+    filled.await.unwrap();
+    let both = Some(json!({"replace": true, "mock": true}));
+    assert_eq!(app.api("POST", "/save", both).await.0, 409);
+    let config = app.state.store.snapshot().await;
+    assert_eq!(config.services[0].rules.len(), 1);
+    assert!(
+        !config.services[0].is_mocked && app.state.observation.recording.is_recording(None, "s")
+    );
+}
+
+#[tokio::test]
+async fn the_rules_a_recording_replaces_are_in_a_backup_however_recent_they_are() {
+    let (target, _running) = backend(answering(|_, _| "x".into_response())).await;
+    let app = App::recording(&target).await;
+    app.get("/a").await;
+    for name in ["first", "just-before"] {
+        let mut own = crate::server::test_support::mock_service("s", "mine").rules;
+        own[0].name = name.into();
+        let filled = app
+            .state
+            .store
+            .update(|config| config.services[0].rules = own);
+        filled.await.unwrap();
+    }
+    assert_eq!(
+        app.api("POST", "/save", Some(json!({"replace": true})))
+            .await
+            .0,
+        200
+    );
+    app.state.store.flush().await;
+    let backups = std::fs::read_dir(app.data_dir.join("backups")).unwrap();
+    let held = |entry: std::io::Result<std::fs::DirEntry>| {
+        let path = entry.unwrap().path();
+        path.is_file()
+            && std::fs::read_to_string(path)
+                .unwrap()
+                .contains("just-before")
+    };
+    assert!(backups.into_iter().any(held));
+}
+
+#[tokio::test]
+async fn a_caller_gone_before_any_answer_is_counted() {
+    let (target, _running) = backend(axum::Router::new().fallback(|| async {
+        tokio::time::sleep(std::time::Duration::from_secs(60)).await;
+    }))
+    .await;
+    let app = App::recording(&target).await;
+    let call = app.client.get(format!("{}/s/slow", app.root));
+    let call = call.timeout(std::time::Duration::from_millis(300)).send();
+    assert!(call.await.is_err());
+    for _ in 0..200 {
+        if app.left_out().await == json!({"interrupted": 1}) {
+            return;
+        }
+        tokio::time::sleep(std::time::Duration::from_millis(20)).await;
+    }
+    panic!("{}", app.left_out().await);
+}
+
+#[test]
+fn a_recording_being_saved_takes_nothing_more_and_is_saved_once() {
+    let state = RecordingState::default();
+    let key = RecordingState::key(None, "s");
+    let left_out = || state.snapshot(None, "s").map(|s| s.left_out);
+    state.start(None, "s");
+    state.keep(&key, 0, sized(&state, "/a", 1));
+    let saving = state.save(None, "s").unwrap();
+    assert!(state.save(None, "s").is_none());
+    state.keep(&key, 0, sized(&state, "/b", 1));
+    assert_eq!(left_out(), Some(BTreeMap::from([(LeftOut::Saving, 1)])));
+    assert!(saving.goes_on());
+    // Given up: the recording goes on as it was.
+    drop(saving);
+    state.keep(&key, 0, sized(&state, "/c", 1));
+    assert_eq!(state.snapshot(None, "s").unwrap().calls, 2);
+    // Discarded and started again while it was being saved: the new one is another recording.
+    let saving = state.save(None, "s").unwrap();
+    state.stop(None, "s");
+    assert!(!saving.goes_on());
+    state.start(None, "s");
+    assert!(!saving.goes_on());
+    assert_eq!(saving.done(), 0);
+    assert!(state.is_recording(None, "s"));
+    let saving = state.save(None, "s").unwrap();
+    // About to be forgotten: a recording asked for now would be too.
+    assert!(!state.start(None, "s"));
+    for path in ["/d", "/e"] {
+        state.keep(&key, saving.snapshot.generation, sized(&state, path, 1));
+    }
+    // Asked before the save, and answered after it.
+    let still = state
+        .recorder(None, "s", "http://h", "/f", &HashMap::new())
+        .unwrap();
+    assert_eq!(saving.done(), 3);
+    drop(still);
+    assert!(!state.is_recording(None, "s"));
+    assert!(state.start(None, "s"));
+}
+
+impl RecordingState {
+    /// Adds a call to a recording in progress, for the tests of what becomes of it.
+    pub(crate) fn hold_a_call(&self, group: Option<&str>, name: &str) {
+        let (generation, _) = self.going_by(group, name).unwrap();
+        self.keep(&Self::key(group, name), generation, sized(self, "/a", 1));
+    }
+}
+
+/// An entry of a recording, as large as `size` with its path.
+fn sized(state: &RecordingState, path: &str, size: usize) -> Entry {
+    let mut held = Held::new(&state.held);
+    assert!(held.grow(size));
+    Entry {
+        seq: 0,
+        calls: 1,
+        method: "GET".into(),
+        sub_path: path.into(),
+        path_params: BTreeMap::new(),
+        query: BTreeMap::new(),
+        negotiation: BTreeMap::new(),
+        content_type: None,
+        body: vec![],
+        status: 200,
+        headers: vec![],
+        answer: String::new(),
+        own: None,
+        held,
+    }
+}
+
+#[test]
+fn a_recording_stays_within_its_bounds_and_says_what_it_left_out() {
+    let state = RecordingState::default();
+    let key = RecordingState::key(None, "s");
+    let full = |state: &RecordingState| {
+        let left_out = state.snapshot(None, "s").unwrap().left_out;
+        left_out.get(&LeftOut::Full).copied().unwrap_or(0)
+    };
+    state.start(None, "s");
+    for i in 0..MAX_REQUESTS {
+        state.keep(&key, 0, sized(&state, &format!("/{i}"), 1));
+    }
+    assert_eq!((full(&state), state.held()), (0, MAX_REQUESTS));
+    state.keep(&key, 0, sized(&state, "/more", 1));
+    assert_eq!((full(&state), state.held()), (1, MAX_REQUESTS));
+    // A known request still takes its new answer, up to the bytes the recording may hold.
+    state.keep(
+        &key,
+        0,
+        sized(&state, "/0", MAX_RECORDING_BYTES - MAX_REQUESTS + 1),
+    );
+    assert_eq!((full(&state), state.held()), (1, MAX_RECORDING_BYTES));
+    state.keep(&key, 0, sized(&state, "/1", 2));
+    assert_eq!((full(&state), state.held()), (2, MAX_RECORDING_BYTES));
+    // Started again: what a relay of the recording before brings is not its own.
+    state.stop(None, "s");
+    assert_eq!(state.held(), 0);
+    state.start(None, "s");
+    state.keep(&key, 0, sized(&state, "/late", 1));
+    assert_eq!(state.snapshot(None, "s").unwrap().calls, 0);
+    // Starting a recording in progress keeps what it holds.
+    state.keep(&key, 1, sized(&state, "/kept", 1));
+    state.start(None, "s");
+    assert_eq!(state.snapshot(None, "s").unwrap().calls, 1);
+}
+
+#[test]
+fn copies_in_progress_count_against_what_all_recordings_may_hold() {
+    let total = Arc::new(AtomicUsize::new(0));
+    let chunk = vec![b'x'; MAX_RECORDING_BYTES];
+    let mut copies: Vec<Copy> = (0..MAX_HELD_BYTES / MAX_RECORDING_BYTES)
+        .map(|_| Copy::new(&total))
+        .collect();
+    for copy in &mut copies {
+        copy.push(&chunk);
+        assert!(copy.bytes.is_ok());
+    }
+    let mut late = Copy::new(&total);
+    late.push(b"x");
+    assert_eq!(late.bytes.err(), Some(LeftOut::Full));
+    copies[0].push(b"x");
+    assert_eq!(copies[0].bytes.as_ref().err(), Some(&LeftOut::TooLarge));
+    assert_eq!(
+        total.load(Ordering::Relaxed),
+        MAX_HELD_BYTES - MAX_RECORDING_BYTES
+    );
+    drop(copies);
+    assert_eq!(total.load(Ordering::Relaxed), 0);
+}
+
+#[test]
+fn two_requests_are_the_same_one_only_when_every_part_is() {
+    let state = RecordingState::default();
+    let make = |change: &dyn Fn(&mut Entry)| {
+        let mut entry = sized(&state, "/a", 0);
+        change(&mut entry);
+        entry.digest()
+    };
+    let pair = |k: &str, v: &str| BTreeMap::from([(k.to_string(), v.to_string())]);
+    let digests = [
+        make(&|_| ()),
+        make(&|e| e.method = "PUT".into()),
+        make(&|e| e.sub_path = "/a/b".into()),
+        make(&|e| e.sub_path = "/a%2Fb".into()),
+        make(&|e| e.query = pair("a", "b")),
+        make(&|e| e.path_params = pair("a", "b")),
+        make(&|e| e.query = pair("ab", "")),
+        make(&|e| e.body = b"ab".to_vec()),
+        make(&|e| drop(e.negotiation.insert("accept", "a".into()))),
+    ];
+    let distinct: std::collections::HashSet<_> = digests.iter().collect();
+    assert_eq!(distinct.len(), digests.len());
+    assert_eq!(make(&|e| e.sub_path = "//a/".into()), digests[0]);
+    assert_eq!(make(&|e| e.status = 500), digests[0]);
+}
+
+#[tokio::test]
+async fn a_recording_starts_on_a_relay_only_and_never_beside_automatic_mode() {
+    let app = App::proxying("http://127.0.0.1:1").await;
+    let observe = |body: Value| {
+        let url = format!("{}/api/services/s/observe", app.root);
+        app.client.post(url).json(&body).send()
+    };
+    assert_eq!(app.api("GET", "", None).await.1["recording"], false);
+    assert_eq!(app.api("POST", "/save", Some(json!({}))).await.0, 409);
+    assert_eq!(
+        observe(json!({"mode": "automatic"}))
+            .await
+            .unwrap()
+            .status(),
+        204
+    );
+    assert_eq!(app.api("POST", "", None).await.0, 400);
+    assert_eq!(
+        observe(json!({"mode": "manual"})).await.unwrap().status(),
+        204
+    );
+    assert_eq!(app.api("POST", "", None).await.0, 204);
+    assert_eq!(app.api("GET", "", None).await.1["recording"], true);
+    assert_eq!(
+        observe(json!({"mode": "automatic"}))
+            .await
+            .unwrap()
+            .status(),
+        400
+    );
+    assert_eq!(app.api("DELETE", "", None).await.0, 204);
+    assert_eq!(app.api("GET", "", None).await.1["recording"], false);
+    app.state
+        .store
+        .try_update(|cfg| {
+            cfg.services[0].is_mocked = true;
+            Ok::<(), ()>(())
+        })
+        .await
+        .unwrap()
+        .unwrap();
+    assert_eq!(app.api("POST", "", None).await.0, 400);
+}
+
+#[tokio::test]
+async fn saving_adds_to_the_rules_or_replaces_them() {
+    let (target, _running) = backend(answering(|parts, _| {
+        parts.uri.path().to_string().into_response()
+    }))
+    .await;
+    let app = App::recording(&target).await;
+    let own = |sub_path: &str| crate::models::Rule {
+        name: "mine".into(),
+        sub_path: Some(sub_path.into()),
+        ..crate::server::test_support::mock_service("s", "mine")
+            .rules
+            .remove(0)
+    };
+    let set_rules = |rules: Vec<crate::models::Rule>| {
+        let store = app.state.store.clone();
+        async move {
+            let change = |cfg: &mut MockConfig| {
+                cfg.services[0].rules = rules;
+                cfg.services[0].is_mocked = false;
+                Ok::<(), ()>(())
+            };
+            store.try_update(change).await.unwrap().unwrap();
+        }
+    };
+    set_rules(vec![own("/a")]).await;
+    app.get("/a").await;
+    app.get("/b").await;
+    let (_, view) = app.api("GET", "", None).await;
+    let of = |name: &str| view[name].as_u64().unwrap();
+    assert_eq!(
+        (of("rule_count"), of("existing_rules"), of("covered_rules")),
+        (2, 1, 1)
+    );
+    let (_, saved) = app.api("POST", "/save", Some(json!({}))).await;
+    assert_eq!(
+        saved,
+        json!({"rules_added": 1, "rules_removed": 0, "rules_covered": 1, "mocked": false, "calls_missed": 0})
+    );
+    assert_eq!(app.api("GET", "", None).await.1["recording"], false);
+    app.api("POST", "", None).await;
+    app.get("/a").await;
+    let (_, saved) = app
+        .api(
+            "POST",
+            "/save",
+            Some(json!({"replace": true, "mock": true})),
+        )
+        .await;
+    assert_eq!(
+        saved,
+        json!({"rules_added": 1, "rules_removed": 2, "rules_covered": 0, "mocked": true, "calls_missed": 0})
+    );
+    assert_eq!(app.get("/a").await, (200, "/a".into()));
+    assert_eq!(app.get("/b").await.0, 404);
+}

@@ -160,6 +160,25 @@ export function getObservedCall(name, groupName, id) {
   return request('GET', servicePath(name, groupName, `/observed-calls/${encodeURIComponent(id)}`));
 }
 
+// Recording of a service in proxy mode: every exchange it relays, kept in memory by the server until it is saved as rules
+// (`replace`: instead of the rules the service has; `mock`: the service then answers with its rules) or discarded.
+// getRecording() says what it holds and the rules it would become; `recording` is false when there is none.
+export function startRecording(name, groupName = null) {
+  return request('POST', servicePath(name, groupName, '/recording'));
+}
+
+export function discardRecording(name, groupName = null) {
+  return request('DELETE', servicePath(name, groupName, '/recording'));
+}
+
+export function getRecording(name, groupName = null) {
+  return request('GET', servicePath(name, groupName, '/recording'));
+}
+
+export function saveRecording(name, groupName, { replace = false, mock = false } = {}) {
+  return request('POST', servicePath(name, groupName, '/recording/save'), { replace, mock });
+}
+
 // Config
 export function getConfig() {
   return request('GET', '/config');

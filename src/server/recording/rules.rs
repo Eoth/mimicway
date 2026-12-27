@@ -1,0 +1,799 @@
+//! The rules a recording becomes (decision 5). One promise orders the rest: every request recorded gets, from the rules,
+//! the last answer it got from the backend. A rule therefore asks for everything its request said, and leaves a field
+//! out only when the recording shows that the field changes nothing.
+//!
+//! The requests of one method and one path (written literally: a recording invents no route) are read together. Their
+//! fields are the parameters of the service's listen path, those of the query, and those of the body (a SOAP operation,
+//! the texts of an XML body, the values of a JSON one, the fields of a form). Then:
+//!
+//! | The requests of one path (and SOAP operation)                    | Their rules                                      |
+//! |------------------------------------------------------------------|--------------------------------------------------|
+//! | one request                                                      | one rule, a condition per field                  |
+//! | `min_samples()` distinct requests or more, one answer to all     | one rule, a condition per field they all share:  |
+//! |                                                                  | what differs between them changes nothing        |
+//! | as many, several answers, and one field whose every value leads  | one rule per answer: the fields they all share,  |
+//! | to one answer, each value seen in two requests at least          | and the values of that field that lead to it     |
+//! | anything else                                                    | one rule per request, a condition per field      |
+//!
+//! Two answers are one when their status, their body and their headers are, but for the headers that change on each call
+//! (`Entry::answered`). The requests for a WSDL (`?wsdl`) are always written one by one: `add_to` puts their rules first.
+//!
+//! That is the evidence the suggestions ask for (`suggestion::find_discriminator`), but for the benefit of the doubt they
+//! give a value seen once: their user reviews each rule, a recording is saved whole.
+//!
+//! When the conditions kept (`MAX_CONDITIONS` per rule, the fields that differ first) do not tell apart two requests that
+//! got different answers, the headers by which a caller asks for a form of answer are read too, then the body as a whole
+//! (`Field::Body`). What still collides gets the last answer, and is counted (`Planned::changed`).
+//!
+//! A field that holds a credential (`secrets`, by its name or its form) is asked to be there, never for its value. A body
+//! that holds one is never compared as a whole. Where the fields read do not say all of a body (`unread`), it is asked
+//! for as a whole beside them, or counted when it holds a credential (`Planned::partly_asked`).
+use super::Entry;
+use super::secrets::{self, Fields, is_secret_text, names_a_secret};
+use crate::engine::MatchEngine;
+use crate::engine::matcher::{PatternSegment, path_segments};
+use crate::models::{
+    BodyFragment, Condition, ConditionGroup, ConditionSource, MockResponse, Operator, Rule,
+    RuleAction, Service, WsdlMode,
+};
+use crate::server::automatic::{MAX_ROUTE_IN_NAME, cut};
+use crate::server::suggestion::links::{Covers, OwnAddress, ServiceRef, redirect_response};
+use crate::server::suggestion::{literal_headers, min_samples, request_fields};
+use std::collections::{BTreeMap, BTreeSet, HashMap, HashSet};
+use std::sync::Arc;
+
+/// Conditions of one rule at most.
+pub const MAX_CONDITIONS: usize = 24;
+/// Bytes of request bodies the rules a service already has may read, when a saved recording is compared with them:
+/// past them, a request counts as answered by none.
+const MAX_COMPARED_BYTES: usize = 256 * 1024 * 1024;
+
+/// A field of a request, in the order its conditions are written.
+#[derive(Debug, Clone, PartialEq, Eq, PartialOrd, Ord, Hash)]
+enum Field {
+    PathParam(String),
+    Query(String),
+    /// The SOAP operation, by its element.
+    Operation(String),
+    Xml(String),
+    Json(String),
+    Form(String),
+    Header(String),
+    /// The whole body, as text.
+    Body,
+}
+
+impl Field {
+    fn source(&self) -> ConditionSource {
+        match self {
+            Field::PathParam(name) => ConditionSource::PathParam(name.clone()),
+            Field::Query(name) => ConditionSource::QueryParam(name.clone()),
+            Field::Operation(name) => ConditionSource::XPath(format!("Envelope/Body/{name}")),
+            Field::Xml(path) => ConditionSource::XPath(path.clone()),
+            Field::Json(pointer) => ConditionSource::JsonPointer(pointer.clone()),
+            Field::Form(name) => ConditionSource::FormField(name.clone()),
+            Field::Header(name) => ConditionSource::Header(name.clone()),
+            Field::Body => ConditionSource::BodyRaw,
+        }
+    }
+
+    /// The names it is under, by which a credential is recognised.
+    fn names(&self) -> secrets::Names<'_> {
+        match self {
+            Field::PathParam(name) | Field::Query(name) | Field::Form(name) => secrets::names(name),
+            Field::Json(path) => secrets::names(path),
+            Field::Xml(path) => secrets::xml_names(path),
+            Field::Operation(_) | Field::Header(_) | Field::Body => Vec::new(),
+        }
+    }
+}
+
+/// What a request says of a field.
+#[derive(Debug, Clone, PartialEq, Eq, PartialOrd, Ord, Hash)]
+enum Said {
+    Value(String),
+    /// It is there; its value is a credential, or is said by the others.
+    Present,
+}
+
+impl Said {
+    fn operator(&self) -> Operator {
+        match self {
+            Said::Value(value) => Operator::Eq(value.clone()),
+            Said::Present => Operator::Exists,
+        }
+    }
+}
+
+/// How much of a request its rule may read.
+#[derive(Clone, Copy, PartialEq)]
+struct Reading {
+    headers: bool,
+    whole_body: bool,
+}
+
+/// The readings, in the order they are tried.
+const READINGS: [Reading; 4] = [
+    Reading {
+        headers: false,
+        whole_body: false,
+    },
+    Reading {
+        headers: true,
+        whole_body: false,
+    },
+    Reading {
+        headers: false,
+        whole_body: true,
+    },
+    Reading {
+        headers: true,
+        whole_body: true,
+    },
+];
+
+/// A recorded request with its fields.
+struct Asked<'a> {
+    entry: &'a Entry,
+    /// The parameters of the path and of the query.
+    head: BTreeMap<Field, Said>,
+    body_fields: BTreeMap<Field, Said>,
+    headers: BTreeMap<Field, Said>,
+    operation: Option<String>,
+    /// The body as a whole, when a condition may hold it.
+    body: Option<&'a str>,
+    /// Whether the fields read say all that the body says (`unread`).
+    whole: bool,
+    /// The number of its answer among those of its path (`Entry::answered`).
+    answer: usize,
+}
+
+/// The fields of one part of a request, each with its value, or its presence alone when it holds a credential; whether
+/// one does.
+fn said(fields: Vec<(Field, String)>, xml: Option<&str>) -> (BTreeMap<Field, Said>, bool) {
+    let named = fields.iter().map(|(f, value)| (f.names(), value.as_str()));
+    let part = Fields::of(named, xml);
+    let secret: Vec<bool> = fields
+        .iter()
+        .map(|(field, value)| part.is_secret(&field.names(), value))
+        .collect();
+    let any = part.any_paired() || secret.contains(&true);
+    let mut said = BTreeMap::new();
+    for ((field, value), secret) in fields.into_iter().zip(secret) {
+        // A condition reads the first value of a name.
+        said.entry(field).or_insert(match secret {
+            true => Said::Present,
+            false => Said::Value(value),
+        });
+    }
+    (said, any)
+}
+
+impl<'a> Asked<'a> {
+    fn read(entry: &'a Entry) -> Self {
+        type Named = fn(String) -> Field;
+        let named =
+            |field: Named, (name, value): (&String, &String)| (field(name.clone()), value.clone());
+        let path = entry.path_params.iter();
+        let query = entry.query.iter();
+        let (head, _) = said(
+            path.map(|pair| named(Field::PathParam, pair))
+                .chain(query.map(|pair| named(Field::Query, pair)))
+                .collect(),
+            None,
+        );
+        let headers = entry.negotiation.iter();
+        let (headers, _) = said(
+            headers
+                .map(|(name, value)| (Field::Header(name.to_string()), value.clone()))
+                .collect(),
+            None,
+        );
+        let text = std::str::from_utf8(&entry.body)
+            .ok()
+            .filter(|t| !t.is_empty());
+        let mut operation = None;
+        let form = entry.content_type.as_deref().is_some_and(|value| {
+            let media = value.split(';').next().unwrap_or_default().trim();
+            media.eq_ignore_ascii_case("application/x-www-form-urlencoded")
+        });
+        let mut xml = None;
+        let mut whole;
+        let mut fields: Vec<(Field, String)> = Vec::new();
+        match text {
+            Some(text) if form => {
+                let pairs = url::form_urlencoded::parse(text.as_bytes());
+                fields.extend(
+                    pairs.map(|(name, value)| (Field::Form(name.into_owned()), value.into_owned())),
+                );
+                let names: HashSet<&Field> = fields.iter().map(|(field, _)| field).collect();
+                whole = names.len() == fields.len();
+            }
+            Some(text) => {
+                let (mut read, named) = request_fields(text);
+                operation = named;
+                whole = unread::read_whole(text, &mut read);
+                for (source, value) in read {
+                    match source {
+                        ConditionSource::XPath(path) => {
+                            xml = Some(text);
+                            fields.push((Field::Xml(path), value));
+                        }
+                        ConditionSource::JsonPointer(pointer) => {
+                            fields.push((Field::Json(pointer), value));
+                        }
+                        _ => {}
+                    }
+                }
+            }
+            None => whole = entry.body.is_empty(),
+        }
+        whole &= head.len() + fields.len() < MAX_CONDITIONS;
+        let (mut body_fields, mut secret) = said(fields, xml);
+        if let Some(name) = &operation {
+            body_fields.remove(&Field::Xml(format!("Envelope/Body/{name}")));
+            body_fields.insert(Field::Operation(name.clone()), Said::Present);
+        }
+        // Searched too in what was not read as a field: a value too long, a field too deep or past the bound.
+        secret |= !form && text.is_some_and(|text| is_secret_text(text) || names_a_secret(text));
+        Self {
+            entry,
+            head,
+            body_fields,
+            headers,
+            operation,
+            body: text.filter(|_| !secret),
+            whole,
+            answer: 0,
+        }
+    }
+
+    fn parts(&self) -> [&BTreeMap<Field, Said>; 3] {
+        [&self.head, &self.body_fields, &self.headers]
+    }
+
+    fn fields(&self, reading: Reading) -> BTreeMap<Field, Said> {
+        let mut fields = self.head.clone();
+        match self.body.filter(|_| reading.whole_body) {
+            Some(text) => {
+                fields.insert(Field::Body, Said::Value(text.to_string()));
+            }
+            None => {
+                fields.extend(self.body_fields.clone());
+                // What the fields do not say is asked for too, or a request never recorded would get this answer.
+                if let Some(text) = self.body.filter(|_| !self.whole) {
+                    fields.insert(Field::Body, Said::Value(text.to_string()));
+                }
+            }
+        }
+        if reading.headers {
+            fields.extend(self.headers.clone());
+        }
+        fields
+    }
+}
+
+/// A rule in the making: its conditions, one of which may accept several values, the most telling first, so that a
+/// request is told apart at the first one.
+struct Draft<'a> {
+    conditions: Vec<(Field, Vec<Said>)>,
+    /// The request whose answer it gives: the last one of its requests.
+    latest: &'a Entry,
+    /// The number of that answer.
+    answer: usize,
+}
+
+impl<'a> Draft<'a> {
+    fn accepts(&self, fields: &BTreeMap<Field, Said>) -> bool {
+        self.conditions.iter().all(|(field, accepted)| {
+            fields
+                .get(field)
+                .is_some_and(|said| accepted.iter().any(|a| *a == Said::Present || a == said))
+        })
+    }
+
+    fn group(&self) -> ConditionGroup {
+        let condition = |field: &Field, said: &Said| Condition {
+            source: field.source(),
+            operator: said.operator(),
+        };
+        let mut group = ConditionGroup {
+            all_of: Vec::new(),
+            any_of: Vec::new(),
+        };
+        // The whole body says all that its fields do.
+        let whole = self
+            .conditions
+            .iter()
+            .any(|(field, _)| *field == Field::Body);
+        let said_twice =
+            |field: &Field| matches!(field, Field::Xml(_) | Field::Json(_) | Field::Form(_));
+        for (field, accepted) in &self.conditions {
+            if whole && said_twice(field) {
+                continue;
+            }
+            match accepted.as_slice() {
+                [one] => group.all_of.push(condition(field, one)),
+                several => group
+                    .any_of
+                    .extend(several.iter().map(|said| condition(field, said))),
+            }
+        }
+        group
+    }
+}
+
+type Read<'a, 'b> = (&'b Asked<'a>, BTreeMap<Field, Said>);
+
+/// The fields that every request of `requests` says the same way, and every other field.
+fn shared<'b>(requests: &'b [Read]) -> (BTreeMap<&'b Field, &'b Said>, BTreeSet<&'b Field>) {
+    // From the request with the fewest fields: the work follows the fields of the requests, however many one of them has.
+    let mut same: BTreeMap<&Field, &Said> = requests
+        .iter()
+        .min_by_key(|(_, fields)| fields.len())
+        .map(|(_, fields)| fields.iter().collect())
+        .unwrap_or_default();
+    for (_, fields) in requests {
+        same.retain(|field, said| fields.get(field) == Some(said));
+    }
+    let differing = requests
+        .iter()
+        .flat_map(|(_, fields)| fields.keys())
+        .filter(|field| !same.contains_key(field))
+        .collect();
+    (same, differing)
+}
+
+/// The rules in the order they are tried, found by their first condition: each request is compared with the few that may
+/// take it, not with all of them.
+struct Tried<'d, 'a> {
+    drafts: &'d [Draft<'a>],
+    by_first: HashMap<(&'d Field, &'d Said), Vec<usize>>,
+    /// The rules without a condition on a value to look up.
+    others: Vec<usize>,
+}
+
+impl<'d, 'a> Tried<'d, 'a> {
+    fn new(drafts: &'d [Draft<'a>]) -> Self {
+        let mut tried = Self {
+            drafts,
+            by_first: HashMap::new(),
+            others: Vec::new(),
+        };
+        for (at, draft) in drafts.iter().enumerate() {
+            match draft.conditions.first() {
+                Some((field, accepted)) if !accepted.contains(&Said::Present) => {
+                    for said in accepted {
+                        tried.by_first.entry((field, said)).or_default().push(at);
+                    }
+                }
+                _ => tried.others.push(at),
+            }
+        }
+        tried
+    }
+
+    /// The first rule that takes a request.
+    fn first(&self, fields: &BTreeMap<Field, Said>) -> Option<usize> {
+        let named = fields
+            .iter()
+            .filter_map(|said| self.by_first.get(&said))
+            .chain(std::iter::once(&self.others));
+        named
+            .filter_map(|candidates| {
+                candidates
+                    .iter()
+                    .copied()
+                    .find(|at| self.drafts[*at].accepts(fields))
+            })
+            .min()
+    }
+}
+
+/// The one field whose every value leads to one answer, each seen in two requests at least, with its values and the
+/// number of the answer each leads to; the one with the fewest values, then the first.
+fn deciding_field<'b>(
+    requests: &'b [Read],
+    differing: &BTreeSet<&'b Field>,
+) -> Option<(&'b Field, BTreeMap<&'b Said, usize>)> {
+    // Only a field that every request has: looked for among those of the request with the fewest.
+    let (_, fewest) = requests.iter().min_by_key(|(_, fields)| fields.len())?;
+    fewest
+        .keys()
+        .filter(|field| differing.contains(field))
+        .filter_map(|field| {
+            let mut leads_to: BTreeMap<&Said, (usize, usize)> = BTreeMap::new();
+            for (asked, fields) in requests {
+                let said = fields.get(field).filter(|said| **said != Said::Present)?;
+                let (answer, count) = leads_to.entry(said).or_insert((asked.answer, 0));
+                if *answer != asked.answer {
+                    return None;
+                }
+                *count += 1;
+            }
+            let seen_twice = leads_to.values().all(|(_, count)| *count >= 2);
+            seen_twice.then(|| {
+                let answers = leads_to
+                    .into_iter()
+                    .map(|(said, (answer, _))| (said, answer));
+                (field, answers.collect::<BTreeMap<_, _>>())
+            })
+        })
+        .min_by_key(|(field, leads_to)| (leads_to.len(), *field))
+}
+
+/// The rules of the requests of one path and one SOAP operation, or of those for a WSDL (table at the top of this file).
+fn drafts_of<'a>(requests: &[Read<'a, '_>]) -> Vec<Draft<'a>> {
+    let (same, differing) = shared(requests);
+    // What makes a request one for a WSDL is always asked for: `add_to` puts such a rule before every other.
+    let is_wsdl =
+        |field: &Field| matches!(field, Field::Query(name) if name.eq_ignore_ascii_case("wsdl"));
+    // Then the whole body, where the fields do not say all of it.
+    let first = |field: &Field| (!is_wsdl(field), *field != Field::Body);
+    let shared_conditions = |room: usize| {
+        let mut same: Vec<_> = same.iter().collect();
+        same.sort_by_key(|(field, _)| first(field));
+        same.into_iter()
+            .take(room)
+            .map(|(field, said)| ((*field).clone(), vec![(*said).clone()]))
+    };
+    // The last request of each answer.
+    let mut latest: BTreeMap<usize, &Entry> = BTreeMap::new();
+    for (asked, _) in requests {
+        let kept = latest.entry(asked.answer).or_insert(asked.entry);
+        if asked.entry.seq > kept.seq {
+            *kept = asked.entry;
+        }
+    }
+    let wsdl = requests.iter().any(|(asked, _)| asked.entry.asks_wsdl());
+    if !wsdl && requests.len() >= min_samples().max(2) {
+        if let (Some((&answer, &entry)), 1) = (latest.first_key_value(), latest.len()) {
+            return vec![Draft {
+                conditions: shared_conditions(MAX_CONDITIONS).collect(),
+                latest: entry,
+                answer,
+            }];
+        }
+        if let Some((field, leads_to)) = deciding_field(requests, &differing) {
+            let mut values: BTreeMap<usize, Vec<Said>> = BTreeMap::new();
+            for (said, answer) in leads_to {
+                values.entry(answer).or_default().push(said.clone());
+            }
+            return values
+                .into_iter()
+                .map(|(answer, values)| Draft {
+                    conditions: std::iter::once((field.clone(), values))
+                        .chain(shared_conditions(MAX_CONDITIONS - 1))
+                        .collect(),
+                    latest: latest[&answer],
+                    answer,
+                })
+                .collect();
+        }
+    }
+    // The fields with the most values first: they tell the most requests apart.
+    let mut values: HashMap<&Field, HashSet<&Said>> = HashMap::new();
+    for (_, fields) in requests {
+        for (field, said) in fields.iter().filter(|(field, _)| !same.contains_key(field)) {
+            values.entry(field).or_default().insert(said);
+        }
+    }
+    let mut told_by: Vec<(usize, &Field)> = values
+        .into_iter()
+        .map(|(field, values)| (values.len(), field))
+        .collect();
+    told_by.sort_by_key(|(values, field)| (first(field), std::cmp::Reverse(*values), *field));
+    let rank: HashMap<&Field, usize> = told_by
+        .iter()
+        .enumerate()
+        .map(|(rank, (_, field))| (*field, rank))
+        .collect();
+    let mut by_conditions: BTreeMap<Vec<(&Field, &Said)>, &Asked> = BTreeMap::new();
+    for (asked, fields) in requests {
+        // Room is left for what makes the request one for a WSDL, when they all say it.
+        let mut told: Vec<(&Field, &Said)> = fields
+            .iter()
+            .filter(|(field, _)| rank.contains_key(field))
+            .collect();
+        told.sort_by_key(|(field, _)| rank[field]);
+        told.truncate(MAX_CONDITIONS - 1);
+        let kept = by_conditions.entry(told).or_insert(asked);
+        if asked.entry.seq > kept.entry.seq {
+            *kept = asked;
+        }
+    }
+    by_conditions
+        .into_iter()
+        .map(|(told, asked)| Draft {
+            conditions: {
+                let room = MAX_CONDITIONS - told.len();
+                told.into_iter()
+                    .map(|(field, said)| (field.clone(), vec![said.clone()]))
+                    .chain(shared_conditions(room))
+                    .collect()
+            },
+            latest: asked.entry,
+            answer: asked.answer,
+        })
+        .collect()
+}
+
+/// The rules of the requests of one method and one path, in the order they are tried, with how many of those requests
+/// they answer otherwise than the backend last did.
+fn endpoint<'a>(requests: &[Asked<'a>]) -> (Vec<Draft<'a>>, usize) {
+    let mut best: Option<(Vec<Draft<'a>>, usize)> = None;
+    for reading in READINGS {
+        let mut by_operation: BTreeMap<(bool, Option<&str>), Vec<Read>> = BTreeMap::new();
+        for asked in requests {
+            by_operation
+                .entry((asked.entry.asks_wsdl(), asked.operation.as_deref()))
+                .or_default()
+                .push((asked, asked.fields(reading)));
+        }
+        // The requests that name an operation first: a rule of the others may ask for nothing they lack.
+        let mut drafts: Vec<Draft> = by_operation
+            .values()
+            .rev()
+            .flat_map(|group| drafts_of(group))
+            .collect();
+        // A rule that asks for more comes first: what it asks for in addition is what tells its requests from those of
+        // the rule that would take them.
+        drafts.sort_by_key(|draft| std::cmp::Reverse(draft.conditions.len()));
+        let tried = Tried::new(&drafts);
+        let wrong = by_operation
+            .values()
+            .flatten()
+            .filter(|(asked, fields)| {
+                tried
+                    .first(fields)
+                    .is_none_or(|at| drafts[at].answer != asked.answer)
+            })
+            .count();
+        if best.as_ref().is_none_or(|(_, fewest)| wrong < *fewest) {
+            best = Some((drafts, wrong));
+        }
+        if wrong == 0 {
+            break;
+        }
+    }
+    best.unwrap_or_default()
+}
+
+/// The requests of one path, each with the number of its answer.
+fn read_path<'a>(entries: &[&'a Arc<Entry>]) -> Vec<Asked<'a>> {
+    let mut numbers: HashMap<_, usize> = HashMap::new();
+    let mut requests = Vec::with_capacity(entries.len());
+    for entry in entries {
+        let next = numbers.len();
+        let mut asked = Asked::read(entry);
+        asked.answer = *numbers.entry(entry.answered()).or_insert(next);
+        requests.push(asked);
+    }
+    // A field that holds a credential in one request is read by its presence in all of them: a condition on the value
+    // it has in another one could take the request whose value is not told.
+    let secret: HashSet<Field> = requests
+        .iter()
+        .flat_map(Asked::parts)
+        .flatten()
+        .filter(|(_, said)| **said == Said::Present)
+        .map(|(field, _)| field.clone())
+        .collect();
+    if !secret.is_empty() {
+        for asked in &mut requests {
+            for part in [&mut asked.head, &mut asked.body_fields, &mut asked.headers] {
+                let held = part.iter_mut().filter(|(field, _)| secret.contains(field));
+                held.for_each(|(_, said)| *said = Said::Present);
+            }
+        }
+    }
+    requests
+}
+
+/// A rule a recording would add, with the requests it answers.
+#[derive(Debug, Clone)]
+pub struct RecordedRule {
+    pub rule: Rule,
+    /// Calls recorded that it answers.
+    pub calls: usize,
+    /// Bytes of its answer's body.
+    pub size: usize,
+    /// The services of Mimicway its answer sends the application to, instead of the backends they stand in front of.
+    pub redirected_to: Vec<ServiceRef>,
+    /// It answers a request for a WSDL.
+    wsdl: bool,
+    entries: Vec<Arc<Entry>>,
+}
+
+/// What a recording would become.
+#[derive(Debug, Default)]
+pub struct Planned {
+    pub rules: Vec<RecordedRule>,
+    /// Distinct requests that no rule tells from another one that got another answer: they get the last one.
+    pub changed: usize,
+    /// Distinct requests that say something their rule does not ask for: beside a credential, a body is not compared as
+    /// a whole, and what its fields leave out is lost.
+    pub partly_asked: usize,
+}
+
+/// A literal path as the sub-path of a rule: what the matcher would read as a parameter or as a wildcard is encoded.
+fn literal_sub_path(path: &str) -> String {
+    let segments: Vec<String> = path
+        .split('/')
+        .filter(|segment| !segment.is_empty())
+        .map(|segment| match PatternSegment::read(segment) {
+            PatternSegment::Literal(_) => segment.to_string(),
+            _ => segment
+                .replace('{', "%7B")
+                .replace('}', "%7D")
+                .replace(':', "%3A")
+                .replace('*', "%2A"),
+        })
+        .collect();
+    format!("/{}", segments.join("/"))
+}
+
+/// The rules `entries` become, their answers sent to the services of Mimicway that reach the addresses they name, as
+/// those of a suggestion are.
+pub fn plan(entries: &[Arc<Entry>], covers: &Covers) -> Planned {
+    let mut by_path: BTreeMap<(Vec<String>, &str), Vec<&Arc<Entry>>> = BTreeMap::new();
+    for entry in entries {
+        by_path
+            .entry((path_segments(&entry.sub_path), &entry.method))
+            .or_default()
+            .push(entry);
+    }
+    let mut planned = Planned::default();
+    for ((_, method), entries) in by_path {
+        let asked = read_path(&entries);
+        let (drafts, changed) = endpoint(&asked);
+        planned.changed += changed;
+        let partly = asked.iter().filter(|a| !a.whole && a.body.is_none());
+        planned.partly_asked += partly.count();
+        let sub_path = literal_sub_path(&entries[0].sub_path);
+        let mut rules: Vec<RecordedRule> = drafts
+            .iter()
+            .map(|draft| {
+                let mut response = MockResponse {
+                    status: draft.latest.status,
+                    headers: literal_headers(draft.latest.headers.iter().map(|(k, v)| (k, v))),
+                    body: vec![BodyFragment::Literal {
+                        value: draft.latest.answer.clone(),
+                    }],
+                    chaos: None,
+                    events: None,
+                };
+                let own = draft.latest.own.as_ref();
+                let own = own.and_then(|(host, https)| OwnAddress::of(host, *https));
+                let redirected_to = redirect_response(&mut response, covers, own.as_ref());
+                RecordedRule {
+                    rule: Rule {
+                        // As the validation of a service reads it: trimmed.
+                        name: cut(&format!("{method} {sub_path}"), MAX_ROUTE_IN_NAME)
+                            .trim()
+                            .to_string(),
+                        method: method.to_string(),
+                        sub_path: Some(sub_path.clone()),
+                        action: RuleAction::Mock,
+                        script: None,
+                        response_mode: None,
+                        conditions: draft.group(),
+                        response,
+                        automatic: None,
+                    },
+                    calls: 0,
+                    size: draft.latest.answer.len(),
+                    redirected_to: redirected_to.into_iter().collect(),
+                    wsdl: draft.latest.asks_wsdl(),
+                    entries: Vec::new(),
+                }
+            })
+            .collect();
+        // Each request with the rule that answers it: read whatever the rules may read of it.
+        let tried = Tried::new(&drafts);
+        for (asked, entry) in asked.iter().zip(&entries) {
+            let mut fields = asked.fields(READINGS[1]);
+            if let Some(text) = asked.body {
+                fields.insert(Field::Body, Said::Value(text.to_string()));
+            }
+            if let Some(at) = tried.first(&fields) {
+                rules[at].calls += entry.calls;
+                rules[at].entries.push(Arc::clone(entry));
+            }
+        }
+        // A rule every request of which an earlier one answers would never answer.
+        rules.retain(|rule| !rule.entries.is_empty());
+        planned.rules.extend(rules);
+    }
+    planned
+}
+
+/// What saving a recording did to its service.
+#[derive(Debug, Clone, Default, PartialEq, Eq, serde::Serialize)]
+pub struct Saved {
+    pub rules_added: usize,
+    pub rules_removed: usize,
+    /// Rules of the recording left out: a rule the service already had answers all their requests.
+    pub rules_covered: usize,
+    /// The service now answers with its rules.
+    pub mocked: bool,
+    /// Calls relayed while the rules were being written, which none of them stands for.
+    pub calls_missed: usize,
+}
+
+/// The rules of `service` that stay before those of a recording: up to the first one that relays. After it, the
+/// requests it takes would still go to the backend that the recording stands for.
+fn kept_first(service: &Service) -> usize {
+    let relays = |rule: &Rule| rule.action == RuleAction::Proxy;
+    let first = service.rules.iter().position(relays);
+    first.unwrap_or(service.rules.len())
+}
+
+/// The rules of `planned` that would answer in `service` beside the rules it has: those with a request that none of the
+/// rules before them (`kept_first`) answers. A service that relays the requests for its WSDL has no rule for them,
+/// whatever its rules say.
+pub fn uncovered<'p>(service: &Service, planned: &'p Planned) -> Vec<&'p RecordedRule> {
+    let mut left = MAX_COMPARED_BYTES;
+    let before = &service.rules[..kept_first(service)];
+    let mut answered = |entry: &Entry| {
+        let cost = (entry.body.len() + entry.sub_path.len()) * before.len();
+        if cost > left {
+            return false;
+        }
+        left -= cost;
+        MatchEngine::first_match(before, &entry.request()).is_some()
+    };
+    let relayed_wsdl = service.wsdl_mode != WsdlMode::Mock;
+    planned
+        .rules
+        .iter()
+        .filter(|recorded| {
+            (recorded.wsdl && relayed_wsdl) || !recorded.entries.iter().all(|entry| answered(entry))
+        })
+        .collect()
+}
+
+/// Adds to `service` the rules of a recording, each under a name of its own: after its own rules that do not relay, or
+/// instead of all of them (`replace`). A recorded WSDL is answered by its rule from then on: the service stops asking
+/// the backend for it, and that rule comes first, since those of the service never saw such a request.
+pub fn add_to(service: &mut Service, recorded: &[RecordedRule], replace: bool) -> Saved {
+    let mut saved = Saved {
+        rules_added: recorded.len(),
+        ..Saved::default()
+    };
+    if replace {
+        saved.rules_removed = service.rules.len();
+        service.rules.clear();
+    }
+    let mut taken: HashSet<String> = service
+        .rules
+        .iter()
+        .map(|rule| rule.name.trim().to_lowercase())
+        .collect();
+    let mut next: HashMap<String, usize> = HashMap::new();
+    let (mut first, mut added) = (Vec::new(), Vec::new());
+    for recorded in recorded {
+        let mut rule = recorded.rule.clone();
+        let base = rule.name.clone();
+        while !taken.insert(rule.name.to_lowercase()) {
+            let number = next.entry(base.to_lowercase()).or_insert(1);
+            *number += 1;
+            rule.name = format!("{base} #{number}");
+        }
+        match recorded.wsdl && service.wsdl_mode != WsdlMode::Mock {
+            true => first.push(rule),
+            false => added.push(rule),
+        }
+    }
+    if !first.is_empty() {
+        service.wsdl_mode = WsdlMode::Mock;
+    }
+    let at = kept_first(service);
+    service.rules.splice(at..at, added);
+    service.rules.splice(..0, first);
+    saved
+}
+
+mod unread;
+
+#[cfg(test)]
+mod tests;

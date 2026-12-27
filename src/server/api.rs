@@ -20,6 +20,8 @@ use axum::{Json, Router};
 use std::collections::HashMap;
 use std::sync::Arc;
 
+mod recordings;
+
 pub fn routes() -> Router<AppState> {
     let router = Router::new()
         .route("/health", get(health))
@@ -105,6 +107,23 @@ pub fn routes() -> Router<AppState> {
         .route(
             "/groups/{group}/services/{name}/observed-calls/{id}",
             get(get_observed_call_grouped),
+        )
+        .route(
+            "/services/{name}/recording",
+            get(recordings::read)
+                .post(recordings::start)
+                .delete(recordings::discard),
+        )
+        .route(
+            "/groups/{group}/services/{name}/recording",
+            get(recordings::read)
+                .post(recordings::start)
+                .delete(recordings::discard),
+        )
+        .route("/services/{name}/recording/save", post(recordings::save))
+        .route(
+            "/groups/{group}/services/{name}/recording/save",
+            post(recordings::save),
         )
         .route("/groups", get(list_groups).post(create_group))
         .route(
@@ -663,6 +682,16 @@ async fn observe_service_impl(
     }
     if mode == Some(crate::server::observation::ObservationMode::Automatic) {
         check_service_scope(&state, &user, &config, svc.group_name.as_deref())?;
+        if state
+            .observation
+            .recording
+            .is_recording(group.as_deref(), &name)
+        {
+            return Err(AppError::Validation(tr(
+                "This service is being recorded: save or discard the recording before you turn automatic mode on.",
+                &[],
+            )));
+        }
     }
 
     if let Some(mode) = mode {

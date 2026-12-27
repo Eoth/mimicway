@@ -38,7 +38,7 @@ pub const MAX_RULES_PER_SERVICE: usize = 100;
 /// outside `PROXY_ALLOWED_TARGETS` costs a resolution of its name. Past them, nothing more is tried.
 const MAX_REFUSED_TARGETS: usize = 100;
 /// Characters of a route taken into the name of a rule automatic mode saves.
-const MAX_ROUTE_IN_NAME: usize = 64;
+pub(crate) const MAX_ROUTE_IN_NAME: usize = 64;
 
 /// The fingerprint of a value: SHA-256 of its JSON, keys sorted (`serde_json::Value` keeps objects in order of their
 /// keys). The texts it covers come from a backend, possibly hostile: a digest it cannot collide with keeps a rule a user
@@ -839,7 +839,7 @@ fn to_rule(rule: &SuggestedRule) -> Rule {
 }
 
 /// `text` cut to `max` characters.
-fn cut(text: &str, max: usize) -> String {
+pub(crate) fn cut(text: &str, max: usize) -> String {
     match text.char_indices().nth(max) {
         Some((end, _)) => format!("{}…", &text[..end]),
         None => text.to_string(),

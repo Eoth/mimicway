@@ -11,6 +11,7 @@ vi.mock('../lib/api.js', () => ({
   reorderRules: vi.fn(),
   undoAutomaticObservation: vi.fn(),
   getObservationStatus: vi.fn(() => Promise.resolve([])),
+  getRecording: vi.fn(() => Promise.resolve({ recording: false })),
 }));
 
 function svc(overrides = {}) {

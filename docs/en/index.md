@@ -33,6 +33,7 @@ This page is a **quick overview**: a line or two per feature, with a link to the
 | Feature | In short |
 |---|---|
 | [Request log](request-log.md) | The latest requests Mimicway received, in the interface: see why a rule matched, or did not. |
+| [Record and replay](record-and-replay.md) | For a service in proxy mode: record a session with the real service, then give the same answers to the same requests without it. |
 | [Traffic observation and rule suggestions](traffic-observation.md) | For a service in pure proxy mode: observe real traffic (on demand) and get mock rules suggested from the calls actually seen. |
 
 ## Backups and administration
