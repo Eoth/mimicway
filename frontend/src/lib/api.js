@@ -84,6 +84,11 @@ export function createService(service) {
   return request('POST', '/services', service);
 }
 
+// Reads the description of an API into a draft: nothing is created.
+export function readOpenApi(document) {
+  return request('POST', '/import/openapi', { document });
+}
+
 export function updateService(name, groupName, service) {
   return request('PUT', servicePath(name, groupName), service);
 }

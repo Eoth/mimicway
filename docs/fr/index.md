@@ -15,6 +15,7 @@ Cette page est une **vue d'ensemble rapide** : une ligne ou deux par fonctionnal
 | Fonctionnalité | En bref |
 |---|---|
 | [Services et routage](services.md) | Chaque service simulé a sa propre URL (`/mon-service/...`), avec l'adresse du vrai backend, l'état du mock (actif ou non) et le type d'API (REST ou SOAP). |
+| [Partir de la description d'une API](api-description.md) | Un document OpenAPI ou Swagger devient un service avec ses règles, dont les réponses suivent les schémas du document. |
 | [Groupes de services](groups.md) | Rassembler des services liés (tous ceux d'une équipe, par exemple) sous un même préfixe d'URL, avec des droits par groupe. |
 | [Test de disponibilité](availability-check.md) | Un bouton qui vérifie si le vrai backend est joignable sur le réseau, sans jamais lui envoyer de vraie requête. |
 
@@ -48,6 +49,6 @@ Cette page est une **vue d'ensemble rapide** : une ligne ou deux par fonctionnal
 | [Authentification](authentication.md) | Optionnelle : Mimicway peut exiger une connexion (Keycloak), avec des droits différents selon l'utilisateur et le groupe. |
 | [Messagerie Kafka](kafka-messaging.md) | Optionnelle : au-delà du HTTP, Mimicway peut aussi répondre à des messages Kafka (nécessite une version compilée avec ce support). |
 | [Mocks TCP bruts](raw-tcp.md) | Optionnels : remplacer un serveur qui parle un protocole binaire simple, une réponse fixe par message (nécessite une version compilée avec ce support). |
-| [L'API en cinq étapes](api-tour.md) | Tout ce que fait l'interface, scripté avec `curl` : un service simulé, une condition, une règle relayée, le journal des requêtes. |
+| [L'API en six étapes](api-tour.md) | Tout ce que fait l'interface, scripté avec `curl` : un service simulé, une condition, une règle relayée, le journal des requêtes. |
 | [Le dossier du relecteur sécurité](security-review.md) | Les questions que pose une équipe sécurité avant d'approuver un outil, chacune avec sa réponse et sa preuve. |
 | [Modèle de sécurité](security.md) | Ce que Mimicway expose, à quoi il se connecte, à qui il fait confiance, et comment durcir un déploiement. |

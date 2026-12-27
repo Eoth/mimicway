@@ -90,6 +90,11 @@ export function answerApi(api) {
   api.getTcpServices.mockResolvedValue([
     { name: 't1', listen_port: 9000, rules: [{ name: 'r1', matcher: { type: 'Any' }, response_hex: '' }] },
   ]);
+  api.readOpenApi.mockResolvedValue({
+    service: { ...mocked, rules: mocked.rules.slice(0, 1) },
+    skipped: [{ place: 'p1', reason: 'r1' }],
+    skipped_more: 1,
+  });
   api.getServices.mockResolvedValue([proxied, mocked]);
   api.getGroups.mockResolvedValue([group]);
   api.getBackups.mockResolvedValue([{ filename: 'f1.yaml', created_at_ms: 1, size_bytes: 2048, protected: true }]);
@@ -287,6 +292,15 @@ export const SCREEN_GROUPS = [
   {
     name: 'the service screens',
     screens: [
+      {
+        id: 'api-importer',
+        component: component('ApiImporter'),
+        open: async (c) => {
+          await fireEvent.input(c.querySelector('textarea'), { target: { value: 'openapi: 3.0.0' } });
+          await fireEvent.submit(c.querySelector('form'));
+          await appeared(c, 'api-importer-draft');
+        },
+      },
       { id: 'service-form', component: component('ServiceForm'), props: { availableGroups: [group] } },
       {
         id: 'service-detail-proxied',

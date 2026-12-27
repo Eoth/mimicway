@@ -14,6 +14,7 @@ import * as api from '../lib/api.js';
 import { SCREEN_GROUPS, answerApi, visibleTexts } from './helpers/screens.js';
 import RuleTester from '../lib/components/RuleTester.svelte';
 import RequestLog from '../lib/components/RequestLog.svelte';
+import ApiImporter from '../lib/components/ApiImporter.svelte';
 
 vi.mock('../lib/api.js');
 
@@ -46,6 +47,7 @@ const FRENCH_TEXTS = {
   'backup-manager': ['Sauvegardes de configuration', 'Restaurer'],
   'tcp-manager': ['Mock TCP brut', 'Écoute active'],
   'tcp-manager-new': ["Port d'écoute", 'Créer'],
+  'api-importer': ['Règles à créer', '1 sur 1 choisies', "2 remarques sur ce qui n'a pas pu être repris"],
   'login-form': ['Connexion requise', 'Se connecter', "Le nom d'utilisateur est requis."],
 };
 
@@ -194,5 +196,27 @@ describe('what French writes its own way', () => {
       }),
     );
     expect(shown).toMatch(/^15\/01\/26/);
+  });
+});
+
+describe('The remarks on an imported description', () => {
+  it('are asked again in the new language, and what the user chose stays', async () => {
+    const rule = (name) => ({ name, method: 'GET', sub_path: '/a', action: 'mock' });
+    const said = (reason) => ({
+      service: { name: 'pets', real_target_url: '', is_mocked: true, rules: [rule('GET /a 200'), rule('GET /b 200')] },
+      skipped: [{ place: 'GET /a 200', reason }],
+      skipped_more: 0,
+    });
+    api.readOpenApi.mockResolvedValueOnce(said('It is empty.')).mockResolvedValueOnce(said('Il est vide.'));
+    await setLocale('en');
+    const { getByTestId } = render(ApiImporter);
+    await fireEvent.input(getByTestId('api-importer-text'), { target: { value: 'the document' } });
+    await fireEvent.submit(getByTestId('api-importer-source'));
+    await waitFor(() => expect(getByTestId('api-importer-skipped')).toHaveTextContent('It is empty.'));
+    await fireEvent.click(getByTestId('api-importer-rule-0'));
+    await setLocale('fr');
+    await waitFor(() => expect(getByTestId('api-importer-skipped')).toHaveTextContent('Il est vide.'));
+    expect(api.readOpenApi).toHaveBeenLastCalledWith('the document');
+    expect(getByTestId('api-importer-rule-0')).not.toBeChecked();
   });
 });

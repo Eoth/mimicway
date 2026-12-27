@@ -81,6 +81,9 @@ fn raw_tcp() -> Value {
     })
 }
 
+const MINIMAL_OPENAPI: &str =
+    r#"{"openapi": "3.0.0", "paths": {"/pets": {"get": {"responses": {"200": {}}}}}}"#;
+
 /// The body a route is called with, one that whoever may call it sees answered by something else than a refusal.
 fn body_of(method: &str, path: &str) -> Option<Value> {
     let name = |ungrouped: &str, grouped: &str| {
@@ -95,6 +98,7 @@ fn body_of(method: &str, path: &str) -> Option<Value> {
         // Without credentials to try: whoever may sign in is told that they are missing.
         ("POST", "login" | "rule-test" | "rule-conflicts") => json!({}),
         ("POST", "validate") => json!({"script": "1"}),
+        ("POST", "openapi") => json!({"document": MINIMAL_OPENAPI}),
         ("PUT", "config") => json!({"services": [], "groups": []}),
         ("PUT", "toggle") => json!({"is_mocked": true}),
         ("PUT", "reorder") => json!({"order": []}),

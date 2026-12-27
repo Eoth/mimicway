@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# Replays "The API in five steps" of the guide against a real Mimicway, as a reader pastes it, and fails as soon as
+# Replays "The API in six steps" of the guide against a real Mimicway, as a reader pastes it, and fails as soon as
 # the page stops telling the truth:
 #
 #   scripts/check-api-tour.sh [binary]      (default: target/debug/mimicway; run from anywhere)
@@ -228,5 +228,5 @@ fi
 
 elapsed=$((($(date +%s%N) - started) / 1000000))
 peak=$(awk '{ print $2 " " $3 }' "$work/out/vmhwm" 2>/dev/null || true)
-echo "The API in five steps: ${#commands[@]} commands, the same in English and French, every answer as written" \
+echo "The API in six steps: ${#commands[@]} commands, the same in English and French, every answer as written" \
   "(${elapsed} ms; peak memory of the instance: ${peak:-not measured})"

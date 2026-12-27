@@ -164,6 +164,11 @@ async function interfaceLanguage(page) {
 }
 
 async function switchLanguage(page, code) {
+  // What the server worded is asked again in the new language: the image waits for the answers.
+  let waiting = 0;
+  const asked = (request) => (waiting += request.url().includes('/api/') ? 1 : 0);
+  const answered = (request) => (waiting -= request.url().includes('/api/') ? 1 : 0);
+  page.on('request', asked).on('requestfinished', answered).on('requestfailed', answered);
   // The selector's own change handler, as a user's choice triggers it, but without selectOption(), which may scroll the
   // navigation bar into view or move the focus: the screen must keep its scroll position and its open popups.
   await page.locator(LANGUAGE_SELECT).evaluate((select, value) => {
@@ -173,6 +178,9 @@ async function switchLanguage(page, code) {
   // The catalogue is fetched on first use; `lang` changes once it is applied.
   await page.waitForFunction((expected) => document.documentElement.lang === expected, code);
   // Two frames: the re-rendered texts are laid out and painted before the capture.
+  await nextFrames(page);
+  while (waiting > 0) await nextFrames(page);
+  page.off('request', asked).off('requestfinished', answered).off('requestfailed', answered);
   await nextFrames(page);
 }
 

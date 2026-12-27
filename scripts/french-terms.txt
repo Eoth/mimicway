@@ -59,6 +59,8 @@ Mio
 mock
 ms
 null
+OpenAPI
+openapi
 proxy
 re
 redacted
@@ -72,6 +74,8 @@ SMTP
 SOAP
 ss
 Super-admin
+Swagger
+swagger
 TCP
 text
 topic
@@ -88,4 +92,5 @@ x-request-id
 XML
 XPath
 xx
+YAML
 yyyy

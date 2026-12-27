@@ -187,3 +187,44 @@ pub fn config_import(data: &[u8]) {
         "the configuration changed on its way through the file:\n{yaml}"
     );
 }
+
+/// A document imported through `POST /api/import/openapi`: whatever it holds, the service read from it is one the API
+/// takes, and a JSON body is JSON once its template is rendered.
+pub fn openapi(data: &[u8]) {
+    let Ok(draft) = crate::server::openapi::read(&text(data)) else {
+        return;
+    };
+    let service = &draft.service;
+    if let Err(refusal) = crate::server::validation::validate_service(service) {
+        panic!("{}: {}", refusal.field, refusal.message);
+    }
+    for rule in &service.rules {
+        let headers = &rule.response.headers;
+        let json = headers
+            .iter()
+            .any(|h| h.name == "Content-Type" && h.value == "application/json");
+        for fragment in &rule.response.body {
+            let crate::models::BodyFragment::Template { template } = fragment else {
+                panic!("a body that is not a template: {fragment:?}");
+            };
+            let body = rendered(template);
+            if json && let Err(e) = serde_json::from_str::<serde::de::IgnoredAny>(&body) {
+                panic!("{}: {e}: {body}", rule.name);
+            }
+        }
+    }
+}
+
+/// A template rendered for a request that holds nothing.
+fn rendered(template: &str) -> String {
+    let (none, no_body) = (HashMap::new(), Vec::new());
+    let context = TemplateContext {
+        path_params: &none,
+        query_params: &none,
+        headers: &none,
+        request_body: &no_body,
+        seq_counter: 0,
+        script_result: None,
+    };
+    render_template(template, &context)
+}

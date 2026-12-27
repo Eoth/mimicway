@@ -162,6 +162,15 @@ fn table() -> Vec<Case> {
         case("POST", "/rule-test", "/rule-test", J(json!({})), Other),
         case(
             "POST",
+            "/import/openapi",
+            "/import/openapi",
+            J(json!({
+                "document": r#"{"openapi": "3.0.0", "paths": {"/pets": {"get": {"responses": {"200": {}}}}}}"#
+            })),
+            Other,
+        ),
+        case(
+            "POST",
             "/rule-conflicts",
             "/rule-conflicts",
             J(json!({})),

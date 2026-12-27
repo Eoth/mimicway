@@ -20,6 +20,7 @@
   import { auth, isLoggedIn, setAuth, logout } from './lib/auth.svelte.js';
   import ServiceList from './lib/components/ServiceList.svelte';
   import ServiceDetail from './lib/components/ServiceDetail.svelte';
+  import ApiImporter from './lib/components/ApiImporter.svelte';
   import ServiceForm from './lib/components/ServiceForm.svelte';
   import Notification from './lib/components/Notification.svelte';
   import RequestLog from './lib/components/RequestLog.svelte';
@@ -658,6 +659,7 @@
           {:else if view === 'groups'}{t('Service groups')}
           {:else if view === 'backups'}{t('Configuration backups')}
           {:else if view === 'add'}{t('Add a service')}
+          {:else if view === 'import'}{t('Import an API')}
           {:else if view === 'detail' && currentService}{t('Details: {0}', currentService.name)}
           {/if}
         </li>
@@ -764,6 +766,13 @@
         onSave={handleAddService}
         onCancel={handleAddCancel}
       />
+    {:else if view === 'import'}
+      <ApiImporter
+        existingNames={services.map((s) => s.name)}
+        availableGroups={availableGroupsList}
+        onSave={handleAddService}
+        onCancel={handleBack}
+      />
     {:else if view === 'detail' && currentService}
       <ServiceDetail
         service={currentService}
@@ -780,17 +789,30 @@
     {:else}
       <div class="list-header">
         <h2>{t('Services')}</h2>
-        <button
-          type="button"
-          class="btn btn-primary"
-          onclick={() => {
-            createdFrom = null;
-            view = 'add';
-          }}
-          data-testid="app-add-service-button"
-        >
-          {t('+ Add a service')}
-        </button>
+        <div class="list-actions">
+          <button
+            type="button"
+            class="btn btn-outline"
+            onclick={() => {
+              createdFrom = null;
+              view = 'import';
+            }}
+            data-testid="app-import-api-button"
+          >
+            {t('Import an API')}
+          </button>
+          <button
+            type="button"
+            class="btn btn-primary"
+            onclick={() => {
+              createdFrom = null;
+              view = 'add';
+            }}
+            data-testid="app-add-service-button"
+          >
+            {t('+ Add a service')}
+          </button>
+        </div>
       </div>
       <ServiceList {services} {groups} onToggle={handleToggle} onSelect={handleSelect} onClone={handleCloneService} />
       {#if services.length === 0}
@@ -988,6 +1010,11 @@
     justify-content: space-between;
     align-items: center;
     margin-bottom: var(--space-4);
+  }
+  .list-actions {
+    display: flex;
+    flex-wrap: wrap;
+    gap: var(--space-2);
   }
   .list-header h2 {
     margin: 0;

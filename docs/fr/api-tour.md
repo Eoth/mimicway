@@ -1,6 +1,6 @@
 [English](../en/api-tour.md)
 
-# L'API en cinq étapes
+# L'API en six étapes
 
 Tout ce que fait l'interface passe par l'[API de gestion](../../README.fr.md#api-de-gestion) : un mock peut donc aussi être écrit par un script ou un job de CI. Cette page le montre avec `curl`, en une passe : un service simulé, une règle qui lit la requête, une règle relayée vers un backend, le journal des requêtes. Le backend est un second service de la même instance : rien ne sort de la machine. Collez les blocs dans l'ordre dans un même terminal bash, depuis la racine d'une copie du dépôt où `cargo build --release` a tourné. Sous chaque commande, la ligne qui commence par `#` est sa réponse, `…` tenant lieu de fausses données ou de valeurs longues ; la CI exécute ces commandes telles quelles et échoue quand une réponse change.
 
@@ -57,7 +57,16 @@ c 'localhost:7343/users/42?plan=vip'
 # from the backend → 200
 ```
 
-## 5. Lisez le journal des requêtes, puis faites le ménage
+## 5. Partez de la description d'une API
+
+Mimicway lit un document OpenAPI ou Swagger en brouillon et ne crée rien : `service` est le service à envoyer à `/api/services` quand il vous convient, `skipped` dit ce qui n'a pas pu être repris. [En savoir plus](api-description.md).
+
+```bash
+c localhost:7343/api/import/openapi -d '{"document":"openapi: 3.0.0\ninfo: {title: Orders}\npaths: {/orders: {get: {responses: {200: {content: {application/json: {example: [7]}}}}}}}"}'
+# {"service":{"name":"orders",…"rules":[{"name":"GET /orders 200",…}],…},"skipped":[],"skipped_more":0} → 200
+```
+
+## 6. Lisez le journal des requêtes, puis faites le ménage
 
 La dernière requête est passée par `users` en mode proxy, vers `/backend/42`. Une fois l'instance arrêtée, il ne reste que son dossier temporaire.
 

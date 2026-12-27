@@ -30,7 +30,7 @@ export const SLACK = 0.0099;
 
 export const BUDGETS = {
   // Bytes, compressed as they are sent.
-  interface: 140_000,
+  interface: 142_500,
   // Bytes of the release binary, by target. A target without a budget is only shown.
   binary: {},
   // Bytes of every file of the image. Its layers are compressed on the way: a pull costs less.

@@ -80,6 +80,12 @@ pub async fn language_scope(req: Request, next: Next) -> Response {
     LANGUAGE.scope(language, next.run(req)).await
 }
 
+/// Runs `work` in `language`, on a thread that handles no request: the language does not follow by itself the work a
+/// request sends to another thread.
+pub fn work_in_language<T>(language: Language, work: impl FnOnce() -> T) -> T {
+    LANGUAGE.sync_scope(language, work)
+}
+
 #[cfg(test)]
 pub async fn in_language<F: std::future::Future>(language: Language, f: F) -> F::Output {
     LANGUAGE.scope(language, f).await

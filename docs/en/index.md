@@ -15,6 +15,7 @@ This page is a **quick overview**: a line or two per feature, with a link to the
 | Feature | In short |
 |---|---|
 | [Services and routing](services.md) | Each mocked service has its own URL (`/my-service/...`), with the address of the real backend, whether the mock is on, and the API type (REST or SOAP). |
+| [Starting from an API description](api-description.md) | An OpenAPI or Swagger document becomes a service with its rules, whose answers follow the schemas of the document. |
 | [Service groups](groups.md) | Gather related services (all the services of a team, for instance) under one URL prefix, with rights per group. |
 | [Availability check](availability-check.md) | A button that checks whether the real backend can be reached over the network, without ever sending it a real request. |
 
@@ -48,6 +49,6 @@ This page is a **quick overview**: a line or two per feature, with a link to the
 | [Authentication](authentication.md) | Optional: Mimicway can require a login (Keycloak), with different rights per user and group. |
 | [Kafka messaging](kafka-messaging.md) | Optional: beyond HTTP, Mimicway can also answer Kafka messages (needs a build that includes it). |
 | [Raw TCP mocks](raw-tcp.md) | Optional: stand in for a server that speaks a simple binary protocol, one fixed answer per message (needs a build that includes it). |
-| [The API in five steps](api-tour.md) | Everything the interface does, scripted with `curl`: a mocked service, a condition, a forwarded rule, the request log. |
+| [The API in six steps](api-tour.md) | Everything the interface does, scripted with `curl`: a mocked service, a condition, a forwarded rule, the request log. |
 | [The security reviewer's file](security-review.md) | The questions a security team asks before approving a tool, each with its answer and its proof. |
 | [Security model](security.md) | What Mimicway exposes, what it connects to, what it trusts, and how to harden a deployment. |

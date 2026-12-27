@@ -229,6 +229,24 @@ pub const FAMILIES: &[Family] = &[
         env: &[],
         run: relay_services,
     },
+    // 4n stays within the 1,000 rules a document may give.
+    Family {
+        name: "openapi-operations",
+        n: 200,
+        growth: Growth::Linear,
+        about: "an OpenAPI document of n operations read, whose answers share one schema",
+        env: &[],
+        run: openapi_operations,
+    },
+    // 4n stays under the 1,000 schemas past which a body is written with its required fields only.
+    Family {
+        name: "openapi-fields",
+        n: 100,
+        growth: Growth::Linear,
+        about: "an OpenAPI document of one answer read, whose schema has n fields, all required",
+        env: &[],
+        run: openapi_fields,
+    },
 ];
 
 /// Runs one family at size `n`: `cargo test --features scale-probe --test scale -- probe <family> <n>`.
@@ -1028,4 +1046,41 @@ fn script(n: usize) {
         );
         black_box(body);
     });
+}
+
+fn openapi_document(operations: usize, fields: usize) -> String {
+    let names: Vec<String> = (0..fields).map(|i| format!("field{i}")).collect();
+    let properties: serde_json::Map<String, Value> = names
+        .iter()
+        .map(|name| (name.clone(), json!({"type": "integer"})))
+        .collect();
+    let paths: serde_json::Map<String, Value> = (0..operations)
+        .map(|i| {
+            let schema = json!({"$ref": "#/components/schemas/Order"});
+            let answer = json!({"content": {"application/json": {"schema": schema}}});
+            (
+                format!("/orders/{i}"),
+                json!({"get": {"responses": {"200": answer}}}),
+            )
+        })
+        .collect();
+    let order = json!({"type": "object", "required": names, "properties": properties});
+    json!({"openapi": "3.0.0", "paths": paths, "components": {"schemas": {"Order": order}}})
+        .to_string()
+}
+
+fn read_document(document: &str, operations: usize) {
+    warm_then_measure(&mut || {
+        let draft = crate::server::openapi::read(document).expect("a document within the bounds");
+        assert_eq!(draft.service.rules.len(), operations);
+        assert_eq!(draft.skipped.len(), 0, "{:?}", draft.skipped.first());
+    });
+}
+
+fn openapi_operations(n: usize) {
+    read_document(&openapi_document(n, 4), n);
+}
+
+fn openapi_fields(n: usize) {
+    read_document(&openapi_document(1, n), 1);
 }

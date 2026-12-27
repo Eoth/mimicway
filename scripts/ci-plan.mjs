@@ -52,7 +52,7 @@ const CODEQL_LANGUAGES = ['actions', 'javascript-typescript', 'rust'];
 
 // Read and checked by people only: a change to these runs the always-on jobs alone.
 const DOCUMENTATION = [/\.md$/, /^docs\//, /^LICENSE$/, /^\.github\/ISSUE_TEMPLATE\//];
-// Documentation that the Rust job judges: it replays "The API in five steps" against the binary it builds, and its tests
+// Documentation that the Rust job judges: it replays "The API in six steps" against the binary it builds, and its tests
 // hold the flows of the security model and the access table of the security reviewer's page to the code. The defaults
 // written in the README reach that page too: a change to them changes it (scripts/security-review.mjs).
 const SECURITY_PAGES = [/^docs\/en\/security\.md$/, /^docs\/[^/]+\/security-review\.md$/];

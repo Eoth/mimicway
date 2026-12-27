@@ -32,6 +32,10 @@ serde = { version = "1", features = ["derive", "rc"] }
 # (src/models/golden/).
 yaml_serde = "0.10.7"
 serde_json = "1"
+# The members of an API description in the order of the document, and a text for the `pattern` of a schema
+# (src/server/openapi). Both are in the dependency graph already, through yaml_serde and regex.
+indexmap = "2"
+regex-syntax = "0.8"
 
 # XML/SOAP parsing
 quick-xml = "0.42"
@@ -83,6 +87,9 @@ rdkafka = { version = "0.39", features = ["cmake-build"], optional = true }
 tower = { version = "0.5", features = ["util"] }
 
 [dev-dependencies]
+# The judge of the values made from an API description (src/server/openapi/judge.rs): a JSON Schema validator written by
+# others. Without its default features, which fetch references from the network.
+jsonschema = { version = "0.66", default-features = false }
 # Property-based tests of the code that reads untrusted backend responses (rule suggestions). Pure Rust, runs on
 # stable toolchains on every platform, never part of the shipped binary.
 proptest = "1"

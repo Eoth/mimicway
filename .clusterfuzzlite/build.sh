@@ -9,3 +9,5 @@ for target in $(cargo fuzz list); do
 done
 # The configurations shipped in examples/ start the corpus of the import target: the fuzzer mutates real ones.
 zip -j -q "$OUT/config_import_seed_corpus.zip" examples/*.json
+# The Petstore documents start the corpus of the OpenAPI target.
+zip -j -q "$OUT/openapi_seed_corpus.zip" src/server/openapi/public/*

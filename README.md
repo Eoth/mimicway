@@ -90,7 +90,7 @@ Building the UI first embeds it in the binary: `target/release/mimicway` is then
 
 ### Your first mock
 
-Open <http://localhost:7342>. On an empty instance, the home screen's **Load an example** button creates a `users-api` service to try (`GET /users-api/users/42`); the demo at the top of this page goes through the screens of a first mock of your own. For a fuller picture, import [examples/devops-toolchain.json](examples/devops-toolchain.json) (GitLab, Jenkins, Wiki.js and Keycloak mocks) from the UI's Import button. To do the same from a script or a CI job, [the API in five steps](docs/en/api-tour.md) shows it with `curl`.
+Open <http://localhost:7342>. On an empty instance, the home screen's **Load an example** button creates a `users-api` service to try (`GET /users-api/users/42`); the demo at the top of this page goes through the screens of a first mock of your own. For a fuller picture, import [examples/devops-toolchain.json](examples/devops-toolchain.json) (GitLab, Jenkins, Wiki.js and Keycloak mocks) from the UI's Import button. To do the same from a script or a CI job, [the API in six steps](docs/en/api-tour.md) shows it with `curl`.
 
 ## Concepts
 
@@ -127,6 +127,7 @@ The top bar keeps Logs and Groups in reach. Open **Configuration** for import, e
 | Administration | Import, export, reset, dark mode | [Administration](docs/en/administration.md) |
 | Authentication | Optional Keycloak login, roles per group, super-admins | [Authentication](docs/en/authentication.md) |
 | Kafka (optional) | The same rules applied to Kafka messages, with a message log and a simulator | [Kafka](docs/en/kafka-messaging.md) |
+| Import of an API description | An OpenAPI 3 or Swagger 2 document becomes a service: one rule per operation and status, with a body made from its example or its schema | [API description](docs/en/api-description.md) |
 | Raw TCP (optional) | Fixed answers to binary protocols matched by prefix or regex | [Raw TCP](docs/en/raw-tcp.md) |
 
 All guides: [docs/en/index.md](docs/en/index.md).
@@ -212,6 +213,7 @@ All under `/api`, JSON in and out. Error messages follow the request's `Accept-L
 | GET | `…/{name}/observed-calls/{id}` | One call kept: its request, and its response or why none came. |
 | GET | `/api/observation/status` | Services under observation. |
 | POST | `/api/rule-test` | Test a draft rule against a captured request. |
+| POST | `/api/import/openapi` | Read an OpenAPI or Swagger document into a draft service; nothing is created. |
 | POST | `/api/rule-conflicts` | Overlaps between a draft rule and the service's other rules. |
 | POST | `/api/script/validate` | Compile a Rhai script. |
 | GET | `/api/logs` | Request log (`?limit=`, filtered to what the caller may see). |
@@ -317,13 +319,13 @@ cargo test --features tcp-mock
 cargo clippy --all-targets -- -D warnings
 cd frontend && npm test                  # Vitest
 cd frontend && npm run test:e2e          # Playwright, against a running Mimicway on :7342
-bash scripts/check-api-tour.sh           # the API in five steps, against target/debug/mimicway on a free port
+bash scripts/check-api-tour.sh           # the API in six steps, against target/debug/mimicway on a free port
 cd frontend && npm run docs:demo         # the demo at the top of this page, from a Mimicway on :7342 (needs Pillow)
 ```
 
 For UI work with hot reload, run the binary, then `cd frontend && npm run dev` and open <http://localhost:5173>. `build.rs` embeds `frontend/dist` when it exists; `cargo build` without a built UI gives a binary that serves `STATIC_DIR` (`./frontend/dist` by default).
 
-CI ([.github/workflows/ci.yml](.github/workflows/ci.yml)) runs formatting, clippy and tests with each feature, the UI tests and build, the end-to-end suite against the real binary, `cargo-deny`, `npm audit`, an image build scanned by Trivy, and a secret scan; each job runs when a file it checks changes, and a change to the documentation runs the documentation checks and the secret scan only, plus the Rust job for [the API in five steps](docs/en/api-tour.md), whose commands it runs.
+CI ([.github/workflows/ci.yml](.github/workflows/ci.yml)) runs formatting, clippy and tests with each feature, the UI tests and build, the end-to-end suite against the real binary, `cargo-deny`, `npm audit`, an image build scanned by Trivy, and a secret scan; each job runs when a file it checks changes, and a change to the documentation runs the documentation checks and the secret scan only, plus the Rust job for [the API in six steps](docs/en/api-tour.md), whose commands it runs.
 
 Code map ([ARCHITECTURE.md](ARCHITECTURE.md) says how the parts work together):
 

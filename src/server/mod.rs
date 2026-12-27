@@ -18,6 +18,7 @@ mod intercept;
 pub(crate) mod json_body;
 pub mod limits;
 pub mod observation;
+pub mod openapi;
 pub mod ping;
 pub(crate) mod rate_limits;
 pub mod redaction;

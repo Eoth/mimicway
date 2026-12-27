@@ -61,6 +61,7 @@ pub fn routes() -> Router<AppState> {
         .route("/script/validate", post(validate_script))
         .route("/rule-test", post(test_rule))
         .route("/rule-conflicts", post(check_rule_conflicts))
+        .route("/import/openapi", post(read_openapi))
         .route("/logs", get(get_logs))
         .route("/observation/status", get(get_observation_status))
         .route(
@@ -1998,6 +1999,52 @@ async fn validate_script(
             error: Some(e),
         }),
     }
+}
+
+// --------------- Import of an API description ---------------
+//
+// Reads the document into a draft and gives it back: nothing is stored, nothing is sent over the network, and the
+// references that leave the document are not followed. The caller creates the service by `POST /api/services`, which
+// checks its rights, like a service made by hand.
+
+#[derive(serde::Deserialize)]
+struct ReadOpenApiRequest {
+    /// The text of the document, JSON or YAML.
+    document: String,
+}
+
+static OPENAPI_READING: tokio::sync::Semaphore = tokio::sync::Semaphore::const_new(1);
+
+async fn read_openapi(JsonBody(req): JsonBody<ReadOpenApiRequest>) -> axum::response::Response {
+    // Up to a few hundred milliseconds for the largest documents: off the threads that serve the requests.
+    // One at a time: a hostile document takes tens of MiB while it is read. The turn ends with the reading, whether or
+    // not the caller is still there.
+    let Ok(turn) = OPENAPI_READING.acquire().await else {
+        return StatusCode::INTERNAL_SERVER_ERROR.into_response();
+    };
+    let language = crate::i18n::current();
+    let read = tokio::task::spawn_blocking(move || {
+        let _turn = turn;
+        crate::i18n::work_in_language(language, || crate::server::openapi::read(&req.document))
+    })
+    .await;
+    match read {
+        Ok(Ok(draft)) => Json(draft).into_response(),
+        Ok(Err(reason)) => AppError::Validation(reason).into_response(),
+        Err(_) => StatusCode::INTERNAL_SERVER_ERROR.into_response(),
+    }
+}
+
+/// The body of the refusal of a document, as the route sends it.
+#[cfg(test)]
+pub(super) async fn openapi_refusal(document: &str) -> String {
+    let request = ReadOpenApiRequest {
+        document: document.into(),
+    };
+    let response = read_openapi(JsonBody(request)).await;
+    assert_eq!(response.status(), StatusCode::BAD_REQUEST);
+    let body = axum::body::to_bytes(response.into_body(), 10_000).await;
+    String::from_utf8(body.unwrap().to_vec()).unwrap()
 }
 
 // --------------- Rule tester (read-only replay) ---------------

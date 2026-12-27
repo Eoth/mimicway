@@ -90,7 +90,7 @@ Construire l'interface d'abord l'intègre au binaire : `target/release/mimicway`
 
 ### Votre premier mock
 
-Ouvrez <http://localhost:7342>. Sur une instance vide, le bouton **Charger un exemple** de l'écran d'accueil crée un service `users-api` à essayer (`GET /users-api/users/42`) ; la démo en haut de cette page parcourt les écrans d'un premier mock à vous. Pour une vue plus complète, importez [examples/devops-toolchain.json](examples/devops-toolchain.json) (mocks de GitLab, Jenkins, Wiki.js et Keycloak) avec le bouton Import de l'interface. Pour faire la même chose depuis un script ou un job de CI, [l'API en cinq étapes](docs/fr/api-tour.md) le montre avec `curl`.
+Ouvrez <http://localhost:7342>. Sur une instance vide, le bouton **Charger un exemple** de l'écran d'accueil crée un service `users-api` à essayer (`GET /users-api/users/42`) ; la démo en haut de cette page parcourt les écrans d'un premier mock à vous. Pour une vue plus complète, importez [examples/devops-toolchain.json](examples/devops-toolchain.json) (mocks de GitLab, Jenkins, Wiki.js et Keycloak) avec le bouton Import de l'interface. Pour faire la même chose depuis un script ou un job de CI, [l'API en six étapes](docs/fr/api-tour.md) le montre avec `curl`.
 
 ## Concepts
 
@@ -127,6 +127,7 @@ La barre du haut garde les boutons Logs et Groupes à portée de main. Ouvrez **
 | Administration | Import, export, réinitialisation, mode sombre | [Administration](docs/fr/administration.md) |
 | Authentification | Connexion Keycloak optionnelle, rôles par groupe, super-admins | [Authentification](docs/fr/authentication.md) |
 | Kafka (optionnel) | Les mêmes règles appliquées aux messages Kafka, avec un journal des messages et un simulateur | [Kafka](docs/fr/kafka-messaging.md) |
+| Import de la description d'une API | Un document OpenAPI 3 ou Swagger 2 devient un service : une règle par opération et statut, avec un corps tiré de son exemple ou de son schéma | [Description d'API](docs/fr/api-description.md) |
 | TCP brut (optionnel) | Réponses fixes à des protocoles binaires, reconnus par préfixe ou par expression régulière | [TCP brut](docs/fr/raw-tcp.md) |
 
 Tous les guides : [docs/fr/index.md](docs/fr/index.md).
@@ -212,6 +213,7 @@ Tout est sous `/api`, en JSON à l'entrée comme à la sortie. Les messages d'er
 | GET | `…/{name}/observed-calls/{id}` | Un appel gardé : sa requête, et sa réponse ou la raison de son absence. |
 | GET | `/api/observation/status` | Services en cours d'observation. |
 | POST | `/api/rule-test` | Tester un brouillon de règle contre une requête capturée. |
+| POST | `/api/import/openapi` | Lire un document OpenAPI ou Swagger en brouillon de service ; rien n'est créé. |
 | POST | `/api/rule-conflicts` | Chevauchements entre un brouillon de règle et les autres règles du service. |
 | POST | `/api/script/validate` | Compiler un script Rhai. |
 | GET | `/api/logs` | Journal des requêtes (`?limit=`, filtré selon ce que l'appelant peut voir). |
@@ -317,13 +319,13 @@ cargo test --features tcp-mock
 cargo clippy --all-targets -- -D warnings
 cd frontend && npm test                  # Vitest
 cd frontend && npm run test:e2e          # Playwright, contre un Mimicway lancé sur :7342
-bash scripts/check-api-tour.sh           # l'API en cinq étapes, contre target/debug/mimicway sur un port libre
+bash scripts/check-api-tour.sh           # l'API en six étapes, contre target/debug/mimicway sur un port libre
 cd frontend && npm run docs:demo         # la démo en haut de cette page, depuis un Mimicway sur :7342 (demande Pillow)
 ```
 
 Pour travailler sur l'interface avec rechargement à chaud, lancez le binaire, puis `cd frontend && npm run dev` et ouvrez <http://localhost:5173>. `build.rs` intègre `frontend/dist` quand il existe ; `cargo build` sans interface construite donne un binaire qui sert `STATIC_DIR` (`./frontend/dist` par défaut).
 
-La CI ([.github/workflows/ci.yml](.github/workflows/ci.yml)) vérifie le formatage, clippy et les tests avec chaque fonctionnalité, les tests et la construction de l'interface, la suite de bout en bout contre le vrai binaire, `cargo-deny`, `npm audit`, une construction d'image analysée par Trivy, et une recherche de secrets ; chaque job tourne quand un fichier qu'il vérifie change, et une modification de la documentation ne lance que les contrôles de documentation et la recherche de secrets, plus le job Rust pour [l'API en cinq étapes](docs/fr/api-tour.md), dont il exécute les commandes.
+La CI ([.github/workflows/ci.yml](.github/workflows/ci.yml)) vérifie le formatage, clippy et les tests avec chaque fonctionnalité, les tests et la construction de l'interface, la suite de bout en bout contre le vrai binaire, `cargo-deny`, `npm audit`, une construction d'image analysée par Trivy, et une recherche de secrets ; chaque job tourne quand un fichier qu'il vérifie change, et une modification de la documentation ne lance que les contrôles de documentation et la recherche de secrets, plus le job Rust pour [l'API en six étapes](docs/fr/api-tour.md), dont il exécute les commandes.
 
 Plan du code ([ARCHITECTURE.md](ARCHITECTURE.md), en anglais, explique comment les parties travaillent ensemble) :
 

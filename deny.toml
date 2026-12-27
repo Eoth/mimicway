@@ -30,6 +30,11 @@ allow = [
     "Unicode-3.0",
     "Unlicense",
 ]
+# Permissive too, and refused elsewhere until someone looks: it comes with the JSON Schema validator of the tests,
+# never in the shipped binary.
+exceptions = [
+    { allow = ["Zlib"], crate = "foldhash" },
+]
 
 [bans]
 multiple-versions = "allow"

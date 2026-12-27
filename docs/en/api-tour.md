@@ -1,6 +1,6 @@
 [Français](../fr/api-tour.md)
 
-# The API in five steps
+# The API in six steps
 
 Everything the interface does goes through the [management API](../../README.md#management-api), so a mock can also be written by a script or a CI job. This page shows it with `curl`, in one pass: a mocked service, a rule that reads the request, a rule forwarded to a backend, the request log. The backend is a second service of the same instance: nothing leaves the machine. Paste the blocks in order into one bash terminal, from the root of a checkout where `cargo build --release` has run. Under each command, the line that starts with `#` is its answer, `…` standing for fake data or long values; CI runs these commands as written and fails when an answer changes.
 
@@ -57,7 +57,16 @@ c 'localhost:7343/users/42?plan=vip'
 # from the backend → 200
 ```
 
-## 5. Read the request log, then clean up
+## 5. Start from an API description
+
+Mimicway reads an OpenAPI or Swagger document into a draft and creates nothing: `service` is the service to post to `/api/services` once you like it, `skipped` says what could not be taken. [More about it](api-description.md).
+
+```bash
+c localhost:7343/api/import/openapi -d '{"document":"openapi: 3.0.0\ninfo: {title: Orders}\npaths: {/orders: {get: {responses: {200: {content: {application/json: {example: [7]}}}}}}}"}'
+# {"service":{"name":"orders",…"rules":[{"name":"GET /orders 200",…}],…},"skipped":[],"skipped_more":0} → 200
+```
+
+## 6. Read the request log, then clean up
 
 The last request went through `users` in proxy mode, to `/backend/42`. Stopping the instance leaves nothing behind but its temporary directory.
 

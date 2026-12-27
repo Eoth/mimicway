@@ -126,47 +126,20 @@ Size S
 
 | Theme | Items, in order | Taken together because |
 |---|---|---|
-| From what exists | U42, U43, U44 (the parts of U1; its other readers come with C2), U8 | both fill the rule form from something that already exists |
+| From what exists | U44 (what is left of U1; its other readers come with C2), U8 | both fill the rule form from something that already exists |
 | Recorded, without personal data | U2, U15, U24 | one recording path, cleaned as it is written, with the fake data that replaces what it removes |
 | Guided and explained | U29, U18, U19, U28 | the first minute, then the same screens: home, rule list, request log |
 | Shared | U13 | export and packs |
 
 ### U1. Import an API description
 
-Size L, split: U42, then U43, then U44; its other readers (Postman collections, HAR files, `curl` commands) come with C2
+Size L, split: OpenAPI documents are done, U44 is left; its other readers (Postman collections, HAR files, `curl` commands) come with C2
 
 **Why.** Writing the first mocks by hand is the main cost. Most teams already have an OpenAPI file, a WSDL, a Postman collection or a HAR capture.
 
 **What.** A document becomes a draft: a service, its rules, and the list of what could not be taken from the document, each with its place and its reason. Reading creates nothing. The user looks at the draft and creates it by the routes a hand-made service takes, so names, targets, quotas and rights are checked by the same code. The three readers share this shape.
 
-**Done when.** U42, U43 and U44 are done: the Petstore OpenAPI document and a public WSDL import into working mocks, as end-to-end tests check, and nothing is sent anywhere during an import.
-
-### U42. An OpenAPI document read into a draft
-
-Size M
-
-**Why.** It is the format most teams have, and the reader is the part of U1 that takes untrusted input.
-
-**What.** A route that takes an OpenAPI 3 or Swagger 2 document, in JSON or YAML, and answers the draft of U1. The server reads it, with the parsers it already has: the crate budget does not move.
-
-- One rule per operation and status. Two rules of one operation would answer the same request, so the first success status answers by default and comes last; each other status waits for the `Prefer: code=<status>` header (RFC 7240), the convention clients of OpenAPI mock servers already know.
-- The body comes from the document's example, else from its schema: `example`, `default`, `enum`, then fake data by format and by name. A schema that contains itself stops at a depth, and a composed one (`allOf`, `oneOf`, `anyOf`) has its rule written before the code, in a table.
-- A `$ref` to a file or an address outside the document is never followed: it goes to the list of what was not taken.
-- The document is untrusted: the size of the draft is bounded whatever the references multiply, the reader gets its fuzz target, and its family in the scale test.
-
-The judge comes from outside: a JSON Schema validator, used by the tests only, reads each answer of the mocks against the schema the document gives for it, on public documents and on generated ones.
-
-**Done when.** Every answer of the mocks made from the Petstore documents (OpenAPI 3 and Swagger 2) is valid for that judge, a document made to multiply its references is refused within the bound, and the system-call trace of the tests shows no connection during an import.
-
-### U43. Create a service from an OpenAPI document
-
-Size M
-
-**Why.** A draft is only useful once a user can look at it and keep what they want.
-
-**What.** Next to "Add a service", a choice to start from a file or a pasted text. The screen shows the draft: the service, each rule with a box to leave it out, and what was not taken, in words. Creating it uses the routes of the service form and of the group's rights. A page of the guide in both languages, with its images, and a step of the API tour.
-
-**Done when.** An end-to-end test opens the Petstore document in the screen, creates the service and calls it, and the keyboard and the accessibility check cover the screen.
+**Done when.** U44 is done: a public WSDL imports into a working mock as the Petstore OpenAPI document does, as end-to-end tests check, and nothing is sent anywhere during an import.
 
 ### U44. A WSDL read into the same draft
 
@@ -176,7 +149,7 @@ Size M
 
 **What.** A WSDL 1.1 document, its schemas inline, gives one rule per operation, matched on `SOAPAction` and on the element of the body, with a sample envelope generated from the schema. An `import` of another file is listed as not taken; the user can add that file to the same import. The judge is a schema validator on each envelope, used by the tests only.
 
-**Done when.** A public WSDL imports into working mocks through the screen of U43, and each of their envelopes is valid for its schema.
+**Done when.** A public WSDL imports into working mocks through the import screen, and each of their envelopes is valid for its schema.
 
 ### U8. Request coverage and one-click rules from misses
 
