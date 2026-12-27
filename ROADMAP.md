@@ -117,7 +117,7 @@ Size M
 | Theme | Items, in order | Taken together because |
 |---|---|---|
 | Recorded, without personal data | U15, U24 | what a recording writes, cleaned with the fake data that replaces what it removes |
-| Guided and explained | U29, U18, U19, U28 | the first minute, then the same screens: home, rule list, request log |
+| Guided and explained | U18, U19, U28 | the first minute, then the same screens: home, rule list, request log |
 | Shared | U13 | export and packs |
 
 ### U15. Fake data in every locale
@@ -139,16 +139,6 @@ Size L, to split (the kinds recognised and their replacement, then the preview)
 **What.** In the rules a recording becomes (decision 5) and in the suggestions from observed traffic, a value recognised as personal, by the name of its field and by its shape (e-mail, phone number, IBAN, card number with its checksum, the national identifiers of the locales of U15), is replaced by the matching fake-data placeholder in a seeded form, which templates lack today. The seed is a keyed hash of the original value, the key drawn for the recording and never saved: two responses about the same person stay consistent, and the original cannot be found again from the file. The original value is never written to disk. A condition on a personal value becomes a condition on its shape. A preview lists what was replaced, and lets the user add a field or keep one; the replay then holds for every value the preview does not list. The page says what the detection does not see (free text, images, fields named in a way it does not know).
 
 **Done when.** Recording a backend that returns each recognised kind leaves none of the original values in the saved configuration (a test searches its bytes), two recorded responses about the same customer name the same fake customer, and a request recorded with an e-mail address in its query is still answered.
-
-### U29. The interface, one click away
-
-Size S
-
-**Why.** Someone who starts Mimicway gets a log line that holds an address among other fields, and has to find it and type it in a browser; the interface is then one tab among many.
-
-**What.** At start, one plain line that says where the interface is, written so that a terminal makes it a link. A web application manifest, so that the browser offers to keep the interface in a window and under an icon of its own. No desktop application and no launcher: the binary starts no program, and nothing is installed.
-
-**Done when.** A test reads the address of the interface on its own line in what the binary prints at start, and another reads the manifest the interface serves, with its name, its icon and its start address.
 
 ### U18. A guided first mock in the interface
 

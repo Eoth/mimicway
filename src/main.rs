@@ -10,6 +10,7 @@ use mimicway::server::browser_guard::BrowserGuard;
 use mimicway::server::ping::PingCache;
 use mimicway::server::request_log::RequestLog;
 use mimicway::server::{AppState, build_router_with};
+use std::io::Write;
 
 // Counts the bytes each thread holds, which a script run reads to stop at its memory budget
 // (engine/script_budget.rs). The system allocator underneath, unchanged.
@@ -177,7 +178,12 @@ async fn main() {
     } else {
         tracing::info!(addr = %addr, "Mimicway listening");
     }
-    println!("Open Mimicway in a browser: {}", interface_url(addr));
+    // An output closed by whoever started the server stops nothing.
+    let _ = writeln!(
+        std::io::stdout(),
+        "Open Mimicway in a browser: {}",
+        interface_url(addr)
+    );
 
     mimicway::server::limits::serve(listener, app, &limits, shutdown_signal()).await;
 

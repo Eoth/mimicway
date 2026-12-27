@@ -74,7 +74,7 @@ cd mimicway-0.5.3-x86_64-unknown-linux-musl && ./mimicway   # mimicway.exe sous 
 
 Chaque archive contient le binaire, la licence, ce README et le journal des changements. La version publie aussi, pour chaque archive, sa somme de contrôle (`SHA256SUMS`), sa signature (`.sigstore.json`) et sa provenance de compilation (`.intoto.jsonl`), ainsi que les deux SBOM : [vérifier une version](SECURITY.md#verifying-a-release) montre comment les contrôler avant de lancer quoi que ce soit. Les binaires macOS ne sont pas notarisés : une copie téléchargée par un navigateur est mise en quarantaine, et `xattr -d com.apple.quarantine mimicway` la laisse s'exécuter ; une copie téléchargée avec `curl` ne l'est pas.
 
-Ouvrez <http://localhost:7342>. L'interface demande Chrome ou Edge 111, Firefox 114, Safari 16.4 ou plus récent (navigateurs sortis depuis mars 2023).
+Ouvrez le lien que Mimicway affiche au démarrage, <http://localhost:7342> par défaut. Si votre navigateur propose d'installer l'application web, vous pouvez garder l'interface dans sa propre fenêtre ; Mimicway doit rester en fonctionnement. L'interface demande Chrome ou Edge 111, Firefox 114, Safari 16.4 ou plus récent (navigateurs sortis depuis mars 2023).
 
 ### Depuis les sources
 
