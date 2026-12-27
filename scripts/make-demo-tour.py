@@ -9,7 +9,8 @@ below it, and the frames are written to docs/<language>/screenshots/demo-tour.we
 of a video, at the weight of one or two screenshots. A file over BUDGET bytes is refused rather than published, as is
 a language with another number of frames than captions.
 
-Needs Pillow (`python3 -m pip install --user Pillow`), with its FreeType support for the caption font.
+Needs Pillow (`python3 -m pip install --user Pillow`), with its FreeType support, and one of the fonts of FONTS: the
+font Pillow carries has no accented letter and prints a box instead. A caption with a letter the font lacks is refused.
 """
 import json
 import sys
@@ -23,9 +24,28 @@ BAND = 48
 BUDGET = 150_000
 FRAME_MS = 3_000
 LAST_FRAME_MS = 5_000
+# Looked up by Pillow in the font folders of the system.
+FONTS = ("NotoSans-Regular.ttf", "DejaVuSans.ttf", "LiberationSans-Regular.ttf", "Arial.ttf")
 # Phasme: bark 900 under lichen 0, the contrast of the interface's dark surfaces.
 BAND_COLOR = (0x35, 0x28, 0x1C)
 TEXT_COLOR = (0xFB, 0xFC, 0xF9)
+
+
+def caption_font(captions):
+    """The first font of FONTS that draws every letter of the captions, not the box that stands for a missing one."""
+    letters = sorted({letter for caption in captions for text in caption.values() for letter in text if letter != " "})
+    lacking = []
+    for name in FONTS:
+        try:
+            font = ImageFont.truetype(name, size=20)
+        except OSError:
+            continue
+        box = bytes(font.getmask("\uffff"))
+        missing = [letter for letter in letters if bytes(font.getmask(letter)) == box]
+        if not missing:
+            return font
+        lacking.append(f"{name} lacks {' '.join(missing)}")
+    sys.exit("No font for the captions: " + ("; ".join(lacking) or f"install one of {', '.join(FONTS)}"))
 
 
 def composed(frame_path, number, total, caption, font):
@@ -42,7 +62,7 @@ def composed(frame_path, number, total, caption, font):
 def main():
     frames_dir = Path(sys.argv[1]) if len(sys.argv) > 1 else ROOT / "frontend" / "test-results" / "demo-tour"
     captions = json.loads((frames_dir / "captions.json").read_text(encoding="utf-8"))
-    font = ImageFont.load_default(size=20)
+    font = caption_font(captions)
     problems = []
     for language_dir in sorted(p for p in frames_dir.iterdir() if p.is_dir()):
         language = language_dir.name
