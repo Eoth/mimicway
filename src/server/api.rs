@@ -8,6 +8,7 @@ use crate::engine::script::ScriptContext;
 use crate::i18n::tr;
 use crate::models::{ConditionGroup, Group, MockConfig, RuleAction, Service};
 use crate::server::AppState;
+use crate::server::json_body::JsonBody;
 use crate::server::request_log::LogEntry;
 use crate::server::validation::{validate_backup_filename, validate_service};
 use axum::Extension;
@@ -197,7 +198,7 @@ struct LoginResponse {
 
 async fn login(
     State(state): State<AppState>,
-    Json(req): Json<LoginRequest>,
+    JsonBody(req): JsonBody<LoginRequest>,
 ) -> Result<Json<LoginResponse>, AppError> {
     if !state.auth_config.enabled {
         return Err(AppError::Validation(tr(
@@ -253,7 +254,7 @@ struct ValidateRequest {
 
 async fn validate_token(
     State(state): State<AppState>,
-    Json(req): Json<ValidateRequest>,
+    JsonBody(req): JsonBody<ValidateRequest>,
 ) -> Result<Json<LoginResponse>, AppError> {
     if !state.auth_config.enabled {
         return Err(AppError::Validation(tr(
@@ -350,7 +351,7 @@ async fn get_config(
 async fn put_config(
     State(state): State<AppState>,
     Extension(user): Extension<AuthUser>,
-    Json(config): Json<MockConfig>,
+    JsonBody(config): JsonBody<MockConfig>,
 ) -> Result<Json<Arc<MockConfig>>, AppError> {
     require_super_admin(&user)?;
     let config = check_imported_config(config)?;
@@ -1011,7 +1012,7 @@ struct SimulateMessageRequest {
 async fn simulate_message(
     State(state): State<AppState>,
     Extension(user): Extension<AuthUser>,
-    Json(req): Json<SimulateMessageRequest>,
+    JsonBody(req): JsonBody<SimulateMessageRequest>,
 ) -> Result<StatusCode, AppError> {
     if state.auth_config.enabled {
         require_super_admin(&user)?;
@@ -1061,7 +1062,7 @@ async fn list_tcp_services(
 async fn create_tcp_service(
     State(state): State<AppState>,
     Extension(user): Extension<AuthUser>,
-    Json(mut service): Json<crate::tcp::config::TcpService>,
+    JsonBody(mut service): JsonBody<crate::tcp::config::TcpService>,
 ) -> Result<(StatusCode, Json<crate::tcp::config::TcpService>), AppError> {
     if state.auth_config.enabled {
         require_super_admin(&user)?;
@@ -1083,7 +1084,7 @@ async fn update_tcp_service(
     State(state): State<AppState>,
     Extension(user): Extension<AuthUser>,
     Path(name): Path<String>,
-    Json(mut service): Json<crate::tcp::config::TcpService>,
+    JsonBody(mut service): JsonBody<crate::tcp::config::TcpService>,
 ) -> Result<Json<crate::tcp::config::TcpService>, AppError> {
     if state.auth_config.enabled {
         require_super_admin(&user)?;
@@ -1312,7 +1313,7 @@ pub(super) async fn check_target(
 async fn create_service(
     State(state): State<AppState>,
     Extension(user): Extension<AuthUser>,
-    Json(mut service): Json<Service>,
+    JsonBody(mut service): JsonBody<Service>,
 ) -> Result<(StatusCode, Json<Service>), AppError> {
     trim_service_name(&mut service);
     crate::server::automatic::keep_written_marks(&mut service, None);
@@ -1423,7 +1424,7 @@ async fn update_service(
     State(state): State<AppState>,
     Extension(user): Extension<AuthUser>,
     Path(name): Path<String>,
-    Json(service): Json<Service>,
+    JsonBody(service): JsonBody<Service>,
 ) -> Result<Json<Service>, AppError> {
     update_service_impl(state, user, None, name, service).await
 }
@@ -1432,7 +1433,7 @@ async fn update_service_grouped(
     State(state): State<AppState>,
     Extension(user): Extension<AuthUser>,
     Path((group, name)): Path<(String, String)>,
-    Json(service): Json<Service>,
+    JsonBody(service): JsonBody<Service>,
 ) -> Result<Json<Service>, AppError> {
     update_service_impl(state, user, Some(group), name, service).await
 }
@@ -1537,7 +1538,7 @@ async fn toggle_service(
     State(state): State<AppState>,
     Extension(user): Extension<AuthUser>,
     Path(name): Path<String>,
-    Json(payload): Json<TogglePayload>,
+    JsonBody(payload): JsonBody<TogglePayload>,
 ) -> Result<Json<Service>, AppError> {
     toggle_service_impl(state, user, None, name, payload).await
 }
@@ -1546,7 +1547,7 @@ async fn toggle_service_grouped(
     State(state): State<AppState>,
     Extension(user): Extension<AuthUser>,
     Path((group, name)): Path<(String, String)>,
-    Json(payload): Json<TogglePayload>,
+    JsonBody(payload): JsonBody<TogglePayload>,
 ) -> Result<Json<Service>, AppError> {
     toggle_service_impl(state, user, Some(group), name, payload).await
 }
@@ -1672,7 +1673,7 @@ async fn reorder_rules(
     State(state): State<AppState>,
     Extension(user): Extension<AuthUser>,
     Path(name): Path<String>,
-    Json(payload): Json<ReorderPayload>,
+    JsonBody(payload): JsonBody<ReorderPayload>,
 ) -> Result<Json<Service>, AppError> {
     reorder_rules_impl(state, user, None, name, payload).await
 }
@@ -1681,7 +1682,7 @@ async fn reorder_rules_grouped(
     State(state): State<AppState>,
     Extension(user): Extension<AuthUser>,
     Path((group, name)): Path<(String, String)>,
-    Json(payload): Json<ReorderPayload>,
+    JsonBody(payload): JsonBody<ReorderPayload>,
 ) -> Result<Json<Service>, AppError> {
     reorder_rules_impl(state, user, Some(group), name, payload).await
 }
@@ -1798,7 +1799,7 @@ fn check_group_identity(
 async fn create_group(
     State(state): State<AppState>,
     Extension(user): Extension<AuthUser>,
-    Json(mut group): Json<Group>,
+    JsonBody(mut group): JsonBody<Group>,
 ) -> Result<(StatusCode, Json<Group>), AppError> {
     if !group.admins.contains(&user.username) {
         group.admins.push(user.username.clone());
@@ -1829,7 +1830,7 @@ async fn update_group(
     State(state): State<AppState>,
     Extension(user): Extension<AuthUser>,
     Path(name): Path<String>,
-    Json(group): Json<Group>,
+    JsonBody(group): JsonBody<Group>,
 ) -> Result<Json<Group>, AppError> {
     let mut new_name = String::new();
     let updated = state
@@ -1931,7 +1932,7 @@ async fn update_group_members(
     State(state): State<AppState>,
     Extension(user): Extension<AuthUser>,
     Path(name): Path<String>,
-    Json(payload): Json<UpdateMembersPayload>,
+    JsonBody(payload): JsonBody<UpdateMembersPayload>,
 ) -> Result<Json<Group>, AppError> {
     {
         let config = state.store.snapshot().await;
@@ -1985,7 +1986,7 @@ struct ValidateScriptResponse {
 
 async fn validate_script(
     State(state): State<AppState>,
-    Json(req): Json<ValidateScriptRequest>,
+    JsonBody(req): JsonBody<ValidateScriptRequest>,
 ) -> Json<ValidateScriptResponse> {
     match state.script_engine.validate(&req.script) {
         Ok(()) => Json(ValidateScriptResponse {
@@ -2086,7 +2087,7 @@ struct RuleTestResponse {
 async fn test_rule(
     State(state): State<AppState>,
     Extension(_user): Extension<AuthUser>,
-    Json(payload): Json<RuleTestRequest>,
+    JsonBody(payload): JsonBody<RuleTestRequest>,
 ) -> Json<RuleTestResponse> {
     let body_truncated = payload.request.body_truncated;
     let req = RequestData {
@@ -2207,7 +2208,7 @@ struct RuleConflictsResponse {
 
 async fn check_rule_conflicts(
     Extension(_user): Extension<AuthUser>,
-    Json(payload): Json<RuleConflictsRequest>,
+    JsonBody(payload): JsonBody<RuleConflictsRequest>,
 ) -> Json<RuleConflictsResponse> {
     let draft = RuleConflictDraft {
         method: &payload.draft.method,
@@ -2662,7 +2663,7 @@ mod tests {
         let created = create_service(
             State(state.clone()),
             Extension(anon_user()),
-            Json(service("a")),
+            JsonBody(service("a")),
         )
         .await;
         assert!(created.is_ok());
@@ -2670,7 +2671,7 @@ mod tests {
         let refused = create_service(
             State(state.clone()),
             Extension(anon_user()),
-            Json(service("b")),
+            JsonBody(service("b")),
         )
         .await
         .expect_err("the second service is past the cap")
@@ -2719,7 +2720,7 @@ mod tests {
         let Json(result) = test_rule(
             State(test_state().await),
             Extension(anon_user()),
-            Json(payload),
+            JsonBody(payload),
         )
         .await;
         assert!(result.method_matches);
@@ -2750,7 +2751,7 @@ mod tests {
         let Json(result) = test_rule(
             State(test_state().await),
             Extension(anon_user()),
-            Json(payload),
+            JsonBody(payload),
         )
         .await;
         assert!(!result.overall_matched);
@@ -2771,7 +2772,7 @@ mod tests {
         let Json(result) = test_rule(
             State(test_state().await),
             Extension(anon_user()),
-            Json(payload),
+            JsonBody(payload),
         )
         .await;
         assert!(!result.method_matches);
@@ -2792,7 +2793,7 @@ mod tests {
         let Json(result) = test_rule(
             State(test_state().await),
             Extension(anon_user()),
-            Json(payload),
+            JsonBody(payload),
         )
         .await;
         assert!(result.body_truncated);
@@ -2827,7 +2828,7 @@ mod tests {
         mock.request = captured;
         let state = test_state().await;
         let Json(result) =
-            test_rule(State(state.clone()), Extension(anon_user()), Json(mock)).await;
+            test_rule(State(state.clone()), Extension(anon_user()), JsonBody(mock)).await;
         let rendered: Vec<(&str, &str)> = result
             .response_headers
             .iter()
@@ -2849,8 +2850,12 @@ mod tests {
             payload(RuleAction::Proxy, "POST"),
             payload(RuleAction::Mock, "GET"),
         ] {
-            let Json(result) =
-                test_rule(State(state.clone()), Extension(anon_user()), Json(request)).await;
+            let Json(result) = test_rule(
+                State(state.clone()),
+                Extension(anon_user()),
+                JsonBody(request),
+            )
+            .await;
             assert!(result.response_headers.is_empty());
         }
     }
@@ -2873,7 +2878,7 @@ mod tests {
         let Json(result) = test_rule(
             State(test_state().await),
             Extension(anon_user()),
-            Json(payload),
+            JsonBody(payload),
         )
         .await;
         assert!(result.overall_matched);
@@ -2898,7 +2903,7 @@ mod tests {
         let Json(result) = test_rule(
             State(test_state().await),
             Extension(anon_user()),
-            Json(payload),
+            JsonBody(payload),
         )
         .await;
         assert!(
@@ -2925,7 +2930,7 @@ mod tests {
         let Json(result) = test_rule(
             State(test_state().await),
             Extension(anon_user()),
-            Json(payload),
+            JsonBody(payload),
         )
         .await;
         assert!(result.overall_matched);
@@ -2948,7 +2953,7 @@ mod tests {
         let Json(result) = test_rule(
             State(test_state().await),
             Extension(anon_user()),
-            Json(payload),
+            JsonBody(payload),
         )
         .await;
         assert!(result.overall_matched);
@@ -2987,7 +2992,7 @@ mod tests {
         let Json(result) = test_rule(
             State(test_state().await),
             Extension(anon_user()),
-            Json(payload),
+            JsonBody(payload),
         )
         .await;
         assert!(result.overall_matched);
@@ -3024,7 +3029,7 @@ mod tests {
         let Json(result) = test_rule(
             State(test_state().await),
             Extension(anon_user()),
-            Json(payload),
+            JsonBody(payload),
         )
         .await;
         assert_eq!(result.script_results.len(), 1);
@@ -3048,7 +3053,7 @@ mod tests {
         let Json(result) = test_rule(
             State(test_state().await),
             Extension(anon_user()),
-            Json(payload),
+            JsonBody(payload),
         )
         .await;
         assert!(!result.overall_matched);
@@ -3068,7 +3073,7 @@ mod tests {
         let Json(result) = test_rule(
             State(test_state().await),
             Extension(anon_user()),
-            Json(payload),
+            JsonBody(payload),
         )
         .await;
         assert!(result.script_errors.is_empty());
@@ -3107,7 +3112,7 @@ mod tests {
             }],
             draft_position: 1,
         };
-        let Json(result) = check_rule_conflicts(Extension(anon_user()), Json(payload)).await;
+        let Json(result) = check_rule_conflicts(Extension(anon_user()), JsonBody(payload)).await;
         assert_eq!(result.conflicts.len(), 1);
         assert_eq!(result.conflicts[0].other_rule_name, "existing-rule");
         assert_eq!(result.conflicts[0].winner, ConflictWinner::Other);
@@ -3135,7 +3140,7 @@ mod tests {
             }],
             draft_position: 1,
         };
-        let Json(result) = check_rule_conflicts(Extension(anon_user()), Json(payload)).await;
+        let Json(result) = check_rule_conflicts(Extension(anon_user()), JsonBody(payload)).await;
         assert!(result.conflicts.is_empty());
     }
 
@@ -3159,7 +3164,7 @@ mod tests {
             }],
             draft_position: 0,
         };
-        let Json(result) = check_rule_conflicts(Extension(anon_user()), Json(payload)).await;
+        let Json(result) = check_rule_conflicts(Extension(anon_user()), JsonBody(payload)).await;
         assert_eq!(result.conflicts.len(), 1);
         assert_eq!(result.conflicts[0].winner, ConflictWinner::Draft);
     }

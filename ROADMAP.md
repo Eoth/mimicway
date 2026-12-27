@@ -709,7 +709,7 @@ Defects and debts found on the way. They are taken by bundle: the items of a bun
 | The judges | E49 waits for the maintainer | first, before the themes |
 | Where the relay goes | E83 | E80, which it waits for |
 | Screen reader | E15, E43 | "Accessible" (0.6) |
-| Forms and messages | E12, E31, E32 | "Words anyone can read" (0.6) |
+| Forms and messages | E12, E31 | "Words anyone can read" (0.6) |
 | Proxy path and suggestions | E7, E34, E35, E36, E46, E59, E61, E64, E65, E66, E68, E70, E75, E48, E82 | "Recorded, without personal data" (0.7) |
 | Builders and rule engine | E2, E28, E45, and E9, E54 and E67 once decided | "Guided and explained" (0.7) |
 | Tests | E6, E11 | the first theme that touches them |
@@ -825,16 +825,6 @@ Size S
 **What.** Regenerate the screenshots of the service page in both languages, keep those whose content changes, and add to the review of a removed interface text a search of the screenshots that showed it.
 
 **Done when.** No screenshot shows a text that the interface no longer has, checked against the list of removed catalogue entries.
-
-### E32. The reason of a refused request body, shown by the interface
-
-Size S
-
-**Why.** A request body that does not match the expected type is refused by axum with a 422 and a plain-text reason; `request()` in `frontend/src/lib/api.js` reads only a JSON `error`, so the interface shows "422 Unprocessable Entity" and nothing of the reason (an import with a missing field, for instance). The import of a removed script block is checked by the interface first for this reason.
-
-**What.** Errors of the management API as JSON `{ "error": … }` for a refused body too, worded in the language of the request, and the interface showing them.
-
-**Done when.** An import with a missing field shows which field, in both languages, shown by an end-to-end test.
 
 ### E34. The request log names the rule that forwarded a request
 

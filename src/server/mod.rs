@@ -15,6 +15,7 @@ pub mod browser_guard;
 pub(crate) mod codegen;
 pub(crate) mod event_stream;
 mod intercept;
+pub(crate) mod json_body;
 pub mod limits;
 pub mod observation;
 pub mod ping;

@@ -105,7 +105,7 @@ test('a configuration with code in a removed script block is refused, and nothin
 
   const res = await request.put(`${API}/config`, { data: config });
   expect(res.status()).toBe(422);
-  expect(await res.text()).toContain('the rule "old-rule" has code in its post_script block');
+  expect((await res.json()).error).toContain('the rule "old-rule" has code in its post_script block');
 
   await page.goto('/');
   await page.waitForLoadState('networkidle');
@@ -124,6 +124,25 @@ test('a configuration with code in a removed script block is refused, and nothin
   // The same rule with empty blocks, as an export of an earlier version holds them, still loads.
   const emptied = { ...config, services: [validService('old-svc', { rules: [{ ...rule, post_script: '' }] })] };
   expect((await request.put(`${API}/config`, { data: emptied })).status()).toBe(200);
+});
+
+test('an import with a missing field names it, in the language of the interface', async ({ page }) => {
+  const { listen_path: _, ...incomplete } = validService('incomplete-svc');
+  const file = {
+    name: 'mimicway-config.json',
+    mimeType: 'application/json',
+    buffer: Buffer.from(JSON.stringify({ services: [validService('whole-svc'), incomplete], groups: [] })),
+  };
+  await page.goto('/');
+  for (const [language, sentence] of [
+    ['en', 'The field "services[1].listen_path" is missing.'],
+    ['fr', /Le champ «\s*services\[1\]\.listen_path\s*» est absent\./],
+  ]) {
+    await page.getByTestId('app-language-select').selectOption(language);
+    await page.getByTestId('app-import-file-input').setInputFiles(file);
+    await page.getByTestId('app-import-replace-button').click();
+    await expect(page.getByTestId('notification')).toContainText(sentence);
+  }
 });
 
 test('import asks whether to replace everything or merge, and merging keeps what exists', async ({ page, request }) => {
