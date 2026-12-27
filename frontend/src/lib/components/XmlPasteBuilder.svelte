@@ -10,8 +10,7 @@
   //
   // Namespace prefixes ("soap:Envelope") and xmlns / xmlns:* attributes are kept as literal text, never resolved (see
   // exampleXmlToFields in tpl-utils.js).
-  import TemplateTextInput from './TemplateTextInput.svelte';
-  import { fakeKinds as fakeOptions } from '../template-help.js';
+  import FieldValue from './FieldValue.svelte';
   import { untrack } from 'svelte';
   import { buildExpr as sharedBuildExpr, xmlFieldsToTemplate, exampleXmlToFields } from '../tpl-utils.js';
   import Sentence from './Sentence.svelte';
@@ -38,81 +37,6 @@
   }
   let rootTag = $state(untrack(() => initialRootTag));
   let rootAttributes = $state(untrack(() => initialRootAttributes));
-
-  const valueSources = [
-    {
-      value: 'fixed',
-      get label() {
-        return t('Keep the value');
-      },
-    },
-    {
-      value: 'path',
-      get label() {
-        return t('URL parameter');
-      },
-    },
-    {
-      value: 'query',
-      get label() {
-        return t('Query param');
-      },
-    },
-    {
-      value: 'header',
-      get label() {
-        return t('HTTP header');
-      },
-    },
-    {
-      value: 'body',
-      get label() {
-        return t('Echo of the body (JSON pointer)');
-      },
-    },
-    {
-      value: 'xpath',
-      get label() {
-        return t('XPath (XML/SOAP)');
-      },
-    },
-    {
-      value: 'fake',
-      get label() {
-        return t('Fake data');
-      },
-    },
-    {
-      value: 'uuid',
-      get label() {
-        return t('UUID');
-      },
-    },
-    {
-      value: 'now_ms',
-      get label() {
-        return t('Timestamp (ms)');
-      },
-    },
-    {
-      value: 'now_iso',
-      get label() {
-        return t('ISO date');
-      },
-    },
-    {
-      value: 'seq',
-      get label() {
-        return t('Counter');
-      },
-    },
-    {
-      value: 'script',
-      get label() {
-        return t('Script result');
-      },
-    },
-  ];
 
   function deepClone(obj) {
     return JSON.parse(JSON.stringify(obj));
@@ -257,19 +181,6 @@
     onUpdate(fields);
   }
 
-  function needsValueInput(src) {
-    return ['fixed', 'path', 'query', 'header', 'body', 'xpath', 'script'].includes(src);
-  }
-
-  function valuePlaceholder(src) {
-    if (src === 'fixed') return t('fixed value');
-    if (src === 'xpath') return t('e.g. Envelope/Body/search/Id');
-    // As in XmlResponseBuilder.svelte: a script result is read one flat key deep ({{script.field}}).
-    if (src === 'script')
-      return t('e.g. name (empty = the whole {{script}}; one level only: test the rule to see the keys)');
-    return t('parameter name');
-  }
-
   function buildExpr(f) {
     return sharedBuildExpr(f);
   }
@@ -331,34 +242,14 @@
           {#each attributes as attr, aidx}
             <div class="paste-attr-row">
               <span class="paste-attr-name">@{attr.name}</span>
-              <select
-                value={attr.source}
-                onchange={(e) => onAttrUpdate(aidx, 'source', e.target.value)}
-                aria-label={t('Source for the attribute {0} ({1})', attr.name, testPathPrefix)}
-                data-testid="xml-paste-builder-attr-source-select-{testPathPrefix}-{aidx}"
-              >
-                {#each valueSources as vs}<option value={vs.value}>{vs.label}</option>{/each}
-              </select>
-              {#if attr.source === 'fake'}
-                <select
-                  value={attr.value}
-                  onchange={(e) => onAttrUpdate(aidx, 'value', e.target.value)}
-                  aria-label={t('Fake data kind for the attribute {0} ({1})', attr.name, testPathPrefix)}
-                  data-testid="xml-paste-builder-attr-fake-select-{testPathPrefix}-{aidx}"
-                >
-                  {#each fakeOptions as fo}<option value={fo}>{fo}</option>{/each}
-                </select>
-              {:else if needsValueInput(attr.source)}
-                <input
-                  type="text"
-                  class="paste-value"
-                  value={attr.value}
-                  oninput={(e) => onAttrUpdate(aidx, 'value', e.target.value)}
-                  placeholder={valuePlaceholder(attr.source)}
-                  aria-label={t('Value for the attribute {0} ({1})', attr.name, testPathPrefix)}
-                  data-testid="xml-paste-builder-attr-value-input-{testPathPrefix}-{aidx}"
-                />
-              {/if}
+              <FieldValue
+                xml
+                pasted
+                attribute={testPathPrefix}
+                testPath="{testPathPrefix}-{aidx}"
+                field={attr}
+                update={(prop, value) => onAttrUpdate(aidx, prop, value)}
+              />
               {#if attr.source === 'fixed'}
                 <span class="paste-preview-fixed" translate="no">{attr.value}</span>
               {:else}
@@ -439,50 +330,12 @@
               </button>
             {:else}
               <div class="paste-controls">
-                <select
-                  value={field.source}
-                  onchange={(e) => updateNodeProp(path, idx, 'source', e.target.value)}
-                  aria-label={t('Source for {0}', field.tag)}
-                  data-testid="xml-paste-builder-source-select-{testPath}"
-                >
-                  {#each valueSources as vs}<option value={vs.value}>{vs.label}</option>{/each}
-                </select>
-                {#if field.source === 'fake'}
-                  <select
-                    value={field.value}
-                    onchange={(e) => updateNodeProp(path, idx, 'value', e.target.value)}
-                    aria-label={t('Fake data kind for {0}', field.tag)}
-                    data-testid="xml-paste-builder-fake-select-{testPath}"
-                  >
-                    {#each fakeOptions as fo}<option value={fo}>{fo}</option>{/each}
-                  </select>
-                {:else if field.source === 'fixed'}
-                  <TemplateTextInput
-                    value={field.value}
-                    onInput={(v) => updateNodeProp(path, idx, 'value', v)}
-                    placeholder={valuePlaceholder(field.source)}
-                    ariaLabel={t('Value for {0}', field.tag)}
-                    testid="xml-paste-builder-value-input-{testPath}"
-                  />
-                {:else if needsValueInput(field.source)}
-                  <input
-                    type="text"
-                    class="paste-value"
-                    value={field.value}
-                    oninput={(e) => updateNodeProp(path, idx, 'value', e.target.value)}
-                    placeholder={valuePlaceholder(field.source)}
-                    aria-label={t('Value for {0}', field.tag)}
-                    data-testid="xml-paste-builder-value-input-{testPath}"
-                  />
-                {/if}
-                <TemplateTextInput
-                  kind="pipe"
-                  value={field.pipe || ''}
-                  onInput={(v) => updateNodeProp(path, idx, 'pipe', v)}
-                  placeholder={t('e.g. {0}', 'lower | first(5)')}
-                  ariaLabel={t('Transformation pipe for {0}', field.tag)}
-                  fixedValue={field.source === 'fixed' ? (field.value ?? '') : undefined}
-                  testid="xml-paste-builder-pipe-input-{testPath}"
+                <FieldValue
+                  xml
+                  pasted
+                  {field}
+                  {testPath}
+                  update={(prop, value) => updateNodeProp(path, idx, prop, value)}
                 />
                 {#if field.source === 'fixed' && !field.pipe?.trim()}
                   <span class="paste-preview-fixed" translate="no">{field.value}</span>
@@ -590,24 +443,6 @@
     align-items: center;
     flex-wrap: wrap;
   }
-  .paste-controls select {
-    padding: var(--space-1) var(--space-2);
-    border: var(--line-thin) solid var(--color-control);
-    border-radius: var(--radius-m);
-    font-size: var(--text-s);
-    background: var(--color-surface);
-    color: var(--color-text);
-  }
-  .paste-value {
-    padding: var(--space-1) var(--space-2);
-    border: var(--line-thin) solid var(--color-border);
-    border-radius: var(--radius-m);
-    font-size: var(--text-s);
-    background: var(--color-surface);
-    color: var(--color-text);
-    min-width: 8rem;
-    flex: 1;
-  }
 
   .paste-preview-fixed {
     font-size: var(--text-s);
@@ -647,14 +482,6 @@
     font-family: var(--font-code);
     font-size: var(--text-s);
     color: var(--color-text-muted);
-  }
-  .paste-attr-row select {
-    padding: var(--space-1) var(--space-2);
-    border: var(--line-thin) solid var(--color-control);
-    border-radius: var(--radius-m);
-    font-size: var(--text-s);
-    background: var(--color-surface);
-    color: var(--color-text);
   }
 
   .collapse-toggle {

@@ -1,6 +1,5 @@
 <script>
-  import TemplateTextInput from './TemplateTextInput.svelte';
-  import { fakeKinds as fakeOptions } from '../template-help.js';
+  import FieldValue from './FieldValue.svelte';
   import { buildExpr as sharedBuildExpr, templateToPreview, xmlFieldsToTemplate } from '../tpl-utils.js';
   import { removeFolds, swapFolds } from '../fold-paths.js';
   import { t, tCount } from '../i18n.svelte.js';
@@ -26,81 +25,6 @@
       value: 'parent',
       get label() {
         return t('Parent node');
-      },
-    },
-  ];
-
-  const valueSources = [
-    {
-      value: 'fixed',
-      get label() {
-        return t('Fixed value');
-      },
-    },
-    {
-      value: 'path',
-      get label() {
-        return t('URL parameter');
-      },
-    },
-    {
-      value: 'query',
-      get label() {
-        return t('Query param');
-      },
-    },
-    {
-      value: 'header',
-      get label() {
-        return t('HTTP header');
-      },
-    },
-    {
-      value: 'body',
-      get label() {
-        return t('Echo of the body (JSON pointer)');
-      },
-    },
-    {
-      value: 'xpath',
-      get label() {
-        return t('XPath (XML/SOAP)');
-      },
-    },
-    {
-      value: 'fake',
-      get label() {
-        return t('Fake data');
-      },
-    },
-    {
-      value: 'uuid',
-      get label() {
-        return t('UUID');
-      },
-    },
-    {
-      value: 'now_ms',
-      get label() {
-        return t('Timestamp (ms)');
-      },
-    },
-    {
-      value: 'now_iso',
-      get label() {
-        return t('ISO date');
-      },
-    },
-    {
-      value: 'seq',
-      get label() {
-        return t('Counter');
-      },
-    },
-    {
-      value: 'script',
-      get label() {
-        return t('Script result');
       },
     },
   ];
@@ -171,22 +95,6 @@
     onUpdate(fields);
   }
 
-  // 'script' needs a value input: it names the key of the script result to use.
-  function needsValueInput(src) {
-    return ['fixed', 'path', 'query', 'header', 'body', 'xpath', 'script'].includes(src);
-  }
-
-  function valuePlaceholder(src) {
-    if (src === 'body') return t('e.g. /user/name');
-    if (src === 'xpath') return t('e.g. Envelope/Body/search/Id');
-    // A script result is read one flat key deep ({{script.field}}, never {{script.object.field}}): an object nested
-    // under a key comes out whole, as JSON, not as fields of its own. The rule tester shows the keys a script really
-    // returns.
-    if (src === 'script')
-      return t('e.g. name (empty = the whole {{script}}; one level only: test the rule to see the keys)');
-    return t('value');
-  }
-
   // Folding of parent nodes, as in JsonResponseBuilder.svelte: an in-memory Set keyed by the positional test path,
   // carried along when a node moves or is deleted (fold-paths.js), everything unfolded at first.
   let collapsedPaths = $state(new Set());
@@ -227,51 +135,7 @@
 
   {#snippet renderValueControls(field, path, idx)}
     {@const testPath = [...path, idx].join('-')}
-    <select
-      value={field.source}
-      onchange={(e) => updateProp(path, idx, 'source', e.target.value)}
-      aria-label={t('Source')}
-      data-testid="xml-builder-source-select-{testPath}"
-    >
-      {#each valueSources as vs}<option value={vs.value}>{vs.label}</option>{/each}
-    </select>
-    {#if field.source === 'fake'}
-      <select
-        value={field.value}
-        onchange={(e) => updateProp(path, idx, 'value', e.target.value)}
-        aria-label={t('Kind of fake data')}
-        data-testid="xml-builder-fake-select-{testPath}"
-      >
-        {#each fakeOptions as fo}<option value={fo}>{fo}</option>{/each}
-      </select>
-    {:else if field.source === 'fixed'}
-      <TemplateTextInput
-        value={field.value}
-        onInput={(v) => updateProp(path, idx, 'value', v)}
-        placeholder={valuePlaceholder(field.source)}
-        ariaLabel={t('Value')}
-        testid="xml-builder-value-input-{testPath}"
-      />
-    {:else if needsValueInput(field.source)}
-      <input
-        type="text"
-        class="value-input"
-        value={field.value}
-        oninput={(e) => updateProp(path, idx, 'value', e.target.value)}
-        placeholder={valuePlaceholder(field.source)}
-        aria-label={t('Value')}
-        data-testid="xml-builder-value-input-{testPath}"
-      />
-    {/if}
-    <TemplateTextInput
-      kind="pipe"
-      value={field.pipe || ''}
-      onInput={(v) => updateProp(path, idx, 'pipe', v)}
-      placeholder={t('e.g. {0}', 'lower | first(5)')}
-      ariaLabel={t('Pipe')}
-      fixedValue={field.source === 'fixed' ? (field.value ?? '') : undefined}
-      testid="xml-builder-pipe-input-{testPath}"
-    />
+    <FieldValue xml {field} {testPath} update={(prop, value) => updateProp(path, idx, prop, value)} />
   {/snippet}
 
   {#snippet renderNodes(nodeList, path, depth)}
@@ -455,21 +319,6 @@
     font-size: var(--text-s);
     min-width: 5rem;
     background: var(--color-surface);
-  }
-  /* Wide enough for a usual XPath or JSON pointer: with less room left on the line, the value goes to the next one. */
-  .value-input {
-    flex: 1 1 16rem;
-    min-width: min(16rem, 100%);
-    padding: var(--space-1) var(--space-2);
-    border: var(--line-thin) solid var(--color-control);
-    border-radius: var(--radius-m);
-    font-size: var(--text-s);
-  }
-  select {
-    padding: var(--space-1) var(--space-2);
-    border: var(--line-thin) solid var(--color-control);
-    border-radius: var(--radius-m);
-    font-size: var(--text-s);
   }
 
   .field-actions {

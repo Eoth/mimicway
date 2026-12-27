@@ -64,6 +64,24 @@ export const pipeOptions = catalog.pipes.map((p) => ({
 /** The kinds of `{{fake.Kind}}`, in the order the builders list them. */
 export const fakeKinds = catalog.fake;
 
+/** The labels follow the active language, including after the editor opens. */
+export function valueSources(xml, pasted) {
+  return [
+    ['fixed', pasted ? t('Keep the value') : t('Fixed value')],
+    ['path', xml || pasted ? t('URL parameter') : VARIABLE_LABELS['path.']()],
+    ['query', VARIABLE_LABELS['query.']()],
+    ['header', VARIABLE_LABELS['header.']()],
+    ['body', !xml && pasted ? t('Echo of the body') : VARIABLE_LABELS['body.']()],
+    ...(xml ? [['xpath', VARIABLE_LABELS['xpath.']()]] : []),
+    ['fake', VARIABLE_LABELS['fake.']()],
+    ['uuid', VARIABLE_LABELS.uuid()],
+    ['now_ms', VARIABLE_LABELS.now_ms()],
+    ['now_iso', VARIABLE_LABELS.now_iso()],
+    ['seq', xml || pasted ? t('Counter') : VARIABLE_LABELS.seq()],
+    ['script', VARIABLE_LABELS['script.']()],
+  ];
+}
+
 const PIPE_NAMES = new Set(catalog.pipes.map((p) => p.name));
 const NAMED_VARIABLES = catalog.variables.map((v) => v.insert).filter((v) => v !== '"');
 

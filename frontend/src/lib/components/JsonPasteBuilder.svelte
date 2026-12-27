@@ -1,6 +1,5 @@
 <script>
-  import TemplateTextInput from './TemplateTextInput.svelte';
-  import { fakeKinds as fakeOptions } from '../template-help.js';
+  import FieldValue from './FieldValue.svelte';
   import { t, tCount, say, textOf, reasonOf } from '../i18n.svelte.js';
   // The by-example JSON view: edits only the values (source, pipe) of the fields found in the pasted sample. No key is
   // renamed, added, removed, moved or retyped here, unlike the detailed view (JsonResponseBuilder.svelte), which edits
@@ -45,75 +44,6 @@
     else next.add(testPath);
     collapsedPaths = next;
   }
-
-  const valueSources = [
-    {
-      value: 'fixed',
-      get label() {
-        return t('Keep the value');
-      },
-    },
-    {
-      value: 'path',
-      get label() {
-        return t('URL parameter');
-      },
-    },
-    {
-      value: 'query',
-      get label() {
-        return t('Query param');
-      },
-    },
-    {
-      value: 'header',
-      get label() {
-        return t('HTTP header');
-      },
-    },
-    {
-      value: 'body',
-      get label() {
-        return t('Echo of the body');
-      },
-    },
-    {
-      value: 'fake',
-      get label() {
-        return t('Fake data');
-      },
-    },
-    {
-      value: 'uuid',
-      get label() {
-        return t('UUID');
-      },
-    },
-    {
-      value: 'now_ms',
-      get label() {
-        return t('Timestamp (ms)');
-      },
-    },
-    {
-      value: 'now_iso',
-      get label() {
-        return t('ISO date');
-      },
-    },
-    {
-      value: 'seq',
-      get label() {
-        return t('Counter');
-      },
-    },
-    {
-      value: 'script',
-      get label() {
-        return t('Script result');
-      },
-    },
-  ];
 
   function handleParse() {
     parseError = '';
@@ -164,19 +94,6 @@
 
   function emit() {
     onUpdate(fields);
-  }
-
-  function needsValueInput(src) {
-    return ['fixed', 'path', 'query', 'header', 'body', 'script'].includes(src);
-  }
-
-  // As in JsonResponseBuilder.svelte and XmlResponseBuilder.svelte: a script result is read one flat key deep
-  // ({{script.field}}), never through a nested path.
-  function valuePlaceholder(src) {
-    if (src === 'fixed') return t('fixed value');
-    if (src === 'script')
-      return t('e.g. name (empty = the whole {{script}}; one level only: test the rule to see the keys)');
-    return t('parameter name');
   }
 
   export function toTemplate() {
@@ -280,57 +197,7 @@
             <span class="paste-type-badge">{t('array')}</span>
           {:else}
             <div class="paste-controls">
-              <select
-                value={field.source}
-                onchange={(e) => updateField(currentPath, 'source', e.target.value)}
-                aria-label={t('Source for {0}', field.key)}
-                data-testid="json-paste-builder-source-select-{currentPath.join('-')}"
-              >
-                {#each valueSources as vs}
-                  <option value={vs.value}>{vs.label}</option>
-                {/each}
-              </select>
-
-              {#if field.source === 'fake'}
-                <select
-                  value={field.value}
-                  onchange={(e) => updateField(currentPath, 'value', e.target.value)}
-                  aria-label={t('Kind of fake data')}
-                  data-testid="json-paste-builder-fake-select-{currentPath.join('-')}"
-                >
-                  {#each fakeOptions as fo}
-                    <option value={fo}>{fo}</option>
-                  {/each}
-                </select>
-              {:else if field.source === 'fixed'}
-                <TemplateTextInput
-                  value={field.value}
-                  onInput={(v) => updateField(currentPath, 'value', v)}
-                  placeholder={valuePlaceholder(field.source)}
-                  ariaLabel={t('Value for {0}', field.key)}
-                  testid="json-paste-builder-value-input-{currentPath.join('-')}"
-                />
-              {:else if needsValueInput(field.source)}
-                <input
-                  type="text"
-                  class="paste-value"
-                  value={field.value}
-                  oninput={(e) => updateField(currentPath, 'value', e.target.value)}
-                  placeholder={valuePlaceholder(field.source)}
-                  aria-label={t('Value for {0}', field.key)}
-                  data-testid="json-paste-builder-value-input-{currentPath.join('-')}"
-                />
-              {/if}
-
-              <TemplateTextInput
-                kind="pipe"
-                value={field.pipe || ''}
-                onInput={(v) => updateField(currentPath, 'pipe', v)}
-                placeholder={t('e.g. {0}', 'first(9) | upper')}
-                ariaLabel={t('Transformation pipe for {0}', field.key)}
-                fixedValue={field.source === 'fixed' ? (field.value ?? '') : undefined}
-                testid="json-paste-builder-pipe-input-{currentPath.join('-')}"
-              />
+              <FieldValue pasted {field} {testPath} update={(prop, value) => updateField(currentPath, prop, value)} />
 
               {#if field.source === 'fixed' && !field.pipe?.trim()}
                 <span class="paste-preview-fixed" translate="no">{field.value}</span>
@@ -436,24 +303,6 @@
     gap: var(--space-1-5);
     align-items: center;
     flex-wrap: wrap;
-  }
-  .paste-controls select {
-    padding: var(--space-1) var(--space-2);
-    border: var(--line-thin) solid var(--color-control);
-    border-radius: var(--radius-m);
-    font-size: var(--text-s);
-    background: var(--color-surface);
-    color: var(--color-text);
-  }
-  .paste-value {
-    padding: var(--space-1) var(--space-2);
-    border: var(--line-thin) solid var(--color-border);
-    border-radius: var(--radius-m);
-    font-size: var(--text-s);
-    background: var(--color-surface);
-    color: var(--color-text);
-    min-width: 8rem;
-    flex: 1;
   }
 
   .paste-preview-fixed {
