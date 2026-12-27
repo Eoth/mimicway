@@ -53,7 +53,7 @@ At the maintainers' request, templates in response headers then server-sent even
 | Scored | R10, R16, R17, R18 | the public scores; most of what is left waits for the maintainer's own steps |
 | Lightest, with the proof | G1, G2 | one measuring job, its budgets |
 | Accessible | The screen reader bundle | the same judge and the same screens |
-| Words anyone can read | R9, then the forms and messages bundle | the same screens and catalogues, one regeneration of the screenshots |
+| Words anyone can read | The forms and messages bundle | the same screens and catalogues, one regeneration of the screenshots |
 
 ### R10. Public supply-chain score
 
@@ -122,16 +122,6 @@ Size S
 **What.** A file of budgets read by CI, for what gives the same figure on every run: bytes of the release binary per target, bytes of the image, bytes of the interface sent at first load (138 kB), memory at rest with a stated margin, wake-ups per minute at rest (none: no timer, counted over a minute), and a start followed by the reference calls of G1 inside 32 MiB, the memory the Kubernetes manifests request. Time has no budget: its growth is judged by the scale test ([decision 2](decisions/0002-performance-is-judged-by-growth.md)). A budget is lowered when the measure drops, and raised only with a line in the changelog that says what the user gets for it, or the security update that needs it. Build settings for size (`opt-level`, `panic`, `codegen-units`) are tried once, each family of the scale test counted before and after as that decision asks, and kept only if no count worsens: size is not bought with time.
 
 **Done when.** A change that adds 1 % to the binary without raising its budget is red in CI, and the binary answers the reference calls inside 32 MiB.
-
-### R9. Polish the French catalogues
-
-Size S
-
-**Why.** Many French messages were written without accents ("reserve", "deja", "regle"), which reads as careless to French users.
-
-**What.** Restore accents and typography (non-breaking space before `:`, `«»` quotes) in `src/locales/fr.json` and `frontend/src/locales/fr.json`; the existing catalogue tests keep placeholders intact. Fix the mistranslations the French screenshots show, such as "Réécriture annuaire" for "Directory URL rewriting" and an example name that differs from the English one ("ex: get-siret" for "e.g. get-customer"). Give both typed confirmation keywords the same rule: the restore confirmation asks for a translated keyword (`RESTAURER`), the reset confirmation for `RESET` in every language (`App.svelte`); a translated keyword must stay easy to type on any keyboard, and the guide names it in each language. Update the French texts that `frontend/src/tests/french.test.js` expects, the only unit tests that read the French catalogue. Then regenerate the screenshots (`npm run docs:screenshots`): the French images show the catalogue as it is today.
-
-**Done when.** A spell check of both French catalogues passes, and the French screenshots are regenerated from them.
 
 ## Release 0.7: a first mock without writing one
 

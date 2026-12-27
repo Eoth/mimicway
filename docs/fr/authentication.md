@@ -19,7 +19,7 @@ Les droits exacts de chaque point d'accès sont listés dans le [guide du relect
 
 ![La barre de navigation une fois connecté, avec le badge du nom d'utilisateur](screenshots/authentication-user-badge.png)
 
-Après la connexion, la barre de navigation affiche votre nom. Les super-administrateurs peuvent ouvrir **Configuration** pour accéder à **Reset**. Sur petit écran, **Menu** regroupe le nom et les actions disponibles pour ce compte.
+Après la connexion, la barre de navigation affiche votre nom. Les super-administrateurs peuvent ouvrir **Configuration** pour accéder à **Réinitialiser**. Sur petit écran, **Menu** regroupe le nom et les actions disponibles pour ce compte.
 
 ## Prérequis et limites
 
@@ -30,4 +30,4 @@ Après la connexion, la barre de navigation affiche votre nom. Les super-adminis
 - Les jetons sont vérifiés par Mimicway lui-même avec les clés publiées par le realm (signature, émetteur, expiration, client) ; voir le [modèle de sécurité](security.md#authentification).
 - L'interface garde la session dans la mémoire de la page, jamais dans le stockage du navigateur : recharger la page ou l'ouvrir dans un autre onglet redemande la connexion, et une session prend fin quand le jeton d'accès de Keycloak expire (5 minutes par défaut, réglable dans le realm). Un script qu'une page simulée ou un backend glisserait ne trouve aucun jeton à voler.
 - Seul Keycloak est pris en charge aujourd'hui, via sa connexion par mot de passe. Les autres fournisseurs OpenID Connect et une connexion par redirection du navigateur (code d'autorisation avec PKCE) sont prévus dans la [feuille de route](../../ROADMAP.md).
-- Le bouton « Reset » (réinitialisation complète, voir [Administration](administration.md)) peut être affiché ou masqué indépendamment de l'authentification, mais sa présence à l'écran n'est **jamais** la protection : le serveur vérifie toujours l'autorisation.
+- Le bouton « Réinitialiser » (réinitialisation complète, voir [Administration](administration.md)) peut être affiché ou masqué indépendamment de l'authentification, mais sa présence à l'écran n'est **jamais** la protection : le serveur vérifie toujours l'autorisation.

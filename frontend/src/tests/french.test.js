@@ -22,26 +22,30 @@ const FRENCH_TEXTS = {
   app: ['+ Ajouter un service', 'Sans groupe', 'Configurer'],
   'service-form': ['Nom du service', 'URL cible réelle'],
   'service-detail-proxied': ['Modifier le service', 'Utiliser cette suggestion'],
-  'service-detail-mocked': ['+ Ajouter une regle', 'Dupliquer'],
-  'rule-form': ['Nom de la regle', 'Tester contre une requête réelle', '✗ Cette règle ne matcherait pas cette requête'],
-  'json-builder': ['Champs de la reponse JSON', '+ Ajouter un champ'],
-  'json-builder-nested': ['racine', 'Chemin des donnees'],
-  'json-builder-array-root': ['La réponse est un tableau : ces champs forment son élément.'],
-  'json-paste': ['Recoller un JSON', 'Garder la valeur'],
-  'xml-builder': ['Noeuds XML', 'Tag racine :'],
-  'xml-paste': ['Recoller un XML', 'Attributs :'],
-  'xml-paste-nested': ['racine', 'Chemin des donnees'],
-  'json-paste-error': ['Analyser et variabiliser', /^JSON invalide : ./],
-  'xml-paste-error': [
-    'Analyser et variabiliser',
-    'XML invalide : verifiez les tags (noms vides, imbrication incorrecte).',
+  'service-detail-mocked': ['+ Ajouter une règle', 'Dupliquer'],
+  'rule-form': [
+    'Nom de la règle',
+    'Tester contre une requête réelle',
+    '✗ Cette règle ne répondrait pas à cette requête',
   ],
-  'request-log': ['Journal des requetes', 'Detail de la requete'],
-  'messaging-log': ['Simuler un message entrant', 'Detail du message'],
+  'json-builder': ['Champs de la réponse JSON', '+ Ajouter un champ'],
+  'json-builder-nested': ['racine', 'Chemin des données'],
+  'json-builder-array-root': ['La réponse est un tableau : ces champs forment son élément.'],
+  'json-paste': ['Coller un autre JSON', 'Garder la valeur'],
+  'xml-builder': ['Nœuds XML', 'Balise racine :'],
+  'xml-paste': ['Coller un autre XML', 'Attributs :'],
+  'xml-paste-nested': ['racine', 'Chemin des données'],
+  'json-paste-error': ['Analyser et choisir les valeurs', /^JSON invalide : ./],
+  'xml-paste-error': [
+    'Analyser et choisir les valeurs',
+    'XML invalide : vérifiez les balises (noms vides, imbrication incorrecte).',
+  ],
+  'request-log': ['Journal des requêtes', 'Détail de la requête'],
+  'messaging-log': ['Simuler un message entrant', 'Détail du message'],
   'group-manager': ['Groupes de services', 'Nom du groupe'],
   'backup-manager': ['Sauvegardes de configuration', 'Restaurer'],
-  'tcp-manager': ['Mock TCP brut', 'Ecoute active'],
-  'tcp-manager-new': ["Port d'ecoute", 'Creer'],
+  'tcp-manager': ['Mock TCP brut', 'Écoute active'],
+  'tcp-manager-new': ["Port d'écoute", 'Créer'],
   'login-form': ['Connexion requise', 'Se connecter'],
 };
 
@@ -118,7 +122,7 @@ describe('the main screens in French', () => {
 describe('what French writes its own way', () => {
   afterEach(() => cleanup());
 
-  it('a space before the colon that follows the script of an error', async () => {
+  it('a non-breaking space before the colon that follows the script of an error', async () => {
     await setLocale('fr');
     api.testRule.mockResolvedValue({
       method_matches: true,
@@ -158,7 +162,7 @@ describe('what French writes its own way', () => {
     });
     await fireEvent.click(container.querySelector('[data-testid="rule-tester-test-button"]'));
     await waitFor(() => expect(getByTestId('rule-tester-script-error-script')).toBeInTheDocument());
-    expect(getByTestId('rule-tester-script-error-script').textContent.trim()).toBe('Script personnalisé : boom');
+    expect(getByTestId('rule-tester-script-error-script').textContent.trim()).toBe('Script personnalisé\u00a0: boom');
   });
 
   it('dates with the day first in the request log', async () => {

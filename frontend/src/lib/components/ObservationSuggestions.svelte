@@ -315,7 +315,7 @@
       '{0} "{1}" is {2}',
       sourceLabel(first.source?.type),
       first.source?.key,
-      conditions.map((c) => `"${c.operator?.value}"`).join(t(' or ')),
+      conditions.map((c) => t('"{0}"', c.operator?.value)).join(t(' or ')),
     );
   }
 

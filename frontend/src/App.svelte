@@ -720,7 +720,7 @@
       'Remove every service and start from scratch? A protected backup is kept for 30 days, but this action has heavy consequences.',
     )}
     confirmLabel={t('Reset everything')}
-    confirmKeyword="RESET"
+    confirmKeyword={t('RESET')}
     onConfirm={handleReset}
     onCancel={() => (resetPending = false)}
   />

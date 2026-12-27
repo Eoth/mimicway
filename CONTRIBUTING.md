@@ -52,6 +52,7 @@ Each language follows a published style, applied by a tool that CI runs; a contr
 | Rust | The [Rust Style Guide](https://doc.rust-lang.org/style-guide/), as `cargo fmt` applies it with its default settings, and the default lints of [Clippy](https://doc.rust-lang.org/clippy/), no warning allowed | `cargo fmt --check`, `cargo clippy -- -D warnings` |
 | JavaScript, Svelte, CSS and HTML (`frontend/`, `scripts/`) | [Prettier](https://prettier.io)'s style with the settings of `frontend/prettier.config.js` (120 columns, single quotes), and no warning of the Svelte compiler | `npm run format:check`, `npm run build` |
 | All | Comments, test titles and messages in English; visible texts through `t()` or `tr()`; colors, sizes and spacing from the design system's tokens | `scripts/check-french-comments.mjs`, the translation and design system tests |
+| French messages (`src/locales/fr.json`, `frontend/src/locales/fr.json`) | Spelled right, `« »` around a value, a non-breaking space before `:`, `;`, `!` and `?` | `scripts/check-french-spelling.mjs`, with the dictionary of the Debian and Ubuntu package `wfrench` |
 
 A warning that is wrong for one place is silenced there, with its reason: `#[allow(...)]` in Rust, a `svelte-ignore` comment in a component. A change of form only, such as a new formatter version, goes in a commit of its own, listed in `.git-blame-ignore-revs`.
 

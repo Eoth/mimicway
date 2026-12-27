@@ -23,6 +23,7 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/) and 
 - The released binaries and the image are built with Rust 1.100 (1.98 before) and Node.js 24 of 2026-11-11.
 - With `STATIC_DIR`, a file of the interface asked with a slash after its name (`/index.html/`) answers 404 instead of the file, and the files carry an `ETag` that a browser can revalidate. The interface built into the binary is served as before.
 - The conditions of a rule read in words, in the language of the interface: `Query parameter "plan" = "vip"`, where the form showed `QueryParam(plan) Eq(vip)`.
+- In French, the messages of the interface and of the API have their accents and their typography, and say in French what they left in English. The full reset asks for a word of the language: `EFFACER` in French, `RESET` in English.
 
 ### Fixed
 - A refused user name or password on the sign-in screen says so, where it said that the session had expired.

@@ -185,7 +185,14 @@ test('reset unlocks only once its keyword is typed, then removes every service',
   await expect(confirm).toBeDisabled();
   await keyword.fill('RESET');
   await expect(confirm).toBeEnabled();
-  await docsScreenshot(page, 'administration-reset-confirmation.png', '[data-testid="confirm-dialog"] .modal-content');
+  // Each language has its own keyword, named by the label: the picture shows it typed, and the button it unlocks.
+  await docsScreenshot(page, 'administration-reset-confirmation.png', '[data-testid="confirm-dialog"] .modal-content', {
+    afterSwitch: async () => {
+      const label = await page.locator('label[for="confirm-keyword-input"]').innerText();
+      await keyword.fill(label.match(/[“«]\s*(\S+)\s*[”»]/)[1]);
+      await expect(confirm).toBeEnabled();
+    },
+  });
 
   await confirm.click();
   await expect(page.getByTestId('confirm-dialog')).toBeHidden();

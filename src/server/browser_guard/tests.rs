@@ -380,7 +380,7 @@ async fn a_rebound_name_cannot_read_the_configuration_of_a_server_open_to_the_ne
         ),
         (
             "fr-FR",
-            "Requête refusée : ce Mimicway ne répond pas au nom \"evil.example:7342\"",
+            "Requête refusée\u{a0}: ce Mimicway ne répond pas au nom «\u{a0}evil.example:7342\u{a0}»",
         ),
     ] {
         let resp = get("/api/services", "evil.example:7342", language)

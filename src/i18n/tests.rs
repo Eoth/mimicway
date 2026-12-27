@@ -144,7 +144,7 @@ async fn translates_in_the_language_of_the_request() {
         tr("The group \"{0}\" does not exist.", &[&"ops"])
     })
     .await;
-    assert_eq!(french, "Le groupe \"ops\" n'existe pas.");
+    assert_eq!(french, "Le groupe «\u{a0}ops\u{a0}» n'existe pas.");
 }
 
 #[tokio::test]
@@ -176,7 +176,7 @@ async fn api_errors_follow_the_language_the_request_asks_for() {
     assert!(
         error(Some("fr-FR,fr;q=0.9"))
             .await
-            .contains("est reserve par Mimicway")
+            .contains("est réservé par Mimicway")
     );
     assert!(
         error(Some("de-DE"))

@@ -25,14 +25,14 @@ Avant tout changement, la fenêtre indique combien de services et de groupes con
 
 ## Réinitialisation complète
 
-**« Reset »** supprime **tous** les services et groupes d'un coup. C'est destructeur, d'où une double protection :
+**« Réinitialiser »** supprime **tous** les services et groupes d'un coup. C'est destructeur, d'où une double protection :
 
 - Une **confirmation explicite** est exigée : le bouton de confirmation ne se déverrouille qu'une fois un mot-clé exact saisi, si bien qu'on ne peut pas le cliquer par accident.
 - Une [sauvegarde spéciale](backups-and-restore.md), hors de portée de la rotation normale pendant 30 jours, est écrite juste avant, pour permettre un retour en arrière.
 
-Le mot-clé est `RESET` : le bouton de confirmation reste grisé tant qu'il n'est pas saisi exactement, en majuscules.
+Le mot-clé est `EFFACER` : le bouton de confirmation reste grisé tant qu'il n'est pas saisi exactement, en majuscules.
 
-![La confirmation de réinitialisation avec le mot-clé RESET saisi : le bouton « Réinitialiser » est déverrouillé](screenshots/administration-reset-confirmation.png)
+![La confirmation de réinitialisation avec le mot-clé EFFACER saisi : le bouton « Réinitialiser » est déverrouillé](screenshots/administration-reset-confirmation.png)
 
 ## Mode sombre
 
@@ -45,5 +45,5 @@ Le sélecteur de langue de la barre de navigation fait passer l'interface d'une 
 ## Prérequis et limites
 
 - Aucun prérequis : disponible dans toutes les installations.
-- « Reset » n'est affiché qu'aux utilisateurs autorisés à s'en servir (les super-admins quand l'[authentification](authentication.md) est activée ; sinon, son affichage dépend d'un réglage choisi par qui exploite votre instance). Dans tous les cas, le serveur vérifie lui-même l'autorisation : masquer ou afficher le bouton n'est jamais la protection.
+- « Réinitialiser » n'est affiché qu'aux utilisateurs autorisés à s'en servir (les super-admins quand l'[authentification](authentication.md) est activée ; sinon, son affichage dépend d'un réglage choisi par qui exploite votre instance). Dans tous les cas, le serveur vérifie lui-même l'autorisation : masquer ou afficher le bouton n'est jamais la protection.
 - Import et export portent sur **toute** la configuration : ces boutons n'exportent pas un service ou un groupe isolé.

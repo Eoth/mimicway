@@ -46,18 +46,18 @@ Pour circuler dans une structure profondément imbriquée, le bouton **→** d'u
 
 ### Changer de format en cours de route
 
-Vous pouvez changer de format (de « Template avancé » à « XML », par exemple) après avoir commencé à écrire une réponse. Mimicway tente alors de **convertir** ce que vous avez déjà saisi au lieu de repartir de zéro :
+Vous pouvez changer de format (de « Modèle avancé » à « XML », par exemple) après avoir commencé à écrire une réponse. Mimicway tente alors de **convertir** ce que vous avez déjà saisi au lieu de repartir de zéro :
 
-- **Template avancé → JSON** ou **Template avancé → XML** : quand le texte est du JSON ou du XML valide (avec ses variables `{{...}}` déjà en place), il est repris tel quel dans la vue par l'exemple du nouveau format : champs, valeurs, pipes, et pour XML la balise racine et ses attributs.
-- **JSON → Template avancé** ou **XML → Template avancé**, par l'exemple ou en détail : la réponse devient son template, variables et pipes compris, donc rien n'est perdu.
+- **Modèle avancé → JSON** ou **Modèle avancé → XML** : quand le texte est du JSON ou du XML valide (avec ses variables `{{...}}` déjà en place), il est repris tel quel dans la vue par l'exemple du nouveau format : champs, valeurs, pipes, et pour XML la balise racine et ses attributs.
+- **JSON → Modèle avancé** ou **XML → Modèle avancé**, par l'exemple ou en détail : la réponse devient son template, variables et pipes compris, donc rien n'est perdu.
 - Quand le contenu n'est **pas** valide dans le format cible, un avertissement explique pourquoi il ne peut pas être converti, et propose « Changer quand même » (partir à vide dans le nouveau format) ou d'annuler pour corriger le contenu d'abord.
-- Certaines conversions restent volontairement manuelles (XML → JSON, par exemple) : l'avertissement le dit et suggère de passer par « Template avancé » comme étape intermédiaire.
+- Certaines conversions restent volontairement manuelles (XML → JSON, par exemple) : l'avertissement le dit et suggère de passer par « Modèle avancé » comme étape intermédiaire.
 
 ### Rouvrir une règle restaure sa vue
 
-Quand vous rouvrez une règle enregistrée, Mimicway se souvient de **la vue** qui l'a construite (par l'exemple ou en détail, JSON ou XML) et ouvre celle-là. Une règle construite par l'exemple se rouvre par l'exemple (avec « Modifier en détail » toujours à portée de main), une règle construite en détail se rouvre en détail. « Texte » et « Template avancé » sont restaurés aussi.
+Quand vous rouvrez une règle enregistrée, Mimicway se souvient de **la vue** qui l'a construite (par l'exemple ou en détail, JSON ou XML) et ouvre celle-là. Une règle construite par l'exemple se rouvre par l'exemple (avec « Modifier en détail » toujours à portée de main), une règle construite en détail se rouvre en détail. « Texte » et « Modèle avancé » sont restaurés aussi.
 
-**Limite** : si la réponse a été modifiée hors de l'interface (fichier de configuration édité à la main, ancienne sauvegarde restaurée) et ne correspond plus à la forme qu'attend la vue retenue, Mimicway se rabat sur « Template avancé » au lieu d'afficher une erreur : votre contenu reste visible et modifiable, seule la vue structurée n'est pas restaurée. Un corps JSON collé par l'exemple sous forme de **tableau** se rouvre en tableau, dans sa vue ; en détail, les champs forment l'élément du tableau. Un tableau modifié à la main pour contenir plusieurs éléments se rabat sur « Template avancé », comme ci-dessus.
+**Limite** : si la réponse a été modifiée hors de l'interface (fichier de configuration édité à la main, ancienne sauvegarde restaurée) et ne correspond plus à la forme qu'attend la vue retenue, Mimicway se rabat sur « Modèle avancé » au lieu d'afficher une erreur : votre contenu reste visible et modifiable, seule la vue structurée n'est pas restaurée. Un corps JSON collé par l'exemple sous forme de **tableau** se rouvre en tableau, dans sa vue ; en détail, les champs forment l'élément du tableau. Un tableau modifié à la main pour contenir plusieurs éléments se rabat sur « Modèle avancé », comme ci-dessus.
 
 ## Syntaxe des templates : `{{ }}`
 
@@ -86,9 +86,9 @@ Exemple : `{"siret":"{{path.siret}}"}` renvoie le paramètre de chemin `siret` d
 | `seq` | Un compteur d'appels du service : 0 au premier appel, puis 1, 2… |
 | `script` | Le résultat du [script Rhai](rhai-scripts.md) de la règle, si vous en avez écrit un |
 
-Dans le constructeur (aux deux niveaux, en JSON comme en XML), chaque variable est une option du menu **source** de chaque champ : « Paramètre URL {param} », « Query param », « En-tête HTTP », « Résultat du script », etc. Quelques-unes méritent un mot :
+Dans le constructeur (aux deux niveaux, en JSON comme en XML), chaque variable est une option du menu **source** de chaque champ : « Paramètre d'URL {param} », « Paramètre de requête », « En-tête HTTP », « Résultat du script », etc. Quelques-unes méritent un mot :
 
-- **« Echo body (JSON pointer) »** (`body.X`) n'extrait une valeur que si le corps de la requête est du **JSON**. Sur un corps XML ou SOAP, il ne donne jamais rien (le corps n'est tout simplement pas du JSON valide) : une valeur vide, pas une erreur.
+- **« Écho du corps (JSON Pointer) »** (`body.X`) n'extrait une valeur que si le corps de la requête est du **JSON**. Sur un corps XML ou SOAP, il ne donne jamais rien (le corps n'est tout simplement pas du JSON valide) : une valeur vide, pas une erreur.
 - **« XPath (XML/SOAP) »** (`xpath.X`) est l'équivalent pour un corps **XML ou SOAP**, proposé dans le constructeur de réponse **XML** (aux deux niveaux). Le chemin suit la même syntaxe simplifiée qu'une [condition XPath](matching-rules.md#cas-dusage--une-même-url-une-réponse-différente-par-opération-soap) : des segments séparés par `/`, **sans préfixe d'espace de noms** (`Envelope/Body/recherche/Siret`, et non `SOAP-ENV:Body/ns3:recherche`). Il couvre « prendre cette valeur dans la requête et la remettre dans la réponse » sans [script Rhai](rhai-scripts.md#cas-dusage--recopier-une-valeur-de-la-requête-soap-dans-la-réponse).
 - **« Résultat du script »** (`script.X`) : une fois cette source choisie, un champ **« Valeur »** apparaît (JSON et XML, aux deux niveaux) pour indiquer **quelle clé** du résultat du script utiliser. Laissez-le vide pour prendre `{{script}}` tel quel (le résultat entier, quand le script renvoie une simple chaîne), ou saisissez une clé (`name`, par exemple) pour obtenir `{{script.name}}` (quand le script renvoie un objet `#{ name: "...", ... }`). Sans lui, il n'y aurait aucun moyen de choisir une valeur parmi plusieurs valeurs renvoyées.
 
@@ -154,16 +154,16 @@ Contre `POST /jenkins/job/billing/build` envoyé à `localhost:7342`, le premier
 - Une valeur dont le résultat ne peut pas être un en-tête (un retour à la ligne pris dans le corps de la requête, par exemple) est retirée de la réponse, qui part quand même ; le journal du serveur dit quel en-tête.
 - Le [testeur de règle](rule-tester-and-conflicts.md#voir-les-en-têtes-de-réponse-tels-quils-partiront) montre chaque en-tête tel qu'il partirait pour une requête capturée.
 
-## Mode Chaos : pannes et lenteurs à la demande
+## Mode chaos : pannes et lenteurs à la demande
 
 Pour tester comment une application se comporte face à un backend peu fiable, chaque réponse simulée peut activer un « mode Chaos » :
 
 - **Latence** : un délai fixe, ou aléatoire entre un minimum et un maximum, avant de répondre.
 - **Taux d'erreur** : une part des requêtes reçoit une erreur HTTP au lieu de la réponse normale (statut configurable, `500` par défaut).
 
-Ces réglages apparaissent quand l'interrupteur **Mode Chaos** de la règle est activé. Quand une latence minimale et une latence maximale sont toutes deux renseignées, chaque délai est tiré entre les deux et la latence fixe est ignorée.
+Ces réglages apparaissent quand l'interrupteur **Mode chaos** de la règle est activé. Quand une latence minimale et une latence maximale sont toutes deux renseignées, chaque délai est tiré entre les deux et la latence fixe est ignorée.
 
-![Mode Chaos activé : une latence entre 200 et 800 ms, et 20 % des requêtes reçoivent une erreur 503](screenshots/rule-chaos-settings.png)
+![Mode chaos activé : une latence entre 200 et 800 ms, et 20 % des requêtes reçoivent une erreur 503](screenshots/rule-chaos-settings.png)
 
 ## Server-sent events : une réponse envoyée événement par événement
 

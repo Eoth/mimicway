@@ -102,7 +102,7 @@ Le **motif est toujours explicite** : il n'y a aucune détection de format. Devi
 parse_date(request.query.date, "dd/MM/yyyy")
 ```
 
-avec le corps de réponse (Template avancé) :
+avec le corps de réponse (Modèle avancé) :
 
 ```json
 {"ms":{{script}}}
@@ -148,7 +148,7 @@ if mapping.contains(name) {
 // }
 ```
 
-**Exemple complet** : service `directory`, chemin `/lookup/{name}`, une règle `GET` (script ci-dessus), corps de réponse (Template avancé) :
+**Exemple complet** : service `directory`, chemin `/lookup/{name}`, une règle `GET` (script ci-dessus), corps de réponse (Modèle avancé) :
 ```xml
 <?xml version="1.0"?><serviceLookup><name>{{path.name}}</name><id>{{script.id}}</id><found>{{script.found}}</found></serviceLookup>
 ```
@@ -204,7 +204,7 @@ Corps de réponse :
 > let city = seeded_pick(request.path.siret, cities);
 > #{ city: city, quoteId: seeded_int(request.path.siret, 1000, 9999).to_string() }
 > ```
-> **`{{script.city.name}}` ne fonctionne PAS** : `{{script.champ}}` ne descend que d'**un seul niveau**, et il n'y a qu'une clé « city » (pas « city.name »). Le champ `city` est bien exposé, mais sous forme de **JSON sérialisé**, utilisable directement dans un Template avancé, par exemple `"city":{{script.city}}` sans guillemets autour de la variable :
+> **`{{script.city.name}}` ne fonctionne PAS** : `{{script.champ}}` ne descend que d'**un seul niveau**, et il n'y a qu'une clé « city » (pas « city.name »). Le champ `city` est bien exposé, mais sous forme de **JSON sérialisé**, utilisable directement dans un Modèle avancé, par exemple `"city":{{script.city}}` sans guillemets autour de la variable :
 > ```json
 > {"siret":"{{path.siret}}","city":{{script.city}},"quoteId":"{{script.quoteId}}"}
 > ```
@@ -252,7 +252,7 @@ for line in lines {
 }
 ```
 
-**Corps de réponse** (Template avancé) :
+**Corps de réponse** (Modèle avancé) :
 ```json
 {"count":{{script.count}},"lines":{{script.lines_json}}}
 ```
@@ -299,7 +299,7 @@ for a in articles {
 }
 ```
 
-**Corps de réponse** (Template avancé) :
+**Corps de réponse** (Modèle avancé) :
 ```xml
 <?xml version="1.0"?><soap:Envelope xmlns:soap="http://schemas.xmlsoap.org/soap/envelope/"><soap:Body><GetOrderTotalsResponse><count>{{script.count}}</count><articles>{{script.articles_xml}}</articles></GetOrderTotalsResponse></soap:Body></soap:Envelope>
 ```
@@ -352,7 +352,7 @@ let siret = if items.len() > 0 { items[0].Siret } else { "" };
 
 ![Script d'extraction (parse_xml_items) et template de réponse qui recopie le Siret](screenshots/rule-script-soap-extraction.png)
 
-**Corps de réponse** (Template avancé) :
+**Corps de réponse** (Modèle avancé) :
 ```xml
 <?xml version="1.0"?><rechercheResponse><siret>{{script.siret}}</siret></rechercheResponse>
 ```

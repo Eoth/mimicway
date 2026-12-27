@@ -64,6 +64,8 @@ jobs:
         run: node scripts/check-doc-translations.mjs
       - name: Comments and test titles are in English (paths listed in the script)
         run: node scripts/check-french-comments.mjs
+      - name: The French messages are spelled right (the dictionary is a package of the runner)
+        run: sudo apt-get install -y --no-install-recommends wfrench && node scripts/check-french-spelling.mjs
       - name: No tracked file names the former design system
         run: node scripts/check-former-design-system.mjs
       - name: No workflow leaves a token in a checkout or publishes outside a protected environment
