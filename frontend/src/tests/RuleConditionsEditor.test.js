@@ -18,7 +18,7 @@ describe('RuleConditionsEditor: in-place edit of an existing condition', () => {
     const { getByTestId } = render(RuleConditionsEditor, { props: { allOf } });
     const btn = getByTestId('rule-form-edit-condition-allof-button-0');
     expect(btn.tagName).toBe('BUTTON');
-    expect(btn).toHaveTextContent('QueryParam(debug) Eq(1)');
+    expect(btn).toHaveTextContent('Query parameter "debug" = "1"');
   });
 
   it('clicking a condition opens ConditionForm filled with its current values', async () => {
@@ -80,7 +80,7 @@ describe('RuleConditionsEditor: in-place edit of an existing condition', () => {
     await fireEvent.click(getByTestId('condition-form-cancel-button'));
 
     expect(onAllOfChange).not.toHaveBeenCalled();
-    expect(getByTestId('rule-form-edit-condition-allof-button-0')).toHaveTextContent('QueryParam(debug) Eq(1)');
+    expect(getByTestId('rule-form-edit-condition-allof-button-0')).toHaveTextContent('Query parameter "debug" = "1"');
   });
 
   it('opening the add form closes an ongoing edit, so one small form is open at a time', async () => {
@@ -91,7 +91,7 @@ describe('RuleConditionsEditor: in-place edit of an existing condition', () => {
 
     await fireEvent.click(getByTestId('rule-form-add-condition-allof-button'));
     // The edit form is gone: the condition shows its button again, with its saved label.
-    expect(getByTestId('rule-form-edit-condition-allof-button-0')).toHaveTextContent('QueryParam(debug) Eq(1)');
+    expect(getByTestId('rule-form-edit-condition-allof-button-0')).toHaveTextContent('Query parameter "debug" = "1"');
     // The add form starts empty: the abandoned edit does not leak into it. `getByLabelText` throws on several matches,
     // so this also checks that a single form is open.
     expect(getByLabelText('Expected value').value).toBe('');

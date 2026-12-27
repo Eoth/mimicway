@@ -3,6 +3,7 @@
   // (ConditionForm). `allOf` and `anyOf` belong to the parent, which saves them and sends them to the conflict check:
   // this component asks for changes through callbacks and never keeps a copy of the arrays.
   import ConditionForm from './ConditionForm.svelte';
+  import { conditionLabel } from '../condition-labels.js';
   import { t } from '../i18n.svelte.js';
 
   let {
@@ -60,12 +61,6 @@
     else onAnyOfChange(updated);
     editingCondition = null;
   }
-
-  function conditionLabel(c) {
-    const src = c.source.type === 'BodyRaw' ? t('Raw body') : `${c.source.type}(${c.source.key})`;
-    const op = c.operator.type === 'Exists' ? t('exists') : `${c.operator.type}(${c.operator.value})`;
-    return `${src} ${op}`;
-  }
 </script>
 
 <fieldset class="section" data-testid="rule-form-conditions-allof">
@@ -93,7 +88,7 @@
               aria-label={t('Edit the condition: {0}', conditionLabel(cond))}
               data-testid="rule-form-edit-condition-allof-button-{idx}"
             >
-              <span translate="no">{conditionLabel(cond)}</span>
+              {conditionLabel(cond)}
             </button>
             <button
               type="button"
@@ -152,7 +147,7 @@
               aria-label={t('Edit the condition: {0}', conditionLabel(cond))}
               data-testid="rule-form-edit-condition-anyof-button-{idx}"
             >
-              <span translate="no">{conditionLabel(cond)}</span>
+              {conditionLabel(cond)}
             </button>
             <button
               type="button"

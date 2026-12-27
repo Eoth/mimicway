@@ -38,6 +38,7 @@
     getServiceSuggestions,
     getLinkedBackends,
   } from '../api.js';
+  import { conditionLabel, sourceLabel } from '../condition-labels.js';
   import { t, tCount } from '../i18n.svelte.js';
   import ObservedCalls from './ObservedCalls.svelte';
   import LinkedServicesCreator from './LinkedServicesCreator.svelte';
@@ -273,33 +274,6 @@
     return (refs ?? []).map((r) => r.name).join(', ');
   }
 
-  function sourceLabel(type) {
-    switch (type) {
-      case 'QueryParam':
-        return t('Query parameter');
-      case 'Header':
-        return t('HTTP header');
-      case 'JsonPointer':
-        return t('JSON field of the body');
-      case 'XPath':
-        return t('XML element of the body');
-      case 'PathParam':
-        return t('Path parameter');
-      default:
-        return type;
-    }
-  }
-
-  function conditionSummary(condition) {
-    if (!condition) return null;
-    return t(
-      '{0} "{1}" = "{2}"',
-      sourceLabel(condition.source?.type),
-      condition.source?.key,
-      condition.operator?.value,
-    );
-  }
-
   // Every condition of a rule; a server that only sends `condition` still gives its one condition.
   function ruleConditions(rule) {
     return rule.conditions ?? { all_of: rule.condition ? [rule.condition] : [], any_of: [] };
@@ -396,7 +370,7 @@
 
   function ruleSummary(suggestion, rule) {
     const { all_of, any_of } = ruleConditions(rule);
-    const parts = all_of.filter((c) => !isOperation(suggestion, c)).map(conditionSummary);
+    const parts = all_of.filter((c) => !isOperation(suggestion, c)).map(conditionLabel);
     if (any_of.length) parts.push(anyOfSummary(any_of));
     if (parts.length) return t('if {0}', parts.join(t(' and ')));
     if (rule.repeats?.length || rule.list || rule.echo) return repeatSummary(rule);

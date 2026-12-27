@@ -104,7 +104,7 @@ test('the demo of the README goes through a first mock, screen by screen', async
   await page.locator(testId('condition-form-key-input')).fill('plan');
   await page.locator(testId('condition-form-value-input')).fill('vip');
   await page.locator(testId('condition-form-submit-button')).click();
-  await expect(page.locator(testId('rule-form-edit-condition-allof-button-0'))).toHaveText('QueryParam(plan) Eq(vip)');
+  await expect(page.locator(testId('rule-form-edit-condition-allof-button-0'))).toHaveText(/plan.*vip/);
   await frame(
     page,
     { en: 'A condition picks the rule from the request', fr: 'Une condition choisit la règle selon la requête' },

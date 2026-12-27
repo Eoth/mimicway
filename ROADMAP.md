@@ -53,7 +53,7 @@ At the maintainers' request, templates in response headers then server-sent even
 | Scored | R10, R16, R17, R18 | the public scores; most of what is left waits for the maintainer's own steps |
 | Lightest, with the proof | G1, G2 | one measuring job, its budgets |
 | Accessible | The screen reader bundle | the same judge and the same screens |
-| Words anyone can read | R12, R9, then the forms and messages bundle | the same screens and catalogues, one regeneration of the screenshots |
+| Words anyone can read | R9, then the forms and messages bundle | the same screens and catalogues, one regeneration of the screenshots |
 
 ### R10. Public supply-chain score
 
@@ -122,16 +122,6 @@ Size S
 **What.** A file of budgets read by CI, for what gives the same figure on every run: bytes of the release binary per target, bytes of the image, bytes of the interface sent at first load (138 kB), memory at rest with a stated margin, wake-ups per minute at rest (none: no timer, counted over a minute), and a start followed by the reference calls of G1 inside 32 MiB, the memory the Kubernetes manifests request. Time has no budget: its growth is judged by the scale test ([decision 2](decisions/0002-performance-is-judged-by-growth.md)). A budget is lowered when the measure drops, and raised only with a line in the changelog that says what the user gets for it, or the security update that needs it. Build settings for size (`opt-level`, `panic`, `codegen-units`) are tried once, each family of the scale test counted before and after as that decision asks, and kept only if no count worsens: size is not bought with time.
 
 **Done when.** A change that adds 1 % to the binary without raising its budget is red in CI, and the binary answers the reference calls inside 32 MiB.
-
-### R12. Readable condition labels in the rule form
-
-Size S
-
-**Why.** The list of a rule's conditions shows each one as `QueryParam(id) Eq(42)`: internal type names, identical in every language, which QA and business users cannot be expected to decode and which the guide's screenshots show in English and French alike. The pseudo-locale test does not catch it, because the label is assembled from data. The rule tester and the traffic suggestions already word conditions in the user's language.
-
-**What.** Build the label in `RuleConditionsEditor.svelte` from the source and operator labels the condition form already translates (`Query parameter`, `HTTP header`, `Equals`, `Exists (any value)`…), through `t()` with placeholders, one message per operator shape, as `ObservationSuggestions.svelte` does; translate the new messages in `frontend/src/locales/fr.json`; regenerate the screenshots that show a condition list.
-
-**Done when.** No condition in the interface shows a source or operator type name, in either language, and a Vitest test covers the label of each source and operator.
 
 ### R9. Polish the French catalogues
 
@@ -242,7 +232,7 @@ Size M
 
 **Why.** Someone who does not write code reads a rule as a list of fields and a log line as a status code, and asks a developer "why did I get this answer?". The rule tester already knows the reason, condition by condition, but only for a draft rule and a request chosen by hand.
 
-**What.** Each rule of the list reads as a sentence built from the labels the forms already translate (R12): "When `GET /users/{id}` is called with `plan` equal to `vip`, answer 200 with…". Each line of the request log gets a "Why this answer" panel: the rule that answered and the conditions that decided; for a request no rule answered, the nearest rule and its first condition that failed. The verdict is computed on demand from the captured request, with the code of the rule tester; nothing is added to the path of a request. When the captured body was cut or a condition reads a redacted header, the panel says that the verdict cannot be recomputed for that condition.
+**What.** Each rule of the list reads as a sentence built from the labels the forms already translate (`frontend/src/lib/condition-labels.js`): "When `GET /users/{id}` is called with `plan` equal to `vip`, answer 200 with…". Each line of the request log gets a "Why this answer" panel: the rule that answered and the conditions that decided; for a request no rule answered, the nearest rule and its first condition that failed. The verdict is computed on demand from the captured request, with the code of the rule tester; nothing is added to the path of a request. When the captured body was cut or a condition reads a redacted header, the panel says that the verdict cannot be recomputed for that condition.
 
 **Done when.** An end-to-end test calls a service with a wrong parameter and finds, on its log line, the nearest rule and the failed condition, in English and in French; the suite searches each screen it opens for the names of the condition types, listed from the code, and finds none.
 
