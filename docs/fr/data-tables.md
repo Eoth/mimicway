@@ -6,11 +6,18 @@ Les données de test sont souvent dans un tableur : vingt clients, leur statut,
 
 ## Ajouter la table au service
 
-Dans le formulaire du service, ouvrez **« Tables de données (facultatif) »** et cliquez sur **« + Table »**. Donnez un nom à la table, puis collez les cellules copiées depuis le tableur, ou le texte d'un fichier CSV. La première ligne nomme les colonnes.
+Dans le formulaire du service, ouvrez **« Tables de données (facultatif) »** et cliquez sur **« + Table »**. Donnez un nom à la table, puis ouvrez un fichier CSV, ou collez les cellules copiées depuis le tableur. La première ligne nomme les colonnes. Le séparateur est trouvé tout seul : tabulation, point-virgule ou virgule.
 
-![La table d'un service : son nom, customers, et ses lignes, dont la première nomme les colonnes id, name, status et balance](screenshots/tables-form.png)
+Les lignes s'affichent alors dans une grille, 50 à la fois, où chaque cellule se corrige :
 
-Le séparateur est trouvé tout seul : tabulation, point-virgule ou virgule. Une cellule entre guillemets droits peut contenir chacun d'eux, ou un saut de ligne.
+![La table d'un service : son nom, customers, et la grille de ses lignes, avec les colonnes id, name, status et balance](screenshots/tables-form.png)
+
+- **Chercher dans les lignes** garde les lignes dont une cellule contient un texte.
+- **Entrée**, ou les flèches haut et bas, va de ligne en ligne ; Tab va de cellule en cellule. Page précédente et Page suivante vont 50 lignes plus loin. Alt + Entrée commence une nouvelle ligne dans une cellule.
+- Des cellules copiées depuis un tableur se **collent** à partir de la cellule où vous êtes, avec les lignes et les colonnes qu'il leur faut.
+- **Enregistrer en fichier CSV** rend la table à un tableur. Une cellule qui commence par `=`, `+`, `-` ou `@` y est écrite après une apostrophe, pour que le tableur ne l'exécute pas ; rouvert ici, le fichier rend la cellule telle qu'elle était.
+
+Les fichiers sont lus et écrits dans le navigateur. Rien ne change dans le service tant qu'il n'est pas enregistré. Une table ou une colonne qu'une règle lit et qui n'est plus là est signalée sous les tables : la condition de cette règle ne serait jamais vraie.
 
 ## La lire depuis une règle
 
@@ -42,6 +49,6 @@ Dans le fichier de configuration, ou dans un export :
 - Les tables font partie du service, donc du fichier de configuration, de ses exports et de ses sauvegardes. Utilisez des données de test, jamais de vrais clients.
 - Chaque cellule est un texte, comparé tel qu'il est écrit : `7` n'est pas `07`, `Ada` n'est pas `ada`. Quand deux lignes contiennent la valeur, la première répond.
 - Une règle qui lit plusieurs tables répond avec la ligne de sa première condition sur une table qui est remplie.
-- Un service a au plus 20 tables, de 50 colonnes et 10 000 lignes chacune, et 1 Mio pour toutes.
-- Les règles Kafka ne lisent aucune table : une règle avec une telle condition ne répond jamais à un message.
+- Un service a au plus 20 tables, de 50 colonnes et 10 000 lignes chacune, et 1 Mio de texte pour toutes. Le fichier de configuration a sa propre limite, pour tous les services : 2 Mio (`MAX_CONFIG_BYTES`), où chaque cellule prend une dizaine d'octets de plus que son texte. Une table de 10 000 lignes et 10 colonnes en prend l'essentiel.
+- Les règles Kafka ne lisent aucune table : pour un message, une telle condition n'est jamais vraie.
 - Un rapport de problème contient la règle et la requête, jamais la table : rejoué ailleurs, la condition sur la table est marquée « Invérifiable ».

@@ -1,61 +1,11 @@
 // The data tables of a service (src/models/tables.rs): a rule looks a value of the request up in a column, and answers
-// with its row. In the service form, a table is the text a spreadsheet gives: CSV, or cells pasted as they were copied.
+// with its row.
+import { parseCsv } from './csv.js';
 import { t } from './i18n.svelte.js';
+import { TableField } from './table-field.svelte.js';
 
-/** Between two cells: what the first line has the most of, outside quotes. A spreadsheet copies tabs. */
-function separatorOf(text) {
-  const [first] = text.replace(/"[^"]*"/g, '').split(/\r?\n/);
-  const count = (separator) => first.split(separator).length;
-  return ['\t', ';', ','].reduce((best, other) => (count(other) > count(best) ? other : best));
-}
-
-/** The rows of a CSV text (RFC 4180), each a list of texts; null when a quote is not closed. */
-export function parseCsv(text, separator = separatorOf(text)) {
-  const rows = [];
-  let row = [];
-  let cell = '';
-  let quoted = false;
-  let started = false;
-  const endCell = () => {
-    row.push(cell);
-    [cell, started] = ['', false];
-  };
-  const endRow = () => {
-    // An empty line is no row; `""` alone is a row of one empty cell.
-    if (!row.length && !started) return;
-    endCell();
-    rows.push(row);
-    row = [];
-  };
-  for (let i = text.charCodeAt(0) === 0xfeff ? 1 : 0; i < text.length; i += 1) {
-    const c = text[i];
-    if (quoted) {
-      if (c !== '"') cell += c;
-      else if (text[i + 1] === '"') [cell, i] = [`${cell}"`, i + 1];
-      else quoted = false;
-    } else if (c === '"' && !started) [quoted, started] = [true, true];
-    else if (c === separator) endCell();
-    else if (c === '\n' || (c === '\r' && text[i + 1] === '\n')) {
-      if (c === '\r') i += 1;
-      endRow();
-    } else [cell, started] = [cell + c, true];
-  }
-  if (quoted) return null;
-  endRow();
-  return rows;
-}
-
-/** Rows as CSV, whose cells `parseCsv` reads back. */
-export function writeCsv(rows) {
-  const write = (cell, i, row) =>
-    /[",;\t\r\n]/.test(cell) || (cell === '' && row.length === 1) ? `"${cell.replaceAll('"', '""')}"` : cell;
-  return rows.map((row) => row.map(write).join(',')).join('\n');
-}
-
-/** The fields of the form: each table as a text whose first line names the columns. */
-export function toFields(tables) {
-  return (tables ?? []).map(({ name, columns, rows }) => ({ name, text: writeCsv([columns, ...(rows ?? [])]) }));
-}
+/** The fields of the form, one for each table. */
+export const toFields = (tables) => (tables ?? []).map((table) => new TableField(table));
 
 /**
  * The tables as the service keeps them, from the fields that say something; or `{ wrong }`, the name of the first one
@@ -63,9 +13,11 @@ export function toFields(tables) {
  */
 export function fromFields(fields) {
   const tables = [];
-  for (const { name, text } of fields) {
-    if (!name.trim() && !text.trim()) continue;
-    const read = parseCsv(text);
+  for (const field of fields) {
+    const { name, text } = field;
+    if (!field.columns.length && !name.trim() && !text.trim()) continue;
+    // Rows typed as text, and saved before they were shown in the grid.
+    const read = field.columns.length ? [field.columns, ...field.rows] : parseCsv(text);
     if (!read?.length) return { wrong: name };
     const [columns, ...rows] = read;
     tables.push({ name: name.trim(), columns: columns.map((column) => column.trim()), rows });
@@ -84,10 +36,23 @@ export function columnsOf(tables, kept) {
 
 const isOnTable = ({ operator }) => operator.type === 'InTable';
 
+/** What the conditions of a rule read: `{ table, column }` for each one on a table. */
+const readBy = ({ conditions: c }) =>
+  [...(c?.all_of ?? []), ...(c?.any_of ?? [])].filter(isOnTable).map(({ operator }) => operator.value);
+
+/** The columns that a rule reads and that are not in the tables: its conditions on them are never true. */
+export function readInVain(tables, rules) {
+  const there = new Set(columnsOf(tables).map(keyOf));
+  return (rules ?? []).flatMap((rule) =>
+    readBy(rule)
+      .filter((column) => !there.has(keyOf(column)))
+      .map((column) => ({ rule: rule.name, ...column })),
+  );
+}
+
 /** The tables that the conditions of these rules read, for the tester: the others are of no use to it. */
 export function tablesRead(tables, rules) {
-  const conditions = rules.flatMap(({ conditions: c }) => [...(c?.all_of ?? []), ...(c?.any_of ?? [])]);
-  const names = new Set(conditions.filter(isOnTable).map(({ operator }) => operator.value.table));
+  const names = new Set(rules.flatMap(readBy).map(({ table }) => table));
   return (tables ?? []).filter(({ name }) => names.has(name));
 }
 

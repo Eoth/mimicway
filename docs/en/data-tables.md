@@ -6,11 +6,18 @@ Test data often lives in a spreadsheet: twenty customers, their status, their ba
 
 ## Add the table to the service
 
-In the form of the service, open **"Data tables (optional)"** and click **"+ Table"**. Give the table a name, then paste the cells copied from the spreadsheet, or the text of a CSV file. The first line names the columns.
+In the form of the service, open **"Data tables (optional)"** and click **"+ Table"**. Give the table a name, then open a CSV file, or paste the cells copied from the spreadsheet. The first line names the columns. The separator is found by itself: tab, semicolon or comma.
 
-![The table of a service: its name, customers, and its rows, whose first line names the columns id, name, status and balance](screenshots/tables-form.png)
+The rows are then shown in a grid, 50 at a time, where every cell can be corrected:
 
-The separator is found by itself: tab, semicolon or comma. A cell between double quotes may hold any of them, or a line break.
+![The table of a service: its name, customers, and the grid of its rows, with the columns id, name, status and balance](screenshots/tables-form.png)
+
+- **Find in the rows** keeps the rows one cell of which holds a text.
+- **Enter**, or the up and down arrows, goes from row to row; Tab goes from cell to cell. Page Up and Page Down go 50 rows away. Alt + Enter starts a new line within a cell.
+- Cells copied from a spreadsheet are **pasted** from the cell where you are, with the rows and the columns that they need.
+- **Save as a CSV file** gives the table back to a spreadsheet. A cell that starts with `=`, `+`, `-` or `@` is written there after an apostrophe, so that the spreadsheet does not run it; opened here again, the file gives the cell as it was.
+
+The files are read and written in the browser. Nothing changes in the service until it is saved. A table or a column that a rule reads and that is no longer there is said under the tables: the condition of this rule would never be true.
 
 ## Read it from a rule
 
@@ -42,6 +49,6 @@ In the file of the configuration, or in an export:
 - The tables are part of the service, and so of the configuration file, its exports and its backups. Use test data, never real customers.
 - Every cell is a text, compared as it is written: `7` is not `07`, `Ada` is not `ada`. When two rows hold the value, the first one answers.
 - A rule that reads several tables answers with the row of its first condition on a table that holds.
-- A service has at most 20 tables, of 50 columns and 10,000 rows each, and 1 MiB for all of them.
-- Kafka rules read no table: a rule with such a condition never answers a message.
+- A service has at most 20 tables, of 50 columns and 10,000 rows each, and 1 MiB of text for all of them. The configuration file has a bound of its own, for all the services: 2 MiB (`MAX_CONFIG_BYTES`), where each cell takes about ten bytes more than its text. A table of 10,000 rows and 10 columns takes most of it.
+- Kafka rules read no table: for a message, such a condition is never true.
 - A problem report holds the rule and the request, never the table: replayed elsewhere, the condition on the table is marked "Cannot be checked".

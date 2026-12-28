@@ -124,18 +124,17 @@ Every item of this release is done: see the [changelog](CHANGELOG.md).
 | Situations and time | U4, U20, U6 | all three choose an answer from the context of the request |
 | Real failures and payloads | U11, U12, U7, U25 | the response path: how a body is sent, from where, and what follows it |
 
-### U21. Data tables: the grid, the files, the groups
+### U21. Data tables: the groups and the collections
 
-Size M, two parts: b, then c (a table in the form of a service, and the rule that answers with its row, are there: [Answer from a table of test data](docs/en/data-tables.md))
+Size S (a table in the form of a service, its grid, its files, and the rule that answers with its row, are there: [Answer from a table of test data](docs/en/data-tables.md))
 
-**Why.** The rows are typed or pasted as text: a cell is hard to find and to correct among a thousand rows. Two services that share the same customers each need their copy of the table.
+**Why.** Two services that share the same customers each need their copy of the table.
 
 **What.**
 
-- **b. The grid and the files.** The rows in a grid that works by keyboard, in place of the text; a CSV file opened from the disk and saved to it (parsed in the browser). An exported cell that starts with `=`, `+`, `-` or `@` is written as text, so that a spreadsheet does not run it.
-- **c. The groups and the collections.** A table of a group, that all its services read; a [collection](docs/en/collections.md) that starts from a table.
+A table of a group, that all its services read; a [collection](docs/en/collections.md) that starts from a table.
 
-**Done when.** A CSV file of 1,000 customers, opened in the grid, answers `GET /customers/{id}` with the right row; the grid passes the accessibility check of the end-to-end suite; a cell that starts with `=` comes back as text from an export; two services of a group answer from one table.
+**Done when.** Two services of a group answer from one table.
 
 ### U4. Scenarios selected per request
 

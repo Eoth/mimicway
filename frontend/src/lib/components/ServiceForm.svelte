@@ -320,7 +320,7 @@
 
   <CollectionFields bind:fields={collectionFields} />
 
-  <TableFields bind:fields={tableFields} />
+  <TableFields bind:fields={tableFields} rules={service?.rules} />
 
   {#if name.trim()}
     <div class="url-preview">

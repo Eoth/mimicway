@@ -1,13 +1,14 @@
-// A data table: a thousand customers pasted in the form of a service, one rule that answers with the row of the request
-// and another one for the customers the table does not hold. What each request finds is judged by
-// src/models/tables/tests.rs, the text of a table by src/tests/tables.test.js.
+// A data table: a file of a thousand customers opened in the form of a service, one of them corrected in the grid, one
+// rule that answers with the row of the request and another one for the customers the table does not hold. What each
+// request finds is judged by src/models/tables/tests.rs, the files and the grid by src/tests/tables.test.js.
+import { readFile } from 'node:fs/promises';
 import { test, expect } from './fixtures.mjs';
 import { docsScreenshot } from './docs-screenshot.js';
 
 const BASE = 'http://localhost:7342';
 
 test('a thousand customers answer with one rule', async ({ page, request }) => {
-  test.setTimeout(45_000);
+  test.setTimeout(120_000);
   await request.delete(`${BASE}/api/config/reset`);
   await page.goto('/');
   await page.getByTestId('app-add-service-button').click();
@@ -17,12 +18,37 @@ test('a thousand customers answer with one rule', async ({ page, request }) => {
   await page.getByTestId('service-form-table-add-button').click();
   await expect(page.getByTestId('service-form-table-name-0')).toBeFocused();
   await page.getByTestId('service-form-table-name-0').fill('customers');
-  const named = ['1;Ada;active;120', '2;Grace;active;75', '3;Linus;closed;0'];
+  const named = ['1;Ada;active;120', '2;Grace;active;57', '3;Linus;closed;0'];
   const others = Array.from({ length: 997 }, (_, i) => `${i + 4};Customer ${i + 4};active;${i}`);
-  await page.getByTestId('service-form-table-text-0').fill(['id;name;status;balance', ...named, ...others].join('\n'));
-  // The French texts take a few pixels more.
-  await page.getByTestId('service-form-tables').evaluate((block) => block.scrollIntoView({ block: 'center' }));
-  await docsScreenshot(page, 'tables-form.png', '[data-testid="service-form-tables"]');
+  await page.getByTestId('service-form-table-file-0').setInputFiles({
+    name: 'customers.csv',
+    mimeType: 'text/csv',
+    buffer: Buffer.from(['id;name;status;balance', ...named, ...others].join('\r\n')),
+  });
+  await expect(page.getByTestId('table-grid-status-0')).toHaveText('Rows 1 to 50 of 1000');
+
+  // One customer found, and corrected by the keyboard alone.
+  await page.getByTestId('table-grid-search-0').fill('grace');
+  await page.keyboard.press('Enter');
+  for (let i = 0; i < 3; i += 1) await page.keyboard.press('Tab');
+  await expect(page.getByRole('textbox', { name: 'balance, row 2', exact: true })).toBeFocused();
+  await page.keyboard.type('75');
+  await page.getByTestId('table-grid-search-0').fill('');
+
+  const status = page.getByRole('textbox', { name: 'status, row 3', exact: true });
+  // A cell that a spreadsheet would run is a text in the file, and itself in the grid.
+  await status.fill('=1+1');
+  const saved = page.waitForEvent('download');
+  await page.getByTestId('service-form-table-save-0').click();
+  const file = await saved;
+  expect(file.suggestedFilename()).toBe('customers.csv');
+  const lines = (await readFile(await file.path(), 'utf8')).split('\n');
+  expect(lines.slice(2, 4)).toEqual(['2,Grace,active,75', "3,Linus,'=1+1,0"]);
+  await page.getByTestId('service-form-table-file-0').setInputFiles(await file.path());
+  await expect(status).toHaveValue('=1+1');
+  await status.fill('closed');
+
+  await docsScreenshot(page, 'tables-form.png', '[data-testid="table-grid-0"]');
   await page.getByTestId('service-form-submit-button').click();
   await expect(page.getByTestId('service-form-submit-button')).toHaveCount(0);
 
