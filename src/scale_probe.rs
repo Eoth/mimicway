@@ -174,7 +174,7 @@ pub const FAMILIES: &[Family] = &[
         env: &[],
         run: evictions,
     },
-    // 4n stays under the requests and the bytes one recording keeps, in this family and the next two.
+    // 4n stays under the requests and the bytes one recording keeps, in this family and the next five.
     Family {
         name: "recordings",
         n: 150,
@@ -206,6 +206,22 @@ pub const FAMILIES: &[Family] = &[
         about: "the rules of recorded bodies made of n times each sign that a credential is looked for by",
         env: &[],
         run: recorded_text,
+    },
+    Family {
+        name: "recorded-people",
+        n: 150,
+        growth: Growth::Linear,
+        about: "the rule of a recorded answer that lists n customers, each value of theirs replaced",
+        env: &[],
+        run: recorded_people,
+    },
+    Family {
+        name: "recorded-answers",
+        n: 500,
+        growth: Growth::Linear,
+        about: "the rules of recorded answers made of n times each sign that a personal value is looked for by",
+        env: &[],
+        run: recorded_answers,
     },
     Family {
         name: "rate-limited-clients",
@@ -968,10 +984,21 @@ fn json_bodies(requests: usize, fields: usize) -> Vec<String> {
 
 /// Records one call of one path per body, each with an answer of its own, as the relay does, then plans their rules.
 fn record_and_plan(rt: &tokio::runtime::Runtime, content_type: &str, bodies: &[String]) {
+    let answers = (0..bodies.len()).map(|i| ("text/plain", format!("answer {i}")));
+    record_answers(rt, content_type, bodies, &answers.collect::<Vec<_>>());
+}
+
+/// Records each request with its answer, a content type and a body, then plans the rules.
+fn record_answers(
+    rt: &tokio::runtime::Runtime,
+    content_type: &str,
+    bodies: &[String],
+    answers: &[(&str, String)],
+) {
     let state = crate::server::recording::RecordingState::default();
     state.start(None, "recorded");
     rt.block_on(async {
-        for (i, body) in bodies.iter().enumerate() {
+        for (body, (media, answer)) in bodies.iter().zip(answers) {
             let request = axum::http::Request::post("/recorded/ws")
                 .header("content-type", content_type)
                 .body(Body::from(body.clone()))
@@ -989,7 +1016,10 @@ fn record_and_plan(rt: &tokio::runtime::Runtime, content_type: &str, bodies: &[S
             axum::body::to_bytes(sent.into_body(), usize::MAX)
                 .await
                 .expect("the request relayed");
-            let mut answer = axum::response::Response::new(Body::from(format!("answer {i}")));
+            let mut answer = axum::response::Response::builder()
+                .header("content-type", *media)
+                .body(Body::from(answer.clone()))
+                .expect("an answer");
             answer
                 .extensions_mut()
                 .insert(crate::engine::RelayedResponse);
@@ -1002,7 +1032,7 @@ fn record_and_plan(rt: &tokio::runtime::Runtime, content_type: &str, bodies: &[S
     assert_eq!(held.entries.len(), bodies.len(), "every request recorded");
     let covers =
         crate::server::suggestion::links::Covers::from_config(&config(Vec::new(), Vec::new()));
-    let planned = crate::server::recording::rules::plan(&held.entries, &covers);
+    let planned = crate::server::recording::rules::plan(&held.entries, &covers, &held.seeds);
     assert_eq!(planned.rules.len(), bodies.len(), "a rule per request");
     black_box(planned);
 }
@@ -1028,6 +1058,54 @@ fn recorded_form(n: usize) {
         .collect();
     let form = "application/x-www-form-urlencoded";
     warm_then_measure(&mut || record_and_plan(&rt, form, &bodies));
+}
+
+/// Each answer stays under the size read apart from the relay (`recording::MAX_READ_AT_ONCE`), here and below.
+fn recorded_people(n: usize) {
+    let rt = runtime();
+    let people: Vec<String> = (0..n)
+        .map(|i| {
+            format!(
+                r#"{{"id":{i},"firstName":"Jean{}","lastName":"Dupont","email":"j{i}@corp.fr","phone":"06{i:08}"}}"#,
+                "x".repeat(i % 7)
+            )
+        })
+        .collect();
+    let answers = [("application/json", format!("[{}]", people.join(",")))];
+    let asked = ["{}".to_string()];
+    warm_then_measure(&mut || record_answers(&rt, "application/json", &asked, &answers));
+}
+
+/// Answers of a hostile backend: whatever the readers of `recording::personal` look for, repeated and never closed.
+fn recorded_answers(n: usize) {
+    let rt = runtime();
+    let pieces = [
+        ("application/json", r#"{"a":1,"b":"#),
+        ("application/json", "["),
+        ("application/json", r#"{"token":""#),
+        ("application/json", r#""\u00e9":"#),
+        ("text/xml", "<a>"),
+        ("text/xml", "<a b='"),
+        ("text/xml", "</b>"),
+        ("text/xml", "<![CDATA[<a>"),
+        ("text/html", "<input name=a value=b>"),
+        ("application/x-www-form-urlencoded", "a[b][c]=%40&"),
+        ("text/plain", "a@b."),
+        ("text/plain", "://a:b@"),
+        ("text/plain", "+1 "),
+        ("text/plain", "06 "),
+        ("text/plain", "FR76 "),
+        ("text/plain", "Bearer a1."),
+        ("text/plain", "PRIVATE KEY-----"),
+    ];
+    let answers: Vec<_> = pieces
+        .iter()
+        .map(|(media, piece)| (*media, piece.repeat(n)))
+        .collect();
+    let asked: Vec<String> = (0..pieces.len())
+        .map(|i| format!("{{\"n\":{i}}}"))
+        .collect();
+    warm_then_measure(&mut || record_answers(&rt, "application/json", &asked, &answers));
 }
 
 fn recorded_text(n: usize) {

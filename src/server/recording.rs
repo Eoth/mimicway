@@ -32,6 +32,7 @@ use std::sync::atomic::{AtomicUsize, Ordering};
 use std::sync::{Arc, Mutex, RwLock};
 use std::task::{Context, Poll};
 
+mod personal;
 pub mod rules;
 mod secrets;
 
@@ -41,6 +42,8 @@ pub const MAX_REQUESTS: usize = 1_000;
 pub const MAX_RECORDING_BYTES: usize = 2 * 1024 * 1024;
 /// Bytes held by all the recordings and by the copies of the exchanges in progress.
 pub const MAX_HELD_BYTES: usize = 8 * 1024 * 1024;
+/// Bytes of an answer read, for the personal values it holds, before its caller has its end; a longer one is read apart.
+const MAX_READ_AT_ONCE: usize = 64 * 1024;
 /// What a rule weighs in the configuration file beside its texts, and each of its conditions and headers.
 const RULE_WEIGHT: usize = 600;
 const CONDITION_WEIGHT: usize = 200;
@@ -203,6 +206,8 @@ struct Recording {
     /// Requests sent again that got another answer than the time before.
     changed: usize,
     left_out: BTreeMap<LeftOut, usize>,
+    /// What stands for the personal values it holds, drawn for it alone.
+    seeds: personal::Seeds,
     /// Shared with the recorder of each exchange still going by.
     going_by: Arc<()>,
 }
@@ -214,6 +219,7 @@ pub struct Snapshot {
     pub calls: u64,
     pub changed: usize,
     pub left_out: BTreeMap<LeftOut, usize>,
+    pub seeds: personal::Seeds,
 }
 
 impl Recording {
@@ -224,6 +230,7 @@ impl Recording {
             calls: self.calls,
             changed: self.changed,
             left_out: self.left_out.clone(),
+            seeds: self.seeds.clone(),
         }
     }
 }
@@ -300,6 +307,7 @@ impl RecordingState {
                 calls: 0,
                 changed: 0,
                 left_out: BTreeMap::new(),
+                seeds: personal::Seeds::drawn(),
                 going_by: Arc::default(),
             });
         !recording.saving
@@ -445,6 +453,12 @@ impl Entry {
             .map(|(name, value)| (name.as_str(), value.as_str()))
             .collect();
         (self.status, &self.answer, headers)
+    }
+
+    fn answer_type(&self) -> Option<&str> {
+        let mut headers = self.headers.iter();
+        let (_, value) = headers.find(|(name, _)| name.eq_ignore_ascii_case("content-type"))?;
+        Some(value)
     }
 
     /// Whether it asked for the service's WSDL (`intercept::is_wsdl_request`).
@@ -732,7 +746,14 @@ impl Recorder {
             .collect();
         let copy = Copy::new(&self.state.held);
         let tee = Tee::new(body, length, copy, move |copied| {
-            self.finish(status, headers, copied)
+            // Reading a long answer takes a while, which its caller must not wait for.
+            let long = matches!(&copied, Ok((answer, _)) if answer.len() > MAX_READ_AT_ONCE);
+            match tokio::runtime::Handle::try_current() {
+                Ok(runtime) if long => {
+                    runtime.spawn_blocking(move || self.finish(status, headers, copied));
+                }
+                _ => self.finish(status, headers, copied),
+            }
         });
         Response::from_parts(parts, Body::new(tee))
     }
@@ -777,6 +798,10 @@ impl Recorder {
         let written = body.iter().filter(|b| matches!(b, b'\\' | b'%')).count();
         let escaped =
             24 * written + std::str::from_utf8(&body).map_or(0, |text| weight(text) - text.len());
+        let answer_type = headers
+            .iter()
+            .find(|(name, _)| name == "content-type")
+            .map(|(_, value)| value.as_str());
         let size = RULE_WEIGHT
             + escaped
             + conditions.sum::<usize>()
@@ -786,6 +811,7 @@ impl Recorder {
                 .map(|(k, v)| HEADER_WEIGHT + k.len() + weight(v))
                 .sum::<usize>()
             + (weight(&answer) - answer.len())
+            + personal::weight(&answer, answer_type)
             + 2 * self.sub_path.len();
         if !held.grow(size) {
             return self.leave_out(LeftOut::Full);

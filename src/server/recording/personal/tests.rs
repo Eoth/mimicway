@@ -1,0 +1,770 @@
+// The replacement judged by those who read the answers: documents are drawn (people under every way to name their
+// fields, beside ordinary values chosen to look like what is replaced), written in JSON, XML and form, replaced, rendered
+// for each country, then read again by `serde_json`, `quick-xml` and `url`. Every ordinary value must be the same, every
+// personal one another, and nothing of a personal value may be left in what is written.
+//
+// What this does not see: a name that is not in the lists of `personal`, and a personal value those lists would take
+// for an ordinary one on purpose (a city alone).
+use super::*;
+use crate::engine::TemplateRenderer;
+use crate::engine::fake::{LOCALE, Locale};
+use crate::engine::template::TemplateContext;
+use proptest::prelude::*;
+use proptest::strategy::ValueTree;
+use serde_json::Value;
+
+const COUNTRIES: [&str; 6] = ["fr-FR", "en-US", "en-GB", "de-DE", "es-ES", "it-IT"];
+/// Every kind, the ways to name its field, and values that are recognised under each of them.
+const PEOPLE: &[(Kind, &[&str], &[&str])] = &[
+    (
+        Kind::FirstName,
+        &[
+            "firstName",
+            "first_name",
+            "prenom",
+            "Prénom",
+            "billingFirstName",
+            "GIVENNAME",
+            "vorname",
+        ],
+        &["Zéphyrine", "Jean-Côme", "O'Brannagh", "Wolfgangus"],
+    ),
+    (
+        Kind::LastName,
+        &[
+            "lastName",
+            "last-name",
+            "nomDeFamille",
+            "customer_surname",
+            "Nachname",
+            "apellidos",
+        ],
+        &["DUPONTEL", "Van der Zwart", "Ibáñezco", "L'Hermitte"],
+    ),
+    (
+        Kind::FullName,
+        &[
+            "fullName",
+            "customerName",
+            "nom_client",
+            "cardholder_name",
+            "contactName",
+        ],
+        &[
+            "Zéphyrine Dupontel",
+            "DUPONTEL Zéphyrine",
+            "Dupontel, Zéphyrine",
+            "Dr Ibáñezco",
+        ],
+    ),
+    (
+        Kind::Email,
+        &["email", "e-mail", "login", "x"],
+        &["zeph.dupontel@corp-mail.fr", "J_C+shop@sub.example.co.uk"],
+    ),
+    (
+        Kind::Phone,
+        &["phone", "phoneNumber", "tel", "mobile_phone", "x"],
+        &[
+            "+33 6 71 82 93 14",
+            "0671829314",
+            "06.71.82.93.14",
+            "+4915771829314",
+        ],
+    ),
+    (
+        Kind::Phone,
+        &["phone", "homePhone", "telefono"],
+        &["(212) 718-2931", "671829"],
+    ),
+    (
+        Kind::Iban,
+        &["iban", "x", "accountNumber"],
+        &[
+            "FR7630006000011234567890189",
+            "DE89 3704 0044 0532 0130 00",
+            "GB82WEST12345698765432",
+        ],
+    ),
+    (
+        Kind::Card,
+        &["cardNumber", "pan", "x"],
+        &["4539578763621486", "5425 2334 3010 9903", "374245455400126"],
+    ),
+    (
+        Kind::National,
+        &["nir", "ssn", "x"],
+        &[
+            "185077505612323",
+            "2 69 05 49 588 157 80",
+            "219-09-9999",
+            "AB123456C",
+            "12345678Z",
+            "RSSMRA85T10A562S",
+        ],
+    ),
+    (
+        Kind::National,
+        &["steuerIdNr", "socialSecurityNumber"],
+        &["86095742719", "219099999"],
+    ),
+    (
+        Kind::Street,
+        &["street", "addressLine1", "rue"],
+        &["17 rue des Zinnias", "Zeppelinstraße 17 b"],
+    ),
+    (
+        Kind::Address,
+        &["address", "adresse_postale"],
+        &["17 rue des Zinnias, 69110 Sainte-Foy"],
+    ),
+    (
+        Kind::BirthDate,
+        &["birthDate", "date_naissance", "dob"],
+        &[
+            "1985-07-14",
+            "14/07/1985",
+            "19850714",
+            "1985-07-14T00:00:00Z",
+        ],
+    ),
+    (
+        Kind::Credential,
+        &["accessToken", "session_id", "apiKey"],
+        &["zk8Qw-77xTq_01", "a81bc81bdead4e5dabff90865d1e13b1"],
+    ),
+    (
+        Kind::Credential,
+        &["x", "jwt"],
+        &["eyJhbGciOiJIUzI1NiJ9.eyJzdWIiOiIxMjM0NTY3ODkwIn0.dozjgNryP4J3jVmN"],
+    ),
+];
+const ORDINARY: &[(&str, &[&str])] = &[
+    (
+        "id",
+        &[
+            "42",
+            "0000012345",
+            "ORD-2024-000071",
+            "550e8400-e29b-41d4-a716-446655440000",
+        ],
+    ),
+    ("productName", &["Rose", "{{path.id}}", "Chaise {", "}} {{"]),
+    ("fileName", &["report.pdf", "logo@2x.png"]),
+    ("createdAt", &["2024-06-12T10:00:00+02:00", "2024-06-12"]),
+    ("position", &["48.0612345678", "-1.0612345678"]),
+    ("status", &["ACTIVE", "", "a\\b \"c\" <d> & 'e'\n\tf"]),
+    (
+        "url",
+        &[
+            "https://shop.test:8080/a?b=1&c=2",
+            "ssh://git@forge.test/a.git",
+        ],
+    ),
+    ("firstNameLabel", &["First name"]),
+    ("tokenType", &["Bearer"]),
+    ("total", &["12.50 €", "1 234,00"]),
+    ("name", &["Chair"]),
+];
+
+#[derive(Debug, Clone)]
+struct Field {
+    name: String,
+    value: String,
+    kind: Option<Kind>,
+}
+
+fn personal_field() -> impl Strategy<Value = Field> {
+    (
+        0..PEOPLE.len(),
+        any::<prop::sample::Index>(),
+        any::<prop::sample::Index>(),
+    )
+        .prop_map(|(at, name, value)| {
+            let (kind, names, values) = PEOPLE[at];
+            Field {
+                name: name.get(names).to_string(),
+                value: value.get(values).to_string(),
+                kind: Some(kind),
+            }
+        })
+}
+
+fn ordinary_field() -> impl Strategy<Value = Field> {
+    (0..ORDINARY.len(), any::<prop::sample::Index>()).prop_map(|(at, value)| Field {
+        name: ORDINARY[at].0.into(),
+        value: value.get(ORDINARY[at].1).to_string(),
+        kind: None,
+    })
+}
+
+/// Records, each a list of fields of different names. A plain `name` never stands beside somebody.
+fn records() -> impl Strategy<Value = Vec<Vec<Field>>> {
+    let field = prop_oneof![personal_field(), ordinary_field()];
+    let record = prop::collection::vec(field, 1..7).prop_map(|mut fields: Vec<Field>| {
+        let mut names = std::collections::HashSet::new();
+        fields.retain(|field| names.insert(field.name.to_lowercase()));
+        if fields.iter().any(|field| field.kind.is_some()) {
+            fields.retain(|field| field.name != "name");
+        }
+        fields
+    });
+    prop::collection::vec(record, 1..4)
+}
+
+fn seeds() -> Seeds {
+    Seeds(ring::hmac::Key::new(
+        ring::hmac::HMAC_SHA256,
+        b"a key of the tests",
+    ))
+}
+
+fn render(template: &str, country: &str) -> String {
+    let none = HashMap::new();
+    let context = TemplateContext {
+        path_params: &none,
+        query_params: &none,
+        headers: &none,
+        request_body: b"",
+        request_path: "",
+        seq_counter: 0,
+        script_result: None,
+    };
+    let body = [BodyFragment::Template {
+        template: template.to_string(),
+    }];
+    let locale = Locale::parse(country).unwrap();
+    LOCALE.sync_scope(locale, || {
+        TemplateRenderer::render_body(&body, &[], &context)
+    })
+}
+
+/// `text` replaced, as a template; the text itself when it holds nothing.
+fn replaced(text: &str, content_type: &str) -> String {
+    let body = [BodyFragment::Literal {
+        value: text.to_string(),
+    }];
+    replace_in_body(&body, Some(content_type), &seeds(), &Known::default())
+        .unwrap_or_else(|| literal_template(text))
+}
+
+/// Compares what is read of an answer and of its replay, and searches what is written for the personal values.
+fn judge(records: &[Vec<Field>], text: &str, template: &str, read: impl Fn(&str) -> Vec<String>) {
+    let fields: Vec<&Field> = records.iter().flatten().collect();
+    let values: Vec<&str> = fields.iter().map(|f| f.value.as_str()).collect();
+    assert_eq!(read(text), values, "the writer of this test: {text}");
+    for field in fields.iter().filter(|f| f.kind.is_some()) {
+        assert!(
+            !template.contains(&field.value),
+            "{field:?} left in {template}"
+        );
+        let as_json = serde_json::to_string(&field.value).unwrap();
+        assert!(
+            !template.contains(as_json.trim_matches('"')),
+            "{field:?} left in {template}"
+        );
+    }
+    for country in COUNTRIES {
+        let rendered = render(template, country);
+        let after = read(&rendered);
+        assert_eq!(after.len(), values.len(), "{rendered}");
+        for (field, after) in fields.iter().zip(after) {
+            match field.kind {
+                None => assert_eq!(field.value, after, "{} in {text}", field.name),
+                Some(kind) => {
+                    assert!(
+                        !after.is_empty() && after != field.value,
+                        "{field:?} in {text}"
+                    );
+                    let shape = kind.pattern().is_none() || kind.accepts(&after);
+                    assert!(shape, "{field:?} became {after} ({country})");
+                }
+            }
+        }
+    }
+}
+
+fn cases(seed: u64, mut check: impl FnMut(Vec<Vec<Field>>)) {
+    let mut runner = proptest::test_runner::TestRunner::new(crate::test_seed::config(300, seed));
+    for _ in 0..300 {
+        check(records().new_tree(&mut runner).unwrap().current());
+    }
+}
+
+fn json_values(value: &Value, out: &mut Vec<String>) {
+    match value {
+        Value::Object(members) => members.values().for_each(|v| json_values(v, out)),
+        Value::Array(items) => items.iter().for_each(|v| json_values(v, out)),
+        Value::String(text) => match serde_json::from_str::<Value>(text) {
+            Ok(inner @ (Value::Object(_) | Value::Array(_))) => json_values(&inner, out),
+            _ => out.push(text.clone()),
+        },
+        other => out.push(other.to_string()),
+    }
+}
+
+fn json_string(text: &str, escaped: bool) -> String {
+    let text = serde_json::to_string(text).unwrap();
+    if !escaped {
+        return text;
+    }
+    text.chars()
+        .map(|c| match c {
+            'a'..='c' | '@' | '+' => format!("\\u{:04x}", c as u32),
+            c if !c.is_ascii() => format!("\\u{:04X}", c as u32),
+            '/' => "\\/".into(),
+            c => c.to_string(),
+        })
+        .collect()
+}
+
+#[test]
+fn a_json_answer_keeps_all_but_its_personal_values() {
+    let mut turn = 0;
+    cases(0x7065_7273_6f6e_0001, |mut records| {
+        // In the order in which `serde_json` gives them back.
+        for fields in &mut records {
+            fields.sort_by(|a, b| a.name.cmp(&b.name));
+        }
+        turn += 1;
+        let escaped = turn % 3 == 1;
+        let space = [" ", "", "\n  "][turn % 3];
+        let objects: Vec<String> = records
+            .iter()
+            .map(|fields| {
+                let members: Vec<String> = fields
+                    .iter()
+                    .map(|f| {
+                        format!(
+                            "{}:{space}{}",
+                            json_string(&f.name, escaped),
+                            json_string(&f.value, escaped)
+                        )
+                    })
+                    .collect();
+                format!("{{{}}}", members.join(&format!(",{space}")))
+            })
+            .collect();
+        let mut text = format!("[{}]", objects.join(","));
+        // A document in the text of another one, twice.
+        if turn % 4 == 0 {
+            text = format!("{{\"data\":{}}}", json_string(&text, false));
+        }
+        if turn % 8 == 0 {
+            text = format!("{{\"payload\":{}}}", json_string(&text, false));
+        }
+        let template = replaced(&text, "application/json");
+        judge(&records, &text, &template, |text| {
+            let mut values = Vec::new();
+            let mut whole: Value =
+                serde_json::from_str(text).unwrap_or_else(|e| panic!("{e}: {text}"));
+            for _ in 0..2 {
+                let inner = ["data", "payload"]
+                    .iter()
+                    .find_map(|k| whole.get(k)?.as_str());
+                if let Some(inner) = inner {
+                    whole = serde_json::from_str(inner).unwrap();
+                }
+            }
+            json_values(&whole, &mut values);
+            values
+        });
+    });
+}
+
+fn xml_text(text: &str) -> String {
+    text.replace('&', "&amp;")
+        .replace('<', "&lt;")
+        .replace('"', "&quot;")
+}
+
+/// The attributes, then the texts, in the order of the document.
+fn xml_values(text: &str) -> Vec<String> {
+    use quick_xml::events::Event;
+    let mut reader = quick_xml::reader::Reader::from_str(text);
+    let mut values = Vec::new();
+    let mut own: Option<String> = None;
+    loop {
+        match reader
+            .read_event()
+            .unwrap_or_else(|e| panic!("{e}: {text}"))
+        {
+            Event::Start(element) | Event::Empty(element) => {
+                for attribute in element.attributes() {
+                    let value = attribute.unwrap().value;
+                    values.push(quick_xml::escape::unescape(&value).unwrap().into_owned());
+                }
+                own = (element.name().as_ref() != "row").then(String::new);
+            }
+            Event::Text(t) => {
+                if let Some(own) = &mut own {
+                    own.push_str(&t);
+                }
+            }
+            Event::CData(t) => {
+                if let Some(own) = &mut own {
+                    own.push_str(&t);
+                }
+            }
+            Event::GeneralRef(name) => {
+                let entity = format!("&{};", &*name);
+                if let Some(own) = &mut own {
+                    own.push_str(&quick_xml::escape::unescape(&entity).unwrap());
+                }
+            }
+            Event::End(_) => values.extend(own.take()),
+            Event::Eof => return values,
+            _ => {}
+        }
+    }
+}
+
+#[test]
+fn an_xml_answer_keeps_all_but_its_personal_values() {
+    let mut turn = 0;
+    cases(0x7065_7273_6f6e_0002, |records| {
+        turn += 1;
+        let element = |f: &Field| match turn % 3 {
+            0 => format!("<c:{0}>{1}</c:{0}>", f.name, xml_text(&f.value)),
+            1 => format!(
+                "<{0} >{1}</{0}>\n",
+                f.name,
+                xml_text(&f.value)
+                    .replace('@', "&#64;")
+                    .replace('+', "&#x2B;")
+            ),
+            _ => format!("<{0}><![CDATA[{1}]]></{0}>", f.name, f.value),
+        };
+        let row = |fields: &Vec<Field>| match turn % 4 {
+            0 => {
+                let one = |f: &Field| {
+                    format!(
+                        " {}=\"{}\"",
+                        f.name,
+                        xml_text(&f.value).replace(['\n', '\t'], " ")
+                    )
+                };
+                format!("<row{}/>", fields.iter().map(one).collect::<String>())
+            }
+            _ => format!(
+                "<row>{}</row>",
+                fields.iter().map(element).collect::<String>()
+            ),
+        };
+        // An attribute has no end of line.
+        let mut records = records;
+        if turn % 4 == 0 {
+            for field in records.iter_mut().flatten() {
+                field.value = field.value.replace(['\n', '\t'], " ");
+            }
+        }
+        let rows: String = records.iter().map(row).collect();
+        let text =
+            format!("<?xml version=\"1.0\"?><!-- <a> --><row xmlns:c=\"urn:x\">{rows}</row>");
+        let template = replaced(&text, "text/xml");
+        // The namespace of the root is an attribute for the reader of this test.
+        judge(&records, &text, &template, |text| {
+            xml_values(text)[1..].to_vec()
+        });
+    });
+}
+
+#[test]
+fn a_form_keeps_all_but_its_personal_values() {
+    cases(0x7065_7273_6f6e_0003, |mut records| {
+        records.truncate(1);
+        let pairs = records[0].iter().map(|f| (&f.name, &f.value));
+        let text = url::form_urlencoded::Serializer::new(String::new())
+            .extend_pairs(pairs)
+            .finish();
+        let template = replaced(&text, "application/x-www-form-urlencoded");
+        judge(&records, &text, &template, |text| {
+            let pairs = url::form_urlencoded::parse(text.as_bytes());
+            pairs.map(|(_, value)| value.into_owned()).collect()
+        });
+    });
+}
+
+fn json_replaced(text: &str) -> Value {
+    let rendered = render(&replaced(text, "application/json"), "en-US");
+    serde_json::from_str(&rendered).unwrap_or_else(|e| panic!("{e}: {rendered}"))
+}
+
+#[test]
+fn the_same_person_is_the_same_everywhere() {
+    let list = json_replaced(
+        r#"[{"firstName":"Zoé","lastName":"DUPONTEL","tel":"+33 6 71 82 93 14","city":"Sète","zip":"34200"}]"#,
+    );
+    let one = json_replaced(
+        r#"{"customer":{"name":"Zoé Dupontel","mobile":"0671829314","address":{"zip":"34200","city":"Sète","street":"1 rue X"}}}"#,
+    );
+    let (list, one) = (&list[0], &one["customer"]);
+    let full = format!(
+        "{} {}",
+        list["firstName"].as_str().unwrap(),
+        list["lastName"].as_str().unwrap()
+    );
+    assert_eq!(one["name"], full);
+    assert_eq!(one["mobile"], list["tel"]);
+    // A city and its postcode are those of one place, and of the same one.
+    assert_eq!(
+        (&one["address"]["city"], &one["address"]["zip"]),
+        (&list["city"], &list["zip"])
+    );
+}
+
+#[test]
+fn a_number_stays_one_and_a_date_a_date() {
+    for n in 0..200 {
+        let phone = 612_340_000 + n;
+        let text =
+            format!(r#"{{"phone":{phone},"ssn":{phone},"birthDate":"1985-07-14T00:00:00Z"}}"#);
+        let read = json_replaced(&text);
+        assert_eq!(read["phone"].to_string().len(), 9);
+        let date = read["birthDate"].as_str().unwrap();
+        assert!(
+            is_date(&date[..10]) && date.ends_with("T00:00:00Z"),
+            "{date}"
+        );
+    }
+}
+
+/// Read by the engine as a date.
+fn is_date(date: &str) -> bool {
+    let read = render(&format!("{{{{\"{date}\" | epoch_ms}}}}"), "fr-FR");
+    read.parse::<i64>().is_ok()
+}
+
+#[test]
+fn what_says_nobody_is_kept_as_it_is() {
+    for text in [
+        r#"{"name":"Mimicway","author":{"url":"https://a.test"},"city":"Paris","zip":"75001"}"#,
+        r#"{"firstName":"First name","lastName":"Nom","email":"E-mail","phone":"Phone","password":"Mot de passe"}"#,
+        r#"{"passwordMinLength":8,"token_type":"Bearer","expires_in":3600,"code":"FR","state":"open"}"#,
+        r#"[{"id":1766890000000,"at":1.0612345678,"address":"10.0.0.1","rows":0612}]"#,
+        "<html><img src=\"logo@2x.png\"><p>Call 12 34</p></html>",
+        "not a document at all: {{x}} & <",
+        "{\"a\":\"\\",
+        "{\"a\":\"\\u00",
+        "<a b=\"",
+        "<![CDATA[",
+        "",
+    ] {
+        let body = [BodyFragment::Literal { value: text.into() }];
+        for media in [
+            "application/json",
+            "text/html",
+            "text/plain",
+            "application/x-www-form-urlencoded",
+        ] {
+            let read = replace_in_body(&body, Some(media), &seeds(), &Known::default());
+            assert_eq!(read, None, "{text} as {media}");
+        }
+    }
+}
+
+#[test]
+fn a_shape_is_replaced_in_any_text() {
+    for (text, value) in [
+        ("Write to {zed@corp.fr}, please", "zed@corp.fr"),
+        ("{{{zed@corp.fr", "zed@corp.fr"),
+        ("id,mail\n1,zed@corp.fr\n", "zed@corp.fr"),
+        ("Call 06 71 82 93 14.", "06 71 82 93 14"),
+        (
+            "IBAN FR76 3000 6000 0112 3456 7890 189 merci",
+            "FR76 3000 6000 0112 3456 7890 189",
+        ),
+        ("https://zed:hidden9@host.test/a", "hidden9"),
+        (
+            "-----BEGIN PRIVATE KEY-----\nMIIabc09\n-----END PRIVATE KEY-----",
+            "MIIabc09",
+        ),
+        (
+            "Authorization: Bearer abcdefgh12345678xyz",
+            "abcdefgh12345678xyz",
+        ),
+        (r#"{"zed@corp.fr":{"role":"admin"}}"#, "zed@corp.fr"),
+        ("<!-- zed@corp.fr --><a/>", "zed@corp.fr"),
+        ("<input type=email value='zed@corp.fr'>", "zed@corp.fr"),
+        ("<input name=lastName value=Dupontel>", "Dupontel"),
+        ("<param name=\"lastName\">Dupontel</param>", "Dupontel"),
+        (r#"{"name":"lastName","value":"Dupontel"}"#, "Dupontel"),
+        (r#"{"lastNames":["Dupontel"]}"#, "Dupontel"),
+        ("access_token=zq81xx7&scope=a", "zq81xx7"),
+    ] {
+        let template = replaced(text, "text/plain");
+        assert!(!template.contains(value), "{template}");
+        let (before, after) = text.split_once(value).unwrap();
+        let rendered = render(&template, "fr-FR");
+        let kept = rendered.starts_with(before) && rendered.ends_with(after);
+        assert!(
+            kept && rendered.len() > before.len() + after.len(),
+            "{rendered}"
+        );
+    }
+}
+
+/// Every fake value may stand in a JSON text and in an XML one without being escaped.
+#[test]
+fn no_fake_value_needs_to_be_escaped() {
+    let kinds = [
+        "Email",
+        "PhoneNumber",
+        "Iban",
+        "FirstName",
+        "LastName",
+        "StreetName",
+        "FullAddress",
+        "City",
+        "Postcode",
+    ];
+    for (kind, country) in kinds.iter().flat_map(|k| COUNTRIES.map(|c| (k, c))) {
+        for seed in 0..400 {
+            let value = render(&format!("{{{{\"{seed}\" | fake({kind})}}}}"), country);
+            assert!(
+                !value.is_empty() && !value.contains(['"', '\\', '<', '>', '&', '\'', '%', '+']),
+                "{value}"
+            );
+        }
+    }
+}
+
+#[test]
+fn a_header_is_read_by_shape_and_by_the_parameters_of_its_address() {
+    let known = Known::default();
+    for (value, gone, kept) in [
+        (
+            "https://a.test/cb?code=1&email=zed%40corp.fr&lastName=Dupontel%20X#top",
+            vec!["zed%40corp.fr", "Dupontel"],
+            "#top",
+        ),
+        (
+            "attachment; filename=\"zed@corp.fr.pdf\"",
+            vec!["zed@corp"],
+            "\"",
+        ),
+        ("zed@corp.fr", vec!["zed@corp.fr"], ""),
+    ] {
+        let template = replace_in_header(value, &seeds(), &known).unwrap();
+        for country in COUNTRIES {
+            let rendered = render(&template, country);
+            assert!(
+                rendered.ends_with(kept) && rendered.is_ascii(),
+                "{rendered}"
+            );
+            assert!(
+                gone.iter().all(|gone| !rendered.contains(gone)),
+                "{rendered}"
+            );
+        }
+    }
+    assert_eq!(
+        replace_in_header("https://a.test/?page=2&q=red%20chair", &seeds(), &known),
+        None
+    );
+}
+
+/// Texts made of the signs the readers look for, in any order: a backend may send them.
+#[test]
+fn any_text_is_read_and_only_what_is_found_changes() {
+    let pieces = prop::sample::select(vec![
+        "{",
+        "}",
+        "[",
+        "]",
+        "\"",
+        "\\",
+        "\\u00",
+        "\\u0040",
+        "\\ud83d",
+        "\\ude00",
+        ":",
+        ",",
+        "<",
+        ">",
+        "</",
+        "/>",
+        "<a ",
+        "<![CDATA[",
+        "]]>",
+        "<!--",
+        "&",
+        "&#64;",
+        "&#x",
+        "&lt;",
+        ";",
+        "=",
+        "%",
+        "%40",
+        "%C3",
+        "%A9",
+        "+",
+        "+33",
+        " ",
+        "\n",
+        "é",
+        "\u{a0}",
+        "\u{e000}",
+        "@",
+        ".",
+        "a",
+        "zed@x.fr",
+        "06 71 82 93 14",
+        "0671829314",
+        "FR7630006000011234567890189",
+        "4539578763621486",
+        "Bearer ",
+        "eyJa.b1.c",
+        "://",
+        "u:p1@",
+        "PRIVATE KEY-----",
+        "name",
+        "value",
+        "\"lastName\":",
+        "\"token\":",
+        "<nom>",
+        "</nom>",
+        "Zoé",
+        "{{",
+        "}}",
+        "a1b2",
+    ]);
+    let text = prop::collection::vec(pieces, 0..24).prop_map(|pieces| pieces.concat());
+    let mut runner = proptest::test_runner::TestRunner::new(crate::test_seed::config(
+        6_000,
+        0x7065_7273_6f6e_0004,
+    ));
+    let changed = std::cell::Cell::new(0);
+    let result = runner.run(&text, |text| {
+        for media in [
+            "application/json",
+            "text/plain",
+            "application/x-www-form-urlencoded",
+        ] {
+            let found = find(&text, Some(media), &Known::default());
+            let template = replaced(&text, media);
+            // Around the values found, the text, byte for byte.
+            let rendered = render(&template, "de-DE");
+            let mut rest = rendered.as_str();
+            let mut copied = 0;
+            for one in &found {
+                prop_assert!(copied <= one.range.start && one.range.start < one.range.end);
+                let kept = rest.strip_prefix(&text[copied..one.range.start]);
+                prop_assert!(kept.is_some(), "{text:?} -> {rendered:?}");
+                let given = render(&seeds().replacement(one, false), "de-DE");
+                let after = kept.unwrap().strip_prefix(given.as_str());
+                prop_assert!(after.is_some(), "{text:?} -> {rendered:?}, {given:?}");
+                rest = after.unwrap();
+                copied = one.range.end;
+            }
+            prop_assert_eq!(rest, &text[copied..]);
+            changed.set(changed.get() + usize::from(!found.is_empty()));
+            let _ = replace_in_header(&literal_template(&text), &seeds(), &Known::default());
+            let names = vec![(secrets::names(&text), text.as_str())];
+            let _ = held(&names, &Known::default());
+        }
+        Ok(())
+    });
+    result.unwrap();
+    assert!(changed.get() > 1_000, "{} texts changed", changed.get());
+}

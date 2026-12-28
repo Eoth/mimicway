@@ -116,27 +116,17 @@ Size M
 
 | Theme | Items, in order | Taken together because |
 |---|---|---|
-| Recorded, without personal data | U24: U48, U49, U50 | what a recording writes, cleaned with the fake data that replaces what it removes |
+| Recorded, without personal data | U24: U49, U50 | what a recording writes, cleaned with the fake data that replaces what it removes |
 | Guided and explained | U18, U19, U28 | the first minute, then the same screens: home, rule list, request log |
 | Shared | U13 | export and packs |
 
 ### U24. Recorded without personal data
 
-Size L, split: U48, U49, U50, in that order
+Size L, split: U49 then U50. The replacement itself (U48) is done: [decision 6](decisions/0006-personal-values-are-replaced-where-they-stand.md)
 
 **Why.** Traffic recorded from a real backend carries real people: names, e-mail addresses, phone numbers, bank accounts. Recording leaves out the credentials of the requests, not people nor the tokens an answer holds, so a recorded mock spreads personal data to test machines, exports and repositories, which the team's data protection officer has to refuse.
 
 **Done when.** Recording a backend that returns each recognised kind leaves none of the original values in the saved configuration (a test searches its bytes), two recorded responses about the same customer name the same fake customer, and a request recorded with an e-mail address in its query is still answered.
-
-### U48. Personal values replaced in what is recorded
-
-Size M
-
-**Why.** See U24.
-
-**What.** In the rules a recording becomes (decision 5), a value recognised as personal, by the name of its field and by its shape (e-mail, phone number, IBAN, card number with its checksum, the national identifiers of the locales of the fake data), is replaced by the matching seeded placeholder (`{{"<seed>" | fake(Kind)}}`, in the locale of the service). So is a token held by an answer, by a value of the same length. The seed is a keyed hash of the original value, the key drawn for the recording and never saved: two responses about the same person stay consistent, and the original cannot be found again from the file. The original value is never written to disk. A condition on a personal value becomes a condition on its shape. The replacement keeps every other byte of the answer. A decision record says how a value is found in a body without rewriting it, and what the page says is not seen (free text, images, fields named in a way it does not know).
-
-**Done when.** The first and third proofs of U24 hold for JSON, XML and form texts, and every answer without a recognised value is replayed byte for byte.
 
 ### U49. See and choose what is replaced
 
@@ -154,7 +144,7 @@ Size S
 
 **Why.** A rule suggested from observed traffic, or saved by automatic mode, holds the same personal data as a recorded one.
 
-**What.** The replacement of U48 applied to suggestions; automatic mode, which nobody reads before it is saved, always applies it.
+**What.** The replacement of decision 6 (`src/server/recording/personal.rs`) applied to suggestions; automatic mode, which nobody reads before it is saved, always applies it.
 
 **Done when.** The proofs of U24 hold for an accepted suggestion and for a rule saved by automatic mode.
 
@@ -676,7 +666,7 @@ Defects and debts found on the way. They are taken by bundle: the items of a bun
 | Where the relay goes | E83 | E80, which it waits for |
 | Screen reader | E15 | "Accessible" (0.6) |
 | Proxy path and suggestions | E7, E34, E35, E36, E46, E59, E61, E64, E65, E66, E68, E70, E75, E48, E82 | "Recorded, without personal data" (0.7) |
-| Builders and rule engine | E2, E28, E45, E87, and E9, E54 and E67 once decided | "Guided and explained" (0.7) |
+| Builders and rule engine | E2, E28, E45, E87, E88, and E9, E54 and E67 once decided | "Guided and explained" (0.7) |
 | Tests | E6 | the first theme that touches them |
 | Kafka and TCP | E3, E4 | "Protocols" (1.1) |
 | Updates waiting on a release | E78, E80 | as soon as the release is out |
@@ -810,6 +800,16 @@ Size S
 **What.** A fragment that has an expression becomes that expression: fake data (with its seed, `{{"42" | fake(City)}}`), UUID. For the others (one of several values, a segment of the path by its position, an integer in a range), the switch asks for confirmation as the other losses do, naming what would be left out.
 
 **Done when.** For every kind of fragment, the converted response gives an answer of the same form as before, or the confirmation is shown; a new kind of fragment fails the test until it is given one or the other.
+
+### E88. Two XML bodies that differ by an empty element
+
+Size S
+
+**Why.** A recorded `<doc></doc>` becomes a rule "`doc` is empty", which also takes `<doc><p></p></doc>`, whose text is empty too: when both were recorded with different answers, the second gets the answer of the first. Rare, found by drawing recordings from other seeds (`PROPTEST_RNG_SEED=5`, `every_recorded_request_gets_its_answer_back`).
+
+**What.** A rule on an element without text comes after those that ask for an element inside it, or the whole body is asked for beside it.
+
+**Done when.** The two bodies recorded together get their own answers, in a test of their own, and seeds 1 to 60 of the property are green.
 
 ### E46. `OPTIONS` requests that reach the services
 

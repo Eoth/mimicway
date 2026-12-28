@@ -44,7 +44,25 @@ Le panneau compte ces appels par raison ; l'application a quand même reçu sa r
 
 ## Mots de passe et données personnelles
 
-Enregistrez avec des **données de test**. Les en-têtes d'identification habituels des requêtes ne sont pas lus, et un champ de la query ou du corps nommé comme un mot de passe ou un jeton est demandé présent, quelle que soit sa valeur : des requêtes qui ne diffèrent que par lui reçoivent la même réponse, et le panneau dit combien. Mimicway reconnaît ces champs à leurs noms habituels : **relisez les règles que le panneau affiche avant de les enregistrer**, car un secret placé sous un nom à vous est écrit comme n'importe quelle valeur. Un jeton **dans le chemin** d'une adresse aussi. **Ce que contiennent les réponses est gardé tel quel**, jeton ou nom d'un client compris, dans le fichier de configuration et ses sauvegardes.
+Ce que Mimicway reconnaît n'est jamais écrit, ni dans les règles ni dans leurs sauvegardes :
+
+| Reconnu | Comment |
+|---|---|
+| Adresses e-mail, IBAN, numéros de téléphone écrits `+33 6…` ou `06 12 34 56 78` | partout dans une réponse, à leur forme |
+| Cartes de paiement, identifiants nationaux (France, Royaume-Uni, Espagne, Italie, États-Unis) | une valeur entière, à sa forme et à son chiffre de contrôle |
+| Prénoms, noms, noms complets, rues, villes, codes postaux, dates de naissance, autres numéros de téléphone et identifiants | au nom de leur champ, en anglais, français, allemand, espagnol et italien (`lastName`, `date_naissance`) |
+| Mots de passe et jetons | au nom de leur champ, ou à leur forme (`Bearer …`, un JWT) |
+
+Dans une réponse, une telle valeur laisse la place à [des données factices qui reviennent identiques](responses-and-templates.md#des-données-factices-qui-reviennent-identiques), dans le pays du service : le même client a le même nom, la même adresse et le même téléphone dans toutes les réponses de l'enregistrement. Un jeton, un numéro de carte, une date de naissance en deviennent d'autres de même longueur. Tous les autres octets de la réponse sont gardés. Dans une requête, une règle demande la forme de la valeur, pas la valeur : n'importe quelle adresse e-mail obtient la réponse enregistrée pour une autre. Deux requêtes qui ne diffèrent que par là reçoivent la dernière réponse, et le panneau les compte.
+
+Ce qui n'est **pas** reconnu, et s'écrit tel quel :
+
+- un nom dans une phrase (« Chère Mme Dupont »), dans une image ou dans un chemin, sauf si l'enregistrement le contient aussi dans un champ à lui ;
+- un champ dont le nom ne dit rien, ou le dit dans une autre langue ; un simple `name` sans rien à côté qui désigne une personne ;
+- un nom de compte, un numéro de client : ils sont gardés, puisque les requêtes suivantes s'en servent ;
+- tout corps qui n'est ni du JSON, ni du XML, ni du HTML, ni un formulaire, sauf les formes de la première ligne du tableau.
+
+Donc **lisez les règles que le panneau montre avant de les sauver**, et enregistrez avec des **données de test** chaque fois que possible. Une application qui lit ce que contient son jeton (les champs d'un JWT) ne le peut plus : écrivez-en un à la main dans la règle.
 
 ## Depuis un script
 
@@ -56,4 +74,4 @@ curl -X POST http://localhost:7342/api/services/orders/recording/save \
 curl -X DELETE http://localhost:7342/api/services/orders/recording      # ou l'oublier
 ```
 
-Pour un service d'un groupe, l'adresse est `/api/groups/{groupe}/services/{nom}/recording`. La conception est expliquée dans la [décision 5](../../decisions/0005-a-recording-says-what-the-requests-said.md).
+Pour un service d'un groupe, l'adresse est `/api/groups/{groupe}/services/{nom}/recording`. La conception est expliquée dans la [décision 5](../../decisions/0005-a-recording-says-what-the-requests-said.md), ce qui est remplacé et comment dans la [décision 6](../../decisions/0006-personal-values-are-replaced-where-they-stand.md).

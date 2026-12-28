@@ -245,7 +245,7 @@
         {/if}
         <p class="hint">
           {t(
-            'A field of a request named like a password or a token is left out of the rules; read the rules above before you save them, for the ones Mimicway did not recognise. What the answers hold is kept as it is: record with test data.',
+            "A person's details and the tokens found in the requests and in the answers are not saved: names, addresses, phone numbers, account numbers are replaced by fake data, the same everywhere for the same person. Read the rules above before you save them, for what Mimicway did not recognise, and record with test data.",
           )}
         </p>
         {#if view.existing_rules > 0}

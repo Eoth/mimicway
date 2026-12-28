@@ -156,7 +156,7 @@ fn one_of(names: &[&str], name: &str) -> bool {
 }
 
 /// The words of a name, in lower case: `userPwd`, `user_pwd` and `user:pwd` have two.
-fn words(name: &str) -> Vec<String> {
+pub(super) fn words(name: &str) -> Vec<String> {
     let mut words = vec![String::new()];
     let mut after_small = false;
     for c in name.chars() {
@@ -173,7 +173,7 @@ fn words(name: &str) -> Vec<String> {
 }
 
 /// Whether something of this name is a credential, whatever its case and the signs between its words.
-fn is_credential_name(name: &str) -> bool {
+pub(super) fn is_credential_name(name: &str) -> bool {
     let mut words = words(name);
     // `pinCode`, `token_value`, `password2`: what follows the word that tells says nothing more.
     while words.len() > 1 && words.last().is_some_and(|w| w == "code" || says_nothing(w)) {
@@ -219,13 +219,13 @@ fn is_group(name: &str) -> bool {
 }
 
 /// Whether a name says nothing of its value: one of `PLAIN_VALUES`, or a place in a list.
-fn says_nothing(name: &str) -> bool {
+pub(super) fn says_nothing(name: &str) -> bool {
     name.bytes().all(|b| b.is_ascii_digit()) || one_of(PLAIN_VALUES, &plain(name))
 }
 
 /// Whether a value looks drawn at random: one long word of letters and digits, of both cases, or a long hexadecimal
 /// number. The key of a document (`documents/2024/report-1.pdf`), a reference (`FR-2024-000000001`) or a UUID does not.
-fn looks_drawn(value: &str) -> bool {
+pub(super) fn looks_drawn(value: &str) -> bool {
     let bytes = value.as_bytes();
     let word = |b: &u8| b.is_ascii_alphanumeric() || matches!(b, b'_' | b'-' | b'~');
     let long_and_mixed = bytes.len() >= 20
@@ -240,7 +240,16 @@ fn looks_drawn(value: &str) -> bool {
 }
 
 fn is_doubtful(name: &str, value: &str) -> bool {
-    one_of(DOUBTFUL_NAMES, &plain(name)) && looks_drawn(value)
+    is_doubtful_name(name) && looks_drawn(value)
+}
+
+pub(super) fn is_doubtful_name(name: &str) -> bool {
+    one_of(DOUBTFUL_NAMES, &plain(name))
+}
+
+/// Whether a field of this name may say the name of another one, whose value is beside it.
+pub(super) fn is_naming(name: &str) -> bool {
+    one_of(NAMING, &plain(name))
 }
 
 /// A value that no credential has, whatever its name: `forgotPassword=true`.

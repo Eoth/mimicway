@@ -25,10 +25,14 @@
 //! got different answers, the headers by which a caller asks for a form of answer are read too, then the body as a whole
 //! (`Field::Body`). What still collides gets the last answer, and is counted (`Planned::changed`).
 //!
+//! A personal value (`personal`, decision 6) is written nowhere: a condition asks for its shape, or for its presence
+//! where no shape tells it, a segment of a path that holds one is a parameter, and the answers have it replaced.
+//!
 //! A field that holds a credential (`secrets`, by its name or its form) is asked to be there, never for its value. A body
 //! that holds one is never compared as a whole. Where the fields read do not say all of a body (`unread`), it is asked
 //! for as a whole beside them, or counted when it holds a credential (`Planned::partly_asked`).
 use super::Entry;
+use super::personal::{self, Held, Kind, Known, Seeds};
 use super::secrets::{self, Fields, is_secret_text, names_a_secret};
 use crate::engine::MatchEngine;
 use crate::engine::matcher::{PatternSegment, path_segments};
@@ -94,14 +98,36 @@ enum Said {
     Value(String),
     /// It is there; its value is a credential, or is said by the others.
     Present,
+    /// It is there with a personal value, of a shape that tells it or not.
+    Personal(Option<Kind>),
+    /// Its very name holds a personal value: no condition may write it.
+    Unwritable,
 }
 
 impl Said {
     fn operator(&self) -> Operator {
         match self {
             Said::Value(value) => Operator::Eq(value.clone()),
-            Said::Present => Operator::Exists,
+            Said::Present | Said::Unwritable => Operator::Exists,
+            Said::Personal(kind) => match kind.and_then(Kind::pattern) {
+                Some(pattern) => Operator::Regex(pattern.to_string()),
+                None => Operator::Exists,
+            },
         }
+    }
+
+    /// Whether a condition that asks for this takes a field that says `other`, as the engine will.
+    fn accepts(&self, other: &Said) -> bool {
+        match (self, other) {
+            (Said::Present | Said::Personal(None), _) => true,
+            (Said::Personal(Some(kind)), Said::Value(value)) => kind.accepts(value),
+            _ => self == other,
+        }
+    }
+
+    /// It takes other values than one.
+    fn is_loose(&self) -> bool {
+        !matches!(self, Said::Value(_))
     }
 }
 
@@ -148,46 +174,72 @@ struct Asked<'a> {
     answer: usize,
 }
 
-/// The fields of one part of a request, each with its value, or its presence alone when it holds a credential; whether
-/// one does.
-fn said(fields: Vec<(Field, String)>, xml: Option<&str>) -> (BTreeMap<Field, Said>, bool) {
+/// The fields of one part of a request.
+struct Part {
+    fields: BTreeMap<Field, Said>,
+    /// One of them holds a credential or a personal value.
+    holds_secret: bool,
+    /// None of them is left out for its name.
+    whole: bool,
+}
+
+/// The fields of one part of a request, each with its value, or its shape or its presence alone when it holds a
+/// credential or a personal value.
+fn said(fields: Vec<(Field, String)>, xml: Option<&str>, known: &Known) -> Part {
     let named = fields.iter().map(|(f, value)| (f.names(), value.as_str()));
     let part = Fields::of(named, xml);
     let secret: Vec<bool> = fields
         .iter()
         .map(|(field, value)| part.is_secret(&field.names(), value))
         .collect();
-    let any = part.any_paired() || secret.contains(&true);
+    let asked: Vec<_> = fields
+        .iter()
+        .map(|(f, value)| (f.names(), value.as_str()))
+        .collect();
+    let held = personal::held(&asked, known);
+    let personal = held.iter().any(|held| *held != Held::Nothing);
+    let any = part.any_paired() || personal || secret.contains(&true);
     let mut said = BTreeMap::new();
-    for ((field, value), secret) in fields.into_iter().zip(secret) {
+    for ((field, value), (secret, held)) in fields.into_iter().zip(secret.into_iter().zip(held)) {
         // A condition reads the first value of a name.
-        said.entry(field).or_insert(match secret {
-            true => Said::Present,
-            false => Said::Value(value),
+        said.entry(field).or_insert(match held {
+            Held::Name => Said::Unwritable,
+            _ if secret => Said::Present,
+            Held::Nothing => Said::Value(value),
+            Held::Shape(kind) => Said::Personal(Some(kind)),
+            Held::Value => Said::Personal(None),
         });
     }
-    (said, any)
+    let fields = said.len();
+    said.retain(|_, said| *said != Said::Unwritable);
+    Part {
+        whole: said.len() == fields,
+        fields: said,
+        holds_secret: any,
+    }
 }
 
 impl<'a> Asked<'a> {
-    fn read(entry: &'a Entry) -> Self {
+    fn read(entry: &'a Entry, segments: &[Segment], known: &Known) -> Self {
         type Named = fn(String) -> Field;
         let named =
             |field: Named, (name, value): (&String, &String)| (field(name.clone()), value.clone());
         let path = entry.path_params.iter();
         let query = entry.query.iter();
-        let (head, _) = said(
+        let head = said(
             path.map(|pair| named(Field::PathParam, pair))
                 .chain(query.map(|pair| named(Field::Query, pair)))
                 .collect(),
             None,
+            known,
         );
         let headers = entry.negotiation.iter();
-        let (headers, _) = said(
+        let headers = said(
             headers
                 .map(|(name, value)| (Field::Header(name.to_string()), value.clone()))
                 .collect(),
             None,
+            known,
         );
         let text = std::str::from_utf8(&entry.body)
             .ok()
@@ -228,19 +280,29 @@ impl<'a> Asked<'a> {
             }
             None => whole = entry.body.is_empty(),
         }
-        whole &= head.len() + fields.len() < MAX_CONDITIONS;
-        let (mut body_fields, mut secret) = said(fields, xml);
+        let mut head_fields = head.fields;
+        for segment in segments {
+            if let Segment::Held { name, said } = segment {
+                head_fields.insert(Field::PathParam(name.clone()), said.clone());
+            }
+        }
+        whole &= head_fields.len() + fields.len() < MAX_CONDITIONS;
+        let read = said(fields, xml, known);
+        whole &= head.whole && read.whole;
+        let (mut body_fields, mut secret) = (read.fields, read.holds_secret);
         if let Some(name) = &operation {
             body_fields.remove(&Field::Xml(format!("Envelope/Body/{name}")));
             body_fields.insert(Field::Operation(name.clone()), Said::Present);
         }
         // Searched too in what was not read as a field: a value too long, a field too deep or past the bound.
         secret |= !form && text.is_some_and(|text| is_secret_text(text) || names_a_secret(text));
+        let media = entry.content_type.as_deref();
+        secret |= text.is_some_and(|text| !personal::find(text, media, known).is_empty());
         Self {
             entry,
-            head,
+            head: head_fields,
             body_fields,
-            headers,
+            headers: headers.fields,
             operation,
             body: text.filter(|_| !secret),
             whole,
@@ -288,7 +350,7 @@ impl<'a> Draft<'a> {
         self.conditions.iter().all(|(field, accepted)| {
             fields
                 .get(field)
-                .is_some_and(|said| accepted.iter().any(|a| *a == Said::Present || a == said))
+                .is_some_and(|said| accepted.iter().any(|a| a.accepts(said)))
         })
     }
 
@@ -362,7 +424,7 @@ impl<'d, 'a> Tried<'d, 'a> {
         };
         for (at, draft) in drafts.iter().enumerate() {
             match draft.conditions.first() {
-                Some((field, accepted)) if !accepted.contains(&Said::Present) => {
+                Some((field, accepted)) if !accepted.iter().any(Said::is_loose) => {
                     for said in accepted {
                         tried.by_first.entry((field, said)).or_default().push(at);
                     }
@@ -538,7 +600,19 @@ fn endpoint<'a>(requests: &[Asked<'a>]) -> (Vec<Draft<'a>>, usize) {
             .collect();
         // A rule that asks for more comes first: what it asks for in addition is what tells its requests from those of
         // the rule that would take them.
-        drafts.sort_by_key(|draft| std::cmp::Reverse(draft.conditions.len()));
+        // Among those that ask for as much, one that takes any value of a field comes last, after one that takes a shape.
+        drafts.sort_by_key(|draft| {
+            let said = draft.conditions.iter().flat_map(|(_, said)| said);
+            let loose = said.map(|said| match said {
+                Said::Personal(None) => MAX_CONDITIONS,
+                Said::Personal(Some(_)) => 1,
+                _ => 0,
+            });
+            (
+                std::cmp::Reverse(draft.conditions.len()),
+                loose.sum::<usize>(),
+            )
+        });
         let tried = Tried::new(&drafts);
         let wrong = by_operation
             .values()
@@ -560,12 +634,16 @@ fn endpoint<'a>(requests: &[Asked<'a>]) -> (Vec<Draft<'a>>, usize) {
 }
 
 /// The requests of one path, each with the number of its answer.
-fn read_path<'a>(entries: &[&'a Arc<Entry>]) -> Vec<Asked<'a>> {
+fn read_path<'a>(
+    entries: &[&'a Arc<Entry>],
+    segments: &[Segment],
+    known: &Known,
+) -> Vec<Asked<'a>> {
     let mut numbers: HashMap<_, usize> = HashMap::new();
     let mut requests = Vec::with_capacity(entries.len());
     for entry in entries {
         let next = numbers.len();
-        let mut asked = Asked::read(entry);
+        let mut asked = Asked::read(entry, segments, known);
         asked.answer = *numbers.entry(entry.answered()).or_insert(next);
         requests.push(asked);
     }
@@ -615,41 +693,122 @@ pub struct Planned {
     pub partly_asked: usize,
 }
 
-/// A literal path as the sub-path of a rule: what the matcher would read as a parameter or as a wildcard is encoded.
-fn literal_sub_path(path: &str) -> String {
-    let segments: Vec<String> = path
+/// A segment of a recorded path, as its rule reads it.
+#[derive(Debug, Clone, PartialEq, Eq, PartialOrd, Ord)]
+enum Segment {
+    Literal(String),
+    /// It holds a personal value or a credential: a parameter of this name, with its condition.
+    Held {
+        name: String,
+        said: Said,
+    },
+}
+
+/// The segments of the path an entry asked for.
+fn segments_of(entry: &Entry, known: &Known) -> Vec<Segment> {
+    let mut taken: HashSet<String> = entry.path_params.keys().cloned().collect();
+    path_segments(&entry.sub_path)
+        .into_iter()
+        .map(|segment| {
+            let (base, said) = match personal::in_segment(&segment, known) {
+                Held::Shape(kind) => (kind.word(), Said::Personal(Some(kind))),
+                Held::Value | Held::Name => ("value", Said::Personal(None)),
+                Held::Nothing => return Segment::Literal(segment),
+            };
+            let mut name = base.to_string();
+            let mut number = 1;
+            while !taken.insert(name.clone()) {
+                number += 1;
+                name = format!("{base}{number}");
+            }
+            Segment::Held { name, said }
+        })
+        .collect()
+}
+
+/// The path of an entry as the sub-path of a rule: what the matcher would read as a parameter or as a wildcard is
+/// encoded.
+fn sub_path_of(path: &str, segments: &[Segment]) -> String {
+    let written: Vec<String> = path
         .split('/')
         .filter(|segment| !segment.is_empty())
-        .map(|segment| match PatternSegment::read(segment) {
-            PatternSegment::Literal(_) => segment.to_string(),
-            _ => segment
-                .replace('{', "%7B")
-                .replace('}', "%7D")
-                .replace(':', "%3A")
-                .replace('*', "%2A"),
+        .zip(segments)
+        .map(|(raw, segment)| match segment {
+            Segment::Held { name, .. } => format!("{{{name}}}"),
+            Segment::Literal(_) => match PatternSegment::read(raw) {
+                PatternSegment::Literal(_) => raw.to_string(),
+                _ => raw
+                    .replace('{', "%7B")
+                    .replace('}', "%7D")
+                    .replace(':', "%3A")
+                    .replace('*', "%2A"),
+            },
         })
         .collect();
-    format!("/{}", segments.join("/"))
+    format!("/{}", written.join("/"))
+}
+
+/// The personal values and the credentials that the answers and the requests of a recording hold, for those that come
+/// back elsewhere in it under a name that says nothing.
+fn known_in(entries: &[Arc<Entry>]) -> Known {
+    let (nothing, mut known) = (Known::default(), Known::default());
+    for entry in entries {
+        known.learn(&personal::find(
+            &entry.answer,
+            entry.answer_type(),
+            &nothing,
+        ));
+        if let Ok(body) = std::str::from_utf8(&entry.body) {
+            known.learn(&personal::find(
+                body,
+                entry.content_type.as_deref(),
+                &nothing,
+            ));
+        }
+        let head = entry.path_params.iter().chain(&entry.query);
+        let head: Vec<_> = head
+            .map(|(name, value)| (secrets::names(name), value.as_str()))
+            .collect();
+        for found in personal::find_asked(&head, &nothing) {
+            known.learn(&found);
+        }
+    }
+    known
 }
 
 /// The rules `entries` become, their answers sent to the services of Mimicway that reach the addresses they name, as
-/// those of a suggestion are.
-pub fn plan(entries: &[Arc<Entry>], covers: &Covers) -> Planned {
-    let mut by_path: BTreeMap<(Vec<String>, &str), Vec<&Arc<Entry>>> = BTreeMap::new();
+/// those of a suggestion are, and the personal values they hold replaced.
+pub fn plan(entries: &[Arc<Entry>], covers: &Covers, seeds: &Seeds) -> Planned {
+    let known = known_in(entries);
+    let mut by_path: BTreeMap<(Vec<Segment>, &str), Vec<&Arc<Entry>>> = BTreeMap::new();
     for entry in entries {
         by_path
-            .entry((path_segments(&entry.sub_path), &entry.method))
+            .entry((segments_of(entry, &known), &entry.method))
             .or_default()
             .push(entry);
     }
     let mut planned = Planned::default();
-    for ((_, method), entries) in by_path {
-        let asked = read_path(&entries);
+    // A path with a parameter comes after those written literally, which it could take; of any value, last.
+    let mut by_path: Vec<_> = by_path.into_iter().collect();
+    by_path.sort_by_key(|((segments, _), _)| {
+        let count = |of: &dyn Fn(&Said) -> bool| {
+            let held = segments
+                .iter()
+                .filter(|s| matches!(s, Segment::Held { said, .. } if of(said)));
+            held.count()
+        };
+        (
+            count(&|said| *said == Said::Personal(None)),
+            count(&|_| true),
+        )
+    });
+    for ((segments, method), entries) in by_path {
+        let asked = read_path(&entries, &segments, &known);
         let (drafts, changed) = endpoint(&asked);
         planned.changed += changed;
         let partly = asked.iter().filter(|a| !a.whole && a.body.is_none());
         planned.partly_asked += partly.count();
-        let sub_path = literal_sub_path(&entries[0].sub_path);
+        let sub_path = sub_path_of(&entries[0].sub_path, &segments);
         let mut rules: Vec<RecordedRule> = drafts
             .iter()
             .map(|draft| {
@@ -665,6 +824,17 @@ pub fn plan(entries: &[Arc<Entry>], covers: &Covers) -> Planned {
                 let own = draft.latest.own.as_ref();
                 let own = own.and_then(|(host, https)| OwnAddress::of(host, *https));
                 let redirected_to = redirect_response(&mut response, covers, own.as_ref());
+                let media = draft.latest.answer_type();
+                if let Some(template) =
+                    personal::replace_in_body(&response.body, media, seeds, &known)
+                {
+                    response.body = vec![BodyFragment::Template { template }];
+                }
+                for header in &mut response.headers {
+                    if let Some(value) = personal::replace_in_header(&header.value, seeds, &known) {
+                        header.value = value;
+                    }
+                }
                 RecordedRule {
                     rule: Rule {
                         // As the validation of a service reads it: trimmed.

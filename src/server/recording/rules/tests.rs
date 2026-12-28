@@ -57,7 +57,7 @@ fn plan_of(entries: &[Arc<Entry>]) -> Planned {
         services: vec![],
         groups: vec![],
     };
-    plan(entries, &Covers::from_config(&empty))
+    plan(entries, &Covers::from_config(&empty), &Seeds::drawn())
 }
 
 /// The rules, each as its conditions then its answer.
@@ -800,4 +800,58 @@ fn every_recorded_request_gets_its_answer_back() {
         .unwrap();
     // The recordings where a field was left out: without them, only the exact rules would be judged.
     assert!(left_out.get() > 150, "{}", left_out.get());
+}
+
+#[test]
+fn paths_that_differ_by_a_person_get_one_rule_the_last_answer_and_are_counted() {
+    let planned = plan_of(&gets(&[
+        ("/clients/zed@x.fr", "1"),
+        ("/clients/new", "form"),
+        ("/clients/ann@x.fr", "2"),
+        ("/clients/bob@x.fr/orders", "3"),
+        ("/files/zed@x.fr.pdf~old", "4"),
+        ("/files/list", "5"),
+    ]));
+    let paths: Vec<_> = planned
+        .rules
+        .iter()
+        .map(|r| (r.rule.sub_path.clone().unwrap(), literal(&r.rule), r.calls))
+        .collect();
+    let of = |path: &str, answer, calls| (path.to_string(), answer, calls);
+    assert_eq!(
+        paths,
+        [
+            of("/clients/new", "form", 1),
+            of("/files/list", "5", 1),
+            of("/clients/{email}", "2", 2),
+            of("/clients/{email}/orders", "3", 1),
+            of("/files/{value}", "4", 1),
+        ]
+    );
+    assert_eq!(planned.changed, 1);
+}
+
+#[test]
+fn a_search_for_a_person_leaves_the_other_searches_alone() {
+    let entries = gets(&[
+        ("/me", "{\"lastName\":\"Durandeau\"}"),
+        ("/s?q=Durandeau", "a"),
+        ("/s?q=chair", "b"),
+        ("/s?q=table", "c"),
+        ("/s?q=zed@x.fr", "d"),
+        ("/s?0671829314=1&q=1", "e"),
+    ]);
+    let planned = plan_of(&entries);
+    let written = written(&planned);
+    assert!(
+        !written.contains("Durandeau")
+            && !written.contains("zed@")
+            && !written.contains("0671829314")
+    );
+    let rules: Vec<Rule> = planned.rules.iter().map(|r| r.rule.clone()).collect();
+    for entry in &entries[1..] {
+        let request = entry.request();
+        let (rule, _) = MatchEngine::first_match(&rules, &request).unwrap();
+        assert_eq!(literal(rule), entry.answer);
+    }
 }

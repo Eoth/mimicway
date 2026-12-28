@@ -44,7 +44,25 @@ The panel counts these calls by reason; the application got its answer all the s
 
 ## Passwords and personal data
 
-Record with **test data**. The usual credential headers of the requests are not read, and a field of the query or of the body named like a password or a token is asked to be there, whatever its value: requests that differ by it alone get the same answer, and the panel says how many. Mimicway recognises these fields by their usual names: **read the rules the panel lists before you save them**, since a secret under a name of your own is written like any other value. So is a token **in the path** of an address. **What the answers hold is kept as it is**, a token or a customer's name included, in the configuration file and its backups.
+What Mimicway recognises is never written, neither in the rules nor in their backups:
+
+| Recognised | How |
+|---|---|
+| E-mail addresses, IBANs, phone numbers written `+33 6…` or `06 12 34 56 78` | anywhere in an answer, by their shape |
+| Payment cards, national identifiers (France, United Kingdom, Spain, Italy, United States) | a whole value, by its shape and its check digit |
+| First, last and full names, streets, cities, postcodes, birth dates, other phone numbers and identifiers | by the name of their field, in English, French, German, Spanish and Italian (`lastName`, `date_naissance`) |
+| Passwords and tokens | by the name of their field, or their shape (`Bearer …`, a JWT) |
+
+In an answer, such a value gives way to [fake data that comes back the same](responses-and-templates.md#fake-data-that-comes-back-the-same), in the country of the service: the same customer has the same name, address and phone number in every answer of the recording. A token, a card number, a birth date become others of the same length. Every other byte of the answer is kept. In a request, a rule asks for the shape of the value, not for the value: any e-mail address gets the answer recorded for one. Two requests that differ only there get the last answer, and the panel counts them.
+
+What is **not** recognised, and is written as it is:
+
+- a name in a sentence (`Dear Ms Smith`), in an image or in a path, unless the recording also has it in a field of its own;
+- a field whose name says nothing, or says it in another language; a plain `name` with nothing beside it that says a person;
+- an account name, a customer number: they are kept, since the next requests are made with them;
+- any body that is not JSON, XML, HTML or a form, but for the shapes of the first line of the table.
+
+So **read the rules the panel lists before you save them**, and record with **test data** whenever you can. An application that reads what is inside its token (the claims of a JWT) can no longer do so: write one by hand in the rule.
 
 ## From a script
 
@@ -56,4 +74,4 @@ curl -X POST http://localhost:7342/api/services/orders/recording/save \
 curl -X DELETE http://localhost:7342/api/services/orders/recording      # or forget it
 ```
 
-For a service of a group, the address is `/api/groups/{group}/services/{name}/recording`. The design is explained in [decision 5](../../decisions/0005-a-recording-says-what-the-requests-said.md).
+For a service of a group, the address is `/api/groups/{group}/services/{name}/recording`. The design is explained in [decision 5](../../decisions/0005-a-recording-says-what-the-requests-said.md), what is replaced and how in [decision 6](../../decisions/0006-personal-values-are-replaced-where-they-stand.md).

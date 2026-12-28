@@ -1,6 +1,6 @@
 # 5. Recording: a rule says all that its request said
 
-Accepted, 2026-12-27.
+Accepted, 2026-12-27. What it says of the answers, and of a token in a path, is replaced by [decision 6](0006-personal-values-are-replaced-where-they-stand.md).
 
 ## Context
 

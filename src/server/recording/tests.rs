@@ -1211,3 +1211,123 @@ async fn saving_adds_to_the_rules_or_replaces_them() {
     assert_eq!(app.get("/a").await, (200, "/a".into()));
     assert_eq!(app.get("/b").await.0, 404);
 }
+
+/// Every file under a directory, read whole.
+fn all_bytes(dir: &std::path::Path) -> Vec<u8> {
+    let mut bytes = Vec::new();
+    for entry in std::fs::read_dir(dir).unwrap() {
+        let path = entry.unwrap().path();
+        match path.is_dir() {
+            true => bytes.extend(all_bytes(&path)),
+            false => bytes.extend(std::fs::read(path).unwrap()),
+        }
+    }
+    bytes
+}
+
+/// One customer, told by every kind of answer and asked for in every part of a request: nothing of them is in the files,
+/// they stay one customer, and every request is answered.
+#[tokio::test]
+async fn nobody_is_written_and_everybody_stays_the_same() {
+    let answer = |parts: &axum::http::request::Parts, _: &str| {
+        let json = [("content-type", "application/json")];
+        let person =
+            "\"firstName\":\"Zéphyrine\",\"lastName\":\"Dupontel\",\"email\":\"zeph@corp.fr\"";
+        let kinds = "\"phone\":\"0671829314\",\"iban\":\"FR7630006000011234567890189\",\
+            \"card\":\"4539578763621486\",\"nir\":\"185077505612323\",\"birthDate\":\"1985-07-14\",\
+            \"address\":{\"street\":\"17 rue des Zinnias\",\"city\":\"Quimperlé\",\"zip\":\"29300\"}";
+        match parts.uri.path() {
+            "/customers" => {
+                (json, format!("{{\"items\": [{{\"id\":7,{person}}}]}}")).into_response()
+            }
+            "/customers/7" => (json, format!("{{\"id\": 7, {person}, {kinds}}}")).into_response(),
+            "/soap" => (
+                [("content-type", "text/xml")],
+                "<r><customer mail=\"zeph@corp.fr\"><nom>Zéphyrine Dupontel</nom></customer></r>",
+            )
+                .into_response(),
+            "/token" => (
+                [("content-type", "application/x-www-form-urlencoded")],
+                "access_token=zk8Qw77xTq01&email=zeph%40corp.fr&lastName=Dupontel",
+            )
+                .into_response(),
+            "/login" => (json, "{\"cartToken\":\"zk8Qw77xTq01\"}").into_response(),
+            "/go" => (
+                StatusCode::FOUND,
+                [
+                    ("location", "/me?email=zeph%40corp.fr"),
+                    ("x-user", "zeph@corp.fr"),
+                ],
+            )
+                .into_response(),
+            _ => "found".into_response(),
+        }
+    };
+    let customer = "{\"email\":\"zeph@corp.fr\",\"lastName\":\"Dupontel\",\"plan\":\"gold\"}";
+    let calls: &[Sent] = &[
+        ("GET", "/customers?email=zeph%40corp.fr", &[], ""),
+        ("GET", "/customers/7", &[], ""),
+        ("GET", "/soap", &[], ""),
+        ("GET", "/token", &[], ""),
+        ("GET", "/login", &[], ""),
+        ("GET", "/go", &[], ""),
+        ("GET", "/carts/zk8Qw77xTq01", &[], ""),
+        ("GET", "/by-mail/zeph%40corp.fr", &[], ""),
+        ("GET", "/search?q=Dupontel", &[], ""),
+        ("POST", "/save", JSON, customer),
+        ("POST", "/save", FORM, "lastName=Dupontel&phone=0671829314"),
+        ("POST", "/note", &[], "call zeph@corp.fr"),
+    ];
+    let (app, before, after) = replayed(answer, calls).await;
+    app.state.store.flush().await;
+    let written = String::from_utf8_lossy(&all_bytes(&app.data_dir)).into_owned();
+    assert!(written.contains("/by-mail/{email}"), "{written}");
+    for value in [
+        "phyrine",
+        "Dupontel",
+        "zeph@",
+        "zeph%40",
+        "corp.fr",
+        "0671829314",
+        "30006000011234567890189",
+        "4539578763621486",
+        "185077505612323",
+        "1985-07-14",
+        "Zinnias",
+        "Quimperl",
+        "29300",
+        "zk8Qw77xTq01",
+    ] {
+        assert!(!written.contains(value), "{value} is written:\n{written}");
+    }
+    for (before, after) in before.iter().zip(&after) {
+        assert_eq!(before.0, after.0, "{after:?}");
+    }
+    let read = |at: usize| -> Value { serde_json::from_str(&after[at].2).unwrap() };
+    let (list, one) = (&read(0)["items"][0], read(1));
+    for field in ["id", "firstName", "lastName", "email"] {
+        assert_eq!(list[field], one[field]);
+    }
+    let name = |field: &str| one[field].as_str().unwrap().to_string();
+    let full = format!("{} {}", name("firstName"), name("lastName"));
+    assert!(
+        after[2].2.contains(&format!("<nom>{full}</nom>")),
+        "{}",
+        after[2].2
+    );
+    assert!(after[2].2.contains(&name("email")));
+    // Another customer, whom nobody recorded, is answered too, and so is the token the application was given.
+    let token = read(4)["cartToken"].as_str().unwrap().to_string();
+    assert_ne!(token, "zk8Qw77xTq01");
+    for path in [
+        "/customers?email=other%40x.org",
+        &format!("/carts/{token}"),
+        "/by-mail/a%40b.org",
+    ] {
+        assert_eq!(app.get(path).await.0, 200, "{path}");
+    }
+    // Who asks for something else gets no answer meant for a person.
+    for path in ["/customers?email=none", "/by-mail/none"] {
+        assert_ne!(app.get(path).await.0, 200, "{path}");
+    }
+}

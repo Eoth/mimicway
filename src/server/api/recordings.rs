@@ -81,8 +81,9 @@ pub(super) struct SaveRequest {
 
 /// The rules of a recording, computed on a thread for blocking work: it may hold a thousand requests.
 async fn planned(snapshot: &Snapshot, config: Arc<MockConfig>) -> Result<rules::Planned, AppError> {
-    let entries = snapshot.entries.clone();
-    tokio::task::spawn_blocking(move || rules::plan(&entries, &Covers::from_config(&config)))
+    let (entries, seeds) = (snapshot.entries.clone(), snapshot.seeds.clone());
+    let plan = move || rules::plan(&entries, &Covers::from_config(&config), &seeds);
+    tokio::task::spawn_blocking(plan)
         .await
         .map_err(|_| AppError::Unavailable)
 }
