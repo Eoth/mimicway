@@ -7,3 +7,8 @@ fb2d6cf218f0edd082a5c2627173c35eaac7c42b:frontend/src/tests/ObservationSuggestio
 be6ee865ffa6747f52a216249cf6bebcb227e12b:src/server/recording/personal/tests.rs:generic-api-key:873
 22bcdf680eae2966c873acb78ccaec341f4a9398:src/server/recording/personal/tests.rs:jwt:139
 22bcdf680eae2966c873acb78ccaec341f4a9398:src/server/recording/personal/tests.rs:private-key:579
+# The path of an XML condition ("key": "Envelope/Body/Order") in the files of the format saved.
+1441b3265536d122d7fc80a490c7601e8f31d2bd:src/store/saved/given.json:generic-api-key:77
+1441b3265536d122d7fc80a490c7601e8f31d2bd:src/store/saved/by-0.1.0-to-0.3.0.yaml:generic-api-key:41
+1441b3265536d122d7fc80a490c7601e8f31d2bd:src/store/saved/by-0.4.0-to-0.5.3.yaml:generic-api-key:39
+1441b3265536d122d7fc80a490c7601e8f31d2bd:src/store/saved/version-2.yaml:generic-api-key:39
