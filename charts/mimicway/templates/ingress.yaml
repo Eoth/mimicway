@@ -15,13 +15,13 @@ metadata:
   {{- end }}
 spec:
   {{- with .Values.ingress.className }}
-  ingressClassName: {{ . }}
+  ingressClassName: {{ . | quote }}
   {{- end }}
   # Tokens and passwords cross this route: HTTPS only.
   tls:
     - hosts:
         - {{ required "ingress.host is required" .Values.ingress.host | quote }}
-      secretName: {{ required "ingress.tlsSecret is required: tokens and passwords cross this route" .Values.ingress.tlsSecret }}
+      secretName: {{ required "ingress.tlsSecret is required: tokens and passwords cross this route" .Values.ingress.tlsSecret | quote }}
   rules:
     # Mimicway is served from the root of its host: its UI calls /api, /assets and /runtime-config.json.
     - host: {{ .Values.ingress.host | quote }}

@@ -3,79 +3,478 @@
   "type": "object",
   "additionalProperties": false,
   "properties": {
-    "global": { "type": "object" },
+    "global": {
+      "type": "object"
+    },
     "image": {
       "type": "object",
       "additionalProperties": false,
       "properties": {
-        "repository": { "type": "string", "minLength": 1 },
-        "tag": { "type": "string" },
-        "digest": { "type": "string", "pattern": "^(sha256:[0-9a-f]{64})?$" },
-        "pullPolicy": { "enum": ["Always", "IfNotPresent", "Never"] },
-        "pullSecrets": { "type": "array", "items": { "type": "string", "minLength": 1 } }
-      }
+        "repository": {
+          "type": "string",
+          "minLength": 1
+        },
+        "tag": {
+          "type": "string"
+        },
+        "digest": {
+          "type": "string",
+          "pattern": "^(sha256:[0-9a-f]{64})?$"
+        },
+        "pullPolicy": {
+          "enum": [
+            "Always",
+            "IfNotPresent",
+            "Never"
+          ]
+        },
+        "pullSecrets": {
+          "type": "array",
+          "items": {
+            "type": "string",
+            "minLength": 1
+          }
+        }
+      },
+      "required": [
+        "repository",
+        "pullPolicy"
+      ]
     },
     "auth": {
       "type": "object",
       "additionalProperties": false,
       "properties": {
-        "enabled": { "type": "boolean" },
+        "enabled": {
+          "type": "boolean"
+        },
         "keycloak": {
           "type": "object",
           "additionalProperties": false,
           "properties": {
-            "url": { "type": "string" },
-            "realm": { "type": "string" },
-            "clientId": { "type": "string" },
-            "issuer": { "type": "string" }
-          }
+            "url": {
+              "type": "string"
+            },
+            "realm": {
+              "type": "string"
+            },
+            "clientId": {
+              "type": "string"
+            },
+            "issuer": {
+              "type": "string"
+            }
+          },
+          "required": [
+            "url",
+            "realm",
+            "clientId"
+          ]
         },
-        "superAdmins": { "type": "array", "items": { "type": "string", "pattern": "^[^,]+$" } }
-      }
+        "superAdmins": {
+          "type": "array",
+          "items": {
+            "type": "string",
+            "pattern": "^[^,]+$"
+          }
+        }
+      },
+      "required": [
+        "enabled",
+        "keycloak"
+      ]
     },
     "config": {
       "type": "object",
-      "propertyNames": { "pattern": "^[A-Z][A-Z0-9_]*$" },
-      "additionalProperties": { "type": ["string", "integer", "boolean"] }
+      "properties": {
+        "ALLOWED_HOSTS": {
+          "type": [
+            "string",
+            "integer",
+            "boolean"
+          ]
+        },
+        "DISPOSABLE_DATA": {
+          "type": [
+            "string",
+            "integer",
+            "boolean"
+          ]
+        },
+        "STATIC_DIR": {
+          "type": [
+            "string",
+            "integer",
+            "boolean"
+          ]
+        },
+        "RUST_LOG": {
+          "type": [
+            "string",
+            "integer",
+            "boolean"
+          ]
+        },
+        "BACKUP_MAX_COUNT": {
+          "type": [
+            "string",
+            "integer",
+            "boolean"
+          ]
+        },
+        "BACKUP_MIN_INTERVAL_SECS": {
+          "type": [
+            "string",
+            "integer",
+            "boolean"
+          ]
+        },
+        "MAX_CONFIG_BYTES": {
+          "type": [
+            "string",
+            "integer",
+            "boolean"
+          ]
+        },
+        "MAX_SERVICES_PER_GROUP": {
+          "type": [
+            "string",
+            "integer",
+            "boolean"
+          ]
+        },
+        "MAX_RULES_PER_GROUP": {
+          "type": [
+            "string",
+            "integer",
+            "boolean"
+          ]
+        },
+        "MAX_GROUPS_PER_USER": {
+          "type": [
+            "string",
+            "integer",
+            "boolean"
+          ]
+        },
+        "PROTECTED_BACKUP_MAX_COUNT": {
+          "type": [
+            "string",
+            "integer",
+            "boolean"
+          ]
+        },
+        "MAX_FILES_BYTES": {
+          "type": [
+            "string",
+            "integer",
+            "boolean"
+          ]
+        },
+        "API_BASE_URL": {
+          "type": [
+            "string",
+            "integer",
+            "boolean"
+          ]
+        },
+        "CORS_ALLOWED_ORIGINS": {
+          "type": [
+            "string",
+            "integer",
+            "boolean"
+          ]
+        },
+        "MAX_REQUESTS_IN_FLIGHT": {
+          "type": [
+            "string",
+            "integer",
+            "boolean"
+          ]
+        },
+        "MAX_OPEN_STREAMS": {
+          "type": [
+            "string",
+            "integer",
+            "boolean"
+          ]
+        },
+        "MAX_BUFFERED_BODY_SIZE": {
+          "type": [
+            "string",
+            "integer",
+            "boolean"
+          ]
+        },
+        "LOGIN_FAILURES_PER_MINUTE": {
+          "type": [
+            "string",
+            "integer",
+            "boolean"
+          ]
+        },
+        "API_WRITES_PER_MINUTE": {
+          "type": [
+            "string",
+            "integer",
+            "boolean"
+          ]
+        },
+        "TRUSTED_PROXIES": {
+          "type": [
+            "string",
+            "integer",
+            "boolean"
+          ]
+        },
+        "PROXY_ALLOWED_TARGETS": {
+          "type": [
+            "string",
+            "integer",
+            "boolean"
+          ]
+        },
+        "PROXY_READ_TIMEOUT_SECS": {
+          "type": [
+            "string",
+            "integer",
+            "boolean"
+          ]
+        },
+        "REDACT_HEADERS": {
+          "type": [
+            "string",
+            "integer",
+            "boolean"
+          ]
+        },
+        "REQUEST_LOG_MAX_BODY_SIZE": {
+          "type": [
+            "string",
+            "integer",
+            "boolean"
+          ]
+        },
+        "REQUEST_LOG_MAX_ENTRIES": {
+          "type": [
+            "string",
+            "integer",
+            "boolean"
+          ]
+        },
+        "TRAFFIC_OBSERVATION_MAX_BODY_SIZE": {
+          "type": [
+            "string",
+            "integer",
+            "boolean"
+          ]
+        },
+        "TRAFFIC_OBSERVATION_MAX_BUFFER_SIZE": {
+          "type": [
+            "string",
+            "integer",
+            "boolean"
+          ]
+        },
+        "TRAFFIC_OBSERVATION_MAX_FAILED_CALLS": {
+          "type": [
+            "string",
+            "integer",
+            "boolean"
+          ]
+        },
+        "TRAFFIC_OBSERVATION_MAX_KEYS": {
+          "type": [
+            "string",
+            "integer",
+            "boolean"
+          ]
+        },
+        "TRAFFIC_OBSERVATION_SAMPLES_PER_KEY": {
+          "type": [
+            "string",
+            "integer",
+            "boolean"
+          ]
+        },
+        "TRAFFIC_OBSERVATION_MIN_SAMPLES": {
+          "type": [
+            "string",
+            "integer",
+            "boolean"
+          ]
+        },
+        "SHOW_RESET_BUTTON": {
+          "type": [
+            "string",
+            "integer",
+            "boolean"
+          ]
+        },
+        "KAFKA_ENABLED": {
+          "type": [
+            "string",
+            "integer",
+            "boolean"
+          ]
+        },
+        "KAFKA_BROKERS": {
+          "type": [
+            "string",
+            "integer",
+            "boolean"
+          ]
+        },
+        "KAFKA_CONSUMER_GROUP": {
+          "type": [
+            "string",
+            "integer",
+            "boolean"
+          ]
+        },
+        "KAFKA_LISTEN_TOPIC": {
+          "type": [
+            "string",
+            "integer",
+            "boolean"
+          ]
+        },
+        "KAFKA_REPLY_TOPIC": {
+          "type": [
+            "string",
+            "integer",
+            "boolean"
+          ]
+        },
+        "MESSAGE_LOG_TTL_MS": {
+          "type": [
+            "string",
+            "integer",
+            "boolean"
+          ]
+        },
+        "MESSAGE_LOG_MAX_BODY_SIZE": {
+          "type": [
+            "string",
+            "integer",
+            "boolean"
+          ]
+        },
+        "TCP_MOCK_MAX_MESSAGE_SIZE": {
+          "type": [
+            "string",
+            "integer",
+            "boolean"
+          ]
+        }
+      },
+      "additionalProperties": false
     },
     "mocks": {
       "type": "object",
       "additionalProperties": false,
-      "properties": { "existingConfigMap": { "type": "string" } }
+      "properties": {
+        "existingConfigMap": {
+          "type": "string"
+        }
+      }
     },
     "persistence": {
       "type": "object",
       "additionalProperties": false,
       "properties": {
-        "size": { "type": "string", "minLength": 1 },
-        "storageClass": { "type": "string" },
-        "existingClaim": { "type": "string" }
-      }
+        "size": {
+          "type": "string",
+          "minLength": 1
+        },
+        "storageClass": {
+          "type": "string"
+        },
+        "existingClaim": {
+          "type": "string"
+        }
+      },
+      "required": [
+        "size"
+      ]
     },
     "service": {
       "type": "object",
       "additionalProperties": false,
-      "properties": { "port": { "type": "integer", "minimum": 1, "maximum": 65535 } }
+      "properties": {
+        "port": {
+          "type": "integer",
+          "minimum": 1,
+          "maximum": 65535
+        }
+      },
+      "required": [
+        "port"
+      ]
     },
     "ingress": {
       "type": "object",
       "additionalProperties": false,
       "properties": {
-        "enabled": { "type": "boolean" },
-        "className": { "type": "string" },
-        "annotations": { "type": "object", "additionalProperties": { "type": "string" } },
-        "host": { "type": "string" },
-        "tlsSecret": { "type": "string" }
-      }
+        "enabled": {
+          "type": "boolean"
+        },
+        "className": {
+          "type": "string"
+        },
+        "annotations": {
+          "type": "object",
+          "additionalProperties": {
+            "type": "string"
+          }
+        },
+        "host": {
+          "type": "string"
+        },
+        "tlsSecret": {
+          "type": "string"
+        }
+      },
+      "required": [
+        "enabled"
+      ]
     },
     "networkPolicy": {
       "type": "object",
       "additionalProperties": false,
-      "properties": { "egress": { "type": "array", "items": { "type": "object" } } }
+      "properties": {
+        "egress": {
+          "type": "array",
+          "items": {
+            "type": "object"
+          }
+        }
+      }
     },
-    "resources": { "type": "object" },
-    "nodeSelector": { "type": "object" },
-    "tolerations": { "type": "array" },
-    "affinity": { "type": "object" }
-  }
+    "resources": {
+      "type": "object"
+    },
+    "nodeSelector": {
+      "type": "object",
+      "additionalProperties": {
+        "type": "string"
+      }
+    },
+    "tolerations": {
+      "type": "array"
+    },
+    "affinity": {
+      "type": "object"
+    }
+  },
+  "required": [
+    "image",
+    "auth",
+    "config",
+    "mocks",
+    "persistence",
+    "service",
+    "ingress",
+    "networkPolicy"
+  ]
 }

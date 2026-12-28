@@ -36,7 +36,7 @@ spec:
       {{- with .Values.image.pullSecrets }}
       imagePullSecrets:
         {{- range . }}
-        - name: {{ . }}
+        - name: {{ . | quote }}
         {{- end }}
       {{- end }}
       containers:
@@ -83,11 +83,11 @@ spec:
       volumes:
         - name: data
           persistentVolumeClaim:
-            claimName: {{ .Values.persistence.existingClaim | default (printf "%s-data" (include "mimicway.fullname" .)) }}
+            claimName: {{ .Values.persistence.existingClaim | default (printf "%s-data" (include "mimicway.fullname" .)) | quote }}
         {{- with .Values.mocks.existingConfigMap }}
         - name: mocks
           configMap:
-            name: {{ . }}
+            name: {{ . | quote }}
         {{- end }}
       {{- with .Values.nodeSelector }}
       nodeSelector:

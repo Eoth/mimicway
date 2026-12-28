@@ -351,13 +351,6 @@ jobs:
           severity: CRITICAL,HIGH
           ignore-unfixed: true
           exit-code: "1"
-      # Its budgets (scripts/budgets.mjs). The image holds the release's Linux binary and nothing else.
-      - name: What the image and its binary weigh
-        run: |
-          container=$(docker create mimicway:ci)
-          docker cp "$container:/app/mimicway" mimicway
-          node scripts/budgets.mjs binary x86_64-unknown-linux-musl mimicway
-          node scripts/budgets.mjs image "$(docker export "$container" | tar -tv | awk '{ sum += $3 } END { print sum }')"
       # In the memory the Kubernetes manifests request, with no swap: an instance that needs more is killed.
       - name: An instance at rest, then called, in 32 MiB
         run: |
@@ -383,6 +376,14 @@ jobs:
       # The end-to-end suite runs the same tests against a server that is already there.
       - name: The Java helpers, against an instance started by Testcontainers
         run: mvn --batch-mode --no-transfer-progress --strict-checksums --file helpers/java test -Dmimicway.image=mimicway:ci
+      # Its budgets (scripts/budgets.mjs). The image holds the release's Linux binary and nothing else.
+      # Last, so that a budget to change hides nothing of what the other steps find.
+      - name: What the image and its binary weigh
+        run: |
+          container=$(docker create mimicway:ci)
+          docker cp "$container:/app/mimicway" mimicway
+          node scripts/budgets.mjs binary x86_64-unknown-linux-musl mimicway
+          node scripts/budgets.mjs image "$(docker export "$container" | tar -tv | awk '{ sum += $3 } END { print sum }')"
 
   # The release's Linux binary, built twice as the release workflow builds it (the Dockerfile's binary stage, then
   # scripts/release-archive.sh), from two checkouts and without cache: the two binaries and their archives must be the
@@ -458,12 +459,15 @@ jobs:
           tar xzf helm.tgz -C "$RUNNER_TEMP/bin" --strip-components=1 linux-amd64/helm
           echo "$RUNNER_TEMP/bin" >> "$GITHUB_PATH"
       - name: Render and validate every overlay
+        shell: bash
         # Custom resources (Gloo Edge) have no published schema: they are rendered, not validated.
         run: |
           for overlay in k8s/*/; do
             kubectl kustomize "$overlay" | ./kubeconform -strict -summary -ignore-missing-schemas -
           done
       - name: The Helm chart, with every option and as the release packs it
+        # With pipefail, which the default shell has not.
+        shell: bash
         run: |
           helm lint --strict charts/mimicway --values scripts/chart-every-option.yaml
           helm package charts/mimicway --destination packed

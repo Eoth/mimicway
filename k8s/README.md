@@ -33,7 +33,7 @@ kubectl port-forward svc/mimicway 7342:80   # then open http://localhost:7342
 
 - `config` takes any other setting of the configuration table of the [README](../README.md#configuration), by its name.
 - `mocks.existingConfigMap` names a ConfigMap whose keys are [mocks written as files](../docs/en/mocks-as-files.md): `kubectl create configmap my-mocks --from-file=mocks/`. The pod follows its changes, which Kubernetes brings to it within a minute or so.
-- `helm uninstall` keeps the volume and its mocks, which a release of the same name finds again; `kubectl delete pvc mimicway-data` removes them.
+- `helm uninstall` keeps the volume and its mocks, which a release of the same name finds again; `kubectl delete pvc mimicway-data` in its namespace removes them.
 
 ## With Kustomize
 

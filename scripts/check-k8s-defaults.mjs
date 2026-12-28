@@ -237,7 +237,10 @@ const REFUSED = [
     says: 'ingress.tlsSecret is required',
   },
   { set: { ...KEYCLOAK, 'ingress.enabled': 'true', 'ingress.tlsSecret': 't' }, says: 'ingress.host is required' },
-  { set: { ...KEYCLOAK, 'config.AUTH_ENABLED': 'false' }, says: 'config.AUTH_ENABLED is written by the chart' },
+  { set: { ...KEYCLOAK, 'config.AUTH_ENABLED': 'false' }, says: "'AUTH_ENABLED' not allowed" },
+  { set: { ...KEYCLOAK, 'config.MAX_CONFIG_BYTE': '3' }, says: "'MAX_CONFIG_BYTE' not allowed" },
+  { set: { ...KEYCLOAK, 'auth.enabled': 'null' }, says: "missing property 'enabled'" },
+  { set: { ...KEYCLOAK, 'service.port': 'null' }, says: "missing property 'port'" },
   { set: { ...KEYCLOAK, 'auth.enable': 'false' }, says: "'enable' not allowed" },
 ];
 
@@ -268,11 +271,41 @@ export function checkVersions(chart, cargo) {
   });
 }
 
+/**
+ * The settings `config` of the chart may name: those of the configuration table of README.md, but the ones the chart
+ * writes itself (_helpers.tpl).
+ */
+export function checkSettings(schema, helpers, readme) {
+  const listed = [...readme.matchAll(/^\| `([A-Z_]+)` \|/gm)].map(([, name]) => name);
+  const written = [...helpers.matchAll(/^([A-Z_]+): /gm)].map(([, name]) => name);
+  const expected = listed.filter((name) => !written.includes(name));
+  const found = Object.keys(schema.properties.config.properties);
+  const problem = (what, names) =>
+    names.length ? [`charts/mimicway/values.schema.json: config ${what} ${names}`] : [];
+  return [
+    ...problem(
+      'lacks',
+      expected.filter((name) => !found.includes(name)),
+    ),
+    ...problem(
+      'should not have',
+      found.filter((name) => !expected.includes(name)),
+    ),
+  ];
+}
+
 function checkChart(root) {
   const chartDir = path.join(root, 'charts', 'mimicway');
   const problems = checkVersions(
     readFileSync(path.join(chartDir, 'Chart.yaml'), 'utf8'),
     readFileSync(path.join(root, 'Cargo.toml'), 'utf8'),
+  );
+  problems.push(
+    ...checkSettings(
+      JSON.parse(readFileSync(path.join(chartDir, 'values.schema.json'), 'utf8')),
+      readFileSync(path.join(chartDir, 'templates', '_helpers.tpl'), 'utf8'),
+      readFileSync(path.join(root, 'README.md'), 'utf8'),
+    ),
   );
   const base = parseDocuments(
     execFileSync('kubectl', ['kustomize', path.join(root, 'k8s', 'base')], { encoding: 'utf8' }),

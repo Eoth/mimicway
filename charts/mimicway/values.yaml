@@ -26,7 +26,7 @@ auth:
   # Names of the users with full rights.
   superAdmins: []
 
-# Any other setting of the README's configuration table, by its name. For instance:
+# Any other setting of the README's configuration table, by its name; another name is refused. For instance:
 #   TRUSTED_PROXIES: "10.244.3.17"   # the addresses the ingress controller connects from, and no wider
 #   PROXY_ALLOWED_TARGETS: "*.example.com"
 config: {}

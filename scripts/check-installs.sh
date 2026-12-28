@@ -68,7 +68,7 @@ check_helm() {
   local work settings
   work=$(mktemp -d)
   export KUBECONFIG=$work/kubeconfig
-  trap '[ -z "$forward" ] || kill "$forward" 2> /dev/null; helm_state; kind delete cluster --name mimicway-check; rm -rf "'"$work"'"' EXIT
+  trap '[ -z "$forward" ] || kill "$forward" 2> /dev/null || true; helm_state; kind delete cluster --name mimicway-check; rm -rf "'"$work"'"' EXIT
   kind create cluster --name mimicway-check --wait 120s ${KIND_NODE:+--image "$KIND_NODE"}
   kind load docker-image "$image" --name mimicway-check
 

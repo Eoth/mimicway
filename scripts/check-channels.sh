@@ -15,7 +15,7 @@ port=8123
 
 work=$(mktemp -d)
 server=""
-trap '[ -z "$server" ] || kill "$server"; rm -rf "$work"' EXIT
+trap '[ -z "$server" ] || kill "$server" 2> /dev/null || true; rm -rf "$work"' EXIT
 python=$(command -v python3 || command -v python)
 "$python" -m http.server --bind 127.0.0.1 --directory "$archives" "$port" > "$work/server.log" 2>&1 &
 server=$!
@@ -23,6 +23,12 @@ if command -v sha256sum > /dev/null; then sum=(sha256sum --text); else sum=(shas
 # Git's sha256sum puts a star before the name on Windows; the release writes none.
 (cd "$archives" && "${sum[@]}" mimicway-*) | sed 's/ \*/  /' > "$work/SHA256SUMS"
 node "$root/scripts/install-channels.mjs" "$version" "$work/SHA256SUMS" "$work/channels" "http://127.0.0.1:$port"
+
+timeout=$((SECONDS + 20))
+until curl -sf -o /dev/null "http://127.0.0.1:$port/"; do
+  [ "$SECONDS" -lt "$timeout" ] || { cat "$work/server.log" >&2; exit 1; }
+  sleep 0.2
+done
 
 case $channel in
   homebrew)

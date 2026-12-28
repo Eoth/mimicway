@@ -1,9 +1,3 @@
-{{- $written := list "DATA_PATH" "PORT" "BIND_ADDRESS" "AUTH_ENABLED" "KEYCLOAK_URL" "KEYCLOAK_REALM" "KEYCLOAK_CLIENT_ID" "KEYCLOAK_ISSUER" "SUPER_ADMINS" "MOCKS_DIR" -}}
-{{- range $name, $_ := .Values.config }}
-{{- if has $name $written }}
-{{- fail (printf "config.%s is written by the chart: see auth, mocks and persistence in its values" $name) }}
-{{- end }}
-{{- end -}}
 apiVersion: v1
 kind: ConfigMap
 metadata:

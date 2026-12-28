@@ -1,16 +1,18 @@
-{{/* The name of every object: the release's, with "mimicway" in it. Room is left for the longest suffix (-config). */}}
+{{/* The name of every object: the release's, with "mimicway" in it. Room is left for the longest suffix (-config); a
+release may have a dot in its name, a Service may not. */}}
 {{- define "mimicway.fullname" -}}
-{{- if contains "mimicway" .Release.Name -}}
-{{- .Release.Name | trunc 56 | trimSuffix "-" -}}
+{{- $release := .Release.Name | replace "." "-" -}}
+{{- if contains "mimicway" $release -}}
+{{- $release | trunc 56 | trimSuffix "-" -}}
 {{- else -}}
-{{- printf "%s-mimicway" (.Release.Name | trunc 47 | trimSuffix "-") -}}
+{{- printf "%s-mimicway" ($release | trunc 47 | trimSuffix "-") -}}
 {{- end -}}
 {{- end -}}
 
 {{/* What selects the pod. */}}
 {{- define "mimicway.selector" -}}
 app.kubernetes.io/name: mimicway
-app.kubernetes.io/instance: {{ .Release.Name }}
+app.kubernetes.io/instance: {{ .Release.Name | quote }}
 {{- end -}}
 
 {{- define "mimicway.labels" -}}
