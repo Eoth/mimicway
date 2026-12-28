@@ -530,7 +530,7 @@ fn router(rt: &tokio::runtime::Runtime, dir: &Path, config: MockConfig) -> axum:
         let state = AppState {
             store,
             proxy: crate::engine::ProxyClient::new(),
-            seq_counters: Default::default(),
+            sequences: Default::default(),
             request_log: crate::server::request_log::RequestLog::new(),
             states: Default::default(),
             collections: Default::default(),

@@ -36,7 +36,7 @@ With `AUTH_ENABLED=false` every caller is an anonymous super-admin: this mode is
 |---|---|
 | `GET /api/health`, `GET /api/auth/status`, `POST /api/auth/login`, `POST /api/auth/validate` | Anyone (no token) |
 | `GET /api/version`, `GET /api/auth/me`, `POST /api/script/validate`, `POST /api/rule-test`, `POST /api/rule-conflicts` | Any authenticated user (the last three are stateless) |
-| `GET /api/config`, `GET /api/services`, `GET /api/logs`, `POST /api/verify`, `GET /api/observation/status` | Any authenticated user, filtered to what they can access |
+| `GET /api/config`, `GET /api/services`, `GET /api/logs`, `POST /api/verify`, `POST /api/runtime/reset`, `GET /api/observation/status` | Any authenticated user, filtered to what they can access |
 | `PUT /api/config`, `DELETE /api/config/reset`, `GET /api/config/backups`, `POST /api/config/restore/{file}` | Super-admins |
 | `POST /api/services` | Super-admins anywhere; group admins inside their group |
 | `GET`, `PUT` a service; toggle, ping, reorder rules, observe, suggestions, linked backends, observed calls | Members and admins of the service's group, super-admins. Moving a service to another group also requires the right to create it there; so does observing in automatic mode (`{"mode": "automatic"}`), which changes what the relay answers and writes the configuration, and undoing it (`POST …/observe/undo`), which deletes only the services that observation created and nobody changed, marked by the server alone (a client's mark is never stored) |

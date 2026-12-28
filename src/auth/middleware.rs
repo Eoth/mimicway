@@ -228,9 +228,7 @@ mod tests {
         let state = crate::server::AppState {
             store,
             proxy: crate::engine::ProxyClient::new(),
-            seq_counters: std::sync::Arc::new(std::sync::RwLock::new(
-                std::collections::HashMap::new(),
-            )),
+            sequences: Default::default(),
             request_log: crate::server::request_log::RequestLog::new(),
             states: Default::default(),
             collections: Default::default(),

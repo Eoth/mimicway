@@ -68,6 +68,10 @@ pub(super) async fn start_on(config: MockConfig, allowed_targets: Option<&str>) 
 }
 
 impl App {
+    pub(super) fn root(&self) -> &str {
+        &self.root
+    }
+
     /// `user` is the name of a person, or the secret of an API token.
     async fn call(
         &self,

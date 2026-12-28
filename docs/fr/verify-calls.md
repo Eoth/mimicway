@@ -6,7 +6,7 @@ Un mock dit ce que l'application reçoit. Un test a souvent besoin de savoir aus
 
 ## Dans un test
 
-Trois étapes : effacer le journal, faire travailler l'application, vérifier. Ces deux exemples fonctionnent tels quels avec [examples/payment-flow.json](../../examples/payment-flow.json), importé dans Mimicway ; `placeOrder` est la place de votre application.
+Trois étapes : [repartir de zéro](#repartir-de-zéro-entre-deux-tests), faire travailler l'application, vérifier. Ces deux exemples fonctionnent tels quels avec [examples/payment-flow.json](../../examples/payment-flow.json), importé dans Mimicway ; `placeOrder` est la place de votre application.
 
 Avec Java et JUnit 5 :
 
@@ -27,8 +27,8 @@ class PaymentTest {
     final HttpClient http = HttpClient.newHttpClient();
 
     @BeforeEach
-    void forgetEarlierCalls() throws Exception {
-        send("DELETE", "/api/logs", "");
+    void startAgain() throws Exception {
+        send("POST", "/api/runtime/reset", "");
     }
 
     @Test
@@ -89,7 +89,7 @@ async function verifyCalls(expectation) {
 // Stands for the application under test: it calls the payment API, which Mimicway mocks.
 const placeOrder = (amount) => send('POST', '/payments/payments', { amount });
 
-beforeEach(() => send('DELETE', '/api/logs'));
+beforeEach(() => send('POST', '/api/runtime/reset'));
 
 test('an order is paid once', async () => {
   await placeOrder(42);
@@ -139,9 +139,13 @@ La réponse est un 200, que la vérification tienne ou non : `verified` le dit, 
 - `undecided` compte les appels de cette méthode et de ce chemin dont une condition ne peut pas être vérifiée : le corps a été coupé dans le journal, l'en-tête est un identifiant, ou l'appel a été relayé sans être lu.
 - `dropped` compte les appels sortis d'un journal plein depuis qu'il a été effacé : « exactement 1 » et « au plus 1 » ne peuvent alors plus être affirmés, « au moins 1 » le peut encore.
 
+## Repartir de zéro entre deux tests
+
+`POST /api/runtime/reset` remet les services comme avant leur premier appel : le journal des requêtes et ses compteurs, l'[état](service-state.md) de chaque service, ses [collections](collections.md), ses limites d'appels, `{{seq}}`, et les [situations](situations.md) actives. Les services et leurs règles ne changent pas, ni ce qui est en cours d'observation ou d'enregistrement. Un [rappel](callbacks.md) qui attendait part quand même. Avec l'authentification, la remise à zéro porte sur les services auxquels l'appelant a accès.
+
 ## Plusieurs séries de tests à la fois
 
-Effacer le journal l'efface pour tout le monde. Quand des séries partagent une instance, n'effacez pas : faites envoyer par l'application un en-tête ou un paramètre propre à la série, et ajoutez-le aux conditions.
+Repartir de zéro le fait pour tout le monde. Quand des séries partagent une instance, ne le faites pas : faites envoyer par l'application un en-tête ou un paramètre propre à la série, et ajoutez-le aux conditions.
 
 ## Prérequis et limites
 

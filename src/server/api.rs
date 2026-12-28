@@ -22,6 +22,7 @@ use crate::server::validation::{
     check_situations, check_state_name, check_tables, validate_backup_filename, validate_service,
 };
 use crate::server::verify::{Expectation, Verdict};
+use crate::store::ConfigChange;
 use axum::Extension;
 use axum::extract::{Path, Query, State};
 use axum::http::StatusCode;
@@ -34,6 +35,8 @@ use std::sync::Arc;
 mod comparison;
 mod files;
 mod recordings;
+#[cfg(test)]
+mod runtime_tests;
 mod tokens;
 
 pub fn routes() -> Router<AppState> {
@@ -85,6 +88,7 @@ pub fn routes() -> Router<AppState> {
         .route("/import/wsdl", post(read_wsdl))
         .route("/logs", get(get_logs).delete(clear_logs))
         .route("/verify", post(verify_calls))
+        .route("/runtime/reset", post(reset_runtime))
         .route("/services/{name}/hits", get(get_hits))
         .route(
             "/groups/{group}/services/{name}/hits",
@@ -630,6 +634,40 @@ async fn clear_logs(
     state
         .request_log
         .clear(|group, name| accessible.contains(&(group, name)));
+    StatusCode::NO_CONTENT
+}
+
+/// Between two tests: what the calls to the services the user can access left, their log and its counts, their states,
+/// their collections, their call limits and `{{seq}}`, and the situations of their groups, is as before the first one.
+async fn reset_runtime(
+    State(state): State<AppState>,
+    Extension(user): Extension<AuthUser>,
+) -> StatusCode {
+    let all = !state.auth_config.enabled || user.is_super_admin;
+    let runtime = state.runtime();
+    let reset = |config: &MockConfig| {
+        if all {
+            return runtime.follow(&ConfigChange::Replaced(config));
+        }
+        // As if they had gone: what is theirs is forgotten, and the others keep what they have.
+        let (services, groups) = (config.services.iter(), config.groups.iter());
+        let others = MockConfig {
+            services: services
+                .filter(|one| !can_access_service(&user, one, &config.groups))
+                .cloned()
+                .collect(),
+            groups: groups
+                .filter(|one| !belongs_to(&user, one))
+                .cloned()
+                .collect(),
+        };
+        runtime.follow(&ConfigChange::Edited {
+            before: config,
+            after: &others,
+        });
+    };
+    // No change of the configuration comes in between.
+    state.store.with_current(reset).await;
     StatusCode::NO_CONTENT
 }
 
@@ -3130,7 +3168,7 @@ mod tests {
         let state = AppState {
             store,
             proxy: crate::engine::ProxyClient::new(),
-            seq_counters: Arc::new(std::sync::RwLock::new(std::collections::HashMap::new())),
+            sequences: Default::default(),
             request_log: crate::server::request_log::RequestLog::new(),
             states: Default::default(),
             collections: Default::default(),
@@ -3329,7 +3367,7 @@ mod tests {
         AppState {
             store,
             proxy: crate::engine::ProxyClient::new(),
-            seq_counters: Arc::new(std::sync::RwLock::new(std::collections::HashMap::new())),
+            sequences: Default::default(),
             request_log: crate::server::request_log::RequestLog::new(),
             states: Default::default(),
             collections: Default::default(),

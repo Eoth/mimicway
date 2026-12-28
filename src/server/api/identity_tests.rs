@@ -85,6 +85,7 @@ fn table() -> Vec<Case> {
             Other,
         ),
         case("DELETE", "/tokens/{name}", "/tokens/ci", N, Other),
+        case("POST", "/runtime/reset", "/runtime/reset", N, Other),
         case("PUT", "/config", "/config", ConfigWithOneMore, Replaces),
         case("DELETE", "/config/reset", "/config/reset", N, Replaces),
         case(

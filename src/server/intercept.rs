@@ -790,7 +790,7 @@ async fn handle_service(
     }
 
     let path_segments: Vec<&str> = path.split('/').filter(|s| !s.is_empty()).collect();
-    let seq = state.next_seq(&service.name);
+    let seq = state.sequences.next(service);
 
     let mut merged_params = path_params;
     merged_params.extend(sub_params);
@@ -1328,7 +1328,7 @@ mod tests {
         let state = AppState {
             store,
             proxy: crate::engine::ProxyClient::new(),
-            seq_counters: std::sync::Arc::new(std::sync::RwLock::new(HashMap::new())),
+            sequences: Default::default(),
             request_log: crate::server::request_log::RequestLog::new(),
             states: Default::default(),
             collections: Default::default(),
@@ -1459,7 +1459,7 @@ mod tests {
         let state = AppState {
             store,
             proxy: crate::engine::ProxyClient::new(),
-            seq_counters: std::sync::Arc::new(std::sync::RwLock::new(HashMap::new())),
+            sequences: Default::default(),
             request_log: crate::server::request_log::RequestLog::new(),
             states: Default::default(),
             collections: Default::default(),
@@ -1594,7 +1594,7 @@ mod tests {
         let state = AppState {
             store,
             proxy: crate::engine::ProxyClient::new(),
-            seq_counters: std::sync::Arc::new(std::sync::RwLock::new(HashMap::new())),
+            sequences: Default::default(),
             request_log: crate::server::request_log::RequestLog::new(),
             states: Default::default(),
             collections: Default::default(),
@@ -1671,7 +1671,7 @@ mod tests {
         let state = AppState {
             store,
             proxy: crate::engine::ProxyClient::new(),
-            seq_counters: std::sync::Arc::new(std::sync::RwLock::new(HashMap::new())),
+            sequences: Default::default(),
             request_log: crate::server::request_log::RequestLog::new(),
             states: Default::default(),
             collections: Default::default(),

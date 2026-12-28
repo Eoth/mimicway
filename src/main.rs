@@ -18,8 +18,6 @@ use std::io::Write;
 #[global_allocator]
 static ALLOCATOR: mimicway_alloc::Counting = mimicway_alloc::Counting;
 use mimicway::store::MockStore;
-use std::collections::HashMap;
-use std::sync::{Arc, RwLock};
 
 // Reads the configuration from the environment, loads the stored mocks, builds the proxy, the Keycloak client (when
 // authentication is on) and the script engine, then serves HTTP until SIGTERM or Ctrl+C.
@@ -136,7 +134,7 @@ async fn main() {
     let state = AppState {
         store,
         proxy,
-        seq_counters: Arc::new(RwLock::new(HashMap::new())),
+        sequences: Default::default(),
         request_log: RequestLog::new(),
         states: Default::default(),
         collections: Default::default(),

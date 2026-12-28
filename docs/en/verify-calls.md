@@ -6,7 +6,7 @@ A mock says what the application receives. A test often has to know what the app
 
 ## In a test
 
-Three steps: clear the log, run the application, check. These two examples run as they are against [examples/payment-flow.json](../../examples/payment-flow.json), imported in Mimicway; `placeOrder` is the place of your application.
+Three steps: [start again](#start-again-between-two-tests), run the application, check. These two examples run as they are against [examples/payment-flow.json](../../examples/payment-flow.json), imported in Mimicway; `placeOrder` is the place of your application.
 
 With Java and JUnit 5:
 
@@ -27,8 +27,8 @@ class PaymentTest {
     final HttpClient http = HttpClient.newHttpClient();
 
     @BeforeEach
-    void forgetEarlierCalls() throws Exception {
-        send("DELETE", "/api/logs", "");
+    void startAgain() throws Exception {
+        send("POST", "/api/runtime/reset", "");
     }
 
     @Test
@@ -89,7 +89,7 @@ async function verifyCalls(expectation) {
 // Stands for the application under test: it calls the payment API, which Mimicway mocks.
 const placeOrder = (amount) => send('POST', '/payments/payments', { amount });
 
-beforeEach(() => send('DELETE', '/api/logs'));
+beforeEach(() => send('POST', '/api/runtime/reset'));
 
 test('an order is paid once', async () => {
   await placeOrder(42);
@@ -139,9 +139,13 @@ The answer is a 200 whether the check holds or not: `verified` says which, and `
 - `undecided` counts the calls of this method and path whose condition cannot be checked: the body was cut in the log, the header is a credential, or the call was relayed without being read.
 - `dropped` counts the calls that left a full log since it was last cleared: "exactly 1" and "at most 1" can then no longer be told, "at least 1" still can.
 
+## Start again between two tests
+
+`POST /api/runtime/reset` puts the services back as they were before their first call: the request log and its counts, the [state](service-state.md) of each service, its [collections](collections.md), its call limits, `{{seq}}`, and the [situations](situations.md) that are on. The services and their rules do not change, nor does what is being observed or recorded. A [callback](callbacks.md) that was waiting still leaves. With authentication on, the reset is that of the services the caller can access.
+
 ## Several test runs at once
 
-Clearing the log clears it for everybody. When runs share an instance, do not clear: have the application send a header or a parameter of the run, and add it to the conditions.
+Starting again does it for everybody. When runs share an instance, do not reset: have the application send a header or a parameter of the run, and add it to the conditions.
 
 ## Requirements and limits
 

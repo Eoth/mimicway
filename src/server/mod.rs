@@ -30,6 +30,7 @@ pub mod recording;
 pub mod redaction;
 pub mod request_log;
 pub mod scenarios;
+pub mod sequences;
 pub mod situations;
 pub mod states;
 pub mod suggestion;
@@ -48,20 +49,17 @@ use crate::auth::AuthConfig;
 use crate::auth::keycloak::KeycloakClient;
 use crate::engine::ProxyClient;
 use crate::engine::script::ScriptEngine;
-use crate::store::MockStore;
+use crate::store::{ConfigChange, MockStore};
 use axum::Router;
 use ping::PingCache;
 use request_log::RequestLog;
-use std::collections::HashMap;
-use std::sync::atomic::AtomicU64;
-use std::sync::{Arc, RwLock};
 use tower_http::services::ServeDir;
 
 #[derive(Clone)]
 pub struct AppState {
     pub store: MockStore,
     pub proxy: ProxyClient,
-    pub seq_counters: Arc<RwLock<HashMap<String, Arc<AtomicU64>>>>,
+    pub sequences: sequences::Sequences,
     pub request_log: RequestLog,
     pub states: states::ServiceStates,
     pub collections: collections::Collections,
@@ -80,19 +78,37 @@ pub struct AppState {
     pub tcp_runtime: crate::tcp::TcpRuntime,
 }
 
+/// What the calls to the services move, beside the configuration, and nothing else keeps.
+pub(crate) struct Runtime {
+    request_log: RequestLog,
+    states: states::ServiceStates,
+    collections: collections::Collections,
+    situations: situations::Situations,
+    call_limits: faults::CallLimits,
+    sequences: sequences::Sequences,
+}
+
+impl Runtime {
+    pub(crate) fn follow(&self, change: &ConfigChange<'_>) {
+        self.request_log.follow(change);
+        self.states.follow(change);
+        self.collections.follow(change);
+        self.situations.follow(change);
+        self.call_limits.follow(change);
+        self.sequences.follow(change);
+    }
+}
+
 impl AppState {
-    pub fn next_seq(&self, service_name: &str) -> u64 {
-        {
-            let counters = self.seq_counters.read().unwrap();
-            if let Some(counter) = counters.get(service_name) {
-                return counter.fetch_add(1, std::sync::atomic::Ordering::Relaxed);
-            }
+    pub(crate) fn runtime(&self) -> Runtime {
+        Runtime {
+            request_log: self.request_log.clone(),
+            states: self.states.clone(),
+            collections: self.collections.clone(),
+            situations: self.situations.clone(),
+            call_limits: self.call_limits.clone(),
+            sequences: self.sequences.clone(),
         }
-        let mut counters = self.seq_counters.write().unwrap();
-        let counter = counters
-            .entry(service_name.to_string())
-            .or_insert_with(|| Arc::new(AtomicU64::new(0)));
-        counter.fetch_add(1, std::sync::atomic::Ordering::Relaxed)
     }
 }
 
@@ -140,20 +156,12 @@ pub fn build_router_with(
     limits: limits::Limits,
 ) -> Router {
     // Observation and the counts of the rules follow every change of the configuration, whatever the route that made it.
+    let runtime = state.runtime();
     let observation = state.observation.clone();
-    let request_log = state.request_log.clone();
-    let states = state.states.clone();
-    let collections = state.collections.clone();
-    let situations = state.situations.clone();
-    let call_limits = state.call_limits.clone();
-    let api_tokens = state.api_tokens.clone();
+    let tokens = state.api_tokens.clone();
     state.store.on_change(move |change| {
-        request_log.follow(&change);
-        states.follow(&change);
-        collections.follow(&change);
-        situations.follow(&change);
-        call_limits.follow(&change);
-        api_tokens.follow(&change);
+        runtime.follow(&change);
+        tokens.follow(&change);
         observation.follow(change);
     });
     let cors = guard.cors_layer();
@@ -268,7 +276,7 @@ mod tests {
         let state = AppState {
             store,
             proxy: crate::engine::ProxyClient::new(),
-            seq_counters: Arc::new(RwLock::new(HashMap::new())),
+            sequences: Default::default(),
             request_log: RequestLog::new(),
             states: Default::default(),
             collections: Default::default(),

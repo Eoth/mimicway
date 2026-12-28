@@ -239,6 +239,7 @@ All under `/api`, JSON in and out. Error messages follow the request's `Accept-L
 | POST | `/api/script/validate` | Compile a Rhai script. |
 | GET | `/api/logs` | Request log (`?limit=`, filtered to what the caller may see). |
 | DELETE | `/api/logs` | Clears the log and the counts of `…/hits`, for the services the caller may see. |
+| POST | `/api/runtime/reset` | [Between two tests](docs/en/verify-calls.md#start-again-between-two-tests): the services the caller may see are as before their first call (log, counts, states, collections, call limits, `{{seq}}`, situations). |
 | POST | `/api/verify` | Compares the logged calls with an expected number, for a test: [Check what the application called](docs/en/verify-calls.md). |
 | GET, POST | `/api/groups` | List, create groups. |
 | GET, PUT, DELETE | `/api/groups/{name}` | Read, update, delete a group. An update keeps what it does not say: admins, members, tables, situations. |

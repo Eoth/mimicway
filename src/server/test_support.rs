@@ -4,9 +4,7 @@ use crate::auth::AuthConfig;
 use crate::models::{MockConfig, Service};
 use crate::server::AppState;
 use axum::Router;
-use std::collections::HashMap;
 use std::path::PathBuf;
-use std::sync::{Arc, RwLock};
 
 /// A fixture with a service in a group it does not define does not run like production (no group code, so
 /// another URL): it once hid the fact that traffic observation never worked for grouped services.
@@ -89,7 +87,7 @@ pub(crate) async fn test_state(
     AppState {
         store,
         proxy: crate::engine::ProxyClient::new(),
-        seq_counters: Arc::new(RwLock::new(HashMap::new())),
+        sequences: Default::default(),
         request_log: crate::server::request_log::RequestLog::new(),
         states: Default::default(),
         collections: Default::default(),
