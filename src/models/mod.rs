@@ -263,7 +263,11 @@ pub enum BodyFragment {
     FakeData {
         kind: FakeKind,
         /// The same seed always gives the same value; none draws one at each answer.
-        #[serde(default, skip_serializing_if = "Option::is_none")]
+        #[serde(
+            default,
+            deserialize_with = "seed_text",
+            skip_serializing_if = "Option::is_none"
+        )]
         seed: Option<String>,
     },
     Uuid,
@@ -273,6 +277,21 @@ pub enum BodyFragment {
     Template {
         template: String,
     },
+}
+
+/// A seed written by hand as a number (`seed: 42`) is the text of that number, as in a script: refused, it would have
+/// the whole configuration refused with it.
+fn seed_text<'de, D: serde::Deserializer<'de>>(from: D) -> Result<Option<String>, D::Error> {
+    #[derive(Deserialize)]
+    #[serde(untagged)]
+    enum Seed {
+        Text(String),
+        Number(i64),
+    }
+    Ok(Option::<Seed>::deserialize(from)?.map(|seed| match seed {
+        Seed::Text(text) => text,
+        Seed::Number(number) => number.to_string(),
+    }))
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize, PartialEq)]

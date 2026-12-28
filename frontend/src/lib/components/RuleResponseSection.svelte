@@ -511,7 +511,7 @@
     if (ft === 'array-values') {
       throw new Error('incompatible');
     }
-    return { tag: f.key, nodeType: 'value', source: f.source || 'fixed', value: f.value || '' };
+    return { tag: f.key, nodeType: 'value', source: f.source || 'fixed', value: f.value || '', pipe: f.pipe || '' };
   }
 
   function addFragment() {

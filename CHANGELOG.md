@@ -34,6 +34,7 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/) and 
 - In French, the messages of the interface and of the API have their accents and their typography, and say in French what they left in English. The full reset asks for a word of the language: `EFFACER` in French, `RESET` in English.
 
 ### Fixed
+- Switching a response from JSON to XML keeps the transformations of its values: `{{path.id | first(3)}}` became `{{path.id}}`, without a word. Picking a transformation inside parentheses already typed (`first(`) no longer adds a second `}}`.
 - A refused user name or password on the sign-in screen says so, where it said that the session had expired.
 - When a service name conflicts with an internal route, the form focuses the name field and links the error to it for screen readers. Correcting the name clears the error and keeps the listen path.
 - Escape returns focus to Configuration even if pressed immediately after opening the menu.

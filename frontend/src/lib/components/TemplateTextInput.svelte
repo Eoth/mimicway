@@ -52,7 +52,7 @@
   function suggestFor(text, caret) {
     if (kind === 'text') return suggestAt(text, caret);
     const s = suggestAt(PIPE_PREFIX + text, caret + PIPE_PREFIX.length);
-    return s && { ...s, from: s.from - PIPE_PREFIX.length, caret, close: false };
+    return s && { ...s, from: s.from - PIPE_PREFIX.length, to: s.to - PIPE_PREFIX.length, close: false };
   }
 
   let warnings = $derived.by(() => {

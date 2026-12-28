@@ -155,9 +155,9 @@ A fake value is drawn again for every answer, so that two answers about customer
 | `{{"42" \| fake(City)}}`, `{{"42" \| fake(Postcode)}}` | `Strasbourg`, `67000`: with one seed, a city and its postcode go together, and a `Siret` starts with its `Siren` |
 
 - The kinds are those of `fake.*`. An unknown one gives an empty text.
-- A date or a timestamp with a seed does not move with today: `DatePast` and `TimestampMs` fall in the five years before 2025, `DateFuture` in the five years after 2050.
+- A date or a timestamp with a seed does not move with today: `DatePast` and `TimestampMs` fall between 2020 and 2024, `DateFuture` between 2050 and 2054.
 - Two seeds may give the same value: the lists of names and cities are short. Do not use a fake value as an identifier.
-- In the builder made of fragments, a **Fake data** fragment has a seed field; left empty, a new value is drawn for every request. In a script, write `fake("LastName", request.path.id)`.
+- In the builder made of fragments, a **Fake data** fragment has a seed field, a text taken as it is (for a value of the request, write a template fragment); left empty, a new value is drawn for every request. In a script, write `fake("LastName", request.path.id)`.
 
 ## Templates in response headers
 

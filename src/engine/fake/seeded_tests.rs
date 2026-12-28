@@ -279,3 +279,25 @@ fn a_city_and_its_postcode_a_company_and_its_establishment_go_together() {
         assert!(siret.starts_with(&resolve_seeded_fake("Siren", &seed)));
     }
 }
+
+#[test]
+fn a_seed_written_as_a_number_is_its_text_and_none_stays_none() {
+    let read = |yaml: &str| yaml_serde::from_str::<BodyFragment>(yaml).unwrap();
+    let fragment = |seed: Option<&str>| BodyFragment::FakeData {
+        kind: FakeKind::City,
+        seed: seed.map(String::from),
+    };
+    let start = "type: FakeData\nkind: { type: City }\n";
+    assert_eq!(read(&format!("{start}seed: 42")), fragment(Some("42")));
+    assert_eq!(
+        read(&format!("{start}seed: \"042\"")),
+        fragment(Some("042"))
+    );
+    assert_eq!(read(&format!("{start}seed: null")), fragment(None));
+    assert_eq!(read(start), fragment(None));
+    let json = r#"{"type":"FakeData","kind":{"type":"City"},"seed":-7}"#;
+    assert_eq!(
+        serde_json::from_str::<BodyFragment>(json).unwrap(),
+        fragment(Some("-7"))
+    );
+}

@@ -20,8 +20,10 @@ pub(crate) enum Locale {
     It,
 }
 
-fn pick<T: Copy>(values: &[T]) -> T {
-    values[fastrand::usize(..values.len())]
+/// One item of a list. The place is drawn as a `u64`: `fastrand` draws a `usize` differently on a 32-bit machine, where
+/// a seed would then give another value.
+pub(super) fn pick<T: Copy>(values: &[T]) -> T {
+    values[fastrand::u64(..values.len() as u64) as usize]
 }
 
 impl Locale {

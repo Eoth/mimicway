@@ -676,7 +676,7 @@ Defects and debts found on the way. They are taken by bundle: the items of a bun
 | Where the relay goes | E83 | E80, which it waits for |
 | Screen reader | E15 | "Accessible" (0.6) |
 | Proxy path and suggestions | E7, E34, E35, E36, E46, E59, E61, E64, E65, E66, E68, E70, E75, E48, E82 | "Recorded, without personal data" (0.7) |
-| Builders and rule engine | E2, E28, E45, and E9, E54 and E67 once decided | "Guided and explained" (0.7) |
+| Builders and rule engine | E2, E28, E45, E87, and E9, E54 and E67 once decided | "Guided and explained" (0.7) |
 | Tests | E6 | the first theme that touches them |
 | Kafka and TCP | E3, E4 | "Protocols" (1.1) |
 | Updates waiting on a release | E78, E80 | as soon as the release is out |
@@ -800,6 +800,16 @@ Size M
 **What.** Inclusion in the union of the earlier rules, decided on the same model of independent fields, with a bound on the work for a service with many rules; the warning names every rule that takes part.
 
 **Done when.** The property test of the warning (`src/engine/matcher/conflict_judge.rs`) generates three rules and requires the report exactly when `first_match` never reaches the last one, and a service of 200 rules is checked within 50 ms.
+
+### E87. Fragments lost when an advanced response changes format
+
+Size S
+
+**Why.** Switching a response from "Advanced template" to JSON, XML or Text joins its text and template fragments and leaves the others out without a word (`getAdvancedTemplate`, `RuleResponseSection.svelte`): a text, a fake data fragment and a text become `{"n":""}`, which the form then saves.
+
+**What.** A fragment that has an expression becomes that expression: fake data (with its seed, `{{"42" | fake(City)}}`), UUID. For the others (one of several values, a segment of the path by its position, an integer in a range), the switch asks for confirmation as the other losses do, naming what would be left out.
+
+**Done when.** For every kind of fragment, the converted response gives an answer of the same form as before, or the confirmation is shown; a new kind of fragment fails the test until it is given one or the other.
 
 ### E46. `OPTIONS` requests that reach the services
 

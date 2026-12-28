@@ -141,7 +141,7 @@ export function describePipeProblems(chain) {
 // The kind a `fake(…)` names, read as the engine reads it, quotes left out.
 function fakeKindOf(pipe) {
   return pipe
-    .match(/^fake\s*\((.*)\)$/)?.[1]
+    .match(/^fake\s*\((.*)\)$/s)?.[1]
     .trim()
     .replace(/^"+|"+$/g, '')
     .replace(/^'+|'+$/g, '');
@@ -217,15 +217,15 @@ function barOutsideQuotes(expr) {
 
 /**
  * The suggestions for the caret of a free text: inside an expression `{{` opened before the caret and not closed, the
- * values Mimicway knows, then after a bar the pipes. `from`..`caret` is the part a pick replaces; `close` tells to add
- * the closing `}}` after a complete pick, when nothing closes the expression yet. Null outside an expression.
+ * values Mimicway knows, then after a bar the pipes. `from`..`to` is the part a pick replaces: what is typed before the
+ * caret and, inside the parenthesis of a pipe, the rest of its argument. `close` tells to add the closing `}}` after a
+ * complete pick, when nothing closes the expression yet. Null outside an expression.
  */
 export function suggestAt(text, caret) {
   const before = text.slice(0, caret);
   const open = before.lastIndexOf('{{');
   if (open === -1 || before.indexOf('}}', open) !== -1) return null;
   const inside = before.slice(open + 2);
-  const close = closingBraces(text, open + 2) === -1;
   const bar = barOutsideQuotes(inside);
   if (bar !== -1) {
     const chain = inside.slice(bar + 1);
@@ -233,13 +233,16 @@ export function suggestAt(text, caret) {
     const segment = chain.slice(lastBar + 1);
     const typed = segment.trimStart();
     const from = caret - typed.length;
+    const to = typed.includes('(') ? caret + text.slice(caret).match(/^[^|{}()\s]*\)?/)[0].length : caret;
+    // Read without the part replaced, whose open parenthesis would hide the braces that follow.
+    const close = closingBraces(text.slice(0, from) + text.slice(to), open + 2) === -1;
     const kinds = typed.startsWith('fake(')
       ? fakeKinds.map((k) => ({ value: `fake(${k})`, name: 'fake', label: k }))
       : pipeOptions;
     const items = kinds
       .filter((p) => p.value !== typed && (p.value.startsWith(typed) || p.name.startsWith(typed)))
       .map((p) => ({ insert: p.value, label: p.label, complete: true }));
-    return { from, caret, close, items };
+    return { from, to, close, items };
   }
   const typed = inside.trimStart();
   if (typed.startsWith('"')) return null;
@@ -252,12 +255,12 @@ export function suggestAt(text, caret) {
         complete: !v.insert.endsWith('.') && v.insert !== '"',
       }));
   const items = variables.filter((v) => v.insert.startsWith(typed) && v.insert !== typed);
-  return { from, caret, close, items };
+  return { from, to: caret, close: closingBraces(text, open + 2) === -1, items };
 }
 
 /** The text after a pick, and where the caret goes: after the pick, before any `}}` the pick added. */
 export function applySuggestion(text, suggestion, item) {
   const closing = item.complete && suggestion.close ? '}}' : '';
-  const next = text.slice(0, suggestion.from) + item.insert + closing + text.slice(suggestion.caret);
+  const next = text.slice(0, suggestion.from) + item.insert + closing + text.slice(suggestion.to);
   return { text: next, caret: suggestion.from + item.insert.length };
 }

@@ -146,7 +146,7 @@ Dans le constructeur, choisissez **Donnée fictive** comme source d'un champ, pu
 
 ### Des données factices qui reviennent identiques
 
-Une donnée factice est retirée au hasard à chaque réponse : deux réponses sur le client 42 nommeraient deux personnes. La transformation `fake(Type)` prend au contraire une valeur comme graine, et la même graine donne toujours la même donnée factice : dans une liste et dans son détail, dans tous les services de même langue, après un redémarrage et sur une autre machine.
+Une donnée factice est retirée au hasard à chaque réponse : deux réponses sur le client 42 nommeraient deux personnes. La transformation `fake(Type)` prend au contraire une valeur comme graine, et la même graine donne toujours la même donnée factice : dans une liste et dans son détail, dans tous les services qui ont la même langue des données fictives, après un redémarrage et sur une autre machine.
 
 | Expression | Résultat, en `fr-FR` |
 |---|---|
@@ -155,9 +155,9 @@ Une donnée factice est retirée au hasard à chaque réponse : deux réponses s
 | `{{"42" \| fake(City)}}`, `{{"42" \| fake(Postcode)}}` | `Strasbourg`, `67000` : avec une même graine, une ville et son code postal vont ensemble, et un `Siret` commence par son `Siren` |
 
 - Les types sont ceux de `fake.*`. Un type inconnu donne un texte vide.
-- Une date ou un horodatage avec une graine ne bouge pas avec le jour : `DatePast` et `TimestampMs` tombent dans les cinq ans avant 2025, `DateFuture` dans les cinq ans après 2050.
+- Une date ou un horodatage avec une graine ne bouge pas avec le jour : `DatePast` et `TimestampMs` tombent entre 2020 et 2024, `DateFuture` entre 2050 et 2054.
 - Deux graines peuvent donner la même valeur : les listes de noms et de villes sont courtes. N'utilisez pas une donnée factice comme identifiant.
-- Dans le constructeur par fragments, un fragment **Donnée fictive** a un champ de graine ; laissé vide, une nouvelle valeur est tirée à chaque requête. Dans un script, écrivez `fake("LastName", request.path.id)`.
+- Dans le constructeur par fragments, un fragment **Donnée fictive** a un champ de graine, un texte pris tel quel (pour une valeur de la requête, écrivez un fragment de template) ; laissé vide, une nouvelle valeur est tirée à chaque requête. Dans un script, écrivez `fake("LastName", request.path.id)`.
 
 ## Templates dans les en-têtes de réponse
 

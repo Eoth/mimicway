@@ -1,4 +1,4 @@
-use super::fake::Locale;
+use super::fake::{Locale, pick};
 use crate::engine::template::{TemplateContext, render_template};
 use crate::models::{BodyFragment, ChaosConfig, FakeKind, HeaderEntry, MockResponse};
 use axum::http::StatusCode;
@@ -162,12 +162,12 @@ impl TemplateRenderer {
         let last = Locale::Fr.last().to_ascii_lowercase();
         let n = fastrand::u16(1..999);
         const DOMAINS: &[&str] = &["example.com", "test.fr", "mock.dev", "fake.org"];
-        let domain = DOMAINS[fastrand::usize(..DOMAINS.len())];
+        let domain = pick(DOMAINS);
         format!("{first}.{last}{n}@{domain}")
     }
 
     fn gen_phone_fr() -> String {
-        let prefix = ["06", "07"][fastrand::usize(..2)];
+        let prefix = pick(&["06", "07"]);
         let mut num = String::from(prefix);
         for _ in 0..8 {
             num.push(char::from(b'0' + fastrand::u8(..10)));
@@ -206,7 +206,7 @@ impl TemplateRenderer {
             "Zenith Constructions",
             "Omega Pharma",
         ];
-        NAMES[fastrand::usize(..NAMES.len())].to_string()
+        pick(NAMES).to_string()
     }
 
     fn gen_postcode_fr() -> String {
@@ -285,7 +285,7 @@ impl TemplateRenderer {
             "Duis aute irure dolor in reprehenderit in voluptate velit esse cillum dolore.",
             "Excepteur sint occaecat cupidatat non proident, sunt in culpa qui officia deserunt.",
         ];
-        SENTENCES[fastrand::usize(..SENTENCES.len())].to_string()
+        pick(SENTENCES).to_string()
     }
 
     fn pick_country_fr() -> String {
@@ -301,7 +301,7 @@ impl TemplateRenderer {
             "Italie",
             "Portugal",
         ];
-        COUNTRIES[fastrand::usize(..COUNTRIES.len())].to_string()
+        pick(COUNTRIES).to_string()
     }
 
     // The key of French bank details makes bank, branch, account and key, read as one 23-digit number, a multiple of

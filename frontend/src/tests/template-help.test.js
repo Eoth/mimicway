@@ -129,6 +129,26 @@ describe('suggestions in a free text', () => {
     expect(at('{{path.id | fake(Ci').items.map((i) => i.insert)).toEqual(['fake(City)', 'fake(CityFR)']);
   });
 
+  it.each([
+    ['{{path.id | fake(^}}', 'LastName', '{{path.id | fake(LastName)}}'],
+    ['{{path.id | fake(^)}}', 'LastName', '{{path.id | fake(LastName)}}'],
+    ['{{path.id | fake(Ci^ty)}} x', 'CityFR', '{{path.id | fake(CityFR)}} x'],
+    ['{{path.id | fake(Ci^ | upper}}', 'City', '{{path.id | fake(City) | upper}}'],
+    ['{{path.id | fake(^', 'City', '{{path.id | fake(City)}}'],
+    ['{{path.id | first(^}}', 'first(N) — first N characters', '{{path.id | first(3)}}'],
+  ])('replace the whole argument of a pipe: %s', (typed, label, expected) => {
+    const caret = typed.indexOf('^');
+    const text = typed.replace('^', '');
+    const s = suggestAt(text, caret);
+    const next = applySuggestion(
+      text,
+      s,
+      s.items.find((i) => i.label === label),
+    );
+    expect(next.text).toBe(expected);
+    expect(next.text.slice(0, next.caret)).toMatch(/\)$/);
+  });
+
   it('close the expression after a complete pick, never after a prefix', () => {
     const text = 'Id: {{uu';
     const s = at(text);

@@ -518,6 +518,26 @@ describe('RuleForm: one button per format, two views for JSON and XML', () => {
     ]);
   });
 
+  it('keeps the transformation of a value from JSON to XML', async () => {
+    const onSave = vi.fn();
+    const template = '{"customer":{"id":"{{path.id}}","name":"{{path.id | fake(LastName)}}"}}';
+    const rule = {
+      name: 'customer',
+      method: 'GET',
+      action: 'mock',
+      conditions: { all_of: [], any_of: [] },
+      response: { status: 200, headers: [], body: [{ type: 'Template', template }] },
+    };
+    const { container, getByTestId } = render(RuleForm, { props: { rule, onSave } });
+    await fireEvent.click(getByTestId('rule-form-mode-button-json'));
+    await fireEvent.click(getByTestId('rule-form-mode-button-xml'));
+    await submitForm(container);
+    await waitFor(() => expect(onSave).toHaveBeenCalled());
+    const saved = onSave.mock.calls[0][0].response.body[0].template;
+    expect(saved).toContain('<id>{{path.id}}</id>');
+    expect(saved).toContain('<name>{{path.id | fake(LastName)}}</name>');
+  });
+
   it('a new rule in JSON shows the by-example view first, with the "Edit in detail" button', async () => {
     const { container, queryByTestId } = render(RuleForm);
     await fireEvent.click(container.querySelector('[data-testid="rule-form-mode-button-json"]'));
