@@ -26,13 +26,15 @@ export function fromField({ name, chosen }) {
 export function choicesOf(services, { chosen }) {
   const choices = services.flatMap((service) =>
     (service.rules ?? [])
-      .filter((rule) => rule.scenarios?.length && rule.action !== 'proxy')
+      .filter((rule) => rule.scenarios?.length)
       .map((rule) => {
         const key = keyOf({ service: service.name, rule: rule.name });
         const names = rule.scenarios.map(({ name }) => name);
         const lost = chosen[key] && !names.includes(chosen[key]) ? chosen[key] : null;
-        return { key, service: service.name, rule: rule.name, names, lost };
-      }),
+        return { key, service: service.name, rule: rule.name, names, lost, relays: rule.action === 'proxy' };
+      })
+      // One that passes the call on answers with none of them.
+      .filter(({ key, relays }) => !relays || chosen[key]),
   );
   const known = new Set(choices.map(({ key }) => key));
   const gone = Object.entries(chosen).filter(([key, scenario]) => scenario && !known.has(key));

@@ -734,7 +734,7 @@
     onCancel={() => (resetPending = false)}
   />
 
-  <main id="main-content" class="app-main" data-view={view}>
+  <main id="main-content" class="app-main" tabindex="-1" data-view={view}>
     <Notification message={notification.message} type={notification.type} visible={notification.visible} />
     <SituationBar {groups} screen={view} onNotify={showNotification} />
 

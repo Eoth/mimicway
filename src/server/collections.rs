@@ -35,7 +35,7 @@ use crate::store::ConfigChange;
 use axum::body::Bytes;
 use axum::http::StatusCode;
 use serde_json::{Map, Value};
-use std::collections::{BTreeMap, HashMap};
+use std::collections::{BTreeMap, HashMap, HashSet};
 use std::sync::{Arc, Mutex, MutexGuard, Weak};
 use tokio::sync::{OwnedSemaphorePermit, Semaphore};
 
@@ -46,14 +46,16 @@ pub const MAX_ITEMS: usize = 10_000;
 pub const MAX_BYTES: usize = 10 * 1024 * 1024;
 /// What the collections of every service weigh together, `ITEM_OVERHEAD` for each item included.
 pub const MAX_ALL_BYTES: usize = 128 * 1024 * 1024;
-/// What the rows of tables that the collections of one service start from weigh together, the same way: a service does
-/// not take the place of the others by its configuration alone.
+/// What the collections of one service start from weighs together, the same way: a service does not take the place of
+/// the others by its configuration alone.
 const MAX_START_BYTES: usize = 20 * 1024 * 1024;
 /// About what an item takes in memory beside its JSON: its identifier twice, and its places.
 const ITEM_OVERHEAD: usize = 256;
 /// What the answers on their way to the clients weigh together, and those of one service: two lists at least.
 const MAX_SENT_BYTES: usize = 48 * 1024 * 1024;
 const MAX_SENT_OF_SERVICE: usize = 24 * 1024 * 1024;
+/// The longest path of a collection, in bytes: every item holds the name of its field.
+pub const MAX_PATH_BYTES: usize = 200;
 /// The longest identifier: it is a segment of a path.
 const MAX_ID_CHARS: usize = 200;
 
@@ -261,33 +263,33 @@ struct Items {
 }
 
 impl Items {
-    /// The rows of the table it starts from, for as long as they fit in `room` and in the bounds of a collection, then
-    /// its own items, whose place is kept: `validate_service` bounds those, and the configuration holds them already.
-    /// A row says the names of its columns again, so that a small table may start a large collection.
+    /// The rows of the table it starts from, then its own items, whose place and identifiers are kept from the rows: a
+    /// row says the names of its columns again, so that a small table may start a large collection.
     fn from_examples(
         collection: &Collection,
         field: &str,
         tables: &TablesInReach,
-        room: usize,
+        room: &mut Room,
     ) -> Self {
         let mut items = Self::default();
         let named = collection.table.as_deref();
         let table = named.and_then(|name| tables.named(name));
         let own = &collection.items;
         // Before any of them is given one.
+        let mut of_own = HashSet::new();
         for id in own.iter().filter_map(|example| example.get(field)) {
             items.has_seen(id);
+            of_own.extend(id_text(id));
         }
         let mut said = table.into_iter().flat_map(|table| table.rows_from(field));
         items.texts |= said.any(|(id, _)| id.is_some());
         let mut left_out = 0;
         if let Some(table) = table {
-            let of_own = |item| json_of(Value::Object(item)).len();
-            let own_bytes: usize = own.iter().cloned().map(of_own).sum();
+            let own_bytes: usize = own.iter().map(|item| json_with_id(item, field)).sum();
             for (at, (id, row)) in table.rows_from(field).enumerate() {
                 let id = id.map_or_else(|| items.new_id(), Value::from);
                 // Its item is made once its identifier is known to be free.
-                let Some(text) = items.free(&id) else {
+                let Some(text) = items.free(&id).filter(|text| !of_own.contains(text)) else {
                     left_out += 1;
                     continue;
                 };
@@ -298,7 +300,7 @@ impl Items {
                 let fits = json.len() <= MAX_ITEM_BYTES
                     && items.by_place.len() + own.len() < MAX_ITEMS
                     && bytes + own_bytes <= MAX_BYTES
-                    && bytes + (items.by_place.len() + 1) * ITEM_OVERHEAD <= room;
+                    && bytes + (items.by_place.len() + 1) * ITEM_OVERHEAD <= room.rows;
                 if !fits {
                     left_out += table.rows.len() - at;
                     break;
@@ -306,6 +308,7 @@ impl Items {
                 items.insert(&id, Item::new(text, json));
             }
         }
+        room.rows = room.rows.saturating_sub(items.weight());
         for item in own {
             let said = item.get(field).filter(|id| !id.is_null()).cloned();
             let id = said.unwrap_or_else(|| items.new_id());
@@ -315,7 +318,18 @@ impl Items {
             };
             let mut item = item.clone();
             item.insert(field.to_string(), id.clone());
-            items.insert(&id, Item::new(text, json_of(Value::Object(item))));
+            let json = json_of(Value::Object(item));
+            let weight = json.len() + ITEM_OVERHEAD;
+            let fits = json.len() <= MAX_ITEM_BYTES
+                && items.by_place.len() < MAX_ITEMS
+                && items.bytes + json.len() <= MAX_BYTES
+                && weight <= room.own;
+            if !fits {
+                left_out += 1;
+                continue;
+            }
+            room.own -= weight;
+            items.insert(&id, Item::new(text, json));
         }
         items.left_out = left_out;
         if left_out > 0 {
@@ -616,8 +630,46 @@ struct OfService {
     sending: Sending,
 }
 
-/// What a collection of a service starts from; `room`: what the rows of its table may weigh at most.
-fn start_of(collection: &Collection, tables: &TablesInReach, room: usize) -> Items {
+/// The JSON of an example, its identifier included: at most what its item weighs, or a few bytes more.
+pub fn json_with_id(item: &Map<String, Value>, field: &str) -> usize {
+    let json = serde_json::to_string(item).map_or(0, |json| json.len());
+    match item.get(field).filter(|id| !id.is_null()) {
+        Some(_) => json,
+        // A comma, the quotes and the colon, then a UUID between quotes.
+        None => json + field.len() + 42,
+    }
+}
+
+/// What the collections of one service may still start from, `ITEM_OVERHEAD` for each item included: its own items,
+/// and the rows of its tables, which take what those leave.
+struct Room {
+    own: usize,
+    rows: usize,
+}
+
+impl Room {
+    /// `held`: what the collections of the instance weigh already. Only the rows give way to them: an item written in the
+    /// configuration is there whatever the others do.
+    fn of(service: &Service, held: usize) -> Self {
+        let weight = |collection: &Collection| {
+            let (_, field) = parts_of(&collection.path)?;
+            let items = collection.items.iter();
+            let of_items: usize = items
+                .map(|one| json_with_id(one, &field) + ITEM_OVERHEAD)
+                .sum();
+            Some(of_items)
+        };
+        let own: usize = service.collections.iter().filter_map(weight).sum();
+        let all = MAX_START_BYTES.min(MAX_ALL_BYTES.saturating_sub(held));
+        Self {
+            own: MAX_START_BYTES,
+            rows: all.saturating_sub(own),
+        }
+    }
+}
+
+/// What a collection of a service starts from.
+fn start_of(collection: &Collection, tables: &TablesInReach, room: &mut Room) -> Items {
     match parts_of(&collection.path) {
         Some((_, field)) => Items::from_examples(collection, &field, tables, room),
         None => Items::default(),
@@ -626,12 +678,8 @@ fn start_of(collection: &Collection, tables: &TablesInReach, room: usize) -> Ite
 
 /// What every collection of a service starts from, when those of the instance weigh `held` already.
 fn start_of_all(service: &Service, tables: &TablesInReach, held: usize) -> Vec<Items> {
-    let mut room = MAX_START_BYTES.min(MAX_ALL_BYTES.saturating_sub(held));
-    let start = |collection| {
-        let items = start_of(collection, tables, room);
-        room = room.saturating_sub(items.weight());
-        items
-    };
+    let mut room = Room::of(service, held);
+    let start = |collection| start_of(collection, tables, &mut room);
     service.collections.iter().map(start).collect()
 }
 
@@ -706,7 +754,7 @@ impl Collections {
         if !kept {
             let sending = sending_of(service, &mut held.bounds, &self.all);
             drop(held);
-            let mut items = start_of(asked.collection, tables, MAX_START_BYTES);
+            let mut items = start_of(asked.collection, tables, &mut Room::of(service, 0));
             return answer(&mut items, asked, MAX_ALL_BYTES, &sending).unwrap_or_else(|no| no);
         }
         let Held {

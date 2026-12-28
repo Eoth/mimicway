@@ -6,6 +6,7 @@ use super::*;
 use crate::server::scenarios::Answering;
 use crate::server::test_support::{auth_disabled, mock_service, serve, temp_data_dir, test_state};
 use axum::http::HeaderMap;
+use proptest::prelude::*;
 use serde_json::{Value, json};
 
 fn rule(name: &str, scenarios: &[&str]) -> Value {
@@ -153,6 +154,92 @@ fn a_situation_follows_what_is_renamed_in_place() {
     let mut moved = service("money", json!([rule("pay", &["x", "y"])]));
     moved.group_name = None;
     assert_eq!(follow(&moved), answers(&start));
+}
+
+#[test]
+fn an_answer_left_under_a_name_goes_when_the_name_is_taken_again() {
+    let before = service("bank", json!([rule("pay", &["refused"])]));
+    let start = [
+        ("bank", "buy", "closed"),
+        ("shop", "pay", "old"),
+        ("bank", "pay", "refused"),
+    ];
+    for (name, rule_name, expected) in [
+        (
+            "bank",
+            "buy",
+            vec![("shop", "pay", "old"), ("bank", "buy", "refused")],
+        ),
+        (
+            "shop",
+            "pay",
+            vec![("shop", "buy", "closed"), ("shop", "pay", "refused")],
+        ),
+    ] {
+        let after = service(name, json!([rule(rule_name, &["refused"])]));
+        let mut config = MockConfig {
+            services: vec![],
+            groups: vec![group(json!([{"name": "s", "answers": answers(&start)}]))],
+        };
+        follow_renames(&mut config, &before, &after);
+        let situation = &config.groups[0].situations[0];
+        assert_eq!(
+            serde_json::to_value(&situation.answers).unwrap(),
+            answers(&expected)
+        );
+        assert_eq!(scenario_in(situation, name, rule_name), Some("refused"));
+    }
+}
+
+proptest! {
+    #![proptest_config(crate::test_seed::config(1024, 0x7369_7475_3031))]
+
+    /// Whatever is renamed, deleted or created, one change after the other, the group can still be saved: names are
+    /// drawn from three, so that each is left and taken again.
+    #[test]
+    fn a_group_can_be_saved_after_any_changes_of_its_services(
+        first in proptest::collection::vec((0..3usize, 0..3usize), 0..6),
+        changes in proptest::collection::vec((0..3usize, 0..3usize, proptest::collection::vec(0..3usize, 0..3)), 1..8),
+    ) {
+        const NAMES: [&str; 3] = ["a", "b", "c"];
+        let of = |name: usize, rules: &[usize]| {
+            service(NAMES[name], rules.iter().map(|one| rule(NAMES[*one], &["x"])).collect())
+        };
+        let mut said: Vec<_> = first.iter().map(|(s, r)| (NAMES[*s], NAMES[*r], "x")).collect();
+        said.sort();
+        said.dedup();
+        let mut config = MockConfig {
+            services: vec![of(0, &[0, 1])],
+            groups: vec![group(json!([{"name": "s", "answers": answers(&said)}]))],
+        };
+        for (at, name, rules) in changes {
+            let after = of(name, &rules);
+            let taken = config.services.iter().position(|one| one.name == after.name);
+            if at >= config.services.len() {
+                if taken.is_none() {
+                    config.services.push(after);
+                }
+            } else if taken.is_none_or(|taken| taken == at) {
+                let before = std::mem::replace(&mut config.services[at], after.clone());
+                let chosen = |service: &Service| {
+                    let rule = service.rules.first()?;
+                    scenario_in(&config.groups[0].situations[0], &service.name, &rule.name).map(str::to_string)
+                };
+                let was = chosen(&before);
+                // The one rule of a service is the same under another name.
+                let one_rule = before.rules.len() == 1 && after.rules.len() == 1;
+                follow_renames(&mut config, &before, &after);
+                if one_rule && was.is_some() {
+                    let rule = &after.rules[0].name;
+                    prop_assert!(scenario_in(&config.groups[0].situations[0], &after.name, rule).is_some());
+                }
+            } else {
+                config.services.remove(at);
+            }
+            let kept = crate::server::validation::check_situations(&config.groups[0].situations);
+            prop_assert!(kept.is_ok(), "{:?}", config.groups[0].situations);
+        }
+    }
 }
 
 async fn call(base: &str, method: &str, path: &str, body: Option<Value>) -> (u16, Value) {

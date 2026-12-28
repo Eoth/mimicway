@@ -378,7 +378,9 @@ const MAX_COLLECTIONS: usize = 50;
 /// What `server::collections` can answer: a path that ends with its only parameter, one collection at a path, and
 /// examples that each have an identifier of their own or none.
 fn check_collections(collections: &[crate::models::Collection]) -> Result<(), ValidationError> {
-    use crate::server::collections::{MAX_BYTES, MAX_ITEM_BYTES, MAX_ITEMS, id_text, parts_of};
+    use crate::server::collections::{
+        MAX_BYTES, MAX_ITEM_BYTES, MAX_ITEMS, MAX_PATH_BYTES, id_text, json_with_id, parts_of,
+    };
     let error = |message| {
         Err(ValidationError {
             field: "collections",
@@ -400,6 +402,12 @@ fn check_collections(collections: &[crate::models::Collection]) -> Result<(), Va
                 &[path],
             ));
         };
+        if path.len() > MAX_PATH_BYTES {
+            return error(tr(
+                "The path of a collection is at most {0} characters long.",
+                &[&MAX_PATH_BYTES],
+            ));
+        }
         // A call is read segment by segment, once decoded.
         let unread = |s: &String| s.trim().is_empty() || s == "." || s == ".." || s.contains('/');
         if base.iter().any(unread) {
@@ -431,7 +439,7 @@ fn check_collections(collections: &[crate::models::Collection]) -> Result<(), Va
                 }
                 _ => {}
             }
-            let size = serde_json::to_string(item).map_or(0, |json| json.len());
+            let size = json_with_id(item, &field);
             bytes += size;
             if size > MAX_ITEM_BYTES || bytes > MAX_BYTES || collection.items.len() > MAX_ITEMS {
                 return error(tr(

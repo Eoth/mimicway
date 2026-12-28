@@ -1258,6 +1258,7 @@
   "Remove the situation {0}": "Retirer la situation {0}",
   "+ Situation": "+ Situation",
   "Save the situations": "Enregistrer les situations",
+  "The group \"{0}\" gives its usual responses again": "Le groupe « {0} » donne de nouveau ses réponses habituelles",
   "The situations of the group \"{0}\" are saved": "Les situations du groupe « {0} » sont enregistrées",
   "Situations (optional)": "Situations (facultatif)",
   "A situation, such as \"the bank is down\", gathers scenarios of the rules of several services. It is turned on from the home screen.": "Une situation, comme « la banque est en panne », réunit des scénarios de règles de plusieurs services. Elle s'active depuis l'écran d'accueil.",

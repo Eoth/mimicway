@@ -63,6 +63,43 @@ describe('the form of the situations', () => {
     expect(await findByTestId('situation-name-0')).toHaveValue('theirs');
   });
 
+  it('keeps what is typed while a save is on its way, in this group and in another one', async () => {
+    const named = (name, situation) => ({ ...group, name, situations: [{ name: situation, answers: [] }] });
+    getGroups.mockResolvedValue([named('A', 'one'), named('B', 'b1')]);
+    let answer;
+    updateGroupSituations.mockReturnValue(new Promise((resolve) => (answer = resolve)));
+    const { findByTestId, getByTestId } = render(GroupManager, { props: { services } });
+    await findByTestId('group-manager-manage-button-A');
+    const manage = (name) => fireEvent.click(getByTestId(`group-manager-manage-button-${name}`));
+    const type = (value) => fireEvent.input(getByTestId('situation-name-0'), { target: { value } });
+    const shows = (value) => waitFor(() => expect(getByTestId('situation-name-0')).toHaveValue(value));
+    await manage('A');
+    await shows('one');
+    await type('two');
+    await fireEvent.submit(getByTestId('situation-form'));
+    await waitFor(() => expect(updateGroupSituations).toHaveBeenCalled());
+    await type('three');
+    await manage('B');
+    await shows('b1');
+    await type('b-draft');
+    answer(named('A', 'two'));
+    await new Promise((resolve) => setTimeout(resolve, 10));
+    await manage('A');
+    await shows('three');
+    await manage('B');
+    await shows('b-draft');
+  });
+
+  it('says of a rule that relays now that it is there', () => {
+    const relayed = [{ name: 'bank', rules: [{ ...rule('pay', 'refused'), action: 'proxy' }] }];
+    const choices = choicesOf(relayed, toField(down)).map(({ rule, names, lost }) => [rule, names, lost]);
+    expect(choices).toEqual([
+      ['pay', ['refused'], null],
+      ['gone', [], 'x'],
+    ]);
+    expect(choicesOf(relayed, toField())).toEqual([]);
+  });
+
   it('exports a service with its part of the situations', () => {
     const [exported] = partOf([services[0]], group).groups;
     expect(exported.situations).toEqual([{ name: 'down', answers: [down.answers[0]] }]);
@@ -98,5 +135,38 @@ describe('the bar of the situations', () => {
     await fireEvent.click(getByTestId('situation-button-Shops-'));
     await waitFor(() => expect(onNotify).toHaveBeenCalled());
     expect(getByTestId('situation-button-Shops-down')).toHaveAttribute('aria-pressed', 'true');
+  });
+
+  it('stays on the last of two clicks, and says when it goes', async () => {
+    getSituationsOn.mockResolvedValue({});
+    const waiting = [];
+    turnSituationOn.mockImplementation(() => new Promise((resolve) => waiting.push(resolve)));
+    const two = { name: 'constructor', situations: [down, { name: 'open', answers: [] }] };
+    const onNotify = vi.fn();
+    const { findByTestId, getByTestId, queryByTestId, rerender } = render(SituationBar, {
+      props: { groups: [two], onNotify },
+    });
+    await fireEvent.click(await findByTestId('situation-button-constructor-down'));
+    await fireEvent.click(getByTestId('situation-button-constructor-open'));
+    // The second is sent once the first is answered: the server hears them in the order of the clicks.
+    expect(waiting).toHaveLength(1);
+    waiting[0]();
+    await waitFor(() => expect(waiting).toHaveLength(2));
+    waiting[1]();
+    await waitFor(() =>
+      expect(getByTestId('situation-button-constructor-open')).toHaveAttribute('aria-pressed', 'true'),
+    );
+    expect(onNotify).not.toHaveBeenCalled();
+    getSituationsOn.mockResolvedValue({ constructor: 'open' });
+    await rerender({ screen: 'logs' });
+    await fireEvent.click(getByTestId('situation-button-constructor-'));
+    await waitFor(() => expect(waiting).toHaveLength(3));
+    waiting[2]();
+    await waitFor(() => expect(queryByTestId('situation-bar-constructor')).toBeNull());
+    expect(onNotify).toHaveBeenCalledWith(expect.anything(), 'success');
+    // A group whose name is that of a property of any object has none on.
+    getSituationsOn.mockResolvedValue({});
+    await rerender({ screen: 'detail' });
+    expect(queryByTestId('situation-bar-constructor')).toBeNull();
   });
 });

@@ -12,7 +12,7 @@
 
 ![Two situations of a group: bank-down gives a scenario to a rule of two services, card-refused to one of them](screenshots/situations-form.png)
 
-Renaming a service, a rule or a scenario in its form renames it in the situations of its group. A rule or a scenario that was deleted is marked "not there any more", and its rule gives its usual response.
+Renaming a service, a rule or a scenario in its form renames it in the situations of its group. A rule put in the place of another one, in a list that stays as long, counts as that one renamed. A rule or a scenario that was deleted is marked "not there any more", and its rule gives its usual response.
 
 ## Turn one on
 
@@ -51,6 +51,6 @@ In the file of the configuration, in a group:
 
 - No requirement: available in every installation, for services in mock mode that belong to a group.
 - Writing the situations asks for the right to manage the group; turning one on, only for the right to read it.
-- The situation that is on is held in memory. None is on after a restart of Mimicway, when the configuration is replaced, or when the group is renamed.
+- The situation that is on is held in memory. None is on after a restart of Mimicway, when the configuration is replaced, or when the group or the situation itself is renamed.
 - A group has at most 50 situations, and 500 rules in all of them. A name follows the rule of those of the [scenarios](scenarios.md).
 - [Kafka messages](kafka-messaging.md) get the usual responses.

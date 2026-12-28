@@ -12,7 +12,7 @@
 
 ![Deux situations d'un groupe : bank-down donne un scénario à une règle de deux services, card-refused à une seule](screenshots/situations-form.png)
 
-Renommer un service, une règle ou un scénario dans son formulaire le renomme dans les situations de son groupe. Une règle ou un scénario supprimé est marqué « n'est plus là », et sa règle donne sa réponse habituelle.
+Renommer un service, une règle ou un scénario dans son formulaire le renomme dans les situations de son groupe. Une règle mise à la place d'une autre, dans une liste qui garde sa longueur, compte comme cette règle renommée. Une règle ou un scénario supprimé est marqué « n'est plus là », et sa règle donne sa réponse habituelle.
 
 ## En activer une
 
@@ -51,6 +51,6 @@ Dans le fichier de configuration, dans un groupe :
 
 - Aucun prérequis : disponible dans toutes les installations, pour les services en mode mock qui appartiennent à un groupe.
 - Écrire les situations demande le droit de gérer le groupe ; en activer une, seulement celui de le lire.
-- La situation active est gardée en mémoire. Aucune ne l'est après un redémarrage de Mimicway, quand la configuration est remplacée, ou quand le groupe est renommé.
+- La situation active est gardée en mémoire. Aucune ne l'est après un redémarrage de Mimicway, quand la configuration est remplacée, ou quand on renomme le groupe ou la situation elle-même.
 - Un groupe a au plus 50 situations, et 500 règles dans l'ensemble. Un nom suit la règle de ceux des [scénarios](scenarios.md).
 - Les [messages Kafka](kafka-messaging.md) reçoivent les réponses habituelles.

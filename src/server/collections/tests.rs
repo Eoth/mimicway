@@ -6,6 +6,7 @@
 use super::*;
 use crate::models::MockConfig;
 use crate::server::test_support::{auth_disabled, mock_service, serve, temp_data_dir, test_state};
+use crate::server::validation::validate_service;
 use proptest::prelude::*;
 use serde_json::json;
 
@@ -706,4 +707,93 @@ fn a_table_starts_no_more_than_a_collection_holds() {
         left_out: 10_000,
     };
     assert_eq!(counts[19], last);
+}
+
+/// What a service starts from stays within its bounds, and is said to the last item, whatever the configuration holds:
+/// a file written by hand is not checked as one the API takes.
+#[test]
+fn no_configuration_starts_more_than_the_bounds() {
+    use crate::models::Table;
+    let start = |field: &str, items: Vec<Value>, collections: usize, held: usize| {
+        let all = (0..collections)
+            .map(|at| json!({"path": format!("/c{at}/{{{field}}}"), "items": items}));
+        let mut collections: Vec<Collection> = serde_json::from_value(all.collect()).unwrap();
+        // The table comes last: its rows have the place that all of the items leave.
+        collections.push(Collection {
+            path: "/rows/{id}".into(),
+            table: Some("t".into()),
+            items: vec![],
+        });
+        let rows = vec![vec!["1".to_string()], vec!["2".to_string()]];
+        let service = Service {
+            tables: vec![Table::new("t", vec!["id".into()], rows)].into(),
+            collections,
+            ..mock_service("shop", "")
+        };
+        let accepted = validate_service(&service).is_ok();
+        let started = start_of_all(&service, &TablesInReach::new(&service, None), held);
+        for (items, collection) in started.iter().zip(&service.collections) {
+            let count = Count::from(items);
+            let said = collection.items.len() + 2 * usize::from(collection.table.is_some());
+            assert_eq!(count.items + count.left_out, said);
+            assert!(count.items <= MAX_ITEMS && items.bytes <= MAX_BYTES);
+        }
+        let weight: usize = started.iter().map(Items::weight).sum();
+        assert!(weight <= MAX_START_BYTES, "{weight}");
+        (
+            accepted,
+            started.iter().map(Count::from).collect::<Vec<_>>(),
+        )
+    };
+    let empty = |n: usize| vec![json!({}); n];
+    let long = "a".repeat(100_000);
+
+    let (accepted, counts) = start(&long, empty(10_000), 1, 0);
+    assert!(!accepted);
+    assert!((100..110).contains(&counts[0].items), "{counts:?}");
+    let (accepted, counts) = start(&"a".repeat(150), empty(10_000), 1, 0);
+    assert!(accepted);
+    assert_eq!(counts, [held(10_000), held(2)]);
+    // Past what a service may start from, its last items are left out, and the rows first.
+    let (_, counts) = start("id", empty(10_000), 8, 0);
+    assert_eq!(counts[0], held(10_000));
+    assert!(counts[7].left_out > 0, "{counts:?}");
+    assert_eq!(counts[8].items, 0);
+    // The others hold everything: the items of the configuration are there all the same.
+    let (_, counts) = start("id", empty(3), 1, MAX_ALL_BYTES);
+    assert_eq!(counts[0], held(3));
+    assert_eq!(counts[1].items, 0);
+    let (_, counts) = start(
+        "id",
+        vec![json!({"a": "x".repeat(MAX_ITEM_BYTES)}), json!({})],
+        1,
+        0,
+    );
+    assert_eq!((counts[0].items, counts[0].left_out), (1, 1));
+}
+
+#[test]
+fn an_item_keeps_its_identifier_from_the_rows() {
+    use crate::models::Table;
+    let rows = ["1", "2"].map(|id| vec![id.to_string()]).to_vec();
+    let one = json!([{"path": "/c/{id}", "table": "t", "items": [{"id": 1, "own": true}, {"own": true}]}]);
+    let service = Service {
+        tables: vec![Table::new("t", vec!["id".into()], rows)].into(),
+        collections: serde_json::from_value(one).unwrap(),
+        ..mock_service("shop", "")
+    };
+    let tables = TablesInReach::new(&service, None);
+    let held = Collections::default();
+    let get = |id: &str| {
+        let path = format!("/c/{id}");
+        let call = Call::of(&service, "GET", &path, b"").unwrap();
+        held.answer(&service, &tables, call, true)
+    };
+    let body = get("1").body.unwrap();
+    assert_eq!(
+        serde_json::from_slice::<Value>(&body).unwrap(),
+        json!({"id": 1, "own": true})
+    );
+    let counts = held.counts(&service, &tables);
+    assert_eq!((counts[0].items, counts[0].left_out), (3, 1));
 }

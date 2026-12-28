@@ -7,25 +7,33 @@
   // `screen`: the one shown. Somebody else may turn a situation on: it is asked again on each of them.
   let { groups = [], screen = 'list', onNotify = () => {} } = $props();
 
-  let on = $state.raw({});
+  let on = $state.raw(new Map());
   let asked = 0;
   const having = $derived(groups.filter((group) => group.situations?.length));
-  const shown = $derived(having.filter((group) => screen === 'list' || on[group.name]));
+  const shown = $derived(having.filter((group) => screen === 'list' || on.get(group.name)));
 
   async function read() {
     const mine = ++asked;
     const answer = await getSituationsOn().catch(() => null);
-    if (answer && mine === asked) on = answer;
+    if (answer && mine === asked) on = new Map(Object.entries(answer));
   }
   $effect(() => {
     if (screen && having.length) read();
   });
 
+  // One at a time: of two clicks in a row, the second is the one that stays.
+  let last = Promise.resolve();
   async function turn(group, situation) {
+    const turned = last.then(() => turnSituationOn(group, situation));
+    last = turned.catch(() => {});
     try {
-      await turnSituationOn(group, situation);
+      await turned;
       asked += 1;
-      on = { ...on, [group]: situation };
+      on = new Map(on).set(group, situation);
+      if (situation || screen === 'list') return;
+      // The bar goes, with the button that had the focus.
+      onNotify(say('The group "{0}" gives its usual responses again', group), 'success');
+      document.getElementById('main-content')?.focus();
     } catch (e) {
       onNotify(say('Error: {0}', reasonOf(e)), 'error');
       read();
@@ -36,7 +44,7 @@
 <svelte:window onfocus={() => having.length && read()} />
 
 {#each shown as group (group.name)}
-  {@const now = on[group.name] ?? null}
+  {@const now = on.get(group.name) ?? null}
   <div
     class="situation"
     class:on={now}

@@ -43,10 +43,11 @@
   const closed = new Map();
   // The tables and the situations as they were when the group was opened, or saved last.
   let saved = {};
-  const written = () => ({
-    tables: JSON.stringify(fromFields(tableFields)),
+  const textsOf = ({ tableFields, situationFields }) => ({
+    tables: tableFields && JSON.stringify(fromFields(tableFields)),
     situations: situationFields && JSON.stringify(situationFields),
   });
+  const written = () => textsOf({ tableFields, situationFields });
   let situationFields = $state(null);
   let situationsOpen = $state(false);
 
@@ -141,9 +142,17 @@
     tablesError = '';
   }
 
+  // `text`: what was sent. More may be written since, in this group or in another one, which is not saved.
+  function nowSaved(name, part, text) {
+    if (editingGroup === name) saved[part] = text;
+    const draft = closed.get(name);
+    if (draft && textsOf(draft)[part] === text) draft[part === 'tables' ? 'tableFields' : 'situationFields'] = null;
+  }
+
   async function saveSituations(name, situations) {
+    const sent = written().situations;
     const updated = await updateGroupSituations(name, situations);
-    saved.situations = written().situations;
+    nowSaved(name, 'situations', sent);
     setGroups(groups.map((g) => (g.name === name ? updated : g)));
     onNotify(say('The situations of the group "{0}" are saved', name), 'success');
   }
@@ -158,7 +167,7 @@
     tablesError = '';
     try {
       const updated = await updateGroupTables(group.name, tables);
-      saved.tables = JSON.stringify({ tables });
+      nowSaved(group.name, 'tables', JSON.stringify({ tables }));
       setGroups(groups.map((g) => (g.name === group.name ? updated : g)));
       onNotify(say('The tables of the group "{0}" are saved', group.name), 'success');
     } catch (error) {

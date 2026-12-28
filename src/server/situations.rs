@@ -11,10 +11,10 @@
 //!
 //! Which one is on is held in memory alone, like the state of a service: none is after a restart, a configuration
 //! replaced, or a change that takes the situation or its group away.
-use crate::models::{Group, MockConfig, Service, Situation};
+use crate::models::{Group, MockConfig, Service, Situation, SituationAnswer};
 use crate::server::scenarios::{Asked, SITUATION};
 use crate::store::ConfigChange;
-use std::collections::HashMap;
+use std::collections::{HashMap, HashSet};
 use std::sync::{Arc, Mutex, MutexGuard};
 
 /// The situation that is on, by group.
@@ -75,7 +75,8 @@ pub fn scenario_in<'a>(situation: &'a Situation, service: &str, rule: &str) -> O
 
 /// A service edited in place keeps its answers in the situations of its group under its new name, and under those of
 /// its rules and of their scenarios. A rule is renamed when another name takes its place in the list: one moved, added
-/// or removed in the same change is not mistaken for it.
+/// or removed in the same change is not mistaken for it. An answer left under the new name, by a service or a rule that
+/// is not there any more, goes: it would answer in place of the one followed.
 pub fn follow_renames(config: &mut MockConfig, before: &Service, after: &Service) {
     if before.group_name != after.group_name {
         return;
@@ -84,11 +85,30 @@ pub fn follow_renames(config: &mut MockConfig, before: &Service, after: &Service
     let Some(group) = groups.find(|one| Some(&one.name) == after.group_name.as_ref()) else {
         return;
     };
+    let rules = (&before.rules[..], &after.rules[..]);
+    let now = |rule: &str| same(rules, |one| &one.name, rule);
+    for situation in &mut group.situations {
+        let of_service = situation.answers.iter();
+        let of_service = of_service.filter(|one| one.service == before.name);
+        let renamed: Vec<&String> = of_service
+            .filter_map(|one| {
+                now(&one.rule)
+                    .map(|(_, is)| &is.name)
+                    .filter(|is| **is != one.rule)
+            })
+            .collect();
+        situation.answers.retain(|one| {
+            if one.service == before.name {
+                !renamed.contains(&&one.rule)
+            } else {
+                one.service != after.name
+            }
+        });
+    }
     let answers = group.situations.iter_mut().flat_map(|one| &mut one.answers);
     for answer in answers.filter(|one| one.service == before.name) {
         answer.service.clone_from(&after.name);
-        let rules = (&before.rules[..], &after.rules[..]);
-        let Some((was, is)) = same(rules, |rule| &rule.name, &answer.rule) else {
+        let Some((was, is)) = now(&answer.rule) else {
             continue;
         };
         answer.rule.clone_from(&is.name);
@@ -96,6 +116,12 @@ pub fn follow_renames(config: &mut MockConfig, before: &Service, after: &Service
         if let Some((_, is)) = same(scenarios, |one| &one.name, &answer.scenario) {
             answer.scenario.clone_from(&is.name);
         }
+    }
+    // Two rules may be given one name.
+    for situation in &mut group.situations {
+        let mut rules = HashSet::new();
+        let first = |one: &SituationAnswer| rules.insert((one.service.clone(), one.rule.clone()));
+        situation.answers.retain(first);
     }
 }
 
