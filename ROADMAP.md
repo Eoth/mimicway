@@ -116,28 +116,7 @@ Size M
 
 | Theme | Items, in order | Taken together because |
 |---|---|---|
-| Guided and explained | U19, U28 | the same screens: rule list, request log |
 | Shared | U13 | export and packs |
-
-### U19. Rules and answers explained in words
-
-Size M
-
-**Why.** Someone who does not write code reads a rule as a list of fields and a log line as a status code, and asks a developer "why did I get this answer?". The rule tester already knows the reason, condition by condition, but only for a draft rule and a request chosen by hand.
-
-**What.** Each rule of the list reads as a sentence built from the labels the forms already translate (`frontend/src/lib/condition-labels.js`): "When `GET /users/{id}` is called with `plan` equal to `vip`, answer 200 with…". Each line of the request log gets a "Why this answer" panel: the rule that answered and the conditions that decided; for a request no rule answered, the nearest rule and its first condition that failed. The verdict is computed on demand from the captured request, with the code of the rule tester; nothing is added to the path of a request. When the captured body was cut or a condition reads a redacted header, the panel says that the verdict cannot be recomputed for that condition.
-
-**Done when.** An end-to-end test calls a service with a wrong parameter and finds, on its log line, the nearest rule and the failed condition, in English and in French; the suite searches each screen it opens for the names of the condition types, listed from the code, and finds none.
-
-### U28. A problem report in one click
-
-Size S
-
-**Why.** When a mock does not answer as expected, the tester describes it in a ticket from memory, and the developer asks for the request, the rule and the version, one message at a time.
-
-**What.** A "Copy a report" action on a log line and on a rule: a text that holds the request (secrets replaced as in the log), the verdict of each condition, the rule as saved and the version. It is copied to the clipboard and sent nowhere; pasted into the rule tester of another instance, it replays the case.
-
-**Done when.** A test finds no secret header value in the report, and replays the report in the rule tester with the same verdict.
 
 ### U13. Partial export and mock packs
 

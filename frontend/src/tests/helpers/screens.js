@@ -89,6 +89,22 @@ const logs = [
   },
 ];
 
+const [asked, present] = [fullRule.conditions.all_of[0], fullRule.conditions.any_of[0]];
+// Every verdict and every reason of the panel at once, though a request gives some of them only.
+export const explanation = {
+  rule: fullRule,
+  outcome: 'failed',
+  method_matches: false,
+  sub_path_matches: false,
+  all_of: [
+    { condition: asked, verdict: 'matched', missing: null, found_value: '1', hint: null },
+    { condition: asked, verdict: 'failed', missing: null, found_value: '2', hint: '1' },
+    { condition: asked, verdict: 'failed', missing: null, found_value: null, hint: null },
+    { condition: asked, verdict: 'unknown', missing: 'header_value', found_value: null, hint: null },
+  ],
+  any_of: [{ condition: present, verdict: 'unknown', missing: 'body', found_value: null, hint: null }],
+};
+
 /**
  * Gives the API client, mocked by the test file with `vi.mock('../lib/api.js')` (every function becomes a `vi.fn()`),
  * the answers the screens show.
@@ -110,7 +126,7 @@ export function answerApi(api) {
   // The demo service of the tutorial joins the two others once created.
   const created = [];
   api.getServices.mockImplementation(async () => [proxied, mocked, ...created]);
-  api.getService.mockImplementation(async (name) => created.find((s) => s.name === name));
+  api.getService.mockImplementation(async (name) => [mocked, ...created].find((s) => s.name === name));
   api.createService.mockImplementation(async (service) => {
     created.push(service);
     return service;
@@ -118,6 +134,8 @@ export function answerApi(api) {
   api.getGroups.mockResolvedValue([group]);
   api.getBackups.mockResolvedValue([{ filename: 'f1.yaml', created_at_ms: 1, size_bytes: 2048, protected: true }]);
   api.getLogs.mockResolvedValue(logs);
+  api.getVersion.mockResolvedValue({ version: '1' });
+  api.explainAnswer.mockResolvedValue({ explanation });
   api.getHits.mockImplementation(async (name) => ({ rules: name === 'b2' ? { r1: 3 } : {}, unmatched: 1 }));
   api.getMessagingLogs.mockResolvedValue([
     {
@@ -470,6 +488,31 @@ export const SCREEN_GROUPS = [
         open: async (c) => {
           await appeared(c, 'request-log-detail-button-0');
           await click(c, 'request-log-detail-button-0');
+        },
+      },
+      {
+        id: 'request-log-why',
+        component: component('RequestLog'),
+        open: async (c) => {
+          await appeared(c, 'request-log-detail-button-2');
+          await click(c, 'request-log-detail-button-2');
+          await click(c, 'request-log-why-button');
+          await appeared(c, 'rule-verdict');
+        },
+      },
+      {
+        id: 'report-replay',
+        component: component('ReportReplay'),
+        open: async (c) => {
+          const report = {
+            mimicway_report: 1,
+            rule: fullRule,
+            request: { method: 'GET', path: '/1', remaining_path: '/1' },
+          };
+          await fireEvent.input(c.querySelector('[data-testid="report-replay-input"]'), {
+            target: { value: JSON.stringify(report) },
+          });
+          await appeared(c, 'report-replay-verdict');
         },
       },
       {

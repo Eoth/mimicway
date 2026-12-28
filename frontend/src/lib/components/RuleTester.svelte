@@ -14,53 +14,24 @@
   // RuleForm passes the logs of the current service; only the entries with captured details are kept here. A pure
   // proxy service streams its requests without buffering them, so they have none.
   import { testRule } from '../api.js';
+  import { conditionLabel } from '../condition-labels.js';
   import { formatDateTime } from '../format-date.js';
   import FormField from './FormField.svelte';
   import Sentence from './Sentence.svelte';
   import { t, intlLocale } from '../i18n.svelte.js';
 
-  let { serviceName, groupName = null, logs = [], getDraftRule } = $props();
+  // `savedRule`: the name of the rule being edited, as it is saved; null for a new one.
+  let { serviceName, groupName = null, logs = [], savedRule = null, getDraftRule } = $props();
 
   let testableLogs = $derived(logs.filter((l) => l.captured));
 
   let selectedIndex = $state('');
   let testing = $state(false);
+  let replaying = $state(null);
+  // The line the result is about: the list may change under it.
+  let tested = $state.raw(null);
   let result = $state(null);
   let errorMessage = $state('');
-
-  function sourceName(type) {
-    switch (type) {
-      case 'QueryParam':
-        return t('query parameter');
-      case 'Header':
-        return t('header');
-      case 'PathParam':
-        return t('path parameter');
-      case 'JsonPointer':
-        return t('JSON Pointer');
-      case 'XPath':
-        return t('XPath');
-      case 'FormField':
-        return t('form field');
-      case 'BodyRaw':
-        return t('raw body');
-      default:
-        return type;
-    }
-  }
-
-  function sourceLabel(source) {
-    const base = sourceName(source.type);
-    return source.type === 'BodyRaw' ? base : `${base} '${source.key}'`;
-  }
-
-  function operatorLabel(operator) {
-    if (operator.type === 'Exists') return t('exists');
-    if (operator.type === 'Eq') return `= '${operator.value}'`;
-    if (operator.type === 'Contains') return t("contains '{0}'", operator.value);
-    if (operator.type === 'Regex') return t('matches /{0}/', operator.value);
-    return operator.type;
-  }
 
   function logLabel(log) {
     const date = formatDateTime(log.timestamp, undefined, intlLocale());
@@ -74,6 +45,7 @@
     testing = true;
     errorMessage = '';
     result = null;
+    tested = log;
     try {
       result = await testRule({
         method: draft.method,
@@ -245,15 +217,13 @@
                       <span class="eval-text">
                         {ev.matched
                           ? t(
-                              '{0} {1}: matches (value found: {2})',
-                              sourceLabel(ev.condition.source),
-                              operatorLabel(ev.condition.operator),
+                              '{0}: matches (value found: {1})',
+                              conditionLabel(ev.condition),
                               ev.found_value != null ? `'${ev.found_value}'` : t('none'),
                             )
                           : t(
-                              '{0} {1}: does not match (value found: {2})',
-                              sourceLabel(ev.condition.source),
-                              operatorLabel(ev.condition.operator),
+                              '{0}: does not match (value found: {1})',
+                              conditionLabel(ev.condition),
                               ev.found_value != null ? `'${ev.found_value}'` : t('none'),
                             )}
                       </span>
@@ -267,12 +237,35 @@
             </div>
           {/if}
         {/each}
+
+        {#if savedRule}
+          <!-- The report of the saved rule, not of the draft: the one that answers the calls. -->
+          {#await import('./ReportCopy.svelte') then { default: ReportCopy }}
+            <ReportCopy log={tested} ruleName={savedRule} />
+          {/await}
+        {/if}
       </div>
     {/if}
   {/if}
+  <!-- What another instance reported, replayed here: loaded when it is asked for. -->
+  <details class="report" ontoggle={(e) => e.currentTarget.open && (replaying ??= import('./ReportReplay.svelte'))}>
+    <summary data-testid="rule-tester-report-toggle">{t('Replay a problem report')}</summary>
+    {#if replaying}
+      {#await replaying then { default: ReportReplay }}
+        <ReportReplay />
+      {:catch e}
+        <p class="form-error" role="alert">{t('Error: {0}', e.message)}</p>
+      {/await}
+    {/if}
+  </details>
 </section>
 
 <style>
+  .report {
+    margin-top: var(--space-3);
+    font-size: var(--text-m);
+  }
+
   .rule-tester {
     background: var(--color-sunken);
     border: var(--line-thin) solid var(--color-border);

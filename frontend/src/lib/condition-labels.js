@@ -2,6 +2,9 @@
 // list of a rule's conditions and the suggestions from the traffic share these words, so that no screen shows the type
 // names of the configuration file (`QueryParam`, `Eq`).
 //
+// `conditionPhrase` says the same within the sentence of a rule (`rule-sentence.js`): `query parameter "plan" equal to
+// "vip"`.
+//
 // A label is translated when it is asked for: it follows a change of language as long as it is computed while rendering.
 import { t } from './i18n.svelte.js';
 
@@ -41,5 +44,45 @@ export function conditionLabel({ source, operator }) {
       return t('{0} is present', field);
     default:
       return field;
+  }
+}
+
+/** At most `length` characters of a text, on one line. */
+export function cut(text, length) {
+  const line = text.replace(/\s+/g, ' ').trim();
+  return line.length > length ? `${line.slice(0, length)}…` : line;
+}
+
+function sourcePhrase({ type, key }) {
+  switch (type) {
+    case 'QueryParam':
+      return t('query parameter "{0}"', key);
+    case 'Header':
+      return t('header "{0}"', key);
+    case 'PathParam':
+      return t('path parameter "{0}"', key);
+    case 'JsonPointer':
+      return t('JSON field "{0}"', key);
+    case 'XPath':
+      return t('XML element "{0}"', key);
+    case 'FormField':
+      return t('form field "{0}"', key);
+    default:
+      return t('the raw body');
+  }
+}
+
+export function conditionPhrase({ source, operator }) {
+  const field = sourcePhrase(source);
+  const value = cut(operator.value ?? '', 60);
+  switch (operator.type) {
+    case 'Eq':
+      return t('{0} equal to "{1}"', field, value);
+    case 'Contains':
+      return t('{0} containing "{1}"', field, value);
+    case 'Regex':
+      return t('{0} matching the regular expression {1}', field, value);
+    default:
+      return t('{0} present', field);
   }
 }

@@ -31,9 +31,10 @@ export const SLACK = 0.0099;
 
 export const BUDGETS = {
   // Bytes, compressed as they are sent: what the first load may ask for, with the catalogue of another language.
-  interface: 148_000,
-  // The parts loaded when they open: the tutorial, the example, the Kafka and TCP screens.
-  onDemand: 15_350,
+  interface: 150_400,
+  // The parts loaded when they open: the tutorial, the example, the explanation of an answer and its report, the
+  // Kafka and TCP screens.
+  onDemand: 20_900,
   // Bytes of the release binary, by target: those .github/workflows/release.yml builds. Each is the measure and
   // half a percent, room for corrections.
   binary: {

@@ -91,6 +91,14 @@ pub const FAMILIES: &[Family] = &[
         run: automatic_rules,
     },
     Family {
+        name: "explanations",
+        n: 200,
+        growth: Growth::Linear,
+        about: "the nearest rule to a request of the log, of ten fields, among n rules of its service",
+        env: &[],
+        run: explanations,
+    },
+    Family {
         name: "load",
         n: 50,
         growth: Growth::Linear,
@@ -655,6 +663,27 @@ fn automatic_rules(n: usize) {
         let (rules, _) = crate::server::automatic::merged(&service, &wanted, &root);
         assert_eq!(rules.len(), n);
         black_box(rules);
+    });
+}
+
+fn explanations(n: usize) {
+    let rules: Vec<crate::models::Rule> = (0..n)
+        .map(|i| serde_json::from_value(numbered_rule(i)).expect("rule"))
+        .collect();
+    let pairs = || (0..10).map(|i| (format!("f{i}"), format!("v{i}")));
+    let req = crate::engine::RequestData {
+        query_params: pairs().collect(),
+        headers: pairs().collect(),
+        body: b"{}".to_vec(),
+        content_type: Some("application/json".into()),
+        path_params: Default::default(),
+        method: "GET".into(),
+        remaining_path: "/items/none".into(),
+    };
+    warm_then_measure(&mut || {
+        black_box(crate::engine::explanation::explain(
+            &rules, None, &req, true,
+        ));
     });
 }
 

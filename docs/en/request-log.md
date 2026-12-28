@@ -18,6 +18,16 @@ The details button opens the same information for one entry. Behind it, Mimicway
 
 ![Details of a log entry: method, path, mode and matching rule](screenshots/request-log-detail.png)
 
+## Why this answer
+
+In the details of an entry, **"Why this answer"** says it in words: the rule that answered, as a sentence, and what each of its conditions found in the request. When no rule answered, it names **the nearest one** and shows what kept it from answering, with the value the request held: a parameter `plan` at `free` where the rule asks for `vip`, for instance.
+
+![Why no rule answered: the nearest rule and the condition that failed](screenshots/request-log-why.png)
+
+The verdict is computed when you ask, from the request the log kept and the rules as they are now: a rule changed, renamed or deleted since is said to be so. The log does not keep everything: a condition on the value of a header, when that value is a credential, or on a body cut in the log, reads "cannot be checked" rather than a guess.
+
+**"Copy a report"** copies a text to paste in a ticket: the request, the verdict of each condition, the rule and the version of Mimicway. Nothing is sent. The credentials of the headers are not in it, neither those of the request nor those the rule holds; a credential in an address or a body is, as in the log: read the text before you paste it. Another instance [replays it](rule-tester-and-conflicts.md#replay-a-problem-report), without the service or the request.
+
 ## From a request without a rule to a rule
 
 A request that no rule took is marked "no-rule", and its line has a button **"Create a rule"**: the rule form opens on the service, filled with the method and the path of the request, `/` when it asked for the root of the service. Save it as it is and the next request gets a 200; the answer, and the conditions if it should not answer every request on that path, are written in the form as for any rule.

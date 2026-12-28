@@ -112,6 +112,8 @@ To copy a value of this SOAP body (the `Siret`, for instance) into the response,
 
 A service's rules are evaluated **in the order they are listed**, and **the first match wins**: the next ones are not even looked at. Order matters: a general rule placed before a more specific one always hides it.
 
+The list reads each rule **as a sentence**, for who did not write it: `When GET /shop/users/{id} is called with query parameter "plan" equal to "vip", answer 200 with {"discount":20}.`
+
 You can **reorder rules** in the list: drag a rule by its ☰ handle onto the handle of the rule whose place it should take, or move it one step with its ▲ ▼ buttons. The new order is saved at once. In the example below, the general rule `any-order` came first and answered every `GET /orders/{id}`, even `/orders/42` that `order-42` was written for; once `order-42` is dragged above it, `/orders/42` gets its own answer and every other order still gets the general one.
 
 ![The rule list after dragging order-42 above the catch-all rule any-order: order-42 is now first](screenshots/rule-list-reordered.png)

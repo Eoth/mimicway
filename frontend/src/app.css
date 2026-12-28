@@ -569,6 +569,7 @@ code {
 .modal-footer {
   margin-top: var(--space-4);
   display: flex;
+  gap: var(--space-3);
   justify-content: flex-end;
 }
 

@@ -108,11 +108,16 @@
     return t('still open');
   }
 
+  // The panel that says why this answer, loaded and computed when it is asked for.
+  let explaining = $state(null);
+
   function openDetail(log) {
     detailLog = log;
+    explaining = null;
   }
   function closeDetail() {
     detailLog = null;
+    explaining = null;
   }
   function handleKeydown(e) {
     if (e.key === 'Escape') closeDetail();
@@ -395,7 +400,24 @@
           <p class="field-hint">{t('The next events are counted but not kept: their data would fill the log.')}</p>
         {/if}
       {/if}
+      {#if explaining}
+        {#await explaining then { default: AnswerExplanation }}
+          <AnswerExplanation log={detailLog} />
+        {:catch e}
+          <p class="form-error" role="alert">{t('Error: {0}', e.message)}</p>
+        {/await}
+      {/if}
       <div class="modal-footer">
+        {#if !explaining}
+          <button
+            type="button"
+            class="btn btn-sm btn-primary"
+            onclick={() => (explaining = import('./AnswerExplanation.svelte'))}
+            data-testid="request-log-why-button"
+          >
+            {t('Why this answer')}
+          </button>
+        {/if}
         <button type="button" class="btn btn-sm btn-secondary" onclick={closeDetail}>{t('Close')}</button>
       </div>
     </div>

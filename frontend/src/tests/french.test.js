@@ -43,6 +43,12 @@ const FRENCH_TEXTS = {
     'XML invalide : vérifiez les balises (noms vides, imbrication incorrecte).',
   ],
   'request-log': ['Journal des requêtes', 'Détail de la requête'],
+  'request-log-why': [
+    "Aucune règle n'a pris cette requête. La plus proche est « r1 » ; voici ce qui l'a empêchée de répondre.",
+    'Une seule de celles-ci suffit :',
+    'Copier un rapport',
+  ],
+  'report-replay': ['Rapport', 'Requête : GET /1'],
   'messaging-log': ['Simuler un message entrant', 'Détail du message'],
   'group-manager': ['Groupes de services', 'Nom du groupe'],
   'backup-manager': ['Sauvegardes de configuration', 'Restaurer'],

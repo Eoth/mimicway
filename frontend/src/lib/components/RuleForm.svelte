@@ -272,6 +272,7 @@
       {serviceName}
       {groupName}
       logs={serviceLogs}
+      savedRule={init?.name ?? null}
       getDraftRule={() => {
         // The action, the script and the response headers too, not only method, sub-path and conditions: the tester
         // runs the script and renders the headers against the chosen captured request. responseSectionRef is null until bind:this has run, which a

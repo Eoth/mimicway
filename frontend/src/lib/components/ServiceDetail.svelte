@@ -8,6 +8,7 @@
   import ObservationSuggestions from './ObservationSuggestions.svelte';
   import ConfirmDialog from './ConfirmDialog.svelte';
   import { getHits, updateService, deleteService, reorderRules } from '../api.js';
+  import { rulePath } from '../rule-sentence.js';
   import { buildServiceTestUrl } from '../service-url.js';
   import { t, say, reasonOf } from '../i18n.svelte.js';
   import { onMount, untrack } from 'svelte';
@@ -64,13 +65,15 @@
     ),
   );
 
+  let groupCode = $derived(availableGroups.find((g) => g.name === service?.group_name)?.code ?? '');
+
   // The URL to call, as the service form shows it, where the rules of the service are written.
   let testUrl = $derived(
     service
       ? buildServiceTestUrl({
           name: service.name,
           listenPath: service.listen_path,
-          groupCode: availableGroups.find((g) => g.name === service.group_name)?.code ?? '',
+          groupCode,
           baseUrl: typeof window !== 'undefined' ? window.location.origin : '',
         })
       : '',
@@ -289,6 +292,7 @@
     {:else}
       <RuleList
         rules={service.rules ?? []}
+        pathOf={(rule) => rulePath(service, groupCode, rule.sub_path)}
         {hits}
         {onShowUnmatched}
         onReorder={handleReorder}

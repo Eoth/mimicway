@@ -30,6 +30,12 @@ For each script that runs without error, the tester therefore shows **the result
 
 When the rule matches and answers itself (it is not a proxy rule), the tester also lists its response headers as they would be sent for the selected request, with their [templates](responses-and-templates.md#templates-in-response-headers) rendered: a `Location` built from `{{header.host}}` and `{{path.job}}` shows the address the client would get. `{{seq}}` gives 0 there: a test reads no call counter and moves none.
 
+### Replay a problem report
+
+The log and the tester both copy a **problem report**, a text to paste in a ticket: from the log, with ["Why this answer"](request-log.md#why-this-answer); from the tester, with "Copy a report" under the result, for the rule as it is saved, not for the draft.
+
+Whoever receives the ticket opens the tester of any rule, on any instance, unfolds **"Replay a problem report"** and pastes the whole text. The rule of the report is judged again on the request of the report, condition by condition. Neither the service nor the request needs to exist there, and nothing is saved.
+
 ## The conflict detector: a warning when you save
 
 Mimicway applies the **first rule that matches** a request (see [Matching rules](matching-rules.md)), so the order of the list matters. With many rules, it is easy to add one that, unintentionally, is **hidden** by a more general rule placed before it (or the reverse).

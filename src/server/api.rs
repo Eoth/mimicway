@@ -1,12 +1,13 @@
 use crate::auth::middleware::AuthUser;
 use crate::auth::{can_access_service, can_manage_group, visible_services};
+use crate::engine::explanation::{Explanation, explain};
 use crate::engine::matcher::{
     ConditionEvaluation, ConflictWinner, MatchEngine, OtherRuleConflictInput, RequestData,
     RuleConflictDraft, RuleTestInput,
 };
 use crate::engine::script::ScriptContext;
 use crate::i18n::tr;
-use crate::models::{ConditionGroup, Group, MockConfig, RuleAction, Service};
+use crate::models::{ConditionGroup, Group, MockConfig, Rule, RuleAction, Service};
 use crate::server::AppState;
 use crate::server::json_body::JsonBody;
 use crate::server::request_log::{Hits, LogEntry};
@@ -62,6 +63,7 @@ pub fn routes() -> Router<AppState> {
         )
         .route("/script/validate", post(validate_script))
         .route("/rule-test", post(test_rule))
+        .route("/rule-explanation", post(explain_answer))
         .route("/rule-conflicts", post(check_rule_conflicts))
         .route("/import/openapi", post(read_openapi))
         .route("/import/wsdl", post(read_wsdl))
@@ -2198,6 +2200,20 @@ struct RuleTestCapturedRequest {
     content_type: Option<String>,
 }
 
+impl RuleTestCapturedRequest {
+    fn into_data(self) -> RequestData {
+        RequestData {
+            query_params: self.query_params,
+            headers: self.headers,
+            body: self.body.into_bytes(),
+            content_type: self.content_type,
+            path_params: self.path_params,
+            method: self.method,
+            remaining_path: self.remaining_path,
+        }
+    }
+}
+
 #[derive(serde::Deserialize, Default)]
 struct RuleTestRequest {
     fake_data_locale: Option<String>,
@@ -2269,15 +2285,8 @@ async fn test_rule(
 
 fn replay_rule(state: &AppState, payload: RuleTestRequest) -> Json<RuleTestResponse> {
     let body_truncated = payload.request.body_truncated;
-    let req = RequestData {
-        query_params: payload.request.query_params,
-        headers: payload.request.headers,
-        body: payload.request.body.into_bytes(),
-        content_type: payload.request.content_type,
-        path_params: payload.request.path_params,
-        method: payload.request.method,
-        remaining_path: payload.request.remaining_path,
-    };
+    let request_path = payload.request.path.clone();
+    let req = payload.request.into_data();
 
     let outcome = MatchEngine::evaluate_rule_test(
         RuleTestInput {
@@ -2321,7 +2330,7 @@ fn replay_rule(state: &AppState, payload: RuleTestRequest) -> Json<RuleTestRespo
             query_params: &req.query_params,
             headers: &req.headers,
             request_body: &req.body,
-            request_path: &payload.request.path,
+            request_path: &request_path,
             seq_counter: 0,
             script_result: script_result.as_ref(),
         };
@@ -2345,6 +2354,44 @@ fn replay_rule(state: &AppState, payload: RuleTestRequest) -> Json<RuleTestRespo
         script_results,
         response_headers,
     })
+}
+
+// --------------- Why this answer ---------------
+//
+// Stateless, like the rule tester: the UI sends the rules of the service, as it read them, and a request of the log;
+// engine::explanation says which rule explains its answer. The caller reads its own service and its own log, so any
+// signed-in user may call it.
+
+#[derive(serde::Deserialize)]
+struct ExplanationRequest {
+    rules: Vec<Rule>,
+    /// The rule the log names; without it, the nearest one is looked for.
+    #[serde(default)]
+    answered: Option<String>,
+    request: RuleTestCapturedRequest,
+}
+
+#[derive(serde::Serialize)]
+struct ExplanationResponse {
+    /// `None` when the rule that answered is not there any more, or when there is no rule at all.
+    explanation: Option<Explanation>,
+}
+
+async fn explain_answer(
+    Extension(_user): Extension<AuthUser>,
+    JsonBody(payload): JsonBody<ExplanationRequest>,
+) -> Json<ExplanationResponse> {
+    // The log writes a body as text: what was no text in it is lost.
+    let sent = &payload.request;
+    let whole_body = !sent.body_truncated && !sent.body.contains(char::REPLACEMENT_CHARACTER);
+    let req = payload.request.into_data();
+    let explanation = explain(
+        &payload.rules,
+        payload.answered.as_deref(),
+        &req,
+        whole_body,
+    );
+    Json(ExplanationResponse { explanation })
 }
 
 // --------------- Rule conflict detection (when saving) ---------------

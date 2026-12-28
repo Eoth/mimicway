@@ -30,6 +30,12 @@ Pour chaque script exécuté sans erreur, le testeur affiche donc **le résultat
 
 Quand la règle correspond et répond elle-même (ce n'est pas une règle proxy), le testeur liste aussi ses en-têtes de réponse tels qu'ils partiraient pour la requête choisie, avec leurs [templates](responses-and-templates.md#templates-dans-les-en-têtes-de-réponse) rendus : un `Location` construit avec `{{header.host}}` et `{{path.job}}` montre l'adresse que le client recevrait. `{{seq}}` y vaut 0 : un test ne lit aucun compteur d'appels et n'en fait avancer aucun.
 
+### Rejouer un rapport de problème
+
+Le journal et le testeur copient tous deux un **rapport de problème**, un texte à coller dans un ticket : depuis le journal, avec [« Pourquoi cette réponse »](request-log.md#pourquoi-cette-réponse) ; depuis le testeur, avec « Copier un rapport » sous le résultat, pour la règle telle qu'elle est enregistrée et non pour le brouillon.
+
+Qui reçoit le ticket ouvre le testeur de n'importe quelle règle, sur n'importe quelle instance, déplie **« Rejouer un rapport de problème »** et colle le texte entier. La règle du rapport est jugée de nouveau sur la requête du rapport, condition par condition. Ni le service ni la requête n'ont besoin d'y exister, et rien n'est enregistré.
+
 ## Le détecteur de conflits : un avertissement à l'enregistrement
 
 Mimicway applique la **première règle qui correspond** à une requête (voir [Règles de correspondance](matching-rules.md)) : l'ordre de la liste compte donc. Avec beaucoup de règles, il est facile d'en ajouter une qui, sans le vouloir, est **masquée** par une règle plus générale placée avant elle (ou l'inverse).

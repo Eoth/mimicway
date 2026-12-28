@@ -1,7 +1,10 @@
 <script>
   import { t, tCount } from '../i18n.svelte.js';
+  import { ruleSentence } from '../rule-sentence.js';
   let {
     rules = [],
+    // The path a rule answers, from the root of Mimicway.
+    pathOf = (rule) => rule.sub_path ?? '',
     onReorder = () => {},
     onEditRule = () => {},
     onDeleteRule = () => {},
@@ -165,6 +168,7 @@
                   : t('No request yet')}
               </span>
             {/if}
+            <p class="rule-sentence" data-testid="rule-list-sentence-{rule.name}">{ruleSentence(rule, pathOf(rule))}</p>
           </div>
 
           <div class="rule-actions">
@@ -335,6 +339,12 @@
     white-space: nowrap;
     overflow: hidden;
     text-overflow: ellipsis;
+  }
+  .rule-sentence {
+    flex-basis: 100%;
+    margin: 0;
+    font-size: var(--text-s);
+    overflow-wrap: anywhere;
   }
   .rule-meta {
     font-size: var(--text-s);

@@ -214,6 +214,12 @@ export function testRule(payload) {
   return request('POST', '/rule-test', payload);
 }
 
+// Why a request of the log got its answer: `{ rules, answered, request }`, the rules of its service as read, the name of
+// the rule that answered (null: the nearest one is looked for) and the request. Stateless like the rule tester.
+export function explainAnswer(payload) {
+  return request('POST', '/rule-explanation', payload);
+}
+
 // Rule conflict detector, called when a rule is saved (RuleForm): compares the draft with the other rules of the
 // service, sent in the payload, and reports obvious overlaps (same conditions, or conditions included in others). The
 // user may save anyway, and a failed check saves without asking. Stateless like /rule-test, hence no servicePath().

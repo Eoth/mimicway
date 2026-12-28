@@ -1,11 +1,11 @@
 import { render, fireEvent, waitFor } from '@testing-library/svelte';
 import { describe, it, expect, vi } from 'vitest';
 import RuleTester from '../lib/components/RuleTester.svelte';
-import { testRule } from '../lib/api.js';
+import { explainAnswer, getService, getVersion, testRule } from '../lib/api.js';
+import { readReport } from '../lib/problem-report.js';
+import { explanation, fullRule, mocked } from './helpers/screens.js';
 
-vi.mock('../lib/api.js', () => ({
-  testRule: vi.fn(),
-}));
+vi.mock('../lib/api.js');
 
 const logWithDetail = {
   timestamp: new Date('2026-01-10T12:00:00').getTime(),
@@ -470,5 +470,39 @@ describe('RuleTester: script errors', () => {
 
   it('punctuates the script label and its error as English does', async () => {
     expect(await scriptErrorText()).toBe('Custom script: boom');
+  });
+});
+
+describe('RuleTester: the report of the rule', () => {
+  const tested = async (savedRule) => {
+    testRule.mockResolvedValue({ overall_matched: false, all_of: [], any_of: [] });
+    const props = { serviceName: 'svc-a', logs: [logWithDetail], savedRule, getDraftRule: draft() };
+    const view = render(RuleTester, { props });
+    await fireEvent.change(view.getByTestId('rule-tester-log-select'), { target: { value: '0' } });
+    await fireEvent.click(view.getByTestId('rule-tester-test-button'));
+    await waitFor(() => view.getByTestId('rule-tester-result'));
+    return view;
+  };
+
+  it('holds the rule as it is saved, alone, and the chosen request', async () => {
+    getService.mockResolvedValue({ ...mocked, rules: [{ ...fullRule, name: 'other' }, fullRule] });
+    getVersion.mockResolvedValue({ version: '1' });
+    explainAnswer.mockResolvedValue({ explanation });
+    const writeText = vi.fn();
+    vi.stubGlobal('navigator', { ...navigator, clipboard: { writeText } });
+    const view = await tested('r1');
+    await fireEvent.click(await view.findByTestId('report-copy-button'));
+    await waitFor(() => expect(writeText).toHaveBeenCalled());
+    expect(explainAnswer.mock.lastCall[0]).toMatchObject({ rules: [fullRule], answered: 'r1' });
+    expect(readReport(writeText.mock.lastCall[0]).request.path).toBe('/svc-a/orders/42');
+    explainAnswer.mockRejectedValue(new Error('gone'));
+    await fireEvent.click(view.getByTestId('report-copy-button'));
+    await waitFor(() => expect(view.container.textContent).toContain('Error: gone'));
+    vi.unstubAllGlobals();
+  });
+
+  it('is not offered for a rule that is not saved', async () => {
+    const view = await tested(null);
+    expect(view.queryByTestId('report-copy-button')).toBeNull();
   });
 });

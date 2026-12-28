@@ -8,9 +8,13 @@
 // language; a violation fails the test that showed it, unless `a11y-exceptions.json` lists it until a date not yet
 // passed.
 //
-// What it does not see: a screen in a language the suite never shows it in, unless it is the last screen of a test; a
-// second state of the same screen (more services, a section unfolded), judged the first time only, unless the
-// interface names it with `data-a11y-state` (the compact list of services); hover and focus
+// The same copies are searched for the names that conditions have in the configuration file (`QueryParam`, `Eq`), read
+// from the code of the server: a screen says a condition in words.
+//
+// What it does not see: a name of a condition that is a word of its own on a screen (WORDS); a screen in a language
+// the suite never shows it in, unless it is the last screen of a test; a second state of the same screen (more
+// services, a section unfolded), judged the first time only, unless the interface names it with `data-a11y-state` (the
+// compact list of services); hover and focus
 // styles, what is shown only while a field has the focus (the suggestions of the script editor), and what a copy
 // cannot hold (scroll positions, a dialog opened with showModal); a screen that never stays still while the test is on
 // it, other than a last screen, and a last screen that could not be switched to a language (each one is named in the
@@ -18,6 +22,7 @@
 // cannot judge: whether a text alternative says the right thing, the keyboard order, where the focus goes after an
 // action (rule-form-keyboard.spec.js checks some by hand).
 import { test as base, expect } from '@playwright/test';
+import { readFileSync } from 'node:fs';
 import AxeBuilder from '@axe-core/playwright';
 import { EXCEPTIONS } from './a11y-exceptions.mjs';
 import { startInstance } from './own-instance.mjs';
@@ -27,6 +32,15 @@ export { expect };
 const TAGS = ['wcag2a', 'wcag2aa', 'wcag21a', 'wcag21aa', 'wcag22a', 'wcag22aa'];
 export const auditScreen = (page) => new AxeBuilder({ page }).withTags(TAGS).analyze();
 const STILL_MS = 50;
+// Names that are words too: the header of a request, "contains"; XPath, the standard a path is written in.
+const WORDS = ['Header', 'Contains', 'Exists', 'XPath'];
+const models = readFileSync(new URL('../../src/models/mod.rs', import.meta.url), 'utf8');
+export const CONDITION_TYPES = ['ConditionSource', 'Operator']
+  .flatMap((name) => [...models.match(`pub enum ${name} {([^}]*)}`)[1].matchAll(/^\s*([A-Z]\w*)/gm)])
+  .map(([, name]) => name)
+  .filter((name) => !WORDS.includes(name));
+export const conditionTypesIn = (text) =>
+  CONDITION_TYPES.filter((name) => new RegExp(`(?<![\\w-])${name}(?![\\w-])`).test(text));
 const THEMES = ['light', 'dark'];
 const LANGUAGES = ['en', 'fr'];
 
@@ -78,6 +92,7 @@ function copyPage() {
   copy.querySelectorAll('script').forEach((script) => script.remove());
   return {
     html: `<!doctype html>${copy.outerHTML}`,
+    text: document.body.innerText,
     lang: document.documentElement.lang,
     changes: window.__a11yChanges,
   };
@@ -153,6 +168,10 @@ export const test = base.extend({
     await use(page);
 
     await queue;
+    const technical = [...copies.values()].flatMap(({ screen, text }) =>
+      conditionTypesIn(text).map((name) => `${screen} shows ${name}`),
+    );
+    expect(technical, 'a condition is said in words, never by the names of the configuration file').toEqual([]);
     const violations = [];
     if (copies.size > 0) {
       const judged = await page.context().newPage();

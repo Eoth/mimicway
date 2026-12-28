@@ -18,6 +18,16 @@ Le bouton de détail ouvre ces mêmes informations pour une entrée. En coulisse
 
 ![Détail d'une entrée du journal : méthode, chemin, mode et règle correspondante](screenshots/request-log-detail.png)
 
+## Pourquoi cette réponse
+
+Dans le détail d'une entrée, **« Pourquoi cette réponse »** le dit avec des mots : la règle qui a répondu, sous forme de phrase, et ce que chacune de ses conditions a trouvé dans la requête. Quand aucune règle n'a répondu, il nomme **la plus proche** et montre ce qui l'a empêchée de répondre, avec la valeur que portait la requête : un paramètre `plan` à `free` là où la règle demande `vip`, par exemple.
+
+![Pourquoi aucune règle n'a répondu : la règle la plus proche et la condition en échec](screenshots/request-log-why.png)
+
+Le verdict est calculé quand vous le demandez, avec la requête gardée par le journal et les règles telles qu'elles sont maintenant : si une règle a été modifiée, renommée ou supprimée depuis, c'est dit. Le journal ne garde pas tout : une condition sur la valeur d'un en-tête, quand cette valeur est un identifiant, ou sur un corps tronqué dans le journal, est donnée comme invérifiable plutôt que devinée.
+
+**« Copier un rapport »** copie un texte à coller dans un ticket : la requête, le verdict de chaque condition, la règle et la version de Mimicway. Rien n'est envoyé. Les identifiants des en-têtes n'y sont pas, ni ceux de la requête ni ceux que contient la règle ; un identifiant dans une adresse ou un corps y est, comme dans le journal : relisez le texte avant de le coller. Une autre instance [le rejoue](rule-tester-and-conflicts.md#rejouer-un-rapport-de-problème), sans le service ni la requête.
+
 ## D'une requête sans règle à une règle
 
 Une requête qu'aucune règle n'a prise est marquée « no-rule », et sa ligne a un bouton **« Créer une règle »** : le formulaire de règle s'ouvre sur le service, rempli avec la méthode et le chemin de la requête, `/` quand elle demandait la racine du service. Enregistrez-la telle quelle et la requête suivante reçoit un 200 ; la réponse, et les conditions si elle ne doit pas répondre à toutes les requêtes sur ce chemin, s'écrivent dans le formulaire comme pour toute règle.
