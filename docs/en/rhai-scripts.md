@@ -38,7 +38,7 @@ Like the functions below, these 4 accesses appear in the editor's autocompletion
 |---|---|
 | `random_int(min, max)` | A random integer between `min` and `max` |
 | `now_ms()` | The current timestamp, in milliseconds |
-| `now_iso()` | Today's date as `YYYY-MM-DD` |
+| `now_iso()` | The current date and time, as `2026-12-31T10:00:00Z` |
 | `year()` | The current year |
 | `uuid()` | A unique identifier (UUID) |
 | `fake("Kind")` | Fake data (the same kinds as the response builder, for instance `fake("Siret")`) |

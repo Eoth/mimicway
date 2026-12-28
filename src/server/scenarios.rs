@@ -21,6 +21,11 @@ pub const SITUATION: Place = Place {
     parameter: "mimicway-situation",
 };
 
+pub const TIME: Place = Place {
+    header: "x-mimicway-time",
+    parameter: "mimicway-time",
+};
+
 /// What a request may say a name in.
 #[derive(Clone, Copy)]
 pub struct Asked<'r> {

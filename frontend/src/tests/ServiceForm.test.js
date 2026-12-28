@@ -397,4 +397,21 @@ describe('Fake data locale', () => {
       else expect(saved).not.toHaveProperty('fake_data_locale');
     }
   });
+
+  it.each([true, false])('keeps the time of the responses until it is changed (edit: %s)', async (isEdit) => {
+    const onSave = vi.fn();
+    const service = { name: 'customers', clock: '+2d' };
+    const props = isEdit ? { service, isEdit, onSave } : { service, isCopy: true, onSave };
+    const { getByLabelText, container } = render(ServiceForm, { props });
+    const field = getByLabelText('Time of the responses (optional)');
+    for (const [typed, saved] of [
+      [null, '+2d'],
+      [' 2026-12-31 ', '2026-12-31'],
+      [' ', undefined],
+    ]) {
+      if (typed !== null) await fireEvent.input(field, { target: { value: typed } });
+      await submitForm(container);
+      expect(onSave.mock.calls.at(-1)[0].clock).toBe(saved);
+    }
+  });
 });

@@ -1,5 +1,6 @@
 use crate::auth::middleware::AuthUser;
 use crate::auth::{can_access_service, can_manage_group, visible_services};
+use crate::engine::clock::{CLOCK, Clock};
 use crate::engine::explanation::{Explanation, explain};
 use crate::engine::matcher::{
     ConditionEvaluation, ConflictWinner, MatchEngine, OtherRuleConflictInput, RequestData,
@@ -2581,6 +2582,8 @@ impl RuleTestCapturedRequest {
 #[derive(serde::Deserialize, Default)]
 struct RuleTestRequest {
     fake_data_locale: Option<String>,
+    /// That of the service.
+    clock: Option<String>,
     method: String,
     sub_path: Option<String>,
     conditions: ConditionGroup,
@@ -2655,7 +2658,22 @@ async fn test_rule(
     JsonBody(payload): JsonBody<RuleTestRequest>,
 ) -> Json<RuleTestResponse> {
     let locale = crate::engine::fake::Locale::of(payload.fake_data_locale.as_deref());
-    crate::engine::fake::LOCALE.sync_scope(locale, || replay_rule(&state, payload))
+    let clock = asked_time(&payload);
+    let clock = Clock::of(payload.clock.as_deref(), clock.as_deref()).unwrap_or_default();
+    let replay = || replay_rule(&state, payload);
+    crate::engine::fake::LOCALE.sync_scope(locale, || CLOCK.sync_scope(clock, replay))
+}
+
+/// The time the captured request asks for.
+fn asked_time(payload: &RuleTestRequest) -> Option<String> {
+    let request = &payload.request;
+    let asked = crate::server::scenarios::Asked {
+        headers: &axum::http::HeaderMap::try_from(&request.headers).unwrap_or_default(),
+        query: &request.query_params,
+    };
+    asked
+        .name(&crate::server::scenarios::TIME)
+        .map(str::to_string)
 }
 
 fn replay_rule(state: &AppState, payload: RuleTestRequest) -> Json<RuleTestResponse> {
@@ -2997,6 +3015,7 @@ mod tests {
             group_name: group.map(|g| g.to_string()),
             wsdl_mode: crate::models::WsdlMode::default(),
             fake_data_locale: None,
+            clock: None,
             rules: vec![],
             automatic: None,
         }

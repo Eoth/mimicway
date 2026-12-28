@@ -153,6 +153,7 @@ mod tests {
             group_name: group.map(String::from),
             wsdl_mode: WsdlMode::default(),
             fake_data_locale: None,
+            clock: None,
             rules: vec![],
             automatic: None,
         }

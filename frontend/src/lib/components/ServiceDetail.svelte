@@ -239,6 +239,12 @@
               <dd>{t('Purely mocked service (no target)')}</dd>
             </div>
           {/if}
+          {#if service.clock}
+            <div class="dl-row">
+              <dt>{t('Time of the responses')}</dt>
+              <dd><code>{service.clock}</code></dd>
+            </div>
+          {/if}
           {#if service.rules?.some((rule) => rule.state)}
             <ServiceState {service} />
           {/if}
@@ -288,6 +294,7 @@
     {#if editingRuleIdx !== null}
       <RuleForm
         fakeDataLocale={service.fake_data_locale}
+        clock={service.clock}
         {tables}
         rule={service.rules[editingRuleIdx]}
         existingRules={(service.rules ?? []).filter((_, i) => i !== editingRuleIdx)}
@@ -302,6 +309,7 @@
     {:else if addingRule}
       <RuleForm
         fakeDataLocale={service.fake_data_locale}
+        clock={service.clock}
         {tables}
         rule={clonedRule}
         existingRules={service.rules ?? []}

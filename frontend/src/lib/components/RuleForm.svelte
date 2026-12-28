@@ -33,6 +33,8 @@
     draftPosition = null,
     serviceName = null,
     fakeDataLocale,
+    // The time the responses of the service say, when it has one.
+    clock,
     // The data tables of the service, which a condition may read.
     tables = [],
     groupName = null,
@@ -296,6 +298,7 @@
         const payload = responseSectionRef?.getPayload() ?? {};
         return {
           fakeDataLocale,
+          clock,
           tables,
           method: ruleMethod,
           subPath,

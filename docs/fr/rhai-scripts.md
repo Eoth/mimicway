@@ -38,7 +38,7 @@ Comme les fonctions ci-dessous, ces 4 accès apparaissent dans l'autocomplétion
 |---|---|
 | `random_int(min, max)` | Un entier aléatoire entre `min` et `max` |
 | `now_ms()` | L'horodatage actuel, en millisecondes |
-| `now_iso()` | La date du jour au format `YYYY-MM-DD` |
+| `now_iso()` | La date et l'heure actuelles, comme `2026-12-31T10:00:00Z` |
 | `year()` | L'année en cours |
 | `uuid()` | Un identifiant unique (UUID) |
 | `fake("Type")` | Une donnée factice (les mêmes types que le constructeur de réponse, par exemple `fake("Siret")`) |

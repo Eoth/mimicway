@@ -158,6 +158,7 @@ fn read_within(text: &str, limits: &Limits) -> Result<Draft, String> {
         group_name: None,
         wsdl_mode: WsdlMode::default(),
         fake_data_locale: None,
+        clock: None,
         rules,
         automatic: None,
     };

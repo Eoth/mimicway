@@ -433,6 +433,12 @@ impl MockStore {
             {
                 tracing::warn!(service = %service.name, locale = %code, "unknown fake data locale: the default one is used");
             }
+            if let Some(clock) = service
+                .clock
+                .take_if(|clock| crate::engine::clock::Clock::parse(clock).is_none())
+            {
+                tracing::warn!(service = %service.name, clock = %clock, "unreadable time of a service: the time of the machine is used");
+            }
         }
         Ok(config)
     }
@@ -995,6 +1001,7 @@ mod tests {
                 group_name: None,
                 wsdl_mode: WsdlMode::default(),
                 fake_data_locale: None,
+                clock: None,
                 rules: vec![Rule {
                     state: None,
                     name: "default".into(),
@@ -1106,6 +1113,7 @@ mod tests {
                     group_name: None,
                     wsdl_mode: WsdlMode::default(),
                     fake_data_locale: None,
+                    clock: None,
                     rules: vec![],
                     automatic: None,
                 });
@@ -1621,13 +1629,15 @@ mod tests {
     }
 
     #[tokio::test]
-    async fn a_file_with_an_unknown_fake_data_locale_loads_without_it() {
+    async fn a_file_with_an_unknown_locale_or_an_unreadable_time_loads_without_it() {
         let dir = temp_dir();
         let mut config = sample_config();
         config.services.push(config.services[0].clone());
         config.services[0].fake_data_locale = Some("en-us".into());
+        config.services[0].clock = Some("tomorrow".into());
         config.services[1].name = "svc-b".into();
         config.services[1].fake_data_locale = Some("en-US".into());
+        config.services[1].clock = Some("+2d".into());
         std::fs::write(
             MockStore::config_file(&dir),
             yaml_serde::to_string(&config).unwrap(),
@@ -1636,6 +1646,8 @@ mod tests {
         let store = MockStore::load_or_init(&dir).await.unwrap();
         let loaded = store.snapshot().await;
         assert_eq!(loaded.services[0].fake_data_locale, None);
+        assert_eq!(loaded.services[0].clock, None);
+        assert_eq!(loaded.services[1].clock.as_deref(), Some("+2d"));
         assert!(crate::server::validation::validate_service(&loaded.services[0]).is_ok());
         assert_eq!(
             loaded.services[1].fake_data_locale.as_deref(),
@@ -1824,6 +1836,7 @@ mod tests {
                         group_name: None,
                         wsdl_mode: WsdlMode::default(),
                         fake_data_locale: None,
+                        clock: None,
                         rules: vec![],
                         automatic: None,
                     });

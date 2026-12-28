@@ -56,6 +56,7 @@
         method: draft.method,
         tables: tablesRead(draft.tables, [{ conditions: { all_of: draft.allOf, any_of: draft.anyOf } }]),
         fake_data_locale: draft.fakeDataLocale,
+        clock: draft.clock,
         sub_path: draft.subPath || null,
         conditions: { all_of: draft.allOf, any_of: draft.anyOf },
         state: draft.state,

@@ -48,6 +48,7 @@
     }),
   );
 
+  let clock = $state(untrack(() => service?.clock ?? ''));
   let collectionFields = $state(untrack(() => toFields(service?.collections)));
   let tableFields = $state(untrack(() => tableTexts.toFields(service?.tables)));
 
@@ -97,6 +98,7 @@
       rules: service?.rules ?? [],
     };
     if (fakeDataLocale) payload.fake_data_locale = fakeDataLocale;
+    if (clock.trim()) payload.clock = clock.trim();
     if (groupName) payload.group_name = groupName;
     if (collections.length) payload.collections = collections;
     if (tables.length) payload.tables = tables;
@@ -309,6 +311,20 @@
         <option value="es-ES">{t('Spain')}</option>
         <option value="it-IT">{t('Italy')}</option>
       </select>
+    {/snippet}
+  </FormField>
+
+  <FormField
+    id="svc-clock"
+    label={t('Time of the responses (optional)')}
+    hint={t(
+      'A date freezes the time that templates and scripts read, such as {0}. A duration shifts it, such as {1}.',
+      '2026-12-31T10:00:00Z',
+      '+2d',
+    )}
+  >
+    {#snippet children({ id, describedBy })}
+      <input {id} type="text" bind:value={clock} aria-describedby={describedBy} autocomplete="off" />
     {/snippet}
   </FormField>
 

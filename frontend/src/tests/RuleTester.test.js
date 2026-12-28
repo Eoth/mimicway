@@ -286,7 +286,7 @@ describe('RuleTester: API call and result display', () => {
       props: {
         serviceName: 'svc-a',
         logs: [logWithDetail],
-        getDraftRule: draft({ responseHeaders: headers, fakeDataLocale: 'it-IT' }),
+        getDraftRule: draft({ responseHeaders: headers, fakeDataLocale: 'it-IT', clock: '+2d' }),
       },
     });
     await fireEvent.change(getByLabelText('Captured request'), { target: { value: '0' } });
@@ -294,6 +294,7 @@ describe('RuleTester: API call and result display', () => {
 
     await waitFor(() => expect(getByTestId('rule-tester-response-headers')).toBeInTheDocument());
     expect(testRule.mock.calls.at(-1)[0].fake_data_locale).toBe('it-IT');
+    expect(testRule.mock.calls.at(-1)[0].clock).toBe('+2d');
     expect(testRule.mock.calls.at(-1)[0].response_headers).toEqual(headers);
     expect(getByTestId('rule-tester-response-header')).toHaveTextContent(
       'Location = http://ci.local/jenkins/queue/item/billing-0/',

@@ -120,18 +120,7 @@ Every item of this release is done: see the [changelog](CHANGELOG.md).
 
 | Theme | Items, in order | Taken together because |
 |---|---|---|
-| Time | U6 | it chooses an answer from the context of the request |
 | Real failures and payloads | U11, U12, U7, U25 | the response path: how a body is sent, from where, and what follows it |
-
-### U6. Frozen and shifted time
-
-Size S
-
-**Why.** Responses with dates (`now_iso`, `date_future`…) make snapshots and assertions flaky.
-
-**What.** A clock per service or per request (`X-Mimicway-Time`): fixed at an instant, or shifted by a duration; templates and scripts read it instead of the system clock.
-
-**Done when.** The same request with the same frozen time returns byte-identical responses.
 
 ### U11. Faults beyond status codes
 

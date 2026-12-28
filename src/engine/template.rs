@@ -6,6 +6,7 @@
 // Pipes: lower, upper, trim, capitalize, length, first(N), last(N), substr(s,l), default("v"), replace("a","b"),
 //   prepend("p"), append("s"), for dates (template_dates.rs) epoch_ms, epoch_seconds, epoch_minutes, date("p"), and to
 //   write a value inside a document (escape.rs) xml_text, xml_attr, cdata, json_string
+use crate::engine::clock;
 use crate::engine::escape::Escaping;
 use crate::engine::renderer::TemplateRenderer;
 use std::collections::HashMap;
@@ -149,9 +150,9 @@ fn resolve_variable(name: &str, ctx: &TemplateContext) -> String {
     }
     match name {
         "uuid" => TemplateRenderer::gen_uuid(),
-        "now_ms" => now_millis().to_string(),
-        "now_epoch" => now_secs().to_string(),
-        "now_iso" => epoch_to_iso(now_secs()),
+        "now_ms" => clock::now_ms().to_string(),
+        "now_epoch" => clock::now_secs().to_string(),
+        "now_iso" => epoch_to_iso(clock::now_secs() as u64),
         "seq" => ctx.seq_counter.to_string(),
         "state" => ctx.state.to_string(),
         "self_url" => self_url(ctx),
@@ -402,20 +403,6 @@ fn extract_fn_arg<'a>(pipe: &'a str, name: &str) -> Option<&'a str> {
     let rest = rest.strip_prefix('(')?;
     let rest = rest.strip_suffix(')')?;
     Some(rest.trim())
-}
-
-fn now_millis() -> u128 {
-    std::time::SystemTime::now()
-        .duration_since(std::time::UNIX_EPOCH)
-        .unwrap()
-        .as_millis()
-}
-
-fn now_secs() -> u64 {
-    std::time::SystemTime::now()
-        .duration_since(std::time::UNIX_EPOCH)
-        .unwrap()
-        .as_secs()
 }
 
 pub fn epoch_to_iso(epoch_secs: u64) -> String {

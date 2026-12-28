@@ -1,3 +1,4 @@
+use crate::engine::clock::{CLOCK, Clock};
 use crate::engine::matcher::match_path;
 use crate::engine::script::{ScriptContext, ScriptEngine, ScriptResult};
 use crate::engine::{MatchEngine, RequestData, TemplateContext, apply_chaos_and_render};
@@ -5,7 +6,7 @@ use crate::models::{Group, MockConfig, RuleAction, START, Service, TablesInReach
 use crate::server::AppState;
 use crate::server::collections::{Call, Done, starts_alike};
 use crate::server::request_log::CapturedRequest;
-use crate::server::scenarios::{Answering, Asked};
+use crate::server::scenarios::{Answering, Asked, TIME};
 use crate::server::states;
 use crate::server::validation::is_internal_route;
 use axum::body::Body;
@@ -14,6 +15,8 @@ use axum::http::{HeaderValue, StatusCode};
 use axum::middleware::Next;
 use axum::response::{IntoResponse, Response};
 use std::collections::HashMap;
+
+const UNREADABLE_TIME: &str = "This request asks for a time that cannot be read. Write a date from 1970 to 9999, such as 2026-12-31T10:00:00Z, or a duration, such as +2d or -1h30m.";
 
 /// Runs a rule's script. `None` when the rule has none. A runtime error is logged and gives an empty result: a broken
 /// script never blocks the response.
@@ -756,33 +759,6 @@ async fn handle_service(
     let mut merged_params = path_params;
     merged_params.extend(sub_params);
 
-    // A failing script is logged and never blocks the response. The body is copied into the context only for a rule
-    // that has a script: a copy of a 10 MiB body on every mocked request was memory held for nothing.
-    let script_ctx = ScriptContext {
-        body: if rule.script.is_some() {
-            String::from_utf8_lossy(&request_data.body).into_owned()
-        } else {
-            String::new()
-        },
-        headers: request_data.headers.clone(),
-        query_params: request_data.query_params.clone(),
-        path_params: merged_params.clone(),
-    };
-    let script_result =
-        run_rule_script(&state.script_engine, &rule.name, &rule.script, &script_ctx);
-
-    let ctx = TemplateContext {
-        path_params: &merged_params,
-        query_params: &request_data.query_params,
-        headers: &request_data.headers,
-        request_body: &request_data.body,
-        request_path: path,
-        seq_counter: seq,
-        state: request_data.state.as_deref().unwrap_or(START),
-        script_result: script_result.as_ref(),
-        row: MatchEngine::row_of(&rule.conditions, &request_data, &merged_params),
-    };
-
     let asked = Asked {
         headers: &parts.headers,
         query: &request_data.query_params,
@@ -790,69 +766,112 @@ async fn handle_service(
     let situation = state.situations.of(group, asked);
     let answering = Answering::new(rule, &service.name, asked, situation);
     let answer = answering.response();
-    if let Some(events) = &answer.events {
-        return crate::server::event_stream::respond(
-            state,
+    let Some(clock) = Clock::of(service.clock.as_deref(), asked.name(&TIME)) else {
+        let status = StatusCode::BAD_REQUEST;
+        state.request_log.log_mock(
             service,
-            answering,
             &method_str,
             path,
-            events,
-            &ctx,
+            answering,
+            status.as_u16(),
             captured,
-            stream_budget.as_ref(),
-        )
-        .await;
-    }
+        );
+        return (status, UNREADABLE_TIME).into_response();
+    };
 
-    match apply_chaos_and_render(answer, &path_segments, &ctx).await {
-        Ok((status, resp_headers, body)) => {
-            tracing::info!(
-                service_key = %service.name,
-                method = %method_str,
-                path = %path,
-                mode = "mock",
-                rule = %rule.name,
-                scenario = answering.scenario_name(),
-                status = %status.as_u16(),
-                "request handled"
-            );
-            state.request_log.log_mock(
+    let respond = async {
+        // A failing script is logged and never blocks the response. The body is copied into the context only for a rule
+        // that has a script: a copy of a 10 MiB body on every mocked request was memory held for nothing.
+        let script_ctx = ScriptContext {
+            body: if rule.script.is_some() {
+                String::from_utf8_lossy(&request_data.body).into_owned()
+            } else {
+                String::new()
+            },
+            headers: request_data.headers.clone(),
+            query_params: request_data.query_params.clone(),
+            path_params: merged_params.clone(),
+        };
+        let script_result =
+            run_rule_script(&state.script_engine, &rule.name, &rule.script, &script_ctx);
+
+        let ctx = TemplateContext {
+            path_params: &merged_params,
+            query_params: &request_data.query_params,
+            headers: &request_data.headers,
+            request_body: &request_data.body,
+            request_path: path,
+            seq_counter: seq,
+            state: request_data.state.as_deref().unwrap_or(START),
+            script_result: script_result.as_ref(),
+            row: MatchEngine::row_of(&rule.conditions, &request_data, &merged_params),
+        };
+
+        if let Some(events) = &answer.events {
+            return crate::server::event_stream::respond(
+                state,
                 service,
+                answering,
                 &method_str,
                 path,
-                answering,
-                status.as_u16(),
+                events,
+                &ctx,
                 captured,
-            );
-            let mut response = axum::http::Response::builder().status(status);
-            for (name, value) in &resp_headers {
-                match HeaderValue::from_str(value) {
-                    Ok(hv) => response = response.header(name.as_str(), hv),
-                    // A rendered value may hold a line break or a control character taken from the request, which no
-                    // header can carry: the header is left out rather than the response failing.
-                    Err(_) => tracing::warn!(
-                        service_key = %service.name, rule = %rule.name, header = %name,
-                        "response header left out: its value is not a valid header value"
-                    ),
+                stream_budget.as_ref(),
+            )
+            .await;
+        }
+
+        match apply_chaos_and_render(answer, &path_segments, &ctx).await {
+            Ok((status, resp_headers, body)) => {
+                tracing::info!(
+                    service_key = %service.name,
+                    method = %method_str,
+                    path = %path,
+                    mode = "mock",
+                    rule = %rule.name,
+                    scenario = answering.scenario_name(),
+                    status = %status.as_u16(),
+                    "request handled"
+                );
+                state.request_log.log_mock(
+                    service,
+                    &method_str,
+                    path,
+                    answering,
+                    status.as_u16(),
+                    captured,
+                );
+                let mut response = axum::http::Response::builder().status(status);
+                for (name, value) in &resp_headers {
+                    match HeaderValue::from_str(value) {
+                        Ok(hv) => response = response.header(name.as_str(), hv),
+                        // A rendered value may hold a line break or a control character taken from the request, which no
+                        // header can carry: the header is left out rather than the response failing.
+                        Err(_) => tracing::warn!(
+                            service_key = %service.name, rule = %rule.name, header = %name,
+                            "response header left out: its value is not a valid header value"
+                        ),
+                    }
                 }
+                response
+                    .body(Body::from(body))
+                    .unwrap_or_else(|_| StatusCode::INTERNAL_SERVER_ERROR.into_response())
             }
-            response
-                .body(Body::from(body))
-                .unwrap_or_else(|_| StatusCode::INTERNAL_SERVER_ERROR.into_response())
+            Err(status) => {
+                state.request_log.log_mock(
+                    service,
+                    &method_str,
+                    path,
+                    answering,
+                    status.as_u16(),
+                    captured,
+                );
+                (status, "chaos error injected").into_response()
+            }
         }
-        Err(status) => {
-            state.request_log.log_mock(
-                service,
-                &method_str,
-                path,
-                answering,
-                status.as_u16(),
-                captured,
-            );
-            (status, "chaos error injected").into_response()
-        }
-    }
+    };
+    CLOCK.scope(clock, respond).await
 }
 
 fn is_wsdl_request(query: Option<&str>) -> bool {
@@ -1188,6 +1207,7 @@ mod tests {
                     group_name: None,
                     wsdl_mode: WsdlMode::default(),
                     fake_data_locale: None,
+                    clock: None,
                     rules: vec![],
                     automatic: None,
                 }],
@@ -1296,6 +1316,7 @@ mod tests {
                     group_name: None,
                     wsdl_mode: WsdlMode::default(),
                     fake_data_locale: None,
+                    clock: None,
                     rules: vec![Rule {
                         state: None,
                         name: "proxy-rule".into(),
@@ -1425,6 +1446,7 @@ mod tests {
                     group_name: None,
                     wsdl_mode: WsdlMode::default(),
                     fake_data_locale: None,
+                    clock: None,
                     rules: vec![Rule {
                         state: None,
                         name: "mock-rule".into(),
@@ -1575,6 +1597,7 @@ mod tests {
             group_name: None,
             wsdl_mode: WsdlMode::default(),
             fake_data_locale: None,
+            clock: None,
             rules,
             automatic: None,
         }

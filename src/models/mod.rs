@@ -70,6 +70,9 @@ pub struct Service {
     pub wsdl_mode: WsdlMode,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub fake_data_locale: Option<String>,
+    /// The time its responses say it is, when that is not the time of the machine (`engine::clock`).
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub clock: Option<String>,
     pub rules: Vec<Rule>,
     /// What the service keeps in memory and answers without a rule (`server::collections`).
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
@@ -506,6 +509,7 @@ mod tests {
                 group_name: None,
                 wsdl_mode: WsdlMode::default(),
                 fake_data_locale: None,
+                clock: None,
                 rules: vec![Rule {
                     state: None,
                     name: "rule-login-ok".into(),

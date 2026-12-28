@@ -127,6 +127,17 @@ pub fn validate_service(service: &Service) -> Result<(), ValidationError> {
             ),
         );
     }
+    if let Some(clock) = &service.clock
+        && crate::engine::clock::Clock::parse(clock).is_none()
+    {
+        return error(
+            "clock",
+            tr(
+                "The time of the service cannot be read. Write a date from 1970 to 9999, such as {0}, or a duration, such as {1} or {2}.",
+                &[&"2026-12-31T10:00:00Z", &"+2d", &"-1h30m"],
+            ),
+        );
+    }
     check_collections(&service.collections)?;
     check_tables(&service.tables)?;
     if name.is_empty() {
@@ -659,6 +670,7 @@ mod tests {
             group_name: None,
             wsdl_mode: WsdlMode::default(),
             fake_data_locale: None,
+            clock: None,
             rules: vec![],
             automatic: None,
         }

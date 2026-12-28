@@ -7,6 +7,7 @@
 // Kafka loop (`run()`) and `POST /api/messaging/simulate` both call it, so a simulated message goes exactly where a
 // real one would, and end-to-end tests need no broker.
 use crate::engine::TemplateRenderer;
+use crate::engine::clock::{CLOCK, Clock};
 use crate::engine::template::TemplateContext;
 use crate::messaging::KafkaConfig;
 use crate::messaging::matcher::match_message;
@@ -122,8 +123,11 @@ pub async fn process_message(
         script_result: None,
     };
     let locale = crate::engine::fake::Locale::of(m.service.fake_data_locale.as_deref());
+    let clock = Clock::of(m.service.clock.as_deref(), None).unwrap_or_default();
     let rendered = crate::engine::fake::LOCALE.sync_scope(locale, || {
-        TemplateRenderer::render_body(&m.rule.response.body, &[], &ctx)
+        CLOCK.sync_scope(clock, || {
+            TemplateRenderer::render_body(&m.rule.response.body, &[], &ctx)
+        })
     });
 
     let Some(reply) = reply_topic else { return };
@@ -240,6 +244,7 @@ mod tests {
                 group_name: None,
                 wsdl_mode: WsdlMode::default(),
                 fake_data_locale: None,
+                clock: None,
                 rules: vec![Rule {
                     state: None,
                     name: "rule-a".into(),
@@ -396,13 +401,14 @@ mod tests {
     }
 
     #[tokio::test]
-    async fn kafka_locale_follows_the_matched_service() {
+    async fn kafka_locale_and_time_follow_the_matched_service() {
         let store = store_with_rule(always_match_conditions(), "").await;
         let mut config = (*store.snapshot().await).clone();
         let service = &mut config.services[0];
         service.fake_data_locale = Some("it-IT".into());
+        service.clock = Some("2024-02-29".into());
         service.rules[0].response.body = vec![BodyFragment::Template {
-            template: "{{fake.Iban}}".into(),
+            template: "{{now_epoch}} {{fake.Iban}}".into(),
         }];
         store.replace(config).await.unwrap();
         let calls = Arc::new(Mutex::new(Vec::new()));
@@ -416,6 +422,6 @@ mod tests {
             HashMap::new(),
         )
         .await;
-        assert!(calls.lock().unwrap()[0].1.starts_with(b"IT"));
+        assert!(calls.lock().unwrap()[0].1.starts_with(b"1709164800 IT"));
     }
 }

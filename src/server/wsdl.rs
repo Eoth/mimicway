@@ -622,6 +622,7 @@ impl<'a> Reader<'a> {
                 group_name: None,
                 wsdl_mode: WsdlMode::default(),
                 fake_data_locale: None,
+                clock: None,
                 rules,
                 automatic: None,
             },

@@ -671,6 +671,7 @@ fn draft(target: String, group: &Option<String>) -> Service {
         group_name: group.clone(),
         wsdl_mode: WsdlMode::Auto,
         fake_data_locale: None,
+        clock: None,
         rules: Vec::new(),
         automatic: None,
     }

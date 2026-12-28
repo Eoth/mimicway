@@ -1,4 +1,5 @@
 use super::fake::{Locale, pick};
+use crate::engine::clock;
 use crate::engine::template::{TemplateContext, render_template};
 use crate::models::{BodyFragment, ChaosConfig, FakeKind, HeaderEntry, MockResponse};
 use axum::http::StatusCode;
@@ -257,11 +258,7 @@ impl TemplateRenderer {
     }
 
     fn gen_date_offset(days: std::ops::RangeInclusive<i64>) -> String {
-        let now = std::time::SystemTime::now()
-            .duration_since(std::time::UNIX_EPOCH)
-            .unwrap()
-            .as_secs();
-        Self::date_at(now as i64, fastrand::i64(days))
+        Self::date_at(clock::now_secs(), fastrand::i64(days))
     }
 
     /// The date, `YYYY-MM-DD`, `offset_days` days after the instant `now` (seconds since 1970).
@@ -270,11 +267,7 @@ impl TemplateRenderer {
     }
 
     fn gen_timestamp_ms() -> String {
-        std::time::SystemTime::now()
-            .duration_since(std::time::UNIX_EPOCH)
-            .unwrap()
-            .as_millis()
-            .to_string()
+        clock::now_ms().to_string()
     }
 
     fn pick_lorem() -> String {

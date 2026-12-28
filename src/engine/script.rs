@@ -11,6 +11,7 @@
 // parse_json/to_json/parse_xml_items/xml_element exist for one need that neither template variables nor conditions
 // can meet, because they cannot loop: a request that holds a list of objects and a response that must hold as many
 // items, built position by position (JSON and XML/SOAP). docs/en/rhai-scripts.md has checked examples of both.
+use crate::engine::clock;
 use crate::engine::escape::Escaping;
 use std::collections::HashMap;
 use std::sync::Arc;
@@ -62,28 +63,14 @@ impl ScriptEngine {
             fastrand::i64(min..=max)
         });
 
-        engine.register_fn("now_ms", || -> i64 {
-            std::time::SystemTime::now()
-                .duration_since(std::time::UNIX_EPOCH)
-                .unwrap_or_default()
-                .as_millis() as i64
-        });
+        engine.register_fn("now_ms", clock::now_ms);
 
         engine.register_fn("now_iso", || -> String {
-            crate::engine::template::epoch_to_iso(
-                std::time::SystemTime::now()
-                    .duration_since(std::time::UNIX_EPOCH)
-                    .unwrap_or_default()
-                    .as_secs(),
-            )
+            crate::engine::template::epoch_to_iso(clock::now_secs() as u64)
         });
 
         engine.register_fn("year", || -> i64 {
-            let secs = std::time::SystemTime::now()
-                .duration_since(std::time::UNIX_EPOCH)
-                .unwrap_or_default()
-                .as_secs();
-            let iso = crate::engine::template::epoch_to_iso(secs);
+            let iso = crate::engine::template::epoch_to_iso(clock::now_secs() as u64);
             iso[..4].parse().unwrap_or(2026)
         });
 
@@ -269,11 +256,7 @@ fn format_date_offset(days_delta: i64, format: &str) -> String {
     // About ±10,000 years: beyond, no calendar date exists and the arithmetic below would overflow.
     const MAX_DAYS: i64 = 3_652_425;
     let days_delta = days_delta.clamp(-MAX_DAYS, MAX_DAYS);
-    let now_secs = std::time::SystemTime::now()
-        .duration_since(std::time::UNIX_EPOCH)
-        .unwrap_or_default()
-        .as_secs() as i64;
-    let days = (now_secs + days_delta * 86400).div_euclid(86400);
+    let days = (clock::now_secs() + days_delta * 86400).div_euclid(86400);
     let (y, mo, d) = crate::engine::template::civil_from_days(days);
     match format {
         "fr" => format!("{d:02}/{mo:02}/{y:04}"),
