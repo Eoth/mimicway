@@ -1,6 +1,7 @@
 <script>
   // The calls of one action of the application, drawn as a sequence from what the request log shows, with the same in a
-  // table, and exported as a drawing (SVG) or as text. A call a mock answered is drawn dashed, one relayed solid. Loaded when it is asked for; the server computes nothing for it.
+  // table, and exported as a drawing (SVG) or as text. A call a mock answered is drawn dashed, one relayed solid. Loaded
+  // when it is asked for; the server computes nothing for it.
   import { formatDateTimePrecise } from '../format-date.js';
   import { t, tCount } from '../i18n.svelte.js';
   import { save } from '../save-file.js';

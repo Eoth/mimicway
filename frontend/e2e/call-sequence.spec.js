@@ -32,10 +32,10 @@ test('the calls of one trace are drawn in order, with who answered them', async 
   });
   const relayed = { is_mocked: false, real_target_url: `http://127.0.0.1:${backend.address().port}`, rules: [] };
   const services = [service('basket'), service('stock', relayed), service('payment', { rules: [] })];
-  // A character no XML file may hold, sent as it is.
+  // A character no XML file may hold, sent as it is, in one of the longest paths the server takes.
   const hostile = () =>
     new Promise((resolve, reject) => {
-      const path = Buffer.from('/basket/\uffff').toString('latin1');
+      const path = Buffer.from(`/basket/\uffff${'a'.repeat(50_000)}`).toString('latin1');
       const headers = { traceparent: `00-${TRACE}-00f067aa0ba902b7-01` };
       http.get(ROOT, { path, headers }, (res) => resolve(res.resume().statusCode)).on('error', reject);
     });

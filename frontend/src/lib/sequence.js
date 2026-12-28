@@ -44,14 +44,15 @@ const CHARACTERS = Math.floor((LANE - 20) / 7.3);
 /** The places a character takes: an ideogram or an emoji, which another face draws, up to two. */
 const placesOf = (character) => (character > '\u2e7f' ? 2 : 1);
 
-/** The start of a text, and its `end` last characters, in `most` places. */
+/** The start of a text, and its `end` last characters, in `most` places. Read once: a path may have 60,000 characters. */
 function cut(text, most, end = 0) {
   const characters = [...text];
   const places = (some) => some.reduce((sum, one) => sum + placesOf(one), 0);
   if (places(characters) <= most) return text;
-  const last = end ? characters.splice(-end) : [];
-  while (characters.length && places(characters) + places(last) >= most) characters.pop();
-  return `${characters.join('')}…${last.join('')}`;
+  const last = end ? characters.slice(-end) : [];
+  let room = most - 1 - places(last);
+  const kept = characters.findIndex((one) => (room -= placesOf(one)) < 0);
+  return `${characters.slice(0, kept).join('')}…${last.join('')}`;
 }
 
 /**

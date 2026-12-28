@@ -108,6 +108,16 @@ describe('the drawing', () => {
     expect(ideograms * 12 + (rows[0].request.length - ideograms) * 7.3).toBeLessThan(rows[0].to - rows[0].from);
   });
 
+  it('is made at once for the longest paths a call may have', () => {
+    const logs = [1, 2, 3].map((arrival) => call('a', 1000, 0, { arrival, path: `/${'a'.repeat(60_000)}` }));
+    const [action] = actionsOf(logs, 1000);
+    const start = performance.now();
+    const { rows } = layoutOf(action, ['Your application', 'a'], nameOf);
+    // A few milliseconds; two minutes when each character taken off had the others counted again.
+    expect(performance.now() - start).toBeLessThan(5000);
+    expect(rows.map((row) => row.request.slice(0, 9))).toEqual(['1. GET /a', '2. GET /a', '3. GET /a']);
+  });
+
   it('writes by its number what shows nothing, and makes a file any reader opens', () => {
     expect(visible('/a\uffff/\u202egnp.exe\n\0 é 注 😀')).toBe('/a\\u{ffff}/\\u{202e}gnp.exe\\u{a}\\u{0} é 注 😀');
     fc.assert(
