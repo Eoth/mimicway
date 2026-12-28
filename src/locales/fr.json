@@ -168,5 +168,6 @@
   "The examples of {0} are too large: at most {1} items, 1 MiB each and 10 MiB together.": "Les exemples de {0} sont trop volumineux : au plus {1} éléments, 1 Mio chacun et 10 Mio ensemble.",
   "The path of a collection ends with its only parameter, as /orders/{id} does: \"{0}\" does not.": "Le chemin d'une collection finit par son seul paramètre, comme /orders/{id} : « {0} » ne le fait pas.",
   "Two collections have the path \"{0}\".": "Deux collections ont le chemin « {0} ».",
-  "Two items of {0} have the identifier \"{1}\".": "Deux éléments de {0} ont l'identifiant « {1} »."
+  "Two items of {0} have the identifier \"{1}\".": "Deux éléments de {0} ont l'identifiant « {1} ».",
+  "No call reaches the path \"{0}\": one of its segments is blank, \".\" or \"..\", or holds a slash.": "Aucun appel n'atteint le chemin « {0} » : un de ses segments est blanc, « . » ou « .. », ou contient une barre oblique."
 }

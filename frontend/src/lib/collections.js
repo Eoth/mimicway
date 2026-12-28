@@ -1,5 +1,6 @@
 // The collections of a service (src/server/collections.rs): items that calls create, read, change and delete, with no
 // rule. Here, their fields in the service form, and what a call did as the request log says it.
+import { isLongNumber, parseExact } from './exact-json.js';
 import { t } from './i18n.svelte.js';
 
 /** The fields of the form: the examples as the text of a JSON list. */
@@ -31,8 +32,8 @@ export function fromFields(fields) {
 
 function listOfObjects(text) {
   try {
-    const list = JSON.parse(text);
-    const isObject = (item) => item !== null && typeof item === 'object' && !Array.isArray(item);
+    const list = parseExact(text);
+    const isObject = (item) => item !== null && typeof item === 'object' && !Array.isArray(item) && !isLongNumber(item);
     return Array.isArray(list) && list.every(isObject) ? list : null;
   } catch {
     return null;

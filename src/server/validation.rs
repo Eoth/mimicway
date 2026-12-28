@@ -299,6 +299,14 @@ fn check_collections(collections: &[crate::models::Collection]) -> Result<(), Va
                 &[path],
             ));
         };
+        // A call is read segment by segment, once decoded.
+        let unread = |s: &String| s.trim().is_empty() || s == "." || s == ".." || s.contains('/');
+        if base.iter().any(unread) {
+            return error(tr(
+                "No call reaches the path \"{0}\": one of its segments is blank, \".\" or \"..\", or holds a slash.",
+                &[path],
+            ));
+        }
         if !paths.insert(base) {
             return error(tr("Two collections have the path \"{0}\".", &[path]));
         }

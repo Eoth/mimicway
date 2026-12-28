@@ -16,7 +16,7 @@ describe('api.js - base URL', () => {
       vi.fn().mockResolvedValue({
         ok: true,
         status: 200,
-        json: async () => [],
+        text: async () => '[]',
       }),
     );
 
@@ -35,7 +35,7 @@ describe('api.js - base URL', () => {
           status: 200,
           json: async () => ({ api_base_url: 'https://api.example.com' }),
         })
-        .mockResolvedValueOnce({ ok: true, status: 200, json: async () => [] }),
+        .mockResolvedValueOnce({ ok: true, status: 200, text: async () => '[]' }),
     );
 
     await loadRuntimeConfig();

@@ -525,11 +525,15 @@ async fn answer_from_collection(
     let mut response = axum::http::Response::builder().status(answered.status);
     if let Some(id) = answered.created {
         let id: String = url::form_urlencoded::byte_serialize(id.as_bytes()).collect();
-        let location = format!("{}/{}", path.trim_end_matches('/'), id.replace('+', "%20"));
+        // Two slashes at its start would name another host.
+        let location = format!("/{}/{}", path.trim_matches('/'), id.replace('+', "%20"));
         response = response.header("location", location);
     }
     if let Some(allow) = answered.allow {
         response = response.header("allow", allow);
+    }
+    if answered.status == StatusCode::SERVICE_UNAVAILABLE {
+        response = response.header("retry-after", "1");
     }
     let body = match answered.body {
         Some(json) => {

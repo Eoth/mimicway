@@ -58,6 +58,18 @@ test('an item is created then read, with no rule written', async ({ page, reques
   await expect(count).toContainText('2 items');
   expect(await (await request.get(orders)).json()).toEqual(items);
 
+  // The page sends the service back whole when a rule is saved: its items keep identifiers JavaScript cannot hold.
+  const long = '[{"id":9007199254740993},{"id":9007199254740992}]';
+  await page.getByTestId('service-detail-edit-button').click();
+  await page.getByTestId('service-form-collection-items-0').fill(long);
+  await page.getByTestId('service-form-submit-button').click();
+  await expect(count).toContainText('2 items');
+  expect(await (await request.get(orders)).text()).toBe(long);
+  await page.getByTestId('service-detail-edit-button').click();
+  await page.getByTestId('service-form-submit-button').click();
+  await expect(count).toBeVisible();
+  expect(await (await request.get(orders)).text()).toBe(long);
+
   await page.getByTestId('app-nav-logs-button').click();
   for (const said of ['3 created', '3 changed', '1 deleted', 'no item 1']) {
     await expect(page.getByText(`/orders/{id}: ${said}`).first()).toBeVisible();

@@ -4,6 +4,7 @@
 // Requests go to /api/... on the origin that served the UI, unless /runtime-config.json gives another base URL
 // (runtime-config.js): the infrastructure may route the API to another origin than the UI.
 import { auth, logout } from './auth.svelte.js';
+import { parseExact } from './exact-json.js';
 import { getApiBaseUrl } from './runtime-config.js';
 import { t, getLocale } from './i18n.svelte.js';
 
@@ -36,7 +37,7 @@ async function request(method, path, body) {
     throw new Error(msg);
   }
   if (res.status === 204) return null;
-  return res.json();
+  return parseExact(await res.text());
 }
 
 // The version of the server that answers. Needs a token when authentication is on: asked once signed in.

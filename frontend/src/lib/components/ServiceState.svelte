@@ -1,46 +1,18 @@
 <script>
   // The state a service is in, for one whose rules ask for one or change it (src/server/states.rs): shown, read again on
   // request, and set by hand, which is also how it goes back to its start.
-  import { untrack } from 'svelte';
   import { getState, setState } from '../api.js';
   import { START } from '../rule-state.js';
-  import { say, reasonOf, t, textOf } from '../i18n.svelte.js';
+  import { Asked } from '../asked.svelte.js';
+  import { t, textOf } from '../i18n.svelte.js';
 
   // `service`: read again when it changes, since any change puts it back to its start.
   let { service } = $props();
 
-  let current = $state(null);
-  let error = $state('');
-
-  let shown = '';
-  // The questions are asked one after the other: a state read while a change is on its way may be the one before it.
-  let last = Promise.resolve();
-
-  function ask(call) {
-    const { name, group_name } = service;
-    const identity = shown;
-    // An error said since this question was asked is that of another one, and stays.
-    const before = error;
-    last = last.then(async () => {
-      try {
-        const read = await call(name, group_name);
-        if (identity !== shown) return;
-        current = read;
-        if (error === before) error = '';
-      } catch (e) {
-        if (identity === shown) error = say('Error: {0}', reasonOf(e));
-      }
-    });
-    return last;
-  }
-  $effect(() => {
-    if (!service) return;
-    // Never the state of the service before.
-    const identity = JSON.stringify([service.group_name, service.name]);
-    if (identity !== shown) [shown, current, error, last] = [identity, null, '', Promise.resolve()];
-    untrack(() => ask(getState));
-  });
-  const go = (to) => ask((name, group) => setState(name, group, to));
+  const asked = new Asked();
+  let current = $derived(asked.answer);
+  $effect(() => asked.show(service, getState));
+  const go = (to) => asked.ask((name, group) => setState(name, group, to));
 
   async function choose(select) {
     await go(select.value);
@@ -66,7 +38,7 @@
       <button
         type="button"
         class="btn btn-outline btn-sm"
-        onclick={() => ask(getState)}
+        onclick={() => asked.ask(getState)}
         data-testid="service-state-refresh-button"
       >
         {t('Refresh the state')}
@@ -81,7 +53,7 @@
         {t('Back to the start')}
       </button>
     {/if}
-    {#if error}<span class="form-error" role="alert">{textOf(error)}</span>{/if}
+    {#if asked.error}<span class="form-error" role="alert">{textOf(asked.error)}</span>{/if}
   </dd>
 </div>
 

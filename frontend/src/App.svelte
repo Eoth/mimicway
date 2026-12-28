@@ -32,6 +32,7 @@
   import { applyTheme, initialTheme, saveTheme } from './lib/theme.js';
   import { requestLogFilters, clearFilters } from './lib/log-filters.svelte.js';
   import { ruleFromRequest } from './lib/rule-from-request.js';
+  import { parseExact } from './lib/exact-json.js';
   import { findRemovedScriptBlock } from './lib/removed-script-blocks.js';
   import { isTutorialOff } from './lib/tutorial-state.js';
 
@@ -232,7 +233,7 @@
   }
   function handleCloneService(svc) {
     createdFrom = null;
-    clonedService = { ...withoutMarks(JSON.parse(JSON.stringify(svc))), name: t('{0}-copy', svc.name) };
+    clonedService = { ...withoutMarks(parseExact(JSON.stringify(svc))), name: t('{0}-copy', svc.name) };
     view = 'add';
   }
   function handleCreateFromSuggestions(draft, name, groupName) {
@@ -370,7 +371,7 @@
     if (!file) return;
     try {
       const text = await file.text();
-      const config = JSON.parse(text);
+      const config = parseExact(text);
       if (!config.services || !Array.isArray(config.services)) {
         throw new SaidError(say('Invalid format: "services" expected'));
       }

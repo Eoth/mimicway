@@ -23,6 +23,12 @@
 
   // The first thing that failed says why; the others are in the list.
   function verdict({ rule, outcome }) {
+    if (log.collection) {
+      return t(
+        'No rule took this request: a collection of the service answered it. The nearest rule is "{0}".',
+        rule.name,
+      );
+    }
     if (log.rule_matched) {
       if (outcome === 'failed') {
         return t('The rule "{0}" answered. It has changed since: it would not take this request now.', rule.name);
@@ -60,7 +66,11 @@
       {:else if log.rule_matched}
         <p>{t('The rule "{0}" answered. It was renamed or deleted since.', log.rule_matched)}</p>
       {:else}
-        <p>{t('No rule took this request: this service has none.')}</p>
+        <p>
+          {log.collection
+            ? t('This service has no rule for this request: a collection of the service answered it.')
+            : t('No rule took this request: this service has none.')}
+        </p>
       {/if}
       <ReportCopy {log} {explained} />
     {/if}

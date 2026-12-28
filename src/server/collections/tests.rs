@@ -27,7 +27,7 @@ fn json_of(answer: &Answer) -> Value {
     answer
         .body
         .as_ref()
-        .map_or(Value::Null, |body| serde_json::from_str(body).unwrap())
+        .map_or(Value::Null, |body| serde_json::from_slice(body).unwrap())
 }
 
 /// The examples of RFC 7396, appendix A: the original, the patch, the result.
@@ -267,7 +267,7 @@ fn a_collection_past_its_bounds_keeps_what_it_has() {
         assert_eq!(post(MAX_ITEM_BYTES - 100), 201);
     }
     assert_eq!(post(2_000), 507);
-    let larger = item(MAX_ITEM_BYTES - 11);
+    let larger = item(MAX_ITEM_BYTES - 18);
     assert_eq!(
         ask(&collections, &service, ("PUT", "/orders/1", &larger)).status,
         200
@@ -287,6 +287,83 @@ fn a_collection_past_its_bounds_keeps_what_it_has() {
         assert_eq!(post(1), 201);
     }
     assert_eq!(post(1), 507);
+}
+
+/// The bound is that of the item kept, not of the body sent.
+#[test]
+fn no_item_grows_past_its_bound() {
+    let service = service("/orders/{id}", json!([{"id": 1}]));
+    let collections = Collections::default();
+    let mut statuses = Vec::new();
+    for field in ["a", "b", "c"] {
+        let body = json!({ field: "x".repeat(MAX_ITEM_BYTES / 2 - 100) }).to_string();
+        statuses.push(ask(&collections, &service, ("PATCH", "/orders/1", &body)).status);
+    }
+    assert_eq!(statuses, [200, 200, 413]);
+    // Written again as 1000000000000000.0.
+    let longer = format!(r#"{{"n":[{}1]}}"#, "1e15,".repeat(MAX_ITEM_BYTES / 10));
+    for (method, path) in [("POST", "/orders"), ("PUT", "/orders/1")] {
+        assert_eq!(
+            ask(&collections, &service, (method, path, &longer)).status,
+            413
+        );
+    }
+    assert!(collections.lock().bytes < MAX_ITEM_BYTES + ITEM_OVERHEAD);
+}
+
+/// Clients that ask and do not read hold a bounded memory, whatever they change in between; it is given back.
+#[test]
+fn answers_that_are_not_read_are_bounded() {
+    let half = json!({"text": "x".repeat(MAX_ITEM_BYTES / 2)}).to_string();
+    let service = service("/orders/{id}", json!([]));
+    let collections = Collections::default();
+    for _ in 0..4 {
+        assert_eq!(
+            ask(&collections, &service, ("POST", "/orders", &half)).status,
+            201
+        );
+    }
+    let free = || collections.sending.0.available_permits();
+    assert_eq!(free(), MAX_SENT_BYTES);
+    // The same list for all of them.
+    let same: Vec<_> = (0..200)
+        .map(|_| ask(&collections, &service, ("GET", "/orders", "")))
+        .collect();
+    assert!(same.iter().all(|answer| answer.status == 200));
+    assert_eq!(
+        MAX_SENT_BYTES - free(),
+        same[0].body.as_ref().unwrap().len() + 1
+    );
+    drop(same);
+    assert_eq!(free(), MAX_SENT_BYTES);
+
+    let mut waiting = Vec::new();
+    let refused = loop {
+        let change = ask(&collections, &service, ("PATCH", "/orders/1", r#"{"n":1}"#));
+        let list = ask(&collections, &service, ("GET", "/orders", ""));
+        if let Some(refused) = [&change, &list].into_iter().find(|a| a.status != 200) {
+            break refused.status;
+        }
+        waiting.extend([change, list]);
+    };
+    assert_eq!(refused, 503);
+    assert!(waiting.len() > 20, "{}", waiting.len());
+    // Nothing is changed by a call that is not answered.
+    loop {
+        let before = collections.counts(&service);
+        let made = ask(&collections, &service, ("POST", "/orders", &half));
+        if made.status == 503 {
+            assert_eq!(collections.counts(&service), before);
+            break;
+        }
+        waiting.push(made);
+    }
+    drop(waiting);
+    assert_eq!(free(), MAX_SENT_BYTES);
+    assert_eq!(
+        ask(&collections, &service, ("GET", "/orders", "")).status,
+        200
+    );
 }
 
 /// The collection itself before an item of another one, and what is no path of a collection.
@@ -438,6 +515,13 @@ async fn an_item_is_created_then_read() {
     let (_, _, counts) = app.call("POST", &format!("{route}/reset"), None).await;
     assert_eq!(counts, json!([{"path": "/orders/{id}", "count": 1}]));
     assert_eq!(app.call("GET", location, None).await.0, 404);
+
+    // An address that ends with a slash before the path: two slashes at its start would name a host.
+    let (_, headers, _) = app
+        .call("POST", "//shop/v1/orders", Some(json!({"id": 9})))
+        .await;
+    assert_eq!(headers["location"], "/shop/v1/orders/9");
+    assert_eq!(app.call("GET", "/shop/v1/orders/9", None).await.0, 200);
 }
 
 /// A change of the service puts its examples back, a change of another one does not; nothing is written to the
@@ -472,6 +556,9 @@ async fn a_collection_that_could_not_answer_is_refused() {
         json!([{"path": ""}]),
         json!([{"path": "/orders/*"}]),
         json!([{"path": "/orders/{}"}]),
+        json!([{"path": " /orders/{id}"}]),
+        json!([{"path": "/a%2Fb/{id}"}]),
+        json!([{"path": "/../{id}"}]),
         json!([{"path": "/customers/{customer}/orders/{id}"}]),
         json!([{"path": "/orders/{id}"}, {"path": "orders/{number}/"}]),
         json!([{"path": "/orders/{id}", "items": [{"id": 1}, {"id": "1"}]}]),

@@ -47,7 +47,7 @@
         <input
           id="collection-path-{at}"
           type="text"
-          required
+          required={field.items.trim() !== ''}
           bind:value={field.path}
           aria-describedby="collection-path-hint-{at}"
           data-testid="service-form-collection-path-{at}"

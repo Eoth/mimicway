@@ -14,12 +14,16 @@
 //! | `DELETE /orders/7` | 204 | 404 |
 //! | any other method on these paths | 405, with `Allow` | 405 |
 //!
-//! A body that is no JSON object is refused (400), a body or a collection past its bound too (413, 507): nothing is
+//! A body that is no JSON object is refused (400), an item or a collection past its bound too (413, 507): nothing is
 //! changed then. A new identifier is the number after the highest one the collection ever held; once an item has a text
 //! for identifier, it is a UUID. An example without one is given one the same way.
 //!
 //! **The rules first.** A collection answers the calls that no rule of the service does: a rule gives the error that a
 //! test needs on one of them.
+//!
+//! **What an answer holds.** An answer on its way to a client that reads slowly keeps its bytes, which the next call may
+//! have replaced in the collection: the answers of every collection hold `MAX_SENT_BYTES` together. Past that, a call is
+//! answered 503 and changes nothing. The lists sent of a collection that did not change are one.
 //!
 //! **Back to the examples.** A change of the service, of its name or of its group, a configuration replaced
 //! (`MockStore::on_change`), a restart, and the reset of the API. A call read before its service changed finds the
@@ -27,18 +31,24 @@
 use crate::engine::matcher::{PatternSegment, pattern_segments};
 use crate::models::{Collection, Service};
 use crate::store::ConfigChange;
+use axum::body::Bytes;
 use axum::http::StatusCode;
 use serde_json::{Map, Value};
 use std::collections::{BTreeMap, HashMap};
-use std::sync::{Arc, Mutex, MutexGuard};
+use std::sync::{Arc, Mutex, MutexGuard, Weak};
+use tokio::sync::{OwnedSemaphorePermit, Semaphore};
 
 /// The most one item weighs, as JSON.
 pub const MAX_ITEM_BYTES: usize = 1024 * 1024;
 /// The most items of a collection, and what they weigh together.
 pub const MAX_ITEMS: usize = 10_000;
 pub const MAX_BYTES: usize = 10 * 1024 * 1024;
-/// What the collections of every service weigh together.
+/// What the collections of every service weigh together, `ITEM_OVERHEAD` for each item included.
 pub const MAX_ALL_BYTES: usize = 128 * 1024 * 1024;
+/// About what an item takes in memory beside its JSON: its identifier twice, and its places.
+const ITEM_OVERHEAD: usize = 256;
+/// What the answers on their way to the clients weigh together.
+const MAX_SENT_BYTES: usize = 32 * 1024 * 1024;
 /// The longest identifier: it is a segment of a path.
 const MAX_ID_CHARS: usize = 200;
 
@@ -70,7 +80,7 @@ pub struct Done {
 pub struct Answer {
     pub status: StatusCode,
     /// JSON.
-    pub body: Option<String>,
+    pub body: Option<Bytes>,
     /// The path of the item created, under the one of the collection.
     pub created: Option<String>,
     pub allow: Option<&'static str>,
@@ -79,7 +89,7 @@ pub struct Answer {
 }
 
 impl Answer {
-    fn with(status: StatusCode, act: Act, id: Option<&str>, body: Option<String>) -> Self {
+    fn with(status: StatusCode, act: Act, id: Option<&str>, body: Option<Bytes>) -> Self {
         Self {
             status,
             body,
@@ -92,13 +102,79 @@ impl Answer {
 
     fn refused(status: StatusCode, why: &str) -> Self {
         let body = serde_json::json!({ "error": why }).to_string();
-        Self::with(status, Act::Refused, None, Some(body))
+        Self::with(status, Act::Refused, None, Some(body.into()))
     }
 
     fn not_found(id: &str) -> Self {
         let body = serde_json::json!({ "error": "No item has this identifier." }).to_string();
-        Self::with(StatusCode::NOT_FOUND, Act::NotFound, Some(id), Some(body))
+        let body = Some(body.into());
+        Self::with(StatusCode::NOT_FOUND, Act::NotFound, Some(id), body)
     }
+
+    fn too_large() -> Self {
+        Self::refused(
+            StatusCode::PAYLOAD_TOO_LARGE,
+            "An item of this collection is at most 1 MiB of JSON.",
+        )
+    }
+}
+
+/// What an answer holds until it is sent, and its share of `MAX_SENT_BYTES`.
+struct Sent {
+    json: Bytes,
+    _share: OwnedSemaphorePermit,
+}
+
+impl AsRef<[u8]> for Sent {
+    fn as_ref(&self) -> &[u8] {
+        &self.json
+    }
+}
+
+/// The same bytes for several answers, whose share is given back with the last one.
+struct Shared(Arc<Sent>);
+
+impl AsRef<[u8]> for Shared {
+    fn as_ref(&self) -> &[u8] {
+        &self.0.json
+    }
+}
+
+/// `MAX_SENT_BYTES`, less what the answers on their way hold.
+#[derive(Clone)]
+struct Sending(Arc<Semaphore>);
+
+impl Default for Sending {
+    fn default() -> Self {
+        Self(Arc::new(Semaphore::new(MAX_SENT_BYTES)))
+    }
+}
+
+impl Sending {
+    fn share(&self, bytes: usize) -> Result<OwnedSemaphorePermit, Answer> {
+        let share = u32::try_from(bytes).ok();
+        share
+            .and_then(|bytes| self.0.clone().try_acquire_many_owned(bytes).ok())
+            .ok_or_else(|| {
+                Answer::refused(
+                    StatusCode::SERVICE_UNAVAILABLE,
+                    "Too many answers of the collections are being sent: retry in a moment.",
+                )
+            })
+    }
+
+    fn item(&self, json: &Bytes) -> Result<Bytes, Answer> {
+        let sent = Sent {
+            json: json.clone(),
+            _share: self.share(json.len())?,
+        };
+        Ok(Bytes::from_owner(sent))
+    }
+}
+
+/// What is written, without the room a text grows by.
+fn json_of(item: Value) -> Bytes {
+    item.to_string().into_bytes().into_boxed_slice().into()
 }
 
 /// The segments of the path of a collection, and the field that holds its identifiers: `["orders"]` and `id` for
@@ -151,7 +227,7 @@ fn merge(target: &mut Value, patch: Value) {
 /// The items of a collection, each as the JSON it is answered with.
 #[derive(Default)]
 struct Items {
-    by_place: BTreeMap<u64, (String, String)>,
+    by_place: BTreeMap<u64, (String, Bytes)>,
     places: HashMap<String, u64>,
     next_place: u64,
     bytes: usize,
@@ -159,6 +235,8 @@ struct Items {
     highest: u64,
     /// An item had a text for identifier: the next ones are given one.
     texts: bool,
+    /// The list of them all, while an answer holds it.
+    listed: Weak<Sent>,
 }
 
 impl Items {
@@ -178,10 +256,16 @@ impl Items {
                 None | Some(Value::Null) => items.new_id(),
                 Some(id) => id.clone(),
             };
-            // `validate_service` refuses two items with one identifier; a file edited by hand may hold them.
-            if let Some(text) = id_text(&id).filter(|text| !items.places.contains_key(text)) {
-                example.insert(field.to_string(), id.clone());
-                items.insert(&id, text, Value::Object(example).to_string());
+            match id_text(&id).filter(|text| !items.places.contains_key(text)) {
+                Some(text) => {
+                    example.insert(field.to_string(), id.clone());
+                    items.insert(&id, text, json_of(Value::Object(example)));
+                }
+                // `validate_service` refuses it; a file edited by hand may hold it.
+                None => tracing::warn!(
+                    collection = %collection.path,
+                    "an item of the start is left out: its identifier is not valid, or another one has it"
+                ),
             }
         }
         items
@@ -192,7 +276,13 @@ impl Items {
         self.texts |= id.is_string();
     }
 
-    fn insert(&mut self, id: &Value, text: String, json: String) {
+    /// What they take of `MAX_ALL_BYTES`.
+    fn weight(&self) -> usize {
+        self.bytes + self.by_place.len() * ITEM_OVERHEAD
+    }
+
+    fn insert(&mut self, id: &Value, text: String, json: Bytes) {
+        self.listed = Weak::new();
         self.has_seen(id);
         self.bytes += json.len();
         self.places.insert(text.clone(), self.next_place);
@@ -200,12 +290,13 @@ impl Items {
         self.next_place += 1;
     }
 
-    fn get(&self, id: &str) -> Option<&str> {
+    fn get(&self, id: &str) -> Option<&Bytes> {
         let (_, json) = self.by_place.get(self.places.get(id)?)?;
         Some(json)
     }
 
-    fn set(&mut self, id: &str, json: String) {
+    fn set(&mut self, id: &str, json: Bytes) {
+        self.listed = Weak::new();
         let place = self.places.get(id).copied();
         if let Some((_, kept)) = place.and_then(|place| self.by_place.get_mut(&place)) {
             self.bytes = self.bytes + json.len() - kept.len();
@@ -214,6 +305,7 @@ impl Items {
     }
 
     fn remove(&mut self, id: &str) -> bool {
+        self.listed = Weak::new();
         let place = self.places.remove(id);
         let removed = place.and_then(|place| self.by_place.remove(&place));
         self.bytes -= removed.as_ref().map_or(0, |(_, json)| json.len());
@@ -227,17 +319,27 @@ impl Items {
         }
     }
 
-    fn list(&self) -> String {
-        let mut all = String::with_capacity(self.bytes + self.by_place.len() + 2);
-        all.push('[');
+    fn list(&mut self, sending: &Sending) -> Result<Bytes, Answer> {
+        if let Some(listed) = self.listed.upgrade() {
+            return Ok(Bytes::from_owner(Shared(listed)));
+        }
+        let most = self.bytes + self.by_place.len() + 2;
+        let share = sending.share(most)?;
+        let mut all = Vec::with_capacity(most);
+        all.push(b'[');
         for (at, (_, json)) in self.by_place.values().enumerate() {
             if at > 0 {
-                all.push(',');
+                all.push(b',');
             }
-            all.push_str(json);
+            all.extend_from_slice(json);
         }
-        all.push(']');
-        all
+        all.push(b']');
+        let listed = Arc::new(Sent {
+            json: all.into(),
+            _share: share,
+        });
+        self.listed = Arc::downgrade(&listed);
+        Ok(Bytes::from_owner(Shared(listed)))
     }
 }
 
@@ -314,10 +416,7 @@ impl<'a> Call<'a> {
 
 fn read(body: &[u8]) -> Result<Map<String, Value>, Answer> {
     if body.len() > MAX_ITEM_BYTES {
-        return Err(Answer::refused(
-            StatusCode::PAYLOAD_TOO_LARGE,
-            "An item of this collection is at most 1 MiB of JSON.",
-        ));
+        return Err(Answer::too_large());
     }
     serde_json::from_slice(body).map_err(|_| {
         Answer::refused(
@@ -327,8 +426,13 @@ fn read(body: &[u8]) -> Result<Map<String, Value>, Answer> {
     })
 }
 
-/// Answers a call on these items. `room`: what the collections may still take together.
-fn answer(items: &mut Items, asked: Asked, room: usize) -> Answer {
+/// Answers a call on these items, or says why it is refused. `room`: what the collections may still take together.
+fn answer(
+    items: &mut Items,
+    asked: Asked,
+    room: usize,
+    sending: &Sending,
+) -> Result<Answer, Answer> {
     let Asked {
         field,
         method,
@@ -343,77 +447,93 @@ fn answer(items: &mut Items, asked: Asked, room: usize) -> Answer {
             "This collection does not answer this method.",
         )
     };
-    let full = || {
-        Answer::refused(
-            StatusCode::INSUFFICIENT_STORAGE,
-            "This collection is full: delete items, or reset it.",
-        )
-    };
+    let full = |why| Answer::refused(StatusCode::INSUFFICIENT_STORAGE, why);
+    const FULL: &str = "This collection is full: delete items, or reset it.";
+    // An item written again may be longer than the body it came from (`1e15`), and a merge adds to it.
     let fits = |items: &Items, added: usize, removed: usize| {
-        added <= room + removed && items.bytes + added <= MAX_BYTES + removed
+        if added > MAX_ITEM_BYTES {
+            return Err(Answer::too_large());
+        }
+        if items.bytes + added > MAX_BYTES + removed {
+            return Err(full(FULL));
+        }
+        let overhead = if removed == 0 { ITEM_OVERHEAD } else { 0 };
+        if added + overhead > room + removed {
+            return Err(full(
+                "The collections of all the services are full together: reset one of them.",
+            ));
+        }
+        Ok(())
     };
     let Some(id) = id else {
         return match method {
-            "GET" | "HEAD" => Answer::with(StatusCode::OK, Act::Listed, None, Some(items.list())),
+            "GET" | "HEAD" => {
+                let all = items.list(sending)?;
+                Ok(Answer::with(StatusCode::OK, Act::Listed, None, Some(all)))
+            }
             "POST" => {
-                let mut item = match body {
-                    Ok(item) => item,
-                    Err(refused) => return refused,
-                };
+                let mut item = body?;
                 let id = match item.get(&field) {
                     None | Some(Value::Null) => items.new_id(),
                     Some(id) => id.clone(),
                 };
                 let Some(text) = id_text(&id) else {
-                    return Answer::refused(
+                    return Err(Answer::refused(
                         StatusCode::BAD_REQUEST,
                         "The identifier of an item is a whole number, or a text of 200 characters at most without a slash.",
-                    );
+                    ));
                 };
                 if items.places.contains_key(&text) {
-                    return Answer {
+                    return Err(Answer {
                         id: Some(text),
                         ..Answer::refused(
                             StatusCode::CONFLICT,
                             "An item has this identifier already.",
                         )
-                    };
+                    });
                 }
                 item.insert(field, id.clone());
-                let json = Value::Object(item).to_string();
-                if items.by_place.len() >= MAX_ITEMS || !fits(items, json.len(), 0) {
-                    return full();
+                let json = json_of(Value::Object(item));
+                if items.by_place.len() >= MAX_ITEMS {
+                    return Err(full(FULL));
                 }
-                items.insert(&id, text.clone(), json.clone());
-                Answer {
+                fits(items, json.len(), 0)?;
+                let sent = sending.item(&json)?;
+                items.insert(&id, text.clone(), json);
+                Ok(Answer {
                     created: Some(text.clone()),
-                    ..Answer::with(StatusCode::CREATED, Act::Created, Some(&text), Some(json))
-                }
+                    ..Answer::with(StatusCode::CREATED, Act::Created, Some(&text), Some(sent))
+                })
             }
-            _ => not_allowed(ON_THE_COLLECTION),
+            _ => Err(not_allowed(ON_THE_COLLECTION)),
         };
     };
     if !ON_AN_ITEM.split(", ").any(|allowed| allowed == method) {
-        return not_allowed(ON_AN_ITEM);
+        return Err(not_allowed(ON_AN_ITEM));
     }
     let Some(kept) = items.get(&id) else {
-        return Answer::not_found(&id);
+        return Err(Answer::not_found(&id));
     };
     let act = match method {
         "DELETE" => {
             items.remove(&id);
-            return Answer::with(StatusCode::NO_CONTENT, Act::Deleted, Some(&id), None);
+            return Ok(Answer::with(
+                StatusCode::NO_CONTENT,
+                Act::Deleted,
+                Some(&id),
+                None,
+            ));
         }
         "PUT" => Act::Replaced,
         "PATCH" => Act::Changed,
-        _ => return Answer::with(StatusCode::OK, Act::Read, Some(&id), Some(kept.to_string())),
+        _ => {
+            let sent = Some(sending.item(kept)?);
+            return Ok(Answer::with(StatusCode::OK, Act::Read, Some(&id), sent));
+        }
     };
-    let body = match body {
-        Ok(body) => body,
-        Err(refused) => return refused,
-    };
+    let body = body?;
     // What is kept was written by this module.
-    let before: Value = serde_json::from_str(kept).unwrap_or_default();
+    let before: Value = serde_json::from_slice(kept).unwrap_or_default();
     let own = before.get(&field).cloned().unwrap_or_default();
     let mut item = match act {
         Act::Changed => {
@@ -424,12 +544,11 @@ fn answer(items: &mut Items, asked: Asked, room: usize) -> Answer {
         _ => Value::Object(body),
     };
     item[&field] = own;
-    let json = item.to_string();
-    if !fits(items, json.len(), kept.len()) {
-        return full();
-    }
-    items.set(&id, json.clone());
-    Answer::with(StatusCode::OK, act, Some(&id), Some(json))
+    let json = json_of(item);
+    fits(items, json.len(), kept.len())?;
+    let sent = sending.item(&json)?;
+    items.set(&id, json);
+    Ok(Answer::with(StatusCode::OK, act, Some(&id), Some(sent)))
 }
 
 /// By group, then by name: what identifies a service. One that is not there holds its examples.
@@ -450,11 +569,14 @@ struct Held {
 }
 
 #[derive(Clone, Default)]
-pub struct Collections(Arc<Mutex<Held>>);
+pub struct Collections {
+    held: Arc<Mutex<Held>>,
+    sending: Sending,
+}
 
 impl Collections {
     fn lock(&self) -> MutexGuard<'_, Held> {
-        self.0.lock().unwrap_or_else(|e| e.into_inner())
+        self.held.lock().unwrap_or_else(|e| e.into_inner())
     }
 
     /// Answers a call read on `service`. `kept`: whether the service is still the one the call was read from.
@@ -464,20 +586,22 @@ impl Collections {
         if !kept {
             drop(held);
             let mut examples = examples_of(service);
-            return answer(&mut examples[asked.at], asked, MAX_ALL_BYTES);
+            let items = &mut examples[asked.at];
+            return answer(items, asked, MAX_ALL_BYTES, &self.sending).unwrap_or_else(|no| no);
         }
         let Held { services, bytes } = &mut *held;
         let of_group = services.entry(service.group_name.clone()).or_default();
         let of_service = of_group.entry(service.name.clone()).or_insert_with(|| {
             let examples = examples_of(service);
-            *bytes += examples.iter().map(|items| items.bytes).sum::<usize>();
+            *bytes += examples.iter().map(Items::weight).sum::<usize>();
             examples
         });
         let items = &mut of_service[asked.at];
-        let before = items.bytes;
-        let answered = answer(items, asked, MAX_ALL_BYTES.saturating_sub(*bytes));
-        *bytes = *bytes + items.bytes - before;
-        answered
+        let before = items.weight();
+        let room = MAX_ALL_BYTES.saturating_sub(*bytes);
+        let answered = answer(items, asked, room, &self.sending);
+        *bytes = *bytes + items.weight() - before;
+        answered.unwrap_or_else(|refused| refused)
     }
 
     /// How many items each collection of a service holds, in their order.
@@ -514,7 +638,7 @@ impl Collections {
 impl Held {
     fn count_again(&mut self) {
         let all = self.services.values().flat_map(|group| group.values());
-        self.bytes = all.flatten().map(|items| items.bytes).sum();
+        self.bytes = all.flatten().map(Items::weight).sum();
     }
 }
 
