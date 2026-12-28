@@ -789,6 +789,7 @@
     {:else if view === 'add'}
       <ServiceForm
         service={clonedService}
+        isCopy={clonedService !== null && createdFrom === null}
         existingNames={services.map((s) => s.name)}
         availableGroups={availableGroupsList}
         authEnabled={auth.enabled}

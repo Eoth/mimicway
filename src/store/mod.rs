@@ -390,6 +390,16 @@ impl MockStore {
         for (group, old, new) in config.rename_duplicate_services() {
             tracing::warn!(group = group.as_deref().unwrap_or(""), service = %old, renamed_to = %new, "two services had the same name in the same group: the second one is renamed");
         }
+        // Fake data already falls back to the default country, but every later save of the service, one rule included,
+        // would be refused for a value the interface cannot show.
+        for service in &mut config.services {
+            if let Some(code) = service
+                .fake_data_locale
+                .take_if(|code| crate::engine::fake::Locale::parse(code).is_none())
+            {
+                tracing::warn!(service = %service.name, locale = %code, "unknown fake data locale: the default one is used");
+            }
+        }
         Ok(config)
     }
 
@@ -1562,6 +1572,30 @@ mod tests {
             .map(|s| s.name.clone())
             .collect();
         assert_eq!(names, vec!["svc-a", "svc-a-2"]);
+        std::fs::remove_dir_all(&dir).ok();
+    }
+
+    #[tokio::test]
+    async fn a_file_with_an_unknown_fake_data_locale_loads_without_it() {
+        let dir = temp_dir();
+        let mut config = sample_config();
+        config.services.push(config.services[0].clone());
+        config.services[0].fake_data_locale = Some("en-us".into());
+        config.services[1].name = "svc-b".into();
+        config.services[1].fake_data_locale = Some("en-US".into());
+        std::fs::write(
+            MockStore::config_file(&dir),
+            yaml_serde::to_string(&config).unwrap(),
+        )
+        .unwrap();
+        let store = MockStore::load_or_init(&dir).await.unwrap();
+        let loaded = store.snapshot().await;
+        assert_eq!(loaded.services[0].fake_data_locale, None);
+        assert!(crate::server::validation::validate_service(&loaded.services[0]).is_ok());
+        assert_eq!(
+            loaded.services[1].fake_data_locale.as_deref(),
+            Some("en-US")
+        );
         std::fs::remove_dir_all(&dir).ok();
     }
 

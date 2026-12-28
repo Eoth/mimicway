@@ -12,6 +12,7 @@
     existingNames = [],
     availableGroups = [],
     isEdit = false,
+    isCopy = false,
     onSave = () => {},
     onCancel = () => {},
   } = $props();
@@ -33,9 +34,11 @@
   );
   let groupName = $state(untrack(() => service?.group_name ?? ''));
 
+  // Only a new service takes the country of the interface: a service that names none answers in French, and so does its
+  // copy.
   let fakeDataLocale = $state(
     untrack(() => {
-      if (isEdit || service?.fake_data_locale) return service?.fake_data_locale ?? '';
+      if (isEdit || isCopy || service?.fake_data_locale) return service?.fake_data_locale ?? '';
       if (getLocale() === 'fr') return 'fr-FR';
       return navigator.language.toLowerCase() === 'en-gb' ? 'en-GB' : 'en-US';
     }),
