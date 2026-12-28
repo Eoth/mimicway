@@ -101,7 +101,7 @@ Against a `POST` whose SOAP body holds `<ns3:Siret>98765432109876</ns3:Siret>` u
 
 ### Transformations (pipes)
 
-A variable can be transformed before it is inserted: `lower`, `upper`, `trim`, `capitalize`, `first(N)` (the first N characters), `last(N)`, `substr(start,length)`, `default("value")` (fallback when empty), `replace("a","b")`, `prepend("x")` (adds in front), `append("x")` (adds after), `length`.
+A variable can be transformed before it is inserted: `lower`, `upper`, `trim`, `capitalize`, `first(N)` (the first N characters), `last(N)`, `substr(start,length)`, `default("value")` (fallback when empty), `replace("a","b")`, `prepend("x")` (adds in front), `append("x")` (adds after), `length`, `fake(Kind)` ([fake data that comes back the same](#fake-data-that-comes-back-the-same)).
 
 Example: `{{path.siret | first(9)}}` keeps the first 9 characters of the SIRET received.
 
@@ -134,7 +134,7 @@ A field that expects a date as a number of milliseconds, seconds or minutes sinc
 
 ### Fake data (`fake.*`)
 
-The [service's fake data locale](services.md) applies to `FirstName`, `LastName`, `StreetName`, `City`, `Postcode`, `PhoneNumber`, `FullAddress` and `Iban`. For example, `{{fake.FullAddress}}` might give `42 Maple Avenue, Boston MA 02108` in `en-US` or `Gartenweg 42, 10115 Berlin` in `de-DE`. Use `FullAddress` to keep the city and postcode together. Separate expressions draw independently. The same choice applies to response headers, events, Kafka replies and the script function `fake("City")`.
+The [service's fake data locale](services.md) applies to `FirstName`, `LastName`, `StreetName`, `City`, `Postcode`, `PhoneNumber`, `FullAddress` and `Iban`. For example, `{{fake.FullAddress}}` might give `42 Maple Avenue, Boston MA 02108` in `en-US` or `Gartenweg 42, 10115 Berlin` in `de-DE`. Use `FullAddress` to keep the city and postcode together. Separate expressions draw independently, unless they share a [seed](#fake-data-that-comes-back-the-same). The same choice applies to response headers, events, Kafka replies and the script function `fake("City")`.
 
 `PhoneNumber` uses national formatting and ranges set aside for fiction in France, the US, the UK and Germany. The Spanish and Italian prefixes are outside current assignments and may change. Never call generated numbers. `Iban` computes the international check digits and the French, Spanish or Italian domestic checks where applicable. The US has no IBAN, so `en-US` returns a French one. These examples do not identify verified accounts.
 
@@ -143,6 +143,21 @@ The [service's fake data locale](services.md) applies to `FirstName`, `LastName`
 In the builder, choose **Fake data** as the source of a field, then the kind of data in the menu next to it. The expression it writes for the field (`{{fake.CompanyName}}`) shows on its right, and a new value is drawn for every request.
 
 ![Two fields of a pasted JSON sample switched to fake data: a company name and a French city](screenshots/response-fake-data.png)
+
+### Fake data that comes back the same
+
+A fake value is drawn again for every answer, so that two answers about customer 42 would name two people. The transformation `fake(Kind)` takes a value as its seed instead, and the same seed always gives the same fake value: in a list and in its detail, in every service of the same locale, after a restart and on another machine.
+
+| Expression | Result, in the `fr-FR` locale |
+|---|---|
+| `{{path.id \| fake(LastName)}}` | For `/customers/42`: `Lefebvre`, at every call |
+| `{{"42" \| fake(LastName)}}` | `Lefebvre` as well: a list written by hand agrees with the detail |
+| `{{"42" \| fake(City)}}`, `{{"42" \| fake(Postcode)}}` | `Strasbourg`, `67000`: with one seed, a city and its postcode go together, and a `Siret` starts with its `Siren` |
+
+- The kinds are those of `fake.*`. An unknown one gives an empty text.
+- A date or a timestamp with a seed does not move with today: `DatePast` and `TimestampMs` fall in the five years before 2025, `DateFuture` in the five years after 2050.
+- Two seeds may give the same value: the lists of names and cities are short. Do not use a fake value as an identifier.
+- In the builder made of fragments, a **Fake data** fragment has a seed field; left empty, a new value is drawn for every request. In a script, write `fake("LastName", request.path.id)`.
 
 ## Templates in response headers
 

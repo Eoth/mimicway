@@ -145,9 +145,11 @@ export const RHAI_FUNCTIONS = [
   },
   {
     name: 'fake',
-    signature: 'fake("Kind")',
+    signature: 'fake("Kind", seed?)',
     get description() {
-      return t('Fake data (e.g. "FirstName", "Email", "CompanyName"...).');
+      return t(
+        'Fake data (e.g. "FirstName", "Email", "CompanyName"...); with a seed, always the same for the same seed.',
+      );
     },
     insertText: 'fake("FirstName")',
   },

@@ -122,6 +122,15 @@ impl ScriptEngine {
         engine.register_fn("fake", |kind: &str| -> String {
             crate::engine::template::resolve_fake_public(kind)
         });
+        engine.register_fn(
+            "fake",
+            |kind: &str, seed: rhai::Dynamic| -> Result<String, Box<rhai::EvalAltResult>> {
+                Ok(crate::engine::template::resolve_seeded_fake(
+                    kind,
+                    &seed_text(&seed)?,
+                ))
+            },
+        );
 
         // The same seed always gives the same value (one SIRET, one company name), through the FNV-1a hash already used for
         // group codes. The seed can be any Rhai value (string, integer, boolean...): its text form is hashed.

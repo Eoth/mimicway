@@ -172,8 +172,21 @@ pub fn resolve_fake_public(kind: &str) -> String {
 }
 
 fn resolve_fake(kind: &str) -> String {
+    fake_kind(kind)
+        .map(|kind| TemplateRenderer::fake_data(&kind))
+        .unwrap_or_default()
+}
+
+/// The value `seed` gives for a kind, the same at each call; empty for an unknown kind, as without a seed.
+pub fn resolve_seeded_fake(kind: &str, seed: &str) -> String {
+    fake_kind(kind)
+        .map(|kind| TemplateRenderer::seeded_fake_data(&kind, seed))
+        .unwrap_or_default()
+}
+
+fn fake_kind(name: &str) -> Option<crate::models::FakeKind> {
     use crate::models::FakeKind;
-    let fk = match kind {
+    Some(match name {
         "FirstName" => FakeKind::FirstName,
         "LastName" => FakeKind::LastName,
         "Email" => FakeKind::Email,
@@ -197,9 +210,8 @@ fn resolve_fake(kind: &str) -> String {
         "CountryFR" => FakeKind::CountryFR,
         "Iban" => FakeKind::Iban,
         "IbanFR" => FakeKind::IbanFR,
-        _ => return String::new(),
-    };
-    TemplateRenderer::fake_data(&fk)
+        _ => return None,
+    })
 }
 
 fn extract_body_json(body: &[u8], pointer: &str) -> String {
@@ -323,6 +335,8 @@ fn apply_single_pipe(value: &str, pipe: &str, _ctx: &TemplateContext) -> String 
                     Some(millis) => crate::engine::template_dates::format_millis(millis, pattern),
                     None => value.to_string(),
                 }
+            } else if let Some(kind) = extract_fn_arg(pipe, "fake") {
+                resolve_seeded_fake(kind.trim_matches('"').trim_matches('\''), value)
             } else {
                 value.to_string()
             }

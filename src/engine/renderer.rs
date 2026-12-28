@@ -7,6 +7,11 @@ use axum::http::StatusCode;
 const PAST_DAYS: std::ops::RangeInclusive<i64> = -1825..=-1;
 const FUTURE_DAYS: std::ops::RangeInclusive<i64> = 1..=1825;
 
+// A date drawn from a seed is counted from a fixed day, never from today: it would change every night. The two days
+// (2025-01-01 and 2050-01-01, seconds since 1970) keep a past date past and a future one future.
+const SEEDED_PAST: i64 = 1_735_689_600;
+const SEEDED_FUTURE: i64 = 2_524_608_000;
+
 pub struct TemplateRenderer;
 
 impl TemplateRenderer {
@@ -21,7 +26,10 @@ impl TemplateRenderer {
                 BodyFragment::Literal { value } => out.push_str(value),
                 BodyFragment::Uuid => out.push_str(&Self::gen_uuid()),
                 BodyFragment::PickFrom { values } => out.push_str(&Self::pick_from(values)),
-                BodyFragment::FakeData { kind } => out.push_str(&Self::fake_data(kind)),
+                BodyFragment::FakeData { kind, seed } => out.push_str(&match seed {
+                    Some(seed) => Self::seeded_fake_data(kind, seed),
+                    None => Self::fake_data(kind),
+                }),
                 BodyFragment::PathSegment { index } => {
                     if let Some(seg) = path_segments.get(*index) {
                         out.push_str(seg);
@@ -115,6 +123,36 @@ impl TemplateRenderer {
             FakeKind::Iban => Locale::current().iban(),
             FakeKind::IbanFR => Self::gen_iban_fr(),
         }
+    }
+
+    /// The value a seed gives: always the same for a kind, in the locale of the service. The generators draw from the
+    /// thread's generator, started from the seed for this one value then given back as it was: nothing drawn after a
+    /// seeded value becomes predictable. Kinds that describe one thing start from the same point: a city and its
+    /// postcode, a company and its establishment. Changing what a seed gives changes the answers of the mocks that use
+    /// one: `src/engine/fake/seeded_tests.rs` writes the values down.
+    pub fn seeded_fake_data(kind: &FakeKind, seed: &str) -> String {
+        let family = match kind {
+            FakeKind::City | FakeKind::CityFR | FakeKind::Postcode => "Place".to_string(),
+            FakeKind::Siren | FakeKind::Siret => "Company".to_string(),
+            FakeKind::Iban | FakeKind::IbanFR => "Iban".to_string(),
+            FakeKind::Integer { .. } => "Integer".to_string(),
+            other => format!("{other:?}"),
+        };
+        let before = fastrand::get_seed();
+        fastrand::seed(crate::server::codegen::fnv1a_hash(&format!(
+            "{family}\0{seed}"
+        )));
+        let value = match kind {
+            FakeKind::DatePast => Self::date_at(SEEDED_PAST, fastrand::i64(PAST_DAYS)),
+            FakeKind::DateFuture => Self::date_at(SEEDED_FUTURE, fastrand::i64(FUTURE_DAYS)),
+            FakeKind::TimestampMs => {
+                let days = fastrand::i64(PAST_DAYS);
+                ((SEEDED_PAST + days * 86_400) * 1000 + fastrand::i64(0..86_400_000)).to_string()
+            }
+            other => Self::fake_data(other),
+        };
+        fastrand::seed(before);
+        value
     }
 
     // The address of a web form (`<input type="email">`, WHATWG) takes ASCII only before the `@`: the one accented
@@ -408,6 +446,7 @@ mod tests {
     fn render_fake_first_name() {
         let frags = vec![BodyFragment::FakeData {
             kind: FakeKind::FirstName,
+            seed: None,
         }];
         let out = TemplateRenderer::render_body(&frags, &[], &default_ctx());
         assert!(!out.is_empty());
@@ -418,6 +457,7 @@ mod tests {
     fn render_fake_last_name() {
         let frags = vec![BodyFragment::FakeData {
             kind: FakeKind::LastName,
+            seed: None,
         }];
         let out = TemplateRenderer::render_body(&frags, &[], &default_ctx());
         assert!(!out.is_empty());
@@ -427,6 +467,7 @@ mod tests {
     fn render_fake_email() {
         let frags = vec![BodyFragment::FakeData {
             kind: FakeKind::Email,
+            seed: None,
         }];
         let out = TemplateRenderer::render_body(&frags, &[], &default_ctx());
         assert!(out.contains('@'));
@@ -437,6 +478,7 @@ mod tests {
     fn render_fake_phone_fr() {
         let frags = vec![BodyFragment::FakeData {
             kind: FakeKind::PhoneNumberFR,
+            seed: None,
         }];
         let out = TemplateRenderer::render_body(&frags, &[], &default_ctx());
         assert_eq!(out.len(), 10);
@@ -449,6 +491,7 @@ mod tests {
         crate::test_seed::draw_from(0x7261_6e67_6531);
         let frags = vec![BodyFragment::FakeData {
             kind: FakeKind::Integer { min: 10, max: 20 },
+            seed: None,
         }];
         for _ in 0..100 {
             let out = TemplateRenderer::render_body(&frags, &[], &default_ctx());
@@ -706,6 +749,7 @@ mod tests {
     fn render_fake_integer_min_equals_max() {
         let frags = vec![BodyFragment::FakeData {
             kind: FakeKind::Integer { min: 5, max: 5 },
+            seed: None,
         }];
         assert_eq!(
             TemplateRenderer::render_body(&frags, &[], &default_ctx()),
@@ -725,6 +769,7 @@ mod tests {
             },
             BodyFragment::FakeData {
                 kind: FakeKind::FirstName,
+                seed: None,
             },
             BodyFragment::Literal {
                 value: r#""}"#.into(),

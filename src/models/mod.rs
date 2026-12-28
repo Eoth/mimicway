@@ -254,12 +254,25 @@ pub struct HeaderEntry {
 #[derive(Debug, Clone, Serialize, Deserialize, PartialEq)]
 #[serde(tag = "type")]
 pub enum BodyFragment {
-    Literal { value: String },
-    PickFrom { values: Vec<String> },
-    FakeData { kind: FakeKind },
+    Literal {
+        value: String,
+    },
+    PickFrom {
+        values: Vec<String>,
+    },
+    FakeData {
+        kind: FakeKind,
+        /// The same seed always gives the same value; none draws one at each answer.
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        seed: Option<String>,
+    },
     Uuid,
-    PathSegment { index: usize },
-    Template { template: String },
+    PathSegment {
+        index: usize,
+    },
+    Template {
+        template: String,
+    },
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize, PartialEq)]
@@ -413,6 +426,7 @@ mod tests {
                             },
                             BodyFragment::FakeData {
                                 kind: FakeKind::FirstName,
+                                seed: None,
                             },
                             BodyFragment::Literal {
                                 value: r#"","status":""#.into(),

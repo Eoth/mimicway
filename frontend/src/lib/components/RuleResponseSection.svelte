@@ -539,10 +539,14 @@
   }
   function updateFakeKind(idx, kindType) {
     const c = [...fragments];
-    c[idx] =
-      kindType === 'Integer'
-        ? { type: 'FakeData', kind: { type: 'Integer', min: 0, max: 100 } }
-        : { type: 'FakeData', kind: { type: kindType } };
+    const kind = kindType === 'Integer' ? { type: 'Integer', min: 0, max: 100 } : { type: kindType };
+    c[idx] = { ...c[idx], kind };
+    fragments = c;
+  }
+  // An empty field is no seed, never the seed of an empty text: a new value at each answer.
+  function updateFakeSeed(idx, seed) {
+    const c = [...fragments];
+    c[idx] = { type: 'FakeData', kind: c[idx].kind, ...(seed && { seed }) };
     fragments = c;
   }
   function addPickValue(idx) {
@@ -1027,6 +1031,15 @@
                   >
                     {#each fakeKinds as [value, label]}<option {value}>{label}</option>{/each}
                   </select>
+                  <input
+                    type="text"
+                    value={frag.seed ?? ''}
+                    oninput={(e) => updateFakeSeed(idx, e.target.value)}
+                    aria-label={t('Seed: the same one always gives the same value')}
+                    placeholder={t('Seed (optional)')}
+                    title={t('Seed: the same one always gives the same value')}
+                    data-testid="rule-form-fragment-fake-seed-{idx}"
+                  />
                 {:else if frag.type === 'PathSegment'}
                   <label class="inline-label">
                     {t('Position')}

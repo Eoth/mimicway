@@ -29,6 +29,7 @@ const PIPE_LABELS = {
   cdata: () => t('cdata — kept whole inside a CDATA section'),
   json_string: () => t('json_string — escaped for the inside of a JSON string'),
   json_value: () => t('json_value — a JSON number, true, false or null as it is, any other text as a JSON string'),
+  fake: () => t('fake(Kind) — fake data, always the same for the same value'),
 };
 
 const VARIABLE_LABELS = {
@@ -104,8 +105,8 @@ export function splitPipes(chain) {
 
 /**
  * What the engine would do wrong with each pipe of a chain: `unknown` (left as it is: the value comes out unchanged),
- * `number` (an argument that should be a number is not, or is missing). An empty list when every pipe is read as
- * meant.
+ * `number` (an argument that should be a number is not, or is missing), `kind` (no such fake data). An empty list when
+ * every pipe is read as meant.
  */
 export function pipeProblems(chain) {
   const problems = [];
@@ -115,6 +116,7 @@ export function pipeProblems(chain) {
       problems.push({ pipe, name, problem: 'unknown' });
       continue;
     }
+    if (name === 'fake' && !fakeKinds.includes(fakeKindOf(pipe))) problems.push({ pipe, name, problem: 'kind' });
     const count = NUMBER_ARGUMENTS[name];
     if (count) {
       const args = pipe.match(/^[a-z_]+\s*\((.*)\)$/);
@@ -128,11 +130,21 @@ export function pipeProblems(chain) {
 
 /** One sentence per problem of `pipeProblems`, for the line under a pipe field. */
 export function describePipeProblems(chain) {
-  return pipeProblems(chain).map(({ pipe, name, problem }) =>
-    problem === 'unknown'
-      ? t('“{0}” is not a known transformation: the value comes out unchanged.', pipe)
-      : t('“{0}” needs whole numbers in parentheses, for example {1}.', pipe, exampleOf(name)),
-  );
+  return pipeProblems(chain).map(({ pipe, name, problem }) => {
+    if (problem === 'unknown') return t('“{0}” is not a known transformation: the value comes out unchanged.', pipe);
+    if (problem === 'kind')
+      return t('“{0}” needs a kind of fake data in parentheses, for example {1}.', pipe, exampleOf(name));
+    return t('“{0}” needs whole numbers in parentheses, for example {1}.', pipe, exampleOf(name));
+  });
+}
+
+// The kind a `fake(…)` names, read as the engine reads it, quotes left out.
+function fakeKindOf(pipe) {
+  return pipe
+    .match(/^fake\s*\((.*)\)$/)?.[1]
+    .trim()
+    .replace(/^"+|"+$/g, '')
+    .replace(/^'+|'+$/g, '');
 }
 
 function exampleOf(name) {
@@ -221,7 +233,10 @@ export function suggestAt(text, caret) {
     const segment = chain.slice(lastBar + 1);
     const typed = segment.trimStart();
     const from = caret - typed.length;
-    const items = pipeOptions
+    const kinds = typed.startsWith('fake(')
+      ? fakeKinds.map((k) => ({ value: `fake(${k})`, name: 'fake', label: k }))
+      : pipeOptions;
+    const items = kinds
       .filter((p) => p.value !== typed && (p.value.startsWith(typed) || p.name.startsWith(typed)))
       .map((p) => ({ insert: p.value, label: p.label, complete: true }));
     return { from, caret, close, items };

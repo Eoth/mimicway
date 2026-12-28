@@ -101,7 +101,7 @@ Contre un `POST` dont le corps SOAP contient `<ns3:Siret>98765432109876</ns3:Sir
 
 ### Transformations (pipes)
 
-Une variable peut être transformée avant d'être insérée : `lower`, `upper`, `trim`, `capitalize`, `first(N)` (les N premiers caractères), `last(N)`, `substr(debut,longueur)`, `default("valeur")` (valeur de secours si vide), `replace("a","b")`, `prepend("x")` (ajoute devant), `append("x")` (ajoute derrière), `length`.
+Une variable peut être transformée avant d'être insérée : `lower`, `upper`, `trim`, `capitalize`, `first(N)` (les N premiers caractères), `last(N)`, `substr(debut,longueur)`, `default("valeur")` (valeur de secours si vide), `replace("a","b")`, `prepend("x")` (ajoute devant), `append("x")` (ajoute derrière), `length`, `fake(Type)` ([des données factices qui reviennent identiques](#des-données-factices-qui-reviennent-identiques)).
 
 Exemple : `{{path.siret | first(9)}}` garde les 9 premiers caractères du SIRET reçu.
 
@@ -134,7 +134,7 @@ Un champ qui attend une date en millisecondes, en secondes ou en minutes depuis 
 
 ### Données factices (`fake.*`)
 
-La [langue des données fictives du service](services.md) s'applique à `FirstName`, `LastName`, `StreetName`, `City`, `Postcode`, `PhoneNumber`, `FullAddress` et `Iban`. Par exemple, `{{fake.FullAddress}}` peut donner `42 Maple Avenue, Boston MA 02108` en `en-US` ou `Gartenweg 42, 10115 Berlin` en `de-DE`. Utilisez `FullAddress` pour associer la ville à son code postal. Deux expressions séparées tirent leurs valeurs indépendamment. Le même choix vaut pour les en-têtes de réponse, les événements, les réponses Kafka et la fonction de script `fake("City")`.
+La [langue des données fictives du service](services.md) s'applique à `FirstName`, `LastName`, `StreetName`, `City`, `Postcode`, `PhoneNumber`, `FullAddress` et `Iban`. Par exemple, `{{fake.FullAddress}}` peut donner `42 Maple Avenue, Boston MA 02108` en `en-US` ou `Gartenweg 42, 10115 Berlin` en `de-DE`. Utilisez `FullAddress` pour associer la ville à son code postal. Deux expressions séparées tirent leurs valeurs indépendamment, sauf si elles partagent une [graine](#des-données-factices-qui-reviennent-identiques). Le même choix vaut pour les en-têtes de réponse, les événements, les réponses Kafka et la fonction de script `fake("City")`.
 
 `PhoneNumber` utilise le format national et les plages réservées à la fiction en France, aux États-Unis, au Royaume-Uni et en Allemagne. Les préfixes espagnol et italien sont hors des attributions actuelles, qui peuvent changer. N'appelez jamais les numéros générés. `Iban` calcule la clé internationale et, selon le pays, les clés nationales françaises, espagnoles ou italiennes. Les États-Unis n'utilisent pas l'IBAN, donc `en-US` renvoie un IBAN français. Ces exemples ne correspondent à aucun compte vérifié.
 
@@ -143,6 +143,21 @@ La [langue des données fictives du service](services.md) s'applique à `FirstNa
 Dans le constructeur, choisissez **Donnée fictive** comme source d'un champ, puis le type de donnée dans le menu voisin. L'expression écrite pour le champ (`{{fake.CompanyName}}`) s'affiche à sa droite, et une nouvelle valeur est tirée à chaque requête.
 
 ![Deux champs d'un exemple JSON collé passés en données factices : un nom d'entreprise et une ville française](screenshots/response-fake-data.png)
+
+### Des données factices qui reviennent identiques
+
+Une donnée factice est retirée au hasard à chaque réponse : deux réponses sur le client 42 nommeraient deux personnes. La transformation `fake(Type)` prend au contraire une valeur comme graine, et la même graine donne toujours la même donnée factice : dans une liste et dans son détail, dans tous les services de même langue, après un redémarrage et sur une autre machine.
+
+| Expression | Résultat, en `fr-FR` |
+|---|---|
+| `{{path.id \| fake(LastName)}}` | Pour `/customers/42` : `Lefebvre`, à chaque appel |
+| `{{"42" \| fake(LastName)}}` | `Lefebvre` aussi : une liste écrite à la main s'accorde avec le détail |
+| `{{"42" \| fake(City)}}`, `{{"42" \| fake(Postcode)}}` | `Strasbourg`, `67000` : avec une même graine, une ville et son code postal vont ensemble, et un `Siret` commence par son `Siren` |
+
+- Les types sont ceux de `fake.*`. Un type inconnu donne un texte vide.
+- Une date ou un horodatage avec une graine ne bouge pas avec le jour : `DatePast` et `TimestampMs` tombent dans les cinq ans avant 2025, `DateFuture` dans les cinq ans après 2050.
+- Deux graines peuvent donner la même valeur : les listes de noms et de villes sont courtes. N'utilisez pas une donnée factice comme identifiant.
+- Dans le constructeur par fragments, un fragment **Donnée fictive** a un champ de graine ; laissé vide, une nouvelle valeur est tirée à chaque requête. Dans un script, écrivez `fake("LastName", request.path.id)`.
 
 ## Templates dans les en-têtes de réponse
 

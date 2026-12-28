@@ -116,27 +116,17 @@ Size M
 
 | Theme | Items, in order | Taken together because |
 |---|---|---|
-| Recorded, without personal data | U24: U47, U48, U49, U50 | what a recording writes, cleaned with the fake data that replaces what it removes |
+| Recorded, without personal data | U24: U48, U49, U50 | what a recording writes, cleaned with the fake data that replaces what it removes |
 | Guided and explained | U18, U19, U28 | the first minute, then the same screens: home, rule list, request log |
 | Shared | U13 | export and packs |
 
 ### U24. Recorded without personal data
 
-Size L, split: U47, U48, U49, U50, in that order
+Size L, split: U48, U49, U50, in that order
 
 **Why.** Traffic recorded from a real backend carries real people: names, e-mail addresses, phone numbers, bank accounts. Recording leaves out the credentials of the requests, not people nor the tokens an answer holds, so a recorded mock spreads personal data to test machines, exports and repositories, which the team's data protection officer has to refuse.
 
 **Done when.** Recording a backend that returns each recognised kind leaves none of the original values in the saved configuration (a test searches its bytes), two recorded responses about the same customer name the same fake customer, and a request recorded with an e-mail address in its query is still answered.
-
-### U47. Fake data that comes back the same
-
-Size S
-
-**Why.** A fake value is drawn again at each answer: two answers about one customer name two people, and a list never agrees with its detail.
-
-**What.** A kind of fake data written with a seed (in a template, a fragment and the script function) always gives the same value, in the locale of the service, on any machine and after a restart. Without a seed, nothing changes.
-
-**Done when.** The same seed gives the same value in two services of the same locale, in a template, a fragment and a script, across two processes, and the values a seed gives today are written in a test, so that a later version cannot change them unseen.
 
 ### U48. Personal values replaced in what is recorded
 
@@ -144,7 +134,7 @@ Size M
 
 **Why.** See U24.
 
-**What.** In the rules a recording becomes (decision 5), a value recognised as personal, by the name of its field and by its shape (e-mail, phone number, IBAN, card number with its checksum, the national identifiers of the locales of the fake data), is replaced by the matching seeded placeholder (U47). So is a token held by an answer, by a value of the same length. The seed is a keyed hash of the original value, the key drawn for the recording and never saved: two responses about the same person stay consistent, and the original cannot be found again from the file. The original value is never written to disk. A condition on a personal value becomes a condition on its shape. The replacement keeps every other byte of the answer. A decision record says how a value is found in a body without rewriting it, and what the page says is not seen (free text, images, fields named in a way it does not know).
+**What.** In the rules a recording becomes (decision 5), a value recognised as personal, by the name of its field and by its shape (e-mail, phone number, IBAN, card number with its checksum, the national identifiers of the locales of the fake data), is replaced by the matching seeded placeholder (`{{"<seed>" | fake(Kind)}}`, in the locale of the service). So is a token held by an answer, by a value of the same length. The seed is a keyed hash of the original value, the key drawn for the recording and never saved: two responses about the same person stay consistent, and the original cannot be found again from the file. The original value is never written to disk. A condition on a personal value becomes a condition on its shape. The replacement keeps every other byte of the answer. A decision record says how a value is found in a body without rewriting it, and what the page says is not seen (free text, images, fields named in a way it does not know).
 
 **Done when.** The first and third proofs of U24 hold for JSON, XML and form texts, and every answer without a recognised value is replayed byte for byte.
 

@@ -61,13 +61,16 @@
     { "name": "xml_attr", "insert": "xml_attr", "input": "it's", "output": "it&apos;s" },
     { "name": "cdata", "insert": "cdata", "input": "a]]>b", "output": "a]]]]><![CDATA[>b" },
     { "name": "json_string", "insert": "json_string", "input": "a\tb", "output": "a\\tb" },
-    { "name": "json_value", "insert": "json_value", "input": "abc", "output": "\"abc\"" }
+    { "name": "json_value", "insert": "json_value", "input": "abc", "output": "\"abc\"" },
+    { "name": "fake", "insert": "fake(City)", "input": "42", "output": "Strasbourg" }
   ],
   "traps": [
     { "pipe": "uper", "problem": "unknown", "input": "ab", "output": "ab" },
     { "pipe": "first(N)", "problem": "number", "input": "abc", "output": "" },
     { "pipe": "last(n)", "problem": "number", "input": "abc", "output": "" },
     { "pipe": "substr(start,len)", "problem": "number", "input": "abc", "output": "abc" },
-    { "pipe": "first", "problem": "number", "input": "abc", "output": "abc" }
+    { "pipe": "first", "problem": "number", "input": "abc", "output": "abc" },
+    { "pipe": "fake(Town)", "problem": "kind", "input": "abc", "output": "" },
+    { "pipe": "fake", "problem": "kind", "input": "abc", "output": "abc" }
   ]
 }

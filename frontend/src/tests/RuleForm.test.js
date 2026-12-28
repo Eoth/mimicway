@@ -898,3 +898,24 @@ it('offers the template catalogue and a bounded integer in fake data fragments',
   expect(options.sort()).toEqual([...fakeKinds, 'Integer'].sort());
   expect(options).toContain('Iban');
 });
+
+it('keeps the seed of a fake data fragment through a change of kind, and drops it once emptied', async () => {
+  const onSave = vi.fn();
+  const rule = {
+    ...fullRule,
+    response: { status: 200, headers: [], body: [{ type: 'FakeData', kind: { type: 'City' }, seed: 'client-42' }] },
+  };
+  const { getByLabelText, container } = render(RuleForm, { props: { rule, onSave } });
+  const seed = getByLabelText('Seed: the same one always gives the same value');
+  expect(seed).toHaveValue('client-42');
+  await fireEvent.change(getByLabelText('Kind of fake data'), { target: { value: 'LastName' } });
+  await submitForm(container);
+  await waitFor(() => expect(onSave).toHaveBeenCalledTimes(1));
+  expect(onSave.mock.calls[0][0].response.body).toEqual([
+    { type: 'FakeData', kind: { type: 'LastName' }, seed: 'client-42' },
+  ]);
+  await setInput(seed, '');
+  await submitForm(container);
+  await waitFor(() => expect(onSave).toHaveBeenCalledTimes(2));
+  expect(onSave.mock.calls[1][0].response.body).toEqual([{ type: 'FakeData', kind: { type: 'LastName' } }]);
+});

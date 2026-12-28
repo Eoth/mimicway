@@ -8,6 +8,7 @@ import {
   pipeOptions,
   fakeKinds,
   pipeProblems,
+  describePipeProblems,
   pipeExample,
   expressionProblems,
   suggestAt,
@@ -52,6 +53,17 @@ describe('pipe chains', () => {
       { pipe: 'uper', name: 'uper', problem: 'unknown' },
       { pipe: 'first(N)', name: 'first', problem: 'number' },
     ]);
+  });
+});
+
+describe('the kind of a seeded fake data', () => {
+  it.each(['fake(City)', 'fake("City")', "fake('City')", 'fake ( "City" )'])('is known in %s', (pipe) => {
+    expect(pipeProblems(pipe)).toEqual([]);
+  });
+
+  it.each(['fake', 'fake()', 'fake(Town)', 'fake(city)'])('is missing in %s, which the field says', (pipe) => {
+    expect(pipeProblems(pipe)).toEqual([{ pipe, name: 'fake', problem: 'kind' }]);
+    expect(describePipeProblems(pipe)[0]).toContain('fake(City)');
   });
 });
 
@@ -110,6 +122,11 @@ describe('suggestions in a free text', () => {
   it('offer the pipes after a bar', () => {
     expect(at('{{query.id | up').items.map((i) => i.insert)).toEqual(['upper']);
     expect(at('{{query.id | first(3) | ').items).toHaveLength(pipeOptions.length);
+  });
+
+  it('offer the kinds of fake data once its pipe is open', () => {
+    expect(at('{{path.id | fake(').items).toHaveLength(fakeKinds.length);
+    expect(at('{{path.id | fake(Ci').items.map((i) => i.insert)).toEqual(['fake(City)', 'fake(CityFR)']);
   });
 
   it('close the expression after a complete pick, never after a prefix', () => {

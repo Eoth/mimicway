@@ -42,6 +42,7 @@ Comme les fonctions ci-dessous, ces 4 accès apparaissent dans l'autocomplétion
 | `year()` | L'année en cours |
 | `uuid()` | Un identifiant unique (UUID) |
 | `fake("Type")` | Une donnée factice (les mêmes types que le constructeur de réponse, par exemple `fake("Siret")`) |
+| `fake("Type", seed)` | La même, **toujours identique pour une même `seed`** : `fake("LastName", request.path.id)` |
 | `date_now(format?)` | La date du jour, avec un format optionnel : `"iso"` (par défaut, `YYYY-MM-DD`), `"fr"` (`DD/MM/YYYY`), `"en"` (`MM/DD/YYYY`) |
 | `date_past(days, format?)` | Une date située `days` jours avant aujourd'hui |
 | `date_future(days, format?)` | Une date située `days` jours après aujourd'hui |

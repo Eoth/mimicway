@@ -42,6 +42,7 @@ Like the functions below, these 4 accesses appear in the editor's autocompletion
 | `year()` | The current year |
 | `uuid()` | A unique identifier (UUID) |
 | `fake("Kind")` | Fake data (the same kinds as the response builder, for instance `fake("Siret")`) |
+| `fake("Kind", seed)` | The same, **always the same for the same `seed`**: `fake("LastName", request.path.id)` |
 | `date_now(format?)` | Today's date, with an optional format: `"iso"` (default, `YYYY-MM-DD`), `"fr"` (`DD/MM/YYYY`), `"en"` (`MM/DD/YYYY`) |
 | `date_past(days, format?)` | A date `days` days before today |
 | `date_future(days, format?)` | A date `days` days after today |

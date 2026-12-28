@@ -1,6 +1,8 @@
 // The locale follows the request across awaits (including chaos delays), and is visible to the
 // same synchronous generators in fragments, templates and Rhai. A Kafka reply scopes one render.
 mod samples;
+#[cfg(test)]
+mod seeded_tests;
 use super::TemplateRenderer;
 
 tokio::task_local! {
