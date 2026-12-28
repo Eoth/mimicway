@@ -115,16 +115,24 @@ pub struct LogEntry {
     /// The trace the application says this call is part of (`trace_of`): that of the other calls of one action.
     #[serde(skip_serializing_if = "Option::is_none")]
     pub trace: Option<String>,
+    /// The order in which the calls arrived, which their times do not tell within a millisecond. A callback has its own.
+    pub arrival: u64,
 }
 
-/// The trace identifier of a `traceparent` header (W3C Trace Context): 32 hexadecimal digits, not all zero.
+/// The trace identifier of a `traceparent` header (W3C Trace Context), when the whole header is well formed: a version,
+/// the trace, the calling span and the flags, in lowercase hexadecimal, neither identifier all zero.
 pub fn trace_of(traceparent: &str) -> Option<&str> {
-    let (version, rest) = traceparent.trim().split_once('-')?;
-    let (trace, _) = rest.split_once('-')?;
-    let is_hex = |text: &str| text.bytes().all(|b| matches!(b, b'0'..=b'9' | b'a'..=b'f'));
-    (version.len() == 2 && is_hex(version) && version != "ff")
-        .then_some(trace)
-        .filter(|trace| trace.len() == 32 && is_hex(trace) && trace.bytes().any(|b| b != b'0'))
+    let mut fields = traceparent.trim().split('-');
+    let mut field = |length: usize| {
+        let is_hex = |b| matches!(b, b'0'..=b'9' | b'a'..=b'f');
+        let field = fields.next()?;
+        (field.len() == length && field.bytes().all(is_hex)).then_some(field)
+    };
+    let (version, trace, span, _flags) = (field(2)?, field(32)?, field(16)?, field(2)?);
+    let is_set = |id: &str| id.bytes().any(|b| b != b'0');
+    // Only a version to come may add fields.
+    let is_whole = version != "00" || fields.next().is_none();
+    (version != "ff" && is_set(trace) && is_set(span) && is_whole).then_some(trace)
 }
 
 /// The part of a log entry that a stream of events fills while it runs: the entry is written once, when the stream
@@ -516,7 +524,12 @@ impl RequestLog {
             if let Ok(Some(arrived)) = known {
                 entry.duration_ms = Some(entry.timestamp.saturating_sub(arrived.timestamp));
                 entry.trace = arrived.trace.clone();
+                entry.arrival = arrived.arrival;
             }
+        }
+        if entry.arrival == 0 {
+            entries.arrivals += 1;
+            entry.arrival = entries.arrivals;
         }
         entries.push(entry, self.max_entries);
     }
@@ -529,7 +542,7 @@ impl RequestLog {
         path: &str,
         trace: Option<&str>,
     ) -> Arrived {
-        let entry = Arc::new(LogEntry {
+        let mut entry = LogEntry {
             timestamp: Self::now_ms(),
             service_name: service.name.clone(),
             group_name: service.group_name.clone(),
@@ -548,11 +561,13 @@ impl RequestLog {
             callback: None,
             duration_ms: None,
             trace: trace.map(String::from),
-        });
+            arrival: 0,
+        };
         let mut entries = self.entries.write().unwrap();
         entries.arrivals += 1;
         let number = entries.arrivals;
-        entries.in_progress.insert(number, entry);
+        entry.arrival = number;
+        entries.in_progress.insert(number, Arc::new(entry));
         Arrived {
             log: self.clone(),
             number,
@@ -636,6 +651,7 @@ impl RequestLog {
             callback: None,
             duration_ms: None,
             trace: None,
+            arrival: 0,
         });
     }
 
@@ -668,6 +684,7 @@ impl RequestLog {
             callback: None,
             duration_ms: None,
             trace: None,
+            arrival: 0,
         });
     }
 
@@ -700,6 +717,7 @@ impl RequestLog {
             callback: Some(sent),
             duration_ms: None,
             trace: None,
+            arrival: 0,
         });
     }
 
@@ -721,6 +739,7 @@ impl RequestLog {
             callback: None,
             duration_ms: None,
             trace: None,
+            arrival: 0,
             timestamp: Self::now_ms(),
             service_name: service.name.clone(),
             group_name: service.group_name.clone(),
@@ -767,6 +786,7 @@ impl RequestLog {
             callback: None,
             duration_ms: None,
             trace: None,
+            arrival: 0,
         });
     }
 
@@ -796,6 +816,7 @@ impl RequestLog {
             callback: None,
             duration_ms: None,
             trace: None,
+            arrival: 0,
         });
     }
 }
@@ -836,6 +857,33 @@ mod tests {
         (rules, hits.unmatched)
     }
 
+    #[tokio::test]
+    async fn the_order_of_arrival_is_kept_whichever_answer_comes_first() {
+        let log = RequestLog::holding(10);
+        let service = svc();
+        let slow = log.arrived(&service, "GET", "/slow", None);
+        let fast = log.arrived(&service, "GET", "/fast", None);
+        for (arrived, path) in [(fast, "/fast"), (slow, "/slow")] {
+            let answer = async {
+                log.log_no_rule(&service, "GET", path, None);
+                axum::http::Response::new(())
+            };
+            arrived.answer(answer).await;
+        }
+        // Without a call, as a callback is.
+        log.log_no_rule(&service, "GET", "/later", None);
+        drop(log.arrived(&service, "GET", "/left", None));
+        let entries = log.entries.read().unwrap();
+        let order = entries
+            .kept
+            .iter()
+            .map(|one| (one.path.as_str(), one.arrival));
+        assert_eq!(
+            order.collect::<Vec<_>>(),
+            [("/fast", 2), ("/slow", 1), ("/later", 3), ("/left", 4)]
+        );
+    }
+
     #[test]
     fn a_trace_is_read_from_a_header_that_is_well_formed_and_from_no_other() {
         let trace = "4bf92f3577b34da6a3ce929d0e0e4736";
@@ -852,6 +900,11 @@ mod tests {
             parent("00", "alice@example.com"),
             trace.to_string(),
             format!("00-{trace}"),
+            format!("00-{trace}-"),
+            format!("00-{trace}-zz-01"),
+            format!("00-{trace}-00f067aa0ba902b7"),
+            format!("00-{trace}-{}-01", "0".repeat(16)),
+            parent("00", trace) + "-more",
             String::new(),
         ] {
             assert_eq!(trace_of(&wrong), None, "{wrong}");

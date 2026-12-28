@@ -1413,7 +1413,7 @@
   "Save as text": "Enregistrer en texte",
   "Your application": "Votre application",
   "callback of the mock": "rappel du mock",
-  "real service": "vrai service",
+  "relayed to the real service": "relayé au vrai service",
   "mock": "mock",
   "no answer of a rule": "aucune règle",
   "no status": "sans statut",

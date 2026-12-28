@@ -24,6 +24,7 @@
   let detailLog = $state(null);
   // The drawing of the calls of one action, loaded when it is asked for.
   let sequence = $state(null);
+  let drawn = $state({ pause: 1000, chosen: '' });
 
   async function refresh() {
     loading = true;
@@ -258,7 +259,12 @@
     </p>
     {#if sequence}
       {#await sequence then { default: CallSequence }}
-        <CallSequence logs={filteredLogs()} nameOf={(log) => serviceLabel(log.group_name, log.service_name)} />
+        <CallSequence
+          logs={filteredLogs()}
+          nameOf={(log) => serviceLabel(log.group_name, log.service_name)}
+          bind:pause={drawn.pause}
+          bind:chosen={drawn.chosen}
+        />
       {:catch e}
         <p class="form-error" role="alert">{t('Error: {0}', e.message)}</p>
       {/await}

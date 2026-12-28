@@ -1,16 +1,14 @@
 <script>
   // The calls of one action of the application, drawn as a sequence from what the request log shows, with the same in a
-  // table, and exported as a drawing (SVG) or as text. A call to a mock is drawn dashed, one that reached a real service
-  // solid. Loaded when it is asked for; the server computes nothing for it.
+  // table, and exported as a drawing (SVG) or as text. A call a mock answered is drawn dashed, one relayed solid. Loaded when it is asked for; the server computes nothing for it.
   import { formatDateTimePrecise } from '../format-date.js';
   import { t, tCount } from '../i18n.svelte.js';
   import { save } from '../save-file.js';
-  import { actionsOf, isImitation, isRelayed, layoutOf, servicesOf } from '../sequence.js';
+  import { actionsOf, isImitation, isRelayed, layoutOf, servicesOf, visible } from '../sequence.js';
 
-  let { logs, nameOf } = $props();
+  // The choices are the caller's: reading the log again takes this off the page for a moment.
+  let { logs, nameOf, pause = $bindable(), chosen = $bindable() } = $props();
 
-  let pause = $state(1000);
-  let chosen = $state('');
   let drawing = $state(null);
   const uid = $props.id();
 
@@ -23,8 +21,11 @@
 
   const answeredBy = (log) => {
     if (log.mode === 'callback') return t('callback of the mock');
-    if (isRelayed(log)) return t('real service');
+    // Its target may not have answered: the answer is then one of Mimicway, and its status says so.
+    if (isRelayed(log)) return t('relayed to the real service');
     if (isImitation(log)) return t('mock');
+    if (log.mode === 'refused') return t('Refused before the rules');
+    if (log.mode === 'abandoned') return t('Left without an answer');
     return t('no answer of a rule');
   };
   const duration = (log) => (log.duration_ms === undefined ? '—' : t('{0} ms', log.duration_ms));
@@ -73,7 +74,7 @@
         answeredBy(log),
       ].join('  '),
     );
-    save(`${nameOfAction(action)}\n${lines.join('\n')}\n`, 'text/plain', 'mimicway-sequence.txt');
+    save(`${nameOfAction(action)}\n${lines.map(visible).join('\n')}\n`, 'text/plain', 'mimicway-sequence.txt');
   }
 </script>
 
@@ -127,7 +128,7 @@
       <rect class="paper" width={layout.width} height={layout.height} />
       {#each layout.lanes as lane, at (at)}
         <line class="life" x1={lane.x} x2={lane.x} y1="30" y2={layout.height} />
-        <text class="name" x={lane.x} y="20" text-anchor="middle">{lane.name}</text>
+        <text class="name" x={lane.x} y="20" text-anchor="middle"><title>{lane.whole}</title>{lane.name}</text>
       {/each}
       {#each layout.rows as { log, number, y, from, to, request } (number)}
         {@const back = log.mode === 'callback'}

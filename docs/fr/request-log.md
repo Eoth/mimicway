@@ -22,9 +22,10 @@ Le bouton de détail ouvre ces mêmes informations pour une entrée. En coulisse
 
 ## Les appels d'une action, dessinés
 
-Un clic dans l'application testée appelle souvent plusieurs services de suite. **« Dessiner les appels »** les met dans l'ordre : une ligne verticale pour l'application et une par service appelé, une flèche par appel avec sa requête, son statut et le temps que la réponse a pris. La réponse d'un mock est dessinée en tirets, celle d'un vrai service en trait plein, et un appel qu'aucune règle n'a pris en rouge. Le tableau sous le dessin dit la même chose.
+Un clic dans l'application testée appelle souvent plusieurs services de suite. **« Dessiner les appels »** les met dans l'ordre : une ligne verticale pour l'application et une par service appelé, une flèche par appel avec sa requête, son statut et le temps que la réponse a pris. Un appel auquel un mock a répondu est dessiné en tirets, un appel relayé à un vrai service en trait plein, et celui qui n'a eu ni l'un ni l'autre en rouge. Le tableau sous le dessin dit la même chose.
 
 - **Ce qui fait une action.** Les appels qui portent le même identifiant de trace font une action, où qu'ils soient dans le journal : une application instrumentée avec OpenTelemetry l'envoie dans l'en-tête `traceparent`, aux services mockés comme à ceux relayés. Les autres font une action tant qu'ils se suivent de près ; choisissez après combien de temps sans appel une nouvelle commence.
+- Un [rappel](callbacks.md) n'a pas de trace : il se trouve parmi les appels qui se sont suivis à ce moment-là.
 - Le dessin suit les filtres du journal, un service ou une période par exemple.
 - **« Enregistrer le dessin »** donne un fichier SVG, **« Enregistrer en texte »** une ligne par appel, pour un ticket ou un document. Les deux contiennent les adresses appelées, telles que le journal les montre.
 

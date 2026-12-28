@@ -32,6 +32,13 @@ test('the calls of one trace are drawn in order, with who answered them', async 
   });
   const relayed = { is_mocked: false, real_target_url: `http://127.0.0.1:${backend.address().port}`, rules: [] };
   const services = [service('basket'), service('stock', relayed), service('payment', { rules: [] })];
+  // A character no XML file may hold, sent as it is.
+  const hostile = () =>
+    new Promise((resolve, reject) => {
+      const path = Buffer.from('/basket/\uffff').toString('latin1');
+      const headers = { traceparent: `00-${TRACE}-00f067aa0ba902b7-01` };
+      http.get(ROOT, { path, headers }, (res) => resolve(res.resume().statusCode)).on('error', reject);
+    });
   try {
     for (const one of services) {
       expect((await request.post(`${ROOT}/api/services`, { data: one })).status()).toBe(201);
@@ -64,7 +71,7 @@ test('the calls of one trace are drawn in order, with who answered them', async 
     await expect(rows).toHaveCount(3);
     for (const [at, words] of [
       ['basket', 'GET /basket/items', 'mock', '200'],
-      ['stock', 'GET /stock/items/3', 'real service', '202'],
+      ['stock', 'GET /stock/items/3', 'relayed to the real service', '202'],
       ['payment', 'GET /payment/pay', 'no answer of a rule', '404'],
     ].entries()) {
       for (const word of words) await expect(rows.nth(at)).toContainText(word);
@@ -76,7 +83,9 @@ test('the calls of one trace are drawn in order, with who answered them', async 
       return readFileSync(await download.path(), 'utf8');
     };
     const text = await saved('call-sequence-save-text');
-    expect(text).toMatch(/1\..*basket.*mock\n2\..*stock.*real service\n3\..*payment.*no answer of a rule\n$/s);
+    expect(text).toMatch(
+      /1\..*basket.*mock\n2\..*stock.*relayed to the real service\n3\..*payment.*no answer of a rule\n$/s,
+    );
 
     // Read without the page: its own colours, and the same words.
     const svg = await saved('call-sequence-save-svg');
@@ -96,6 +105,17 @@ test('the calls of one trace are drawn in order, with who answered them', async 
     expect(read.dashes).toBe(dashes[0]);
     expect(read.colour).toMatch(/^rgb/);
     expect(read.left).toBe(false);
+
+    // Reading the log again keeps the action chosen, and draws what came since.
+    expect(await hostile()).toBe(200);
+    await call('/basket/later');
+    await page.getByTestId('request-log-refresh-button').click();
+    await expect(calls).toHaveCount(4);
+    await expect(page.getByTestId('call-sequence-action')).toHaveValue(TRACE);
+    await expect(calls.nth(3)).toContainText('4. GET /basket/\\u{ffff}');
+    const last = await saved('call-sequence-save-svg');
+    const root = (svg) => new DOMParser().parseFromString(svg, 'image/svg+xml').documentElement.nodeName;
+    expect(await page.evaluate(root, last)).toBe('svg');
   } finally {
     for (const { name } of services) await request.delete(`${ROOT}/api/services/${name}`);
     backend.closeAllConnections();

@@ -22,9 +22,10 @@ The details button opens the same information for one entry. Behind it, Mimicway
 
 ## The calls of one action, drawn
 
-One click in the application under test often calls several services in a row. **"Draw the calls"** puts them in order: a line down for the application and one for each service it called, an arrow for each call with its request, its status and how long the answer took. An answer of a mock is drawn dashed, one of a real service solid, and a call no rule took in red. The table under the drawing says the same.
+One click in the application under test often calls several services in a row. **"Draw the calls"** puts them in order: a line down for the application and one for each service it called, an arrow for each call with its request, its status and how long the answer took. A call a mock answered is drawn dashed, one relayed to a real service solid, and one that got neither in red. The table under the drawing says the same.
 
 - **What makes one action.** Calls that carry the same trace identifier are one action, wherever they are in the log: an application instrumented with OpenTelemetry sends it in the `traceparent` header, to services mocked and proxied alike. The others are one action as long as they follow one another closely; choose after how long without a call a new one starts.
+- A [callback](callbacks.md) has no trace: it is found among the calls that followed one another at that time.
 - The drawing follows the filters of the log, a service or a period for instance.
 - **"Save the drawing"** gives an SVG file, **"Save as text"** one line per call, for a ticket or a document. Both hold the addresses called, as the log shows them.
 

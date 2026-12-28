@@ -1,6 +1,6 @@
 import fc from 'fast-check';
 import { describe, expect, it } from 'vitest';
-import { actionsOf, layoutOf, servicesOf } from '../lib/sequence.js';
+import { actionsOf, layoutOf, servicesOf, visible } from '../lib/sequence.js';
 import { seeded } from './helpers/fast-check-seed.js';
 
 const trace = (letter) => letter.repeat(32);
@@ -37,9 +37,15 @@ describe('the actions read in the request log', () => {
     expect(actionsOf(logs, 5000).map(shown)).toEqual([['a', 'b', 'c', 'd']]);
   });
 
-  it('keeps the order of the log at the same millisecond, and calls without a duration', () => {
-    const logs = [call('second', 1000), call('first', 1000)];
+  it('follows the order of arrival at the same millisecond, whichever was answered first', () => {
+    const logs = [call('first', 1300, 300, { arrival: 1 }), call('second', 1000, 0, { arrival: 2 })];
     expect(actionsOf(logs, 1000).map(shown)).toEqual([['first', 'second']]);
+    expect(actionsOf(logs.reverse(), 1000).map(shown)).toEqual([['first', 'second']]);
+  });
+
+  it('keeps the name of an action when an older one leaves the log', () => {
+    const logs = [call('b', 9000, 0, { arrival: 2 }), call('a', 1000, 0, { arrival: 1 })];
+    expect(actionsOf(logs.slice(0, 1), 1000)[0].key).toBe(actionsOf(logs, 1000)[0].key);
   });
 
   it('gives each call once, in an action of its trace, whatever the log', () => {
@@ -51,7 +57,7 @@ describe('the actions read in the request log', () => {
     });
     fc.assert(
       fc.property(fc.array(drawn, { maxLength: 30 }), fc.integer({ min: 0, max: 5000 }), (calls, pause) => {
-        const logs = calls.map((c) => call(c.service, c.answered, c.duration, { trace: c.trace }));
+        const logs = calls.map((c, at) => call(c.service, c.answered, c.duration, { trace: c.trace, arrival: at + 1 }));
         const actions = actionsOf(logs, pause);
         const all = actions.flatMap((action) => action.calls.map(({ log }) => log));
         expect(all).toHaveLength(logs.length);
@@ -81,5 +87,40 @@ describe('the drawing', () => {
     expect(rows.every((row) => row.y < height && row.to < width)).toBe(true);
     // A request is cut before the lifeline it goes to.
     for (const row of rows) expect(row.request.length * 7.3).toBeLessThan(row.to - row.from);
+  });
+
+  it('tells apart two services of one name by their group, and leaves room for wider characters', () => {
+    const logs = [
+      call('customer-account-service-long (Alpha)', 1000, 0, { arrival: 1, path: `/${'注文'.repeat(40)}` }),
+      call('customer-account-service-long (Beta)', 1100, 0, { arrival: 2 }),
+    ];
+    const [action] = actionsOf(logs, 1000);
+    const { lanes, rows } = layoutOf(action, ['Your application', ...servicesOf(action, nameOf)], nameOf);
+    expect(lanes.map(({ name }) => name)).toEqual([
+      'Your application',
+      'customer-ac…long (Alpha)',
+      'customer-ac…-long (Beta)',
+    ]);
+    expect(lanes[1].whole).toBe('customer-account-service-long (Alpha)');
+    // An ideogram is as wide as the text is high, 12.
+    const ideograms = [...rows[0].request].filter((one) => one > '\u2e7f').length;
+    expect(ideograms).toBeGreaterThan(5);
+    expect(ideograms * 12 + (rows[0].request.length - ideograms) * 7.3).toBeLessThan(rows[0].to - rows[0].from);
+  });
+
+  it('writes by its number what shows nothing, and makes a file any reader opens', () => {
+    expect(visible('/a\uffff/\u202egnp.exe\n\0 é 注 😀')).toBe('/a\\u{ffff}/\\u{202e}gnp.exe\\u{a}\\u{0} é 注 😀');
+    fc.assert(
+      fc.property(fc.string({ unit: 'binary', maxLength: 30 }), (path) => {
+        const [action] = actionsOf([call('a', 1000, 0, { path })], 1000);
+        const [row] = layoutOf(action, ['Your application', 'a'], nameOf).rows;
+        const text = document.implementation.createDocument(null, 'text');
+        text.documentElement.textContent = row.request;
+        const read = new DOMParser().parseFromString(new XMLSerializer().serializeToString(text), 'text/xml');
+        expect(read.documentElement.textContent).toBe(row.request);
+        expect(row.request).not.toMatch(/[\p{C}\p{Zl}\p{Zp}]/u);
+      }),
+      seeded(0x5e9f, { numRuns: 300 }),
+    );
   });
 });

@@ -9,8 +9,7 @@ export const isRelayed = (log) => log.mode === 'proxy' || log.mode === 'callback
 
 /** The actions, the latest first; `logs` in any order. Each has a `key` of its own and its `calls`, in order. */
 export function actionsOf(logs, pause) {
-  // The log gives the latest call first: at the same millisecond, the last one listed came first.
-  const inOrder = [...logs].reverse().sort((a, b) => startOf(a) - startOf(b));
+  const inOrder = [...logs].sort((a, b) => startOf(a) - startOf(b) || a.arrival - b.arrival);
   const traced = new Map();
   const actions = [];
   let last = null;
@@ -18,7 +17,7 @@ export function actionsOf(logs, pause) {
     const start = startOf(log);
     let action = log.trace ? traced.get(log.trace) : last;
     if (!action || (!log.trace && start - action.end > pause)) {
-      action = { key: log.trace ?? `${start} ${actions.length}`, trace: log.trace ?? null, start, end: 0, calls: [] };
+      action = { key: log.trace ?? `${start}`, trace: log.trace ?? null, start, end: 0, calls: [] };
       actions.push(action);
       if (log.trace) traced.set(log.trace, action);
       else last = action;
@@ -26,7 +25,7 @@ export function actionsOf(logs, pause) {
     action.end = Math.max(action.end, log.timestamp);
     action.calls.push({ log, start, number: action.calls.length + 1 });
   }
-  return actions.sort((a, b) => b.start - a.start);
+  return actions.reverse();
 }
 
 /** The names of the services an action called, in the order of their first call. */
@@ -42,20 +41,43 @@ const ROW = 58;
 /** Characters of the code face, 7.3 wide in the smallest text, between two neighbouring lifelines. */
 const CHARACTERS = Math.floor((LANE - 20) / 7.3);
 
-const cut = (text, most) => {
+/** The places a character takes: an ideogram or an emoji, which another face draws, up to two. */
+const placesOf = (character) => (character > '\u2e7f' ? 2 : 1);
+
+/** The start of a text, and its `end` last characters, in `most` places. */
+function cut(text, most, end = 0) {
   const characters = [...text];
-  return characters.length > most ? `${characters.slice(0, most - 1).join('')}…` : text;
-};
+  const places = (some) => some.reduce((sum, one) => sum + placesOf(one), 0);
+  if (places(characters) <= most) return text;
+  const last = end ? characters.splice(-end) : [];
+  while (characters.length && places(characters) + places(last) >= most) characters.pop();
+  return `${characters.join('')}…${last.join('')}`;
+}
+
+/**
+ * A text of a call as a drawing or a file may hold it: a character that shows nothing is written by its number, whether
+ * it would turn the end of the line around or make the file unreadable (XML refuses U+FFFF).
+ */
+export const visible = (text) =>
+  text.replace(/[\p{C}\p{Zl}\p{Zp}]/gu, (one) => `\\u{${one.codePointAt(0).toString(16)}}`);
 
 /** Where everything of the drawing of an action goes: `names` are its lifelines, the application first. */
 export function layoutOf(action, names, nameOf) {
-  const lanes = names.map((name, at) => ({ name: cut(name, 26), x: MARGIN + at * LANE }));
+  // The end of a name says its group.
+  const lanes = names.map(visible).map((whole, at) => ({ name: cut(whole, 24, 12), whole, x: MARGIN + at * LANE }));
   const height = HEAD + action.calls.length * ROW + 16;
   const rows = action.calls.map(({ log, number }, at) => {
     const lane = lanes[names.indexOf(nameOf(log), 1)];
     const width = CHARACTERS * names.indexOf(nameOf(log), 1);
     const y = HEAD + at * ROW + 24;
-    return { log, number, y, to: lane.x, from: MARGIN, request: cut(`${number}. ${log.method} ${log.path}`, width) };
+    return {
+      log,
+      number,
+      y,
+      to: lane.x,
+      from: MARGIN,
+      request: cut(visible(`${number}. ${log.method} ${log.path}`), width),
+    };
   });
   return { lanes, rows, height, width: 2 * MARGIN + (names.length - 1) * LANE };
 }
