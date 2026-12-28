@@ -105,6 +105,15 @@ pub const FAMILIES: &[Family] = &[
         env: &[],
         run: suggestions,
     },
+    // Customers told apart by the address of who asks: every rule becomes the same one, and each customer is replaced.
+    Family {
+        name: "suggested-people",
+        n: 50,
+        growth: Growth::Linear,
+        about: "cleaned suggestions from n customers looked up by e-mail address, 3 calls each",
+        env: &[],
+        run: suggested_people,
+    },
     // Past the 64 fields read from a body: the count follows the reading of each body, not the choice of a field. The
     // limit of an observed body is raised so that 4n is not cut, which would read no field at all.
     // Twenty addresses per origin, all ending in the same segment: each is offered a service named after it, set apart
@@ -661,6 +670,44 @@ fn suggestions(n: usize) {
         .collect();
     warm_then_measure(&mut || {
         black_box(crate::server::suggestion::suggest_for_service(&endpoints));
+    });
+}
+
+fn suggested_people(n: usize) {
+    use crate::server::recording::{personal::Seeds, suggested};
+    let word = |i: usize| -> String {
+        let letter = |d: usize| char::from(b'a' + (i / d % 26) as u8);
+        [letter(676), letter(26), letter(1)].iter().collect()
+    };
+    let exchange = |i: usize| {
+        ObservedExchange::new(
+            HashMap::from([("email".to_string(), format!("{}@corp.fr", word(i)))]),
+            HashMap::new(),
+            b"",
+            None,
+            200,
+            HashMap::from([("content-type".to_string(), "application/json".to_string())]),
+            json!({"lastName": format!("Du{}", word(i)), "orders": i})
+                .to_string()
+                .as_bytes(),
+            Some("application/json".into()),
+        )
+    };
+    let key = ObservationKey {
+        group_name: None,
+        service_name: "svc".into(),
+        method: "GET".into(),
+        sub_path: "/customers".into(),
+        operation: None,
+    };
+    let endpoints = vec![(key, (0..3 * n).map(|i| exchange(i / 3)).collect::<Vec<_>>())];
+    let seeds = Seeds::drawn();
+    warm_then_measure(&mut || {
+        let cleaner = suggested::Cleaner::new(&endpoints, &seeds);
+        let mut found = crate::server::suggestion::suggest_to_clean(&endpoints, &cleaner);
+        suggested::clean_all(&cleaner, &mut found);
+        assert_eq!(found[0].merged, n - 1);
+        black_box(found);
     });
 }
 

@@ -8,6 +8,7 @@
   import { chooseRecordedField, discardRecording, getRecording, saveRecording, startRecording } from '../api.js';
   import { conditionLabel } from '../condition-labels.js';
   import { reasonOf, sayCount, t, tCount, textOf } from '../i18n.svelte.js';
+  import { fieldLabel } from '../replaced-fields.js';
 
   let {
     serviceName,
@@ -155,11 +156,6 @@
       default:
         return t('password or token');
     }
-  }
-
-  function fieldLabel(field) {
-    if (field === '') return t('a text without a field name');
-    return field === '/' ? t('the paths of the requests') : field;
   }
 
   function leftOutReason(reason) {

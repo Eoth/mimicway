@@ -21,6 +21,7 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/) and 
 - **Fake data that comes back the same.** `{{path.id | fake(LastName)}}` gives customer 42 the same name in the list, in the detail and after a restart: the value it transforms is the seed. A script writes `fake("LastName", seed)`, and a fake data fragment has a seed field. See [Fake data that comes back the same](docs/en/responses-and-templates.md#fake-data-that-comes-back-the-same).
 
 ### Changed
+- **Rules suggested from observed traffic hold no personal data that Mimicway recognises**, nor do those automatic mode saves: names, addresses, account numbers and tokens are replaced as in a recording, and a condition asks for the shape of such a value. The panel names the fields replaced. A rule told from another one by a personal value alone is suggested once, with the answer most calls got. See [Using a suggestion](docs/en/traffic-observation.md#using-a-suggestion).
 - A rule whose sub-path is `/` answers the root of its service, and nothing below it: until now it answered nothing. In a pattern, `%7Bid%7D` and `%2A` now mean the text `{id}` and `*` themselves, no longer a parameter or a wildcard. See [Matching rules](docs/en/matching-rules.md#what-a-rule-defines).
 - The interface built into the binary goes compressed to a browser that accepts gzip: 138 kB at the first load instead of 505 kB. With `STATIC_DIR`, the files are served as they are in the directory.
 - An argument Mimicway does not know (`mimicway --port 80`) is refused with the usage, where the server started and ignored it.
@@ -34,6 +35,7 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/) and 
 - In French, the messages of the interface and of the API have their accents and their typography, and say in French what they left in English. The full reset asks for a word of the language: `EFFACER` in French, `RESET` in English.
 
 ### Fixed
+- Automatic mode no longer writes the same rule again after each call when an answer has several headers: they were written in a new order each time.
 - Switching a response from JSON to XML keeps the transformations of its values: `{{path.id | first(3)}}` became `{{path.id}}`, without a word. Picking a transformation inside parentheses already typed (`first(`) no longer adds a second `}}`.
 - A refused user name or password on the sign-in screen says so, where it said that the session had expired.
 - When a service name conflicts with an internal route, the form focuses the name field and links the error to it for screen readers. Correcting the name clears the error and keeps the listen path.

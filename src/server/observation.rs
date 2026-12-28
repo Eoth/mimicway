@@ -925,6 +925,10 @@ pub struct ObservationState {
     pub automatic: crate::server::automatic::AutomaticState,
     /// The recordings in progress, which follow the identity of their service as observation does.
     pub recording: crate::server::recording::RecordingState,
+    /// What stands for the personal values in the suggested rules (`recording::suggested`): drawn when the server starts
+    /// and never written, one for all the services, so that a customer keeps one fake name along a chain of them, and the
+    /// rules automatic mode saves stay the same from one call to the next.
+    pub seeds: crate::server::recording::personal::Seeds,
 }
 
 impl ObservationState {
@@ -934,6 +938,7 @@ impl ObservationState {
             store: ObservationStore::new(),
             automatic: Default::default(),
             recording: Default::default(),
+            seeds: crate::server::recording::personal::Seeds::drawn(),
         }
     }
 

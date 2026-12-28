@@ -21,6 +21,7 @@ use crate::models::{
     BodyFragment, Condition, ConditionGroup, ConditionSource, HeaderEntry, MockResponse, Operator,
 };
 use crate::server::observation::{ObservationKey, ObservedExchange};
+use crate::server::recording::suggested::Cleaner;
 use std::collections::hash_map::Entry;
 use std::collections::{BTreeMap, BTreeSet, HashMap};
 
@@ -139,8 +140,27 @@ pub struct EndpointSuggestion {
     /// set aside.
     #[serde(skip)]
     pub without_lists: Option<Box<(Suggestion, Vec<LeftOut>)>>,
+    /// The fields whose values are not in the rules, replaced by fake data or by the condition on their shape
+    /// (`recording::suggested`): their names, `""` for a text without one and `"/"` for the path. Never a value.
+    pub replaced: Vec<String>,
+    /// Answers that only a personal value told from another one: no rule gives them.
+    pub merged: usize,
     #[serde(flatten)]
     pub outcome: Suggestion,
+}
+
+impl EndpointSuggestion {
+    /// The suggestion without lists in place of this one, whose script would write what it may not.
+    pub(crate) fn give_up_lists(&mut self) {
+        match self.without_lists.take() {
+            Some(without) => (self.outcome, self.left_out) = *without,
+            None => {
+                self.outcome = Suggestion::VarianceUnexplained {
+                    response_class_count: 0,
+                }
+            }
+        }
+    }
 }
 
 /// How many calls answered with `status` were set aside.
@@ -272,8 +292,28 @@ pub fn suggest_for_service(
 /// response writes an address no service reaches (`server::automatic`, decision 4).
 pub(crate) fn suggest_without_echo(
     endpoints: &[(ObservationKey, Vec<ObservedExchange>)],
+    cleaner: &Cleaner,
 ) -> Vec<EndpointSuggestion> {
-    suggest_with(endpoints, &Renders::new(MAX_RENDERS), false)
+    let asked = Asked {
+        renders: &Renders::new(MAX_RENDERS),
+        echo: false,
+        cleaner: Some(cleaner),
+    };
+    suggest_with(endpoints, &asked)
+}
+
+/// `suggest_for_service`, a field that holds nothing personal preferred to one that does: what is suggested is then
+/// cleaned (`recording::suggested`).
+pub(crate) fn suggest_to_clean(
+    endpoints: &[(ObservationKey, Vec<ObservedExchange>)],
+    cleaner: &Cleaner,
+) -> Vec<EndpointSuggestion> {
+    let asked = Asked {
+        renders: &Renders::new(MAX_RENDERS),
+        echo: true,
+        cleaner: Some(cleaner),
+    };
+    suggest_with(endpoints, &asked)
 }
 
 /// Rules rendered and scripts run to check the suggestions of one service (`repeat::renders_back`, one per observed
@@ -300,19 +340,31 @@ impl Renders {
     }
 }
 
+/// How suggestions are computed.
+struct Asked<'a> {
+    renders: &'a Renders,
+    /// With the rules that repeat a value of the request.
+    echo: bool,
+    /// What tells the personal values, when they are not to be written.
+    cleaner: Option<&'a Cleaner<'a>>,
+}
+
 /// `suggest_for_service` within `renders`.
 pub(super) fn suggest_within(
     endpoints: &[(ObservationKey, Vec<ObservedExchange>)],
     renders: &Renders,
 ) -> Vec<EndpointSuggestion> {
-    suggest_with(endpoints, renders, true)
+    let asked = Asked {
+        renders,
+        echo: true,
+        cleaner: None,
+    };
+    suggest_with(endpoints, &asked)
 }
 
-/// `suggest_within`, with the rules that repeat a value of the request when `echo` holds.
 fn suggest_with(
     endpoints: &[(ObservationKey, Vec<ObservedExchange>)],
-    renders: &Renders,
-    echo: bool,
+    asked: &Asked,
 ) -> Vec<EndpointSuggestion> {
     let mut suggestions = Vec::new();
     for route in observed_routes(endpoints) {
@@ -338,31 +390,15 @@ fn suggest_with(
                 })
                 .into_iter()
                 .collect();
-            let Some((outcome, left_out)) = suggest_calls(
-                route.method,
-                &route.pattern,
-                &group,
-                &base,
-                renders,
-                true,
-                echo,
-            ) else {
+            let Some((outcome, left_out)) =
+                suggest_calls(route.method, &route.pattern, &group, &base, asked, true)
+            else {
                 continue;
             };
             let outcome = in_form_of_0_5_0(outcome, operation.is_some() || !left_out.is_empty());
             let with_list = rules_of(&outcome).iter().any(|r| r.list.is_some());
             let without_lists = with_list
-                .then(|| {
-                    suggest_calls(
-                        route.method,
-                        &route.pattern,
-                        &group,
-                        &base,
-                        renders,
-                        false,
-                        echo,
-                    )
-                })
+                .then(|| suggest_calls(route.method, &route.pattern, &group, &base, asked, false))
                 .flatten()
                 .map(|(outcome, left_out)| {
                     let beyond = operation.is_some() || !left_out.is_empty();
@@ -390,6 +426,8 @@ fn suggest_with(
                     .filter(|c| !c.sample.exchange.request_body_utf8)
                     .count(),
                 without_lists,
+                replaced: Vec::new(),
+                merged: 0,
                 outcome,
             });
         }
@@ -406,10 +444,30 @@ pub(crate) fn rules_of(suggestion: &Suggestion) -> Vec<&SuggestedRule> {
     }
 }
 
+/// Keeps the rules of a suggestion that `kept` takes, and returns how many are left out.
+pub(crate) fn retain_rules(
+    suggestion: &mut Suggestion,
+    kept: impl Fn(&SuggestedRule) -> bool,
+) -> usize {
+    let count = rules_of(suggestion).len();
+    match suggestion {
+        Suggestion::Unconditional { rule } | Suggestion::Echo { rule } => {
+            if !kept(rule) {
+                *suggestion = Suggestion::Rules { rules: Vec::new() };
+            }
+        }
+        Suggestion::Conditional { rules } | Suggestion::Rules { rules } => {
+            rules.retain(|rule| kept(rule));
+        }
+        Suggestion::VarianceUnexplained { .. } => {}
+    }
+    count - rules_of(suggestion).len()
+}
+
 /// `outcome` as `Rules` when a client written for 0.5.0 would read it wrong (`Suggestion`): it stands for an operation
 /// or set calls aside (`beyond`), or one of its rules has more than one condition, `any_of`, a script, or repeats other
 /// than exactly one field.
-fn in_form_of_0_5_0(outcome: Suggestion, beyond: bool) -> Suggestion {
+pub(crate) fn in_form_of_0_5_0(outcome: Suggestion, beyond: bool) -> Suggestion {
     let said_by_0_5_0 = |rule: &SuggestedRule| {
         rule.conditions.any_of.is_empty()
             && rule.conditions.all_of.len() <= 1
@@ -490,14 +548,13 @@ fn suggest_calls(
     sub_path: &str,
     calls: &[&Call],
     base: &[Condition],
-    renders: &Renders,
+    asked: &Asked,
     lists: bool,
-    echo: bool,
 ) -> Option<(Suggestion, Vec<LeftOut>)> {
     if calls.len() < min_samples() {
         return None;
     }
-    let unexplained = match explain(method, sub_path, calls, base, renders, lists, echo) {
+    let unexplained = match explain(method, sub_path, calls, base, asked, lists) {
         Ok(suggestion) => return Some((suggestion, Vec::new())),
         Err(unexplained) => unexplained,
     };
@@ -507,7 +564,7 @@ fn suggest_calls(
     if !errors.is_empty()
         && kept.len() >= min_samples()
         && errors.len() < kept.len()
-        && let Ok(suggestion) = explain(method, sub_path, &kept, base, renders, lists, echo)
+        && let Ok(suggestion) = explain(method, sub_path, &kept, base, asked, lists)
     {
         let mut by_status: BTreeMap<u16, usize> = BTreeMap::new();
         for call in errors {
@@ -525,15 +582,14 @@ fn suggest_calls(
 }
 
 /// The suggestion for `calls` when one response, or a field, explains them all; otherwise the diagnosis. A rule that
-/// repeats a value of the request is tried only when `echo` holds, one that repeats a list only when `lists` does.
+/// repeats a value of the request is tried only when `Asked::echo` holds, one that repeats a list only when `lists` does.
 fn explain(
     method: &str,
     sub_path: &str,
     calls: &[&Call],
     base: &[Condition],
-    renders: &Renders,
+    asked: &Asked,
     lists: bool,
-    echo: bool,
 ) -> Result<Suggestion, Suggestion> {
     // Groups of equivalent responses, as indices into `calls`, in order of first appearance. Found by signature in a
     // map: comparing each call with every group found so far costs calls × groups, quadratic when every response
@@ -585,12 +641,12 @@ fn explain(
 
     let representatives: Vec<&Call> = classes.iter().map(|c| calls[c[c.len() - 1]]).collect();
     let latest_call = calls[calls.len() - 1].exchange();
-    if echo
+    if asked.echo
         && let Some(repetition) = repeat::infer(
             &representatives,
             calls,
             &suggested_headers(latest_call),
-            renders,
+            asked.renders,
             lists,
         )
     {
@@ -618,7 +674,7 @@ fn explain(
         });
     }
 
-    let Some(choice) = find_discriminator(calls, &class_of, classes.len()) else {
+    let Some(choice) = find_discriminator(calls, &class_of, classes.len(), asked.cleaner) else {
         return Err(Suggestion::VarianceUnexplained {
             response_class_count: classes.len(),
         });
@@ -649,8 +705,11 @@ const NEVER_SUGGESTED_RESPONSE_HEADERS: &[&str] = &["content-length", "date"];
 
 /// Values are written as literal text (`literal_template`): header values are rendered when a rule answers, and what a
 /// backend sent never becomes a template.
+///
+/// In the order of their names: they are kept in a map, and automatic mode would write the same rule again at each call.
 fn suggested_headers(exchange: &ObservedExchange) -> Vec<HeaderEntry> {
-    literal_headers(exchange.response_headers.iter())
+    let headers: BTreeMap<_, _> = exchange.response_headers.iter().collect();
+    literal_headers(headers.into_iter())
 }
 
 /// Whether a rule made from a backend's answer keeps this header.
@@ -783,7 +842,8 @@ struct FieldStats<'a> {
 // | each value leads to one response, a response reached by several    | refused for lack of evidence                    |
 // | values, some value seen once                                       |                                                 |
 //
-// Among the fields that explain, the one with the fewest distinct values wins: it cannot have fewer than `k`, and an
+// Among the fields that explain, one that holds nothing personal wins over one that does, when the rules are not to write
+// it (`Asked::cleaner`): its values tell the responses apart in the rules too. Then the one with the fewest distinct values: it cannot have fewer than `k`, and an
 // identifier that changes at every call never wins over the name that decides. On a tie, the order of `Candidate`
 // (path parameter, query parameter, JSON field, XML field, header), then the name of the field, in byte order. No field
 // explains: `None`.
@@ -794,6 +854,7 @@ fn find_discriminator<'a>(
     calls: &[&'a Call],
     class_of: &[usize],
     class_count: usize,
+    cleaner: Option<&Cleaner>,
 ) -> Option<Choice<'a>> {
     let mut stats: HashMap<Candidate<'a>, FieldStats<'a>> = HashMap::new();
     for (call, &class) in calls.iter().zip(class_of) {
@@ -829,7 +890,15 @@ fn find_discriminator<'a>(
             let one_per_response = field.values.len() == class_count;
             consistent && (repeated || (one_per_response && candidate.trusted_alone(objects)))
         })
-        .min_by(|(a, fa), (b, fb)| (fa.values.len(), a).cmp(&(fb.values.len(), b)))?;
+        .map(|(candidate, field)| {
+            let personal = cleaner.is_some_and(|cleaner| {
+                let source = candidate.source();
+                field.values.keys().any(|v| cleaner.is_personal(&source, v))
+            });
+            (personal, candidate, field)
+        })
+        .min_by(|(pa, a, fa), (pb, b, fb)| (pa, fa.values.len(), a).cmp(&(pb, fb.values.len(), b)))
+        .map(|(_, candidate, field)| (candidate, field))?;
     let mut values: Vec<Vec<&str>> = vec![Vec::new(); class_count];
     for (value, (class, _)) in field.values {
         values[class].push(value);

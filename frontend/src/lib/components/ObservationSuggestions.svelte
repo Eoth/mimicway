@@ -40,6 +40,7 @@
   } from '../api.js';
   import { conditionLabel, sourceLabel } from '../condition-labels.js';
   import { t, tCount, say, sayCount, textOf, reasonOf } from '../i18n.svelte.js';
+  import { fieldLabel } from '../replaced-fields.js';
   import ObservedCalls from './ObservedCalls.svelte';
   import LinkedServicesCreator from './LinkedServicesCreator.svelte';
   import { toServiceDraft } from '../service-draft.js';
@@ -594,6 +595,23 @@
               suggestion.non_utf8_request_bodies,
               '{0} request body is in another encoding than UTF-8: its fields could not be read, and no rule can read them.',
               '{0} request bodies are in another encoding than UTF-8: their fields could not be read, and no rule can read them.',
+            )}
+          </p>
+        {/if}
+        {#if suggestion.replaced?.length}
+          <p class="suggestion-paths" data-testid="observation-suggestion-replaced-{serviceName}-{i}">
+            {t(
+              "Fake data takes the place of a person's details and of the tokens in these rules: {0}.",
+              suggestion.replaced.map(fieldLabel).join(', '),
+            )}
+          </p>
+        {/if}
+        {#if suggestion.merged}
+          <p class="suggestion-paths" data-testid="observation-suggestion-merged-{serviceName}-{i}">
+            {tCount(
+              suggestion.merged,
+              "{0} other answer depended only on a person's details: no rule gives it.",
+              "{0} other answers depended only on a person's details: no rule gives them.",
             )}
           </p>
         {/if}

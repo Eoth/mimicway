@@ -54,6 +54,8 @@ What a request that held a personal value asks for at replay: the value (it is t
 
 **A recorded exchange counts for what it weighs once replaced**: the promise that what was recorded without a word can be saved holds.
 
+**The rules suggested from observed traffic go through the same step** (`src/server/recording/suggested.rs`), those automatic mode saves included, with no choice of fields: a user edits the rule in its form. One key serves all the services, drawn when Mimicway starts, so that a customer keeps one name along a chain of services and a rule stays the same from one save of automatic mode to the next. A suggestion chooses the field that tells the answers apart: one that holds nothing personal wins. When only a personal value does, one rule is left, with the answer most calls got (the last one would change the rule at each call), and the others are counted. A script that would write a personal value gives way to the suggestion without lists.
+
 ## What is not seen
 
 The page of the documentation and the panel say it: a name in a sentence, an image, a field whose name says nothing or is in another language, a name in a path, an account name or an internal number that designates a person, a body in a format that is neither JSON, XML, HTML nor a form (only shapes are read there). The placeholder is ASCII or UTF-8: an answer that declares another charset may show an accent wrongly.

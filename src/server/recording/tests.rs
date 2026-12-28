@@ -16,11 +16,11 @@ use proptest::prelude::*;
 use proptest::strategy::ValueTree;
 use serde_json::{Value, json};
 
-struct App {
-    root: String,
-    state: AppState,
-    client: reqwest::Client,
-    data_dir: std::path::PathBuf,
+pub(super) struct App {
+    pub root: String,
+    pub state: AppState,
+    pub client: reqwest::Client,
+    pub data_dir: std::path::PathBuf,
 }
 
 impl App {
@@ -32,7 +32,7 @@ impl App {
         app
     }
 
-    async fn proxying(target: &str) -> Self {
+    pub async fn proxying(target: &str) -> Self {
         let service = json!({
             "name": "s", "listen_path": "", "real_target_url": target, "is_mocked": false,
             "rewrite_directory_urls": false, "group_name": null, "wsdl_mode": "auto", "rules": []
@@ -68,7 +68,7 @@ impl App {
         (status, response.json().await.unwrap_or(Value::Null))
     }
 
-    async fn get(&self, path: &str) -> (u16, String) {
+    pub async fn get(&self, path: &str) -> (u16, String) {
         let url = format!("{}/s{path}", self.root);
         let response = self.client.get(url).send().await.unwrap();
         let status = response.status().as_u16();
@@ -82,14 +82,14 @@ impl App {
 }
 
 /// A local backend, stopped with the returned handle.
-async fn backend(app: axum::Router) -> (String, tokio::task::JoinHandle<()>) {
+pub(super) async fn backend(app: axum::Router) -> (String, tokio::task::JoinHandle<()>) {
     let listener = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
     let address = listener.local_addr().unwrap();
     let task = tokio::spawn(async move { axum::serve(listener, app).await.unwrap() });
     (format!("http://{address}"), task)
 }
 
-fn answering<F>(answer: F) -> axum::Router
+pub(super) fn answering<F>(answer: F) -> axum::Router
 where
     F: Fn(&axum::http::request::Parts, &str) -> Response + Clone + Send + Sync + 'static,
 {
@@ -1213,7 +1213,7 @@ async fn saving_adds_to_the_rules_or_replaces_them() {
 }
 
 /// Every file under a directory, read whole.
-fn all_bytes(dir: &std::path::Path) -> Vec<u8> {
+pub(super) fn all_bytes(dir: &std::path::Path) -> Vec<u8> {
     let mut bytes = Vec::new();
     for entry in std::fs::read_dir(dir).unwrap() {
         let path = entry.unwrap().path();

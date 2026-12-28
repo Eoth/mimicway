@@ -462,7 +462,7 @@ pub(super) struct Found {
     /// Its field is kept as it is: only its place counts, where no shape is looked for.
     kept: bool,
     /// What it says.
-    value: String,
+    pub value: String,
     /// The city and the postcode it goes with, which take one seed.
     place: Option<String>,
     written: Written,

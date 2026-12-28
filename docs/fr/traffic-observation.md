@@ -79,6 +79,8 @@ Par l'API, `GET /api/services/{name}/suggestions` donne une entrée par route (o
 
 ![Le formulaire de règle rempli à partir d'une suggestion](screenshots/observation-suggestion-prefilled-form.png)
 
+**Données personnelles.** Les noms, les adresses, les numéros de téléphone et de compte et les jetons que Mimicway reconnaît dans le trafic ne sont ni dans une règle suggérée, ni dans une règle que le mode automatique enregistre : des données factices les remplacent, et une règle demande la forme d'une telle valeur, pas la valeur, comme dans [un enregistrement](record-and-replay.md#mots-de-passe-et-données-personnelles). Le panneau nomme les champs remplacés. Quand seule une valeur personnelle distingue deux réponses (un client cherché par son adresse e-mail), une règle donne la réponse que la plupart des appels ont eue, et le panneau compte les autres. Ce qui n'est pas reconnu est écrit : lisez la règle avant de l'enregistrer, et prenez des données de test avec le mode automatique, qui enregistre sans demander.
+
 ## Suivre les services qu'une réponse désigne
 
 Beaucoup de backends répondent par les adresses d'autres backends : un annuaire de services qui donne l'adresse de chaque service qu'il connaît, des liens entre ressources, une redirection, l'adresse d'un WSDL. L'application appelle ensuite ces adresses **en direct**, sans passer par Mimicway, qui ne peut alors ni les observer ni les simuler.

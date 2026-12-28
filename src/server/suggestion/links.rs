@@ -501,14 +501,7 @@ pub fn redirect_suggestions(
             .iter()
             .any(|r| r.script_texts.iter().any(covered));
         if script_covered {
-            match suggestion.without_lists.take() {
-                Some(without) => (suggestion.outcome, suggestion.left_out) = *without,
-                None => {
-                    suggestion.outcome = Suggestion::VarianceUnexplained {
-                        response_class_count: 0,
-                    }
-                }
-            }
+            suggestion.give_up_lists();
         }
         let rules = match &mut suggestion.outcome {
             Suggestion::Unconditional { rule } | Suggestion::Echo { rule } => {

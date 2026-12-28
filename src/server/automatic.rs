@@ -10,7 +10,8 @@
 //!   application calls the next step through Mimicway in the same run. At most `MAX_SERVICES_PER_OBSERVATION`.
 //! - **Rules** (`wake`, then `save_rules`): after each call an automatic observation keeps, the suggested rules of the
 //!   service are saved, replacing those automatic mode wrote and nobody changed since, never a rule a user wrote or
-//!   changed, and never a rule whose response writes an address that no service reaches. One computation at a time for
+//!   changed, and never a rule whose response writes an address that no service reaches. The personal values are replaced
+//!   (`recording::suggested`). One computation at a time for
 //!   the whole server, on an event (a call kept), never on a timer. At most `MAX_RULES_PER_SERVICE` per service.
 //!
 //! Everything written carries a mark (`AutomaticMark`) with the fingerprint of what was written: a service or a rule that
@@ -21,8 +22,10 @@ use crate::models::{
 };
 use crate::server::AppState;
 use crate::server::observation::{ObservationMode, ServiceKey, Watch};
+use crate::server::recording::personal::Seeds;
+use crate::server::recording::suggested::{Cleaner, clean_all};
 use crate::server::suggestion::links::{self, relay::OwnBase};
-use crate::server::suggestion::{EndpointSuggestion, SuggestedRule, Suggestion};
+use crate::server::suggestion::{self, EndpointSuggestion, SuggestedRule, Suggestion};
 use axum::http::{HeaderMap, StatusCode};
 use serde::Serialize;
 use std::collections::{BTreeSet, HashMap, VecDeque};
@@ -856,30 +859,25 @@ struct Wanted {
     unreached: usize,
 }
 
-/// The suggestions of `endpoints`, rewritten towards the services of `config` (`links::redirect_suggestions`).
-fn redirected(
-    suggestions: Vec<EndpointSuggestion>,
-    config: &MockConfig,
-    own: Option<&links::OwnAddress>,
-) -> Vec<EndpointSuggestion> {
-    let mut suggestions = suggestions;
-    links::redirect_suggestions(&mut suggestions, &links::Covers::from_config(config), own);
-    suggestions
-}
-
+/// The rules automatic mode would save, without the personal values the traffic holds (`recording::suggested`, decision
+/// 6): nobody reads them before.
 fn wanted(
     endpoints: &[(
         crate::server::observation::ObservationKey,
         Vec<crate::server::observation::ObservedExchange>,
     )],
     config: &MockConfig,
+    seeds: &Seeds,
 ) -> Wanted {
     let own = links::OwnAddress::latest(endpoints);
-    let suggestions = redirected(
-        crate::server::suggestion::suggest_for_service(endpoints),
-        config,
-        own.as_ref(),
-    );
+    let covers = links::Covers::from_config(config);
+    let cleaner = Cleaner::new(endpoints, seeds);
+    // Rewritten towards the services of `config`.
+    let redirected = |mut suggestions: Vec<EndpointSuggestion>| {
+        cleaner.drop_telling_scripts(&mut suggestions);
+        links::redirect_suggestions(&mut suggestions, &covers, own.as_ref());
+        suggestions
+    };
     let mut without_echo: Option<Vec<EndpointSuggestion>> = None;
     let mut wanted = Wanted {
         rules: Vec::new(),
@@ -887,39 +885,37 @@ fn wanted(
         unreached: 0,
     };
     let unreached = |rule: &SuggestedRule| links::writes_unreached_address(rule, own.as_ref());
-    for suggestion in &suggestions {
-        let label = route_label(suggestion);
-        let mut rules: Vec<&SuggestedRule> =
-            crate::server::suggestion::rules_of(&suggestion.outcome);
-        if matches!(suggestion.outcome, Suggestion::Echo { .. })
-            && rules.iter().any(|r| unreached(r))
-        {
+    let mut kept = Vec::new();
+    for mut suggestion in redirected(suggestion::suggest_to_clean(endpoints, &cleaner)) {
+        if matches!(&suggestion.outcome, Suggestion::Echo { rule } if unreached(rule)) {
             let alternatives = without_echo.get_or_insert_with(|| {
-                redirected(
-                    crate::server::suggestion::suggest_without_echo(endpoints),
-                    config,
-                    own.as_ref(),
-                )
+                redirected(suggestion::suggest_without_echo(endpoints, &cleaner))
             });
             let same = alternatives.iter().find(|s| {
                 s.method == suggestion.method
                     && s.sub_path == suggestion.sub_path
                     && s.operation == suggestion.operation
             });
-            rules = same.map_or_else(Vec::new, |s| {
-                crate::server::suggestion::rules_of(&s.outcome)
-            });
-            if rules.is_empty() {
-                wanted.unreached += 1;
-                continue;
+            match same.filter(|s| !suggestion::rules_of(&s.outcome).is_empty()) {
+                Some(same) => suggestion = same.clone(),
+                None => {
+                    wanted.unreached += 1;
+                    continue;
+                }
             }
-            wanted.per_value_routes.push(label.clone());
+            wanted.per_value_routes.push(route_label(&suggestion));
         }
-        for (i, rule) in rules.iter().enumerate() {
-            if unreached(rule) {
-                wanted.unreached += 1;
-                continue;
-            }
+        wanted.unreached +=
+            suggestion::retain_rules(&mut suggestion.outcome, |rule| !unreached(rule));
+        kept.push(suggestion);
+    }
+    clean_all(&cleaner, &mut kept);
+    for suggestion in &kept {
+        let label = route_label(suggestion);
+        for (i, rule) in suggestion::rules_of(&suggestion.outcome)
+            .into_iter()
+            .enumerate()
+        {
             let rule = to_rule(rule);
             if !crate::server::validation::VALID_METHODS
                 .contains(&rule.method.trim().to_ascii_uppercase().as_str())
@@ -1034,7 +1030,8 @@ async fn save_rules(state: &AppState, group: Option<&str>, name: &str) {
         return;
     }
     let endpoints = state.observation.endpoints(group, name);
-    let computed = tokio::task::spawn_blocking(move || wanted(&endpoints, &config)).await;
+    let seeds = state.observation.seeds.clone();
+    let computed = tokio::task::spawn_blocking(move || wanted(&endpoints, &config, &seeds)).await;
     let Ok(wanted) = computed else {
         tracing::error!("computing the rules of automatic observation failed");
         return;

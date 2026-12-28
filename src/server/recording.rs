@@ -35,6 +35,7 @@ use std::task::{Context, Poll};
 pub mod personal;
 pub mod rules;
 mod secrets;
+pub mod suggested;
 
 /// Distinct requests one recording keeps, a rule each at most: what a group may hold (`MAX_RULES_PER_GROUP`).
 pub const MAX_REQUESTS: usize = 1_000;

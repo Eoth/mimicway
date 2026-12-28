@@ -223,6 +223,8 @@ describe('ObservationSuggestions', () => {
         paths: ['orders/1'],
         path_count: 1,
         sample_count: 3,
+        replaced: ['', 'lastName'],
+        merged: 2,
         outcome: 'Unconditional',
         rule: {
           method: 'GET',
@@ -242,6 +244,10 @@ describe('ObservationSuggestions', () => {
 
     await waitFor(() => expect(getByText('GET orders/1')).toBeInTheDocument());
     expect(getByText('no condition (3 identical calls)')).toBeInTheDocument();
+    expect(getByTestId('observation-suggestion-replaced-svc-a-0').textContent).toContain(
+      'in these rules: a text without a field name, lastName.',
+    );
+    expect(getByTestId('observation-suggestion-merged-svc-a-0').textContent).toContain('2 other answers');
     expect(getByTestId('observation-suggestion-svc-a-0-0')).toBeInTheDocument();
   });
 

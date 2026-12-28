@@ -54,7 +54,7 @@ const MAX_COMPARED_BYTES: usize = 256 * 1024 * 1024;
 
 /// A field of a request, in the order its conditions are written.
 #[derive(Debug, Clone, PartialEq, Eq, PartialOrd, Ord, Hash)]
-enum Field {
+pub(super) enum Field {
     PathParam(String),
     Query(String),
     /// The SOAP operation, by its element.
@@ -81,20 +81,36 @@ impl Field {
         }
     }
 
+    /// The field a condition reads, a SOAP operation read as any element.
+    pub(super) fn of(source: &ConditionSource) -> Option<Self> {
+        Some(match source {
+            ConditionSource::PathParam(name) => Field::PathParam(name.clone()),
+            ConditionSource::QueryParam(name) => Field::Query(name.clone()),
+            ConditionSource::XPath(path) => Field::Xml(path.clone()),
+            ConditionSource::JsonPointer(pointer) => Field::Json(pointer.clone()),
+            ConditionSource::FormField(name) => Field::Form(name.clone()),
+            ConditionSource::Header(name) => Field::Header(name.clone()),
+            ConditionSource::BodyRaw => return None,
+        })
+    }
+
     /// The names it is under, by which a credential is recognised.
-    fn names(&self) -> secrets::Names<'_> {
+    pub(super) fn names(&self) -> secrets::Names<'_> {
         match self {
-            Field::PathParam(name) | Field::Query(name) | Field::Form(name) => secrets::names(name),
+            Field::PathParam(name)
+            | Field::Query(name)
+            | Field::Form(name)
+            | Field::Header(name) => secrets::names(name),
             Field::Json(path) => secrets::names(path),
             Field::Xml(path) => secrets::xml_names(path),
-            Field::Operation(_) | Field::Header(_) | Field::Body => Vec::new(),
+            Field::Operation(_) | Field::Body => Vec::new(),
         }
     }
 }
 
 /// What a request says of a field.
 #[derive(Debug, Clone, PartialEq, Eq, PartialOrd, Ord, Hash)]
-enum Said {
+pub(super) enum Said {
     Value(String),
     /// It is there; its value is a credential, or is said by the others.
     Present,
@@ -105,7 +121,15 @@ enum Said {
 }
 
 impl Said {
-    fn operator(&self) -> Operator {
+    /// What is asked of a segment of a path that holds this, and the name of its parameter.
+    pub(super) fn of_segment(held: Held) -> (&'static str, Self) {
+        match held {
+            Held::Shape(kind) => (kind.word(), Said::Personal(Some(kind))),
+            _ => ("value", Said::Personal(None)),
+        }
+    }
+
+    pub(super) fn operator(&self) -> Operator {
         match self {
             Said::Value(value) => Operator::Eq(value.clone()),
             Said::Present | Said::Unwritable => Operator::Exists,
@@ -175,8 +199,8 @@ struct Asked<'a> {
 }
 
 /// The fields of one part of a request.
-struct Part {
-    fields: BTreeMap<Field, Said>,
+pub(super) struct Part {
+    pub fields: BTreeMap<Field, Said>,
     /// One of them holds a credential or a personal value.
     holds_secret: bool,
     /// None of them is left out for its name.
@@ -185,7 +209,7 @@ struct Part {
 
 /// The fields of one part of a request, each with its value, or its shape or its presence alone when it holds a
 /// credential or a personal value.
-fn said(
+pub(super) fn said(
     fields: Vec<(Field, String)>,
     xml: Option<&str>,
     known: &Known,
@@ -719,29 +743,38 @@ enum Segment {
     },
 }
 
+/// The parameter a segment of a path becomes when it holds a personal value or a credential, and what is asked of it.
+/// Its name joins those `taken`.
+pub(super) fn held_segment(
+    segment: &str,
+    known: &Known,
+    taken: &mut HashSet<String>,
+    replaced: &mut Replaced,
+) -> Option<(String, Said)> {
+    let (held, kind) = personal::in_segment(segment, known)?;
+    let field = (personal::IN_A_PATH.to_string(), kind);
+    *replaced.0.entry(field).or_default() += 1;
+    let (base, said) = Said::of_segment(held);
+    let mut name = base.to_string();
+    let mut number = 1;
+    while !taken.insert(name.clone()) {
+        number += 1;
+        name = format!("{base}{number}");
+    }
+    Some((name, said))
+}
+
 /// The segments of the path an entry asked for.
 fn segments_of(entry: &Entry, known: &Known, replaced: &mut Replaced) -> Vec<Segment> {
     let mut taken: HashSet<String> = entry.path_params.keys().cloned().collect();
     path_segments(&entry.sub_path)
         .into_iter()
-        .map(|segment| {
-            let Some((held, kind)) = personal::in_segment(&segment, known) else {
-                return Segment::Literal(segment);
-            };
-            let field = (personal::IN_A_PATH.to_string(), kind);
-            *replaced.0.entry(field).or_default() += 1;
-            let (base, said) = match held {
-                Held::Shape(kind) => (kind.word(), Said::Personal(Some(kind))),
-                _ => ("value", Said::Personal(None)),
-            };
-            let mut name = base.to_string();
-            let mut number = 1;
-            while !taken.insert(name.clone()) {
-                number += 1;
-                name = format!("{base}{number}");
-            }
-            Segment::Held { name, said }
-        })
+        .map(
+            |segment| match held_segment(&segment, known, &mut taken, replaced) {
+                Some((name, said)) => Segment::Held { name, said },
+                None => Segment::Literal(segment),
+            },
+        )
         .collect()
 }
 

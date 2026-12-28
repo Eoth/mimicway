@@ -195,6 +195,8 @@ export function answerApi(api) {
       paths: ['/x2'],
       path_count: 1,
       sample_count: 3,
+      replaced: ['', '/', 'f'],
+      merged: 1,
       outcome: 'Conditional',
       rules: [
         {
@@ -212,6 +214,8 @@ export function answerApi(api) {
       paths: ['/x3/9f86d081'],
       path_count: 1,
       sample_count: 3,
+      replaced: ['f'],
+      merged: 2,
       outcome: 'Unconditional',
       rule: {
         method: 'GET',

@@ -906,22 +906,28 @@ async fn observed_endpoints(
 /// observations than `suggestion::min_samples()` are left out. The addresses of a backend that a service of the
 /// configuration stands in front of are rewritten to that service (`suggestion::links`). The computation renders rules
 /// and runs scripts (bounded: `suggestion::MAX_RENDERS`): it runs on a thread for blocking work, never on a worker of
-/// the runtime that serves the requests.
+/// the runtime that serves the requests. No personal value is in what it answers (`recording::suggested`), but in the
+/// literal paths observed.
 async fn get_service_suggestions_impl(
     state: AppState,
     user: AuthUser,
     group: Option<String>,
     name: String,
 ) -> Result<Json<Vec<crate::server::suggestion::EndpointSuggestion>>, AppError> {
+    use crate::server::recording::suggested::{Cleaner, clean_all};
     use crate::server::suggestion::links;
     let (config, endpoints) = observed_endpoints(&state, &user, group.as_deref(), &name).await?;
+    let seeds = state.observation.seeds.clone();
     let suggestions = tokio::task::spawn_blocking(move || {
-        let mut suggestions = crate::server::suggestion::suggest_for_service(&endpoints);
+        let cleaner = Cleaner::new(&endpoints, &seeds);
+        let mut suggestions = crate::server::suggestion::suggest_to_clean(&endpoints, &cleaner);
+        cleaner.drop_telling_scripts(&mut suggestions);
         links::redirect_suggestions(
             &mut suggestions,
             &links::Covers::from_config(&config),
             links::OwnAddress::latest(&endpoints).as_ref(),
         );
+        clean_all(&cleaner, &mut suggestions);
         suggestions
     })
     .await
