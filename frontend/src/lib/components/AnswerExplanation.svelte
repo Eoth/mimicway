@@ -24,10 +24,7 @@
   // The first thing that failed says why; the others are in the list.
   function verdict({ rule, outcome }) {
     if (log.collection) {
-      return t(
-        'No rule took this request: a collection of the service answered it. The nearest rule is "{0}".',
-        rule.name,
-      );
+      return t('No rule took this request: a collection answered it. The nearest is "{0}".', rule.name);
     }
     if (log.rule_matched) {
       if (outcome === 'failed') {
@@ -68,7 +65,7 @@
       {:else}
         <p>
           {log.collection
-            ? t('This service has no rule for this request: a collection of the service answered it.')
+            ? t('No rule took this request: a collection answered it.')
             : t('No rule took this request: this service has none.')}
         </p>
       {/if}

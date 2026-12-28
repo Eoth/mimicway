@@ -1173,6 +1173,6 @@
   "Count again": "Compter à nouveau",
   "Put the items of the start back": "Remettre les éléments du départ",
   "No rule defined: only the collections of the service answer.": "Aucune règle définie : seules les collections du service répondent.",
-  "No rule took this request: a collection of the service answered it. The nearest rule is \"{0}\".": "Aucune règle n'a pris cette requête : une collection du service y a répondu. La règle la plus proche est « {0} ».",
-  "This service has no rule for this request: a collection of the service answered it.": "Ce service n'a pas de règle pour cette requête : une collection du service y a répondu."
+  "No rule took this request: a collection answered it. The nearest is \"{0}\".": "Aucune règle n'a pris cette requête : une collection y a répondu. La plus proche est « {0} ».",
+  "No rule took this request: a collection answered it.": "Aucune règle n'a pris cette requête : une collection y a répondu."
 }
