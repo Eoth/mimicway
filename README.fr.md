@@ -39,7 +39,7 @@ Mimicway est pensé pour les réseaux d'entreprise où chaque flux sortant doit 
 | Garde-t-il des secrets issus du trafic ? | Non. `Authorization`, les cookies et les en-têtes de clé d'API sont remplacés par `[redacted]` dans les journaux, l'observation et les suggestions ; les URL perdent leurs identifiants. |
 | Un script peut-il s'échapper ? | Les scripts Rhai n'ont accès ni aux fichiers, ni au réseau, ni à `eval`, et sont bornés en opérations, en durée, en mémoire, en variables, en taille de chaque valeur et en profondeur. |
 | Du code non sûr ? | `#![forbid(unsafe_code)]` dans l'application, tests compris. Une exception : l'allocateur global qui compte la mémoire des exécutions de script ([`alloc/`](alloc/README.md), vérifié sous Miri). |
-| Chaîne d'approvisionnement ? | `Cargo.lock` et `package-lock.json` versionnés, actions de CI et images de base épinglées par empreinte ; `cargo-deny` (vulnérabilités, licences, sources), `npm audit`, Trivy et gitleaks tournent en CI. Les versions publiées livrent des SBOM, des attestations de provenance et une image signée. |
+| Chaîne d'approvisionnement ? | `Cargo.lock` et `package-lock.json` versionnés, actions de CI et images de base épinglées par empreinte ; `cargo-deny` (vulnérabilités, licences, sources), `npm audit`, Trivy et gitleaks tournent en CI. Les versions publiées livrent des SBOM, des attestations de provenance, une image signée et un chart Helm signé. |
 
 Pour l'approuver : [le dossier du relecteur sécurité](docs/fr/security-review.md), les questions habituelles sur une page, chacune avec sa réponse et sa preuve. Le détail, avec le code qui appuie chaque affirmation : [modèle de sécurité](docs/fr/security.md). Un parcours guidé du code pour un relecteur, avec des commandes pour vérifier les affirmations vous-même : [REVIEWING.md](REVIEWING.md) (en anglais). Signaler une vulnérabilité : [SECURITY.md](SECURITY.md) (en anglais).
 
@@ -287,20 +287,25 @@ Une règle peut aussi exécuter un script [Rhai](https://rhai.rs) qui lit la req
 
 Le [Dockerfile](Dockerfile) construit l'interface, l'intègre au binaire, et copie ce fichier unique dans une image vide par ailleurs (`scratch` : ni système d'exploitation, ni shell), exécutée par un utilisateur non privilégié (uid 1000). L'image écoute sur toutes les interfaces (`BIND_ADDRESS=0.0.0.0`) et garde ses données dans `/data` : montez-y un volume.
 
-```yaml
-# compose.yaml
-services:
-  mimicway:
-    build: .
-    ports: ["7342:7342"]
-    volumes: ["mimicway-data:/data"]
-volumes:
-  mimicway-data:
+[compose.yaml](compose.yaml) le démarre avec Docker Compose, sur cette machine seulement, avec un volume pour ses données, un système de fichiers qu'il ne peut pas écrire ailleurs, aucune capacité Linux et des bornes de mémoire et de processeur. Dans un dossier qui contient ce fichier :
+
+```bash
+docker compose up --detach   # puis http://localhost:7342
 ```
 
 ### Kubernetes
 
-[k8s/](k8s/) contient une base Kustomize (un Deployment à une seule réplique avec un système de fichiers racine en lecture seule, sans élévation de privilèges, sans aucune capacité ni jeton de compte de service, un PersistentVolumeClaim, un Service, une NetworkPolicy qui refuse les sorties réseau hors résolution de noms) et trois overlays : un `Ingress` standard ou Gloo Edge, tous deux en TLS, et `local`, sans routage ni authentification, pour un cluster à soi. La base active l'authentification : renseignez d'abord les réglages Keycloak, sinon Mimicway refuse de démarrer. Voir [k8s/README.md](k8s/README.md) (en anglais).
+Le chart Helm ([charts/mimicway](charts/mimicway/values.yaml)) est publié avec chaque version, signé comme l'image, et installe cette image :
+
+```bash
+helm install mimicway oci://ghcr.io/eoth/charts/mimicway --version 0.6.0 --namespace mimicway --create-namespace \
+  --set auth.keycloak.url=https://keycloak.example.com \
+  --set auth.keycloak.realm=my-realm --set auth.keycloak.clientId=mimicway
+```
+
+L'authentification est activée, et le pod ne peut se connecter à rien d'autre que la résolution de noms : `networkPolicy.egress` ouvre le chemin vers Keycloak et vers les backends que vous relayez, `ingress` la route vers l'interface, en TLS. Sur un cluster à soi, `--set auth.enabled=false` suffit. [k8s/README.md](k8s/README.md#with-helm) (en anglais) montre un exemple de chacun.
+
+Sans Helm, [k8s/](k8s/) contient une base Kustomize (un Deployment à une seule réplique avec un système de fichiers racine en lecture seule, sans élévation de privilèges, sans aucune capacité ni jeton de compte de service, un PersistentVolumeClaim, un Service, une NetworkPolicy qui refuse les sorties réseau hors résolution de noms) et trois overlays : un `Ingress` standard ou Gloo Edge, tous deux en TLS, et `local`, sans routage ni authentification, pour un cluster à soi. La base active l'authentification : renseignez d'abord les réglages Keycloak, sinon Mimicway refuse de démarrer. Voir [k8s/README.md](k8s/README.md) (en anglais).
 
 ```bash
 cd k8s/ingress

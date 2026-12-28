@@ -1,4 +1,41 @@
-# Kubernetes manifests
+# Mimicway on Kubernetes
+
+Two ways to the same deployment: a [Helm chart](#with-helm), or the [Kustomize manifests](#with-kustomize) of this directory. The CI holds the chart, with its default values, to what `base/` gives, and installs it in a cluster (`scripts/check-k8s-defaults.mjs`, `scripts/check-installs.sh`).
+
+## With Helm
+
+The chart is published beside the image with each release: `oci://ghcr.io/eoth/charts/mimicway`, whose version is the one of the image it runs; [SECURITY.md](../SECURITY.md#verifying-a-release) says how to verify it. Every setting is described in [values.yaml](../charts/mimicway/values.yaml), and a key that is not there is refused.
+
+```yaml
+# values.yaml: shared, behind an ingress controller, with Keycloak in the same cluster
+auth:
+  keycloak: { url: "http://keycloak.keycloak.svc:8080", realm: my-realm, clientId: mimicway, issuer: "https://login.example.com/realms/my-realm" }
+  superAdmins: [alice]
+config:
+  TRUSTED_PROXIES: "10.244.3.17"   # the addresses the ingress controller connects from, and no wider
+ingress: { enabled: true, host: mimicway.example.com, tlsSecret: mimicway-tls }
+networkPolicy:
+  egress:
+    - to: [{ namespaceSelector: { matchLabels: { kubernetes.io/metadata.name: keycloak } } }]
+      ports: [{ port: 8080 }]
+```
+
+```bash
+helm install mimicway oci://ghcr.io/eoth/charts/mimicway --version 0.6.0 --namespace mimicway --create-namespace --values values.yaml
+```
+
+On a cluster of your own (kind, minikube, k3d), neither Keycloak nor certificate is needed; the chart then refuses to route traffic to the pod, which `kubectl port-forward` reaches:
+
+```bash
+helm install mimicway oci://ghcr.io/eoth/charts/mimicway --version 0.6.0 --set auth.enabled=false
+kubectl port-forward svc/mimicway 7342:80   # then open http://localhost:7342
+```
+
+- `config` takes any other setting of the configuration table of the [README](../README.md#configuration), by its name.
+- `mocks.existingConfigMap` names a ConfigMap whose keys are [mocks written as files](../docs/en/mocks-as-files.md): `kubectl create configmap my-mocks --from-file=mocks/`. The pod follows its changes, which Kubernetes brings to it within a minute or so.
+- `helm uninstall` keeps the volume and its mocks, which a release of the same name finds again; `kubectl delete pvc mimicway-data` removes them.
+
+## With Kustomize
 
 A [Kustomize](https://kustomize.io) base with everything Mimicway needs, and two ways to route traffic to it. Mimicway does not depend on any routing technology: use the overlay that matches your cluster, or keep the base and add your own routing.
 
@@ -11,7 +48,7 @@ A [Kustomize](https://kustomize.io) base with everything Mimicway needs, and two
 
 The CI renders every overlay and refuses one that would route traffic to Mimicway without authentication or without TLS, let it connect beyond name resolution, or give the pod a service account token (`scripts/check-k8s-defaults.mjs`).
 
-## Deploy
+### Deploy
 
 ```bash
 # Build and push the image, or use a published one.
@@ -41,7 +78,7 @@ kubectl -n mimicway port-forward svc/mimicway 7342:80   # then open http://local
 
 ## What any routing must provide
 
-Whatever exposes Mimicway (these overlays, a Helm chart of your own, a platform that generates routes from labels…) only has to meet three conditions:
+Whatever exposes Mimicway (these overlays, the ingress of the chart, a platform that generates routes from labels…) only has to meet three conditions:
 
 1. **Mimicway is served from the root of a host.** Its UI loads `/assets/…`, `/runtime-config.json` and `/api/…` from the root, so it cannot be moved under a path prefix such as `/mimicway` (planned, see the [roadmap](../ROADMAP.md)).
 2. **The pod's port (`PORT`, 7342) is reachable** from the routing layer, through the Service.

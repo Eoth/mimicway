@@ -5,7 +5,14 @@ import assert from 'node:assert/strict';
 import { mkdtempSync, mkdirSync, writeFileSync, rmSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import path from 'node:path';
-import { checkOverlay, overlays, parseDocuments } from './check-k8s-defaults.mjs';
+import {
+  checkOverlay,
+  checkVersions,
+  compareWithBase,
+  overlays,
+  parseDocuments,
+  podSecurity,
+} from './check-k8s-defaults.mjs';
 
 // What kubectl kustomize writes for an overlay with an Ingress, in its own layout (lists not indented under their key).
 const CONFIG = `apiVersion: v1
@@ -164,4 +171,42 @@ test('every directory with a kustomization but the base is an overlay to check',
   } finally {
     rmSync(dir, { recursive: true, force: true });
   }
+});
+
+test('the chart may add what Helm wants, and nothing else', () => {
+  const base = () => parseDocuments([CONFIG, DEPLOYMENT, POLICY].join('---\n'));
+  const chart = base();
+  chart[0].metadata.labels = { 'app.kubernetes.io/instance': 'mimicway' };
+  chart[0].data.KEYCLOAK_URL = 'https://keycloak.example.com';
+  chart[1].spec.template.spec.containers[0].image = 'ghcr.io/eoth/mimicway:1.2.3';
+  const labelled = base();
+  labelled[0].metadata.labels = {};
+  assert.deepEqual(compareWithBase(chart, labelled), []);
+
+  delete chart[1].spec.template.spec.securityContext.fsGroup;
+  chart[2].spec.egress.push({});
+  chart[0].data.PORT = '80';
+  assert.deepEqual(compareWithBase(chart, labelled), [
+    'charts/mimicway: ConfigMap mimicway-config.data.PORT: "80" in the chart, "7342" in k8s/base',
+    'charts/mimicway: Deployment mimicway.spec.template.spec.securityContext.fsGroup: undefined in the chart, "1000" in k8s/base',
+    'charts/mimicway: NetworkPolicy mimicway-egress.spec.egress.1: {} in the chart, undefined in k8s/base',
+  ]);
+  assert.equal(compareWithBase(chart.slice(0, 2), labelled).length, 3, 'a missing document is a difference');
+});
+
+test('the security of a pod is its own, its token and the one of each container', () => {
+  assert.deepEqual(podSecurity(parseDocuments(DEPLOYMENT)), {
+    pod: { fsGroup: '1000', seccompProfile: { type: 'RuntimeDefault' } },
+    token: 'false',
+    containers: [undefined],
+  });
+});
+
+test('the chart has the version of Cargo.toml, for itself and for the image it runs', () => {
+  const cargo = '[package]\nname = "mimicway"\nversion = "1.2.3"\n';
+  assert.deepEqual(checkVersions('version: 1.2.3\nappVersion: "1.2.3"\n', cargo), []);
+  assert.deepEqual(checkVersions('version: 1.2.3\nappVersion: "1.2.2"\n', cargo), [
+    'charts/mimicway/Chart.yaml: appVersion is 1.2.2, Cargo.toml says 1.2.3',
+  ]);
+  assert.equal(checkVersions('name: mimicway\n', cargo).length, 2);
 });

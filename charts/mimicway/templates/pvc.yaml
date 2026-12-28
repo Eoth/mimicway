@@ -1,0 +1,22 @@
+{{- if not .Values.persistence.existingClaim -}}
+apiVersion: v1
+kind: PersistentVolumeClaim
+metadata:
+  name: {{ include "mimicway.fullname" . }}-data
+  labels:
+    {{- include "mimicway.labels" . | nindent 4 }}
+    app.kubernetes.io/component: storage
+  annotations:
+    # Uninstalling the release keeps the mocks: a release of the same name finds them again. Delete the claim to lose
+    # them.
+    helm.sh/resource-policy: keep
+spec:
+  accessModes:
+    - ReadWriteOnce
+  resources:
+    requests:
+      storage: {{ .Values.persistence.size }}
+  {{- with .Values.persistence.storageClass }}
+  storageClassName: {{ . }}
+  {{- end }}
+{{- end }}

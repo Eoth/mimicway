@@ -1,0 +1,12 @@
+apiVersion: v2
+name: mimicway
+description: Mock HTTP APIs, and proxy or observe the real ones, from one small server and its web interface.
+type: application
+# The version of Mimicway, for the chart and for the image it runs (scripts/check-k8s-defaults.mjs).
+version: 0.6.0
+appVersion: "0.6.0"
+kubeVersion: ">=1.25.0-0"
+home: https://github.com/Eoth/mimicway
+sources:
+  - https://github.com/Eoth/mimicway
+keywords: [mock, api, proxy, testing]

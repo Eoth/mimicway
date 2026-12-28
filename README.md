@@ -39,7 +39,7 @@ Mimicway is meant for corporate networks where every outbound flow has to be jus
 | Does it keep secrets from the traffic? | No. `Authorization`, cookies and API-key headers are replaced by `[redacted]` in logs, observation and suggestions; URLs lose their credentials. |
 | Can a script escape? | Rhai scripts have no file, network or `eval` access and are bounded in operations, time, memory, variables, size of each value and depth. |
 | Unsafe code? | `#![forbid(unsafe_code)]` in the application, tests included. One exception: the global allocator that counts the memory of script runs ([`alloc/`](alloc/README.md), checked under Miri). |
-| Supply chain? | `Cargo.lock` and `package-lock.json` committed, CI actions and base images pinned by digest; `cargo-deny` (advisories, licenses, sources), `npm audit`, Trivy and gitleaks run in CI. Releases ship SBOMs, build provenance attestations and a signed image. |
+| Supply chain? | `Cargo.lock` and `package-lock.json` committed, CI actions and base images pinned by digest; `cargo-deny` (advisories, licenses, sources), `npm audit`, Trivy and gitleaks run in CI. Releases ship SBOMs, build provenance attestations, a signed image and a signed Helm chart. |
 
 To approve it: [the security reviewer's file](docs/en/security-review.md), the usual questions on one page, each with its answer and its proof. Details, with the code that backs each claim: [security model](docs/en/security.md). A guided path through the code for a reviewer, with commands to check the claims yourself: [REVIEWING.md](REVIEWING.md). Reporting a vulnerability: [SECURITY.md](SECURITY.md).
 
@@ -290,20 +290,25 @@ A rule can also run a [Rhai](https://rhai.rs) script that reads the request and 
 
 The [Dockerfile](Dockerfile) builds the UI, embeds it in the binary, and copies that single file into an otherwise empty image (`scratch`: no operating system, no shell), running as an unprivileged user (uid 1000). The image listens on every interface (`BIND_ADDRESS=0.0.0.0`) and keeps its data in `/data`: mount a volume there.
 
-```yaml
-# compose.yaml
-services:
-  mimicway:
-    build: .
-    ports: ["7342:7342"]
-    volumes: ["mimicway-data:/data"]
-volumes:
-  mimicway-data:
+[compose.yaml](compose.yaml) starts it with Docker Compose, on this machine only, with a volume for its data, a file system it cannot write to otherwise, no Linux capability and bounds of memory and processor. In a directory that holds this file:
+
+```bash
+docker compose up --detach   # then http://localhost:7342
 ```
 
 ### Kubernetes
 
-[k8s/](k8s/) holds a Kustomize base (a single-replica Deployment with a read-only root file system, no privilege escalation, every capability dropped and no service account token, a PersistentVolumeClaim, a Service, a NetworkPolicy that refuses outbound traffic but name resolution) and three overlays: a standard `Ingress` or Gloo Edge, both over TLS, and `local`, without routing nor authentication, for a cluster of one's own. The base turns authentication on: set the Keycloak settings first, or Mimicway refuses to start. See [k8s/README.md](k8s/README.md).
+The Helm chart ([charts/mimicway](charts/mimicway/values.yaml)) is published with each release, signed as the image is, and installs that image:
+
+```bash
+helm install mimicway oci://ghcr.io/eoth/charts/mimicway --version 0.6.0 --namespace mimicway --create-namespace \
+  --set auth.keycloak.url=https://keycloak.example.com \
+  --set auth.keycloak.realm=my-realm --set auth.keycloak.clientId=mimicway
+```
+
+Authentication is on, and the pod may connect to nothing but name resolution: `networkPolicy.egress` opens the way to Keycloak and to the backends you proxy, `ingress` the route to the interface, over TLS. On a cluster of your own, `--set auth.enabled=false` is enough. [k8s/README.md](k8s/README.md#with-helm) has an example of each.
+
+Without Helm, [k8s/](k8s/) holds a Kustomize base (a single-replica Deployment with a read-only root file system, no privilege escalation, every capability dropped and no service account token, a PersistentVolumeClaim, a Service, a NetworkPolicy that refuses outbound traffic but name resolution) and three overlays: a standard `Ingress` or Gloo Edge, both over TLS, and `local`, without routing nor authentication, for a cluster of one's own. The base turns authentication on: set the Keycloak settings first, or Mimicway refuses to start. See [k8s/README.md](k8s/README.md).
 
 ```bash
 cd k8s/ingress

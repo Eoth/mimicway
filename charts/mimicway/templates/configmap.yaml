@@ -1,0 +1,21 @@
+{{- $written := list "DATA_PATH" "PORT" "BIND_ADDRESS" "AUTH_ENABLED" "KEYCLOAK_URL" "KEYCLOAK_REALM" "KEYCLOAK_CLIENT_ID" "KEYCLOAK_ISSUER" "SUPER_ADMINS" "MOCKS_DIR" -}}
+{{- range $name, $_ := .Values.config }}
+{{- if has $name $written }}
+{{- fail (printf "config.%s is written by the chart: see auth, mocks and persistence in its values" $name) }}
+{{- end }}
+{{- end -}}
+apiVersion: v1
+kind: ConfigMap
+metadata:
+  name: {{ include "mimicway.fullname" . }}-config
+  labels:
+    {{- include "mimicway.labels" . | nindent 4 }}
+    app.kubernetes.io/component: config
+data:
+  {{- include "mimicway.environment" . | nindent 2 }}
+  {{- if not (hasKey .Values.config "RUST_LOG") }}
+  RUST_LOG: mimicway=info
+  {{- end }}
+  {{- range $name, $value := .Values.config }}
+  {{ $name }}: {{ if kindIs "float64" $value }}{{ $value | int64 | quote }}{{ else }}{{ $value | toString | quote }}{{ end }}
+  {{- end }}

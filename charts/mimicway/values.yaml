@@ -1,0 +1,76 @@
+# The settings of the chart. With none but `auth`, it gives what k8s/base does: one pod with a read-only root file
+# system and no privilege, its volume, a Service, no route to it, and no outbound traffic but name resolution.
+# A key that is not here is refused (values.schema.json).
+
+image:
+  repository: ghcr.io/eoth/mimicway
+  # The chart's own version when empty.
+  tag: ""
+  # sha256:…, to run those bytes whatever the tag says.
+  digest: ""
+  pullPolicy: IfNotPresent
+  # Names of the secrets of a private registry.
+  pullSecrets: []
+
+# On by default: whoever reaches the Service could otherwise change every mock and use the proxy towards any host the
+# pod reaches. Off, for a cluster of one's own only; a route to the pod (`ingress`) is then refused.
+auth:
+  enabled: true
+  keycloak:
+    # Required, all three, when authentication is on.
+    url: ""
+    realm: ""
+    clientId: ""
+    # Only when the tokens carry another URL than `url`.
+    issuer: ""
+  # Names of the users with full rights.
+  superAdmins: []
+
+# Any other setting of the README's configuration table, by its name. For instance:
+#   TRUSTED_PROXIES: "10.244.3.17"   # the addresses the ingress controller connects from, and no wider
+#   PROXY_ALLOWED_TARGETS: "*.example.com"
+config: {}
+
+# Mocks written as files (docs/en/mocks-as-files.md), from a ConfigMap you create: a key per file. They are read again
+# when it changes; the interface and the API then change none.
+mocks:
+  existingConfigMap: ""
+
+persistence:
+  size: 64Mi
+  # The cluster's default class when empty.
+  storageClass: ""
+  # A claim of your own instead of the chart's, which is kept when the release is uninstalled.
+  existingClaim: ""
+
+service:
+  port: 80
+
+# Mimicway is served from the root of a host, over TLS only: tokens and passwords cross this route.
+ingress:
+  enabled: false
+  # The cluster's default class when empty.
+  className: ""
+  annotations: {}
+  host: ""
+  # The secret with the certificate of the host (kubernetes.io/tls).
+  tlsSecret: ""
+
+networkPolicy:
+  # What the pod may connect to besides name resolution: Keycloak, the backends you proxy. Rules of a NetworkPolicy,
+  # as Kubernetes writes them. For instance:
+  #   - to: [{ namespaceSelector: { matchLabels: { kubernetes.io/metadata.name: keycloak } } }]
+  #     ports: [{ port: 8443 }]
+  egress: []
+
+resources:
+  requests:
+    cpu: 10m
+    memory: 32Mi
+  limits:
+    cpu: 500m
+    memory: 256Mi
+
+nodeSelector: {}
+tolerations: []
+affinity: {}

@@ -327,7 +327,7 @@ jobs:
           if-no-files-found: ignore
 
   docker:
-    name: Container image (build, vulnerability scan)
+    name: Container image (build, vulnerability scan, installations)
     needs: changes
     if: contains(fromJSON(needs.changes.outputs.jobs), 'docker')
     runs-on: ubuntu-24.04
@@ -364,6 +364,22 @@ jobs:
           docker run --detach --name budgets --memory 32m --memory-swap 32m --publish 127.0.0.1:7342:7342 mimicway:ci
           timeout 20 sh -c 'until curl -sf http://127.0.0.1:7342/api/health > /dev/null; do sleep 0.2; done'
           node scripts/budgets.mjs instance "$(docker inspect --format '{{.State.Pid}}' budgets)" http://127.0.0.1:7342
+          docker rm --force budgets
+      # As README.md says to install it; the cluster is made for the test (kind), then deleted.
+      - name: Install Helm and kind
+        run: |
+          curl -sSLo helm.tgz https://get.helm.sh/helm-v4.3.3-linux-amd64.tar.gz
+          echo "6cdf79e68da335e67f615c89c9ff090ff4733dbfef5ee8fd5f93ffbdd7460656  helm.tgz" | sha256sum -c -
+          mkdir -p "$RUNNER_TEMP/bin"
+          tar xzf helm.tgz -C "$RUNNER_TEMP/bin" --strip-components=1 linux-amd64/helm
+          curl -sSLo "$RUNNER_TEMP/bin/kind" https://github.com/kubernetes-sigs/kind/releases/download/v0.33.0/kind-linux-amd64
+          echo "aee6151561422756b764a4ae28e7f44cda5af5a9eead3cc9985112b1de8d8e0d  $RUNNER_TEMP/bin/kind" | sha256sum -c -
+          chmod +x "$RUNNER_TEMP/bin/kind"
+          echo "$RUNNER_TEMP/bin" >> "$GITHUB_PATH"
+      - name: Docker Compose gives a working instance
+        run: bash scripts/check-installs.sh compose mimicway:ci
+      - name: The Helm chart gives a working instance
+        run: bash scripts/check-installs.sh helm mimicway:ci
       # The end-to-end suite runs the same tests against a server that is already there.
       - name: The Java helpers, against an instance started by Testcontainers
         run: mvn --batch-mode --no-transfer-progress --strict-checksums --file helpers/java test -Dmimicway.image=mimicway:ci
@@ -420,7 +436,7 @@ jobs:
           if-no-files-found: ignore
 
   kubernetes:
-    name: Kubernetes manifests (render, schema check)
+    name: Kubernetes manifests and Helm chart (render, schema check)
     needs: changes
     if: contains(fromJSON(needs.changes.outputs.jobs), 'kubernetes')
     runs-on: ubuntu-24.04
@@ -433,13 +449,27 @@ jobs:
           curl -sSLo kubeconform.tgz https://github.com/yannh/kubeconform/releases/download/v0.6.7/kubeconform-linux-amd64.tar.gz
           echo "95f14e87aa28c09d5941f11bd024c1d02fdc0303ccaa23f61cef67bc92619d73  kubeconform.tgz" | sha256sum -c -
           tar xzf kubeconform.tgz kubeconform
+      # The version the release packs the chart with: the runner's own changes without notice.
+      - name: Install Helm
+        run: |
+          curl -sSLo helm.tgz https://get.helm.sh/helm-v4.3.3-linux-amd64.tar.gz
+          echo "6cdf79e68da335e67f615c89c9ff090ff4733dbfef5ee8fd5f93ffbdd7460656  helm.tgz" | sha256sum -c -
+          mkdir -p "$RUNNER_TEMP/bin"
+          tar xzf helm.tgz -C "$RUNNER_TEMP/bin" --strip-components=1 linux-amd64/helm
+          echo "$RUNNER_TEMP/bin" >> "$GITHUB_PATH"
       - name: Render and validate every overlay
         # Custom resources (Gloo Edge) have no published schema: they are rendered, not validated.
         run: |
           for overlay in k8s/*/; do
             kubectl kustomize "$overlay" | ./kubeconform -strict -summary -ignore-missing-schemas -
           done
-      - name: Every overlay keeps Mimicway closed by default
+      - name: The Helm chart, with every option and as the release packs it
+        run: |
+          helm lint --strict charts/mimicway --values scripts/chart-every-option.yaml
+          helm package charts/mimicway --destination packed
+          helm template mimicway packed/mimicway-*.tgz --values scripts/chart-every-option.yaml |
+            ./kubeconform -strict -summary -
+      - name: Every overlay and the chart keep Mimicway closed by default
         run: node scripts/check-k8s-defaults.mjs
 
   workflows:

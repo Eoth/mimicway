@@ -1,0 +1,20 @@
+{{- if .Values.ingress.enabled -}}
+Mimicway answers on https://{{ .Values.ingress.host }}
+{{- else -}}
+Mimicway is reached with:
+
+  kubectl --namespace {{ .Release.Namespace }} port-forward svc/{{ include "mimicway.fullname" . }} 7342:{{ .Values.service.port }}
+
+then open http://localhost:7342
+{{- end }}
+{{- if not .Values.auth.enabled }}
+
+Authentication is off: whatever reaches the Service can change every mock. Never on a cluster shared with others.
+{{- else }}
+
+The pod connects to nothing but name resolution and what networkPolicy.egress allows: Keycloak must be there.
+{{- end }}
+{{- if not .Values.persistence.existingClaim }}
+
+The mocks are on the claim {{ include "mimicway.fullname" . }}-data, which is kept when the release is uninstalled.
+{{- end }}

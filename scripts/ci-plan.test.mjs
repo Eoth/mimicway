@@ -152,6 +152,9 @@ test('a lock file or a policy runs the supply chain job', () => {
 
 test('the Kubernetes manifests and the workflows run their own checks', () => {
   assert.deepEqual(jobsOf('push', ['k8s/base/deployment.yaml']), ['checks', 'secrets', 'kubernetes']);
+  // The chart is rendered, then installed from the image.
+  assert.deepEqual(jobsOf('push', ['charts/mimicway/values.yaml']), ['checks', 'secrets', 'docker', 'kubernetes']);
+  assert.deepEqual(jobsOf('push', ['compose.yaml']), ['checks', 'secrets', 'docker']);
   assert.deepEqual(planFor('push', ['.github/workflows/release.yml']), {
     jobs: ['checks', 'secrets', 'reproducible', 'workflows', 'codeql'],
     codeql: ['actions'],

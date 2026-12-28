@@ -124,6 +124,10 @@ const RULES = {
     /^scripts\/budgets\.mjs$/,
     // The Testcontainers helper starts the image.
     /^helpers\/java\//,
+    // What installs it, with Docker Compose and in a cluster.
+    /^compose\.yaml$/,
+    /^charts\//,
+    /^scripts\/check-installs\.sh$/,
   ],
   // What decides how the release's Linux binary and its archive are built, not the code they are built from: two builds
   // without cache cost twice the image's slowest build, too much for every change of code, which the weekly run covers.
@@ -143,7 +147,7 @@ const RULES = {
     /^scripts\/check-security-review\.sh$/,
     /^\.github\/workflows\/release\.yml$/,
   ],
-  kubernetes: [/^k8s\//, /^scripts\/check-k8s-defaults\.mjs$/],
+  kubernetes: [/^k8s\//, /^charts\//, /^scripts\/(check-k8s-defaults\.mjs|chart-every-option\.yaml)$/],
   // Any shell script: the workflows job runs shellcheck on every one the repository tracks.
   workflows: [/^\.github\/workflows\//, /^\.github\/actions\//, /\.sh$/],
   fuzz: [...RUST, ...FUZZING],

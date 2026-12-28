@@ -7,9 +7,16 @@
 //   proxy reaches only what a deployment allows next to it;
 // - every overlay keeps the pod without a service account token and under the runtime's default seccomp profile.
 // Every directory of k8s/ with a kustomization.yaml but base/ is an overlay: a new one is checked without being listed.
-// Run with: node scripts/check-k8s-defaults.mjs (kubectl on the PATH); its tests: node --test scripts/*.test.mjs
+//
+// The Helm chart (charts/mimicway) is held to the same manifests: rendered with nothing but the Keycloak settings it
+// requires, it must give what k8s/base gives, but for what Helm adds (CHART_ADDS). With every option of
+// scripts/chart-every-option.yaml, its pod keeps the same security. It refuses the settings that would open it
+// (REFUSED), and carries the version of Cargo.toml, which is also the tag of the image it runs.
+// Run with: node scripts/check-k8s-defaults.mjs (kubectl and helm on the PATH); its tests: node --test
+// scripts/*.test.mjs
 import { execFileSync } from 'node:child_process';
-import { existsSync, readdirSync } from 'node:fs';
+import { existsSync, mkdtempSync, readdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
+import { tmpdir } from 'node:os';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 
@@ -146,9 +153,155 @@ export function overlays(k8sDir) {
     .sort();
 }
 
+const KEYCLOAK = {
+  'auth.keycloak.url': 'https://keycloak.example.com',
+  'auth.keycloak.realm': 'my-realm',
+  'auth.keycloak.clientId': 'mimicway',
+};
+
+// What the chart may have that the base has not: the labels Helm wants and the pod is also selected by, the pod's
+// restart when a setting changes, the claim kept when the release goes, the settings the base leaves to fill in, and
+// the image it can name since it is published with it.
+const CHART_ADDS = [
+  'app.kubernetes.io/instance',
+  'app.kubernetes.io/managed-by',
+  'app.kubernetes.io/version',
+  'helm.sh/chart',
+  'helm.sh/resource-policy',
+  'checksum/config',
+  'KEYCLOAK_URL',
+  'KEYCLOAK_REALM',
+  'KEYCLOAK_CLIENT_ID',
+  'imagePullPolicy',
+];
+
+/** `value` without what CHART_ADDS names, nor the mappings that held nothing else, and with the image of the base. */
+function asBase(value) {
+  if (Array.isArray(value)) return value.map(asBase);
+  if (value === null || typeof value !== 'object') return value;
+  const kept = {};
+  for (const [key, inner] of Object.entries(value)) {
+    if (CHART_ADDS.includes(key)) continue;
+    if (key === 'image') {
+      kept.image = 'mimicway';
+      continue;
+    }
+    const stripped = asBase(inner);
+    if (key === 'annotations' && Object.keys(stripped).length === 0) continue;
+    kept[key] = stripped;
+  }
+  return kept;
+}
+
+/** Where two values differ, each place with both of its values. */
+function differences(chart, base, place) {
+  const isMap = (value) => value !== null && typeof value === 'object';
+  if (isMap(chart) && isMap(base) && Array.isArray(chart) === Array.isArray(base)) {
+    const keys = [...new Set([...Object.keys(chart), ...Object.keys(base)])];
+    return keys.flatMap((key) => differences(chart[key], base[key], `${place}.${key}`));
+  }
+  if (chart === base) return [];
+  return [`${place}: ${JSON.stringify(chart)} in the chart, ${JSON.stringify(base)} in k8s/base`];
+}
+
+/** The problems of the chart rendered with its defaults, against the documents of k8s/base. */
+export function compareWithBase(chart, base) {
+  const byPlace = (documents) =>
+    Object.fromEntries(documents.map((doc) => [`${doc.kind} ${doc.metadata?.name}`, asBase(doc)]));
+  const [ours, theirs] = [byPlace(chart), byPlace(base)];
+  const names = [...new Set([...Object.keys(ours), ...Object.keys(theirs)])];
+  return names.flatMap((name) => differences(ours[name], theirs[name], `charts/mimicway: ${name}`));
+}
+
+/** The security of a pod as written: what no option of the chart may change. */
+export function podSecurity(documents) {
+  const pod = documents.find((doc) => doc.kind === 'Deployment')?.spec?.template?.spec;
+  return {
+    pod: pod?.securityContext,
+    token: pod?.automountServiceAccountToken,
+    containers: pod?.containers?.map((container) => container.securityContext),
+  };
+}
+
+// Settings that would open Mimicway, or that would be dropped in silence: each is refused, with these words.
+const REFUSED = [
+  { set: {}, says: 'auth.keycloak.url is required' },
+  { set: { ...KEYCLOAK, 'auth.keycloak.realm': '' }, says: 'auth.keycloak.realm is required' },
+  { set: { ...KEYCLOAK, 'auth.keycloak.clientId': '' }, says: 'auth.keycloak.clientId is required' },
+  {
+    set: { 'auth.enabled': 'false', 'ingress.enabled': 'true', 'ingress.host': 'a.example', 'ingress.tlsSecret': 't' },
+    says: 'without authentication',
+  },
+  {
+    set: { ...KEYCLOAK, 'ingress.enabled': 'true', 'ingress.host': 'a.example' },
+    says: 'ingress.tlsSecret is required',
+  },
+  { set: { ...KEYCLOAK, 'ingress.enabled': 'true', 'ingress.tlsSecret': 't' }, says: 'ingress.host is required' },
+  { set: { ...KEYCLOAK, 'config.AUTH_ENABLED': 'false' }, says: 'config.AUTH_ENABLED is written by the chart' },
+  { set: { ...KEYCLOAK, 'auth.enable': 'false' }, says: "'enable' not allowed" },
+];
+
+function helmTemplate(chartDir, args) {
+  return execFileSync('helm', ['template', 'mimicway', chartDir, ...args], { encoding: 'utf8', stdio: 'pipe' });
+}
+
+const setting = (values) => Object.entries(values).flatMap(([key, value]) => ['--set', `${key}=${value}`]);
+
+/** What `helm template` writes, read back from kustomize, which gives it the layout parseDocuments reads. */
+function renderChart(chartDir, args) {
+  const dir = mkdtempSync(path.join(tmpdir(), 'mimicway-chart-'));
+  try {
+    writeFileSync(path.join(dir, 'chart.yaml'), helmTemplate(chartDir, args));
+    writeFileSync(path.join(dir, 'kustomization.yaml'), 'resources: [chart.yaml]\n');
+    return parseDocuments(execFileSync('kubectl', ['kustomize', dir], { encoding: 'utf8' }));
+  } finally {
+    rmSync(dir, { recursive: true, force: true });
+  }
+}
+
+/** The version of Chart.yaml, `appVersion` included, against the one of Cargo.toml. */
+export function checkVersions(chart, cargo) {
+  const expected = /^version = "([^"]+)"/m.exec(cargo)?.[1];
+  return ['version', 'appVersion'].flatMap((key) => {
+    const found = new RegExp(`^${key}: "?([^"\\n]+)"?$`, 'm').exec(chart)?.[1];
+    return found === expected ? [] : [`charts/mimicway/Chart.yaml: ${key} is ${found}, Cargo.toml says ${expected}`];
+  });
+}
+
+function checkChart(root) {
+  const chartDir = path.join(root, 'charts', 'mimicway');
+  const problems = checkVersions(
+    readFileSync(path.join(chartDir, 'Chart.yaml'), 'utf8'),
+    readFileSync(path.join(root, 'Cargo.toml'), 'utf8'),
+  );
+  const base = parseDocuments(
+    execFileSync('kubectl', ['kustomize', path.join(root, 'k8s', 'base')], { encoding: 'utf8' }),
+  );
+  const byDefault = renderChart(chartDir, setting(KEYCLOAK));
+  problems.push(...checkOverlay('charts/mimicway', byDefault), ...compareWithBase(byDefault, base));
+
+  const everyOption = renderChart(chartDir, ['--values', path.join(root, 'scripts', 'chart-every-option.yaml')]);
+  const wanted = JSON.stringify(podSecurity(base));
+  const found = JSON.stringify(podSecurity(everyOption));
+  if (found !== wanted)
+    problems.push(`charts/mimicway: with every option, the pod's security is ${found}, not ${wanted}`);
+
+  for (const { set, says } of REFUSED) {
+    const what = `charts/mimicway: ${JSON.stringify(set)}`;
+    try {
+      helmTemplate(chartDir, setting(set));
+      problems.push(`${what} is not refused`);
+    } catch (error) {
+      if (!String(error.stderr).includes(says)) problems.push(`${what} is not refused with "${says}": ${error.stderr}`);
+    }
+  }
+  return problems;
+}
+
 if (process.argv[1] === fileURLToPath(import.meta.url)) {
-  const k8sDir = path.join(path.dirname(fileURLToPath(import.meta.url)), '..', 'k8s');
-  const problems = [];
+  const root = path.join(path.dirname(fileURLToPath(import.meta.url)), '..');
+  const k8sDir = path.join(root, 'k8s');
+  const problems = checkChart(root);
   const names = overlays(k8sDir);
   for (const name of names) {
     const rendered = execFileSync('kubectl', ['kustomize', path.join(k8sDir, name)], { encoding: 'utf8' });
@@ -158,5 +311,5 @@ if (process.argv[1] === fileURLToPath(import.meta.url)) {
     console.error(problems.join('\n'));
     process.exit(1);
   }
-  console.log(`The ${names.length} overlays (${names.join(', ')}) keep Mimicway closed by default.`);
+  console.log(`The ${names.length} overlays (${names.join(', ')}) and the Helm chart keep Mimicway closed by default.`);
 }

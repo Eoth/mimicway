@@ -44,7 +44,7 @@ The reporter hears from us at each step. A report that turns out not to be a vul
 
 ## Verifying a release
 
-Every release is built by [the release workflow](.github/workflows/release.yml) from the tagged commit, on GitHub's runners. Next to its archives and SBOMs, the release publishes a signature per file (`<file>.sigstore.json`), the build provenance of all of them (`mimicway-<version>.intoto.jsonl`, also kept in GitHub's attestation store) and their checksums (`SHA256SUMS`). Both are signed with the workflow's identity (Sigstore, no long-lived key); the image carries its own signature, provenance and SBOM.
+Every release is built by [the release workflow](.github/workflows/release.yml) from the tagged commit, on GitHub's runners. Next to its archives and SBOMs, the release publishes a signature per file (`<file>.sigstore.json`), the build provenance of all of them (`mimicway-<version>.intoto.jsonl`, also kept in GitHub's attestation store) and their checksums (`SHA256SUMS`). Both are signed with the workflow's identity (Sigstore, no long-lived key); the image carries its own signature, provenance and SBOM, the Helm chart its own signature and provenance.
 
 ```bash
 # An archive: signature (cosign), provenance (GitHub CLI, from GitHub or offline from the release's bundle), checksum
@@ -61,6 +61,8 @@ gh attestation verify oci://ghcr.io/eoth/mimicway:0.6.0 --repo Eoth/mimicway
 cosign verify ghcr.io/eoth/mimicway:0.6.0 \
   --certificate-identity-regexp '^https://github.com/Eoth/mimicway/.github/workflows/release.yml@refs/tags/v' \
   --certificate-oidc-issuer https://token.actions.githubusercontent.com
+
+# The Helm chart: the same two commands, with oci://ghcr.io/eoth/charts/mimicway:0.6.0, then ghcr.io/eoth/charts/mimicway:0.6.0
 ```
 
 ### Rebuilding a release
@@ -83,7 +85,7 @@ For `aarch64-unknown-linux-musl`, run the same commands on an arm64 machine with
 In scope:
 - the Rust binary (`src/`): matching engine, proxy, templates, Rhai script sandbox, authentication, persistence, REST API, raw TCP mock;
 - the web UI (`frontend/src/`);
-- the provided `Dockerfile` and Kubernetes manifests (`k8s/`).
+- the provided `Dockerfile`, `compose.yaml`, Kubernetes manifests (`k8s/`) and Helm chart (`charts/`).
 
 Out of scope:
 - the services that users choose to mock or proxy (`real_target_url`): Mimicway does not control their security;

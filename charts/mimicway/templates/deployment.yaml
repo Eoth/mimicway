@@ -1,0 +1,104 @@
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: {{ include "mimicway.fullname" . }}
+  labels:
+    {{- include "mimicway.labels" . | nindent 4 }}
+    app.kubernetes.io/component: server
+spec:
+  # One writer of the configuration file: a second replica, or a rolling update that starts the new pod before the
+  # old one stops, would let two processes write the same volume and lose changes. Recreate stops the old pod first
+  # (it flushes pending writes on SIGTERM), then starts the new one.
+  replicas: 1
+  strategy:
+    type: Recreate
+  selector:
+    matchLabels:
+      {{- include "mimicway.selector" . | nindent 6 }}
+  template:
+    metadata:
+      labels:
+        {{- include "mimicway.selector" . | nindent 8 }}
+        app.kubernetes.io/component: server
+      annotations:
+        # A changed setting starts a new pod: the environment is read at startup.
+        checksum/config: {{ include (print $.Template.BasePath "/configmap.yaml") . | sha256sum }}
+    spec:
+      # Many storage classes create the volume owned by root: fsGroup gives it to the container's group, or the
+      # non-root process could not write its configuration there.
+      securityContext:
+        fsGroup: 1000
+        fsGroupChangePolicy: OnRootMismatch
+        seccompProfile:
+          type: RuntimeDefault
+      # Mimicway never calls the Kubernetes API: no token in the pod.
+      automountServiceAccountToken: false
+      {{- with .Values.image.pullSecrets }}
+      imagePullSecrets:
+        {{- range . }}
+        - name: {{ . }}
+        {{- end }}
+      {{- end }}
+      containers:
+        - name: mimicway
+          image: "{{ .Values.image.repository }}:{{ .Values.image.tag | default .Chart.AppVersion }}{{ with .Values.image.digest }}@{{ . }}{{ end }}"
+          imagePullPolicy: {{ .Values.image.pullPolicy }}
+          ports:
+            - containerPort: 7342
+              name: http
+              protocol: TCP
+          envFrom:
+            - configMapRef:
+                name: {{ include "mimicway.fullname" . }}-config
+          volumeMounts:
+            - name: data
+              mountPath: /data
+            {{- if .Values.mocks.existingConfigMap }}
+            - name: mocks
+              mountPath: /mocks
+              readOnly: true
+            {{- end }}
+          resources:
+            {{- toYaml .Values.resources | nindent 12 }}
+          readinessProbe:
+            httpGet:
+              path: /api/health
+              port: http
+            initialDelaySeconds: 2
+            periodSeconds: 10
+          livenessProbe:
+            httpGet:
+              path: /api/health
+              port: http
+            initialDelaySeconds: 5
+            periodSeconds: 30
+          securityContext:
+            readOnlyRootFilesystem: true
+            runAsNonRoot: true
+            runAsUser: 1000
+            allowPrivilegeEscalation: false
+            capabilities:
+              drop:
+                - ALL
+      volumes:
+        - name: data
+          persistentVolumeClaim:
+            claimName: {{ .Values.persistence.existingClaim | default (printf "%s-data" (include "mimicway.fullname" .)) }}
+        {{- with .Values.mocks.existingConfigMap }}
+        - name: mocks
+          configMap:
+            name: {{ . }}
+        {{- end }}
+      {{- with .Values.nodeSelector }}
+      nodeSelector:
+        {{- toYaml . | nindent 8 }}
+      {{- end }}
+      {{- with .Values.tolerations }}
+      tolerations:
+        {{- toYaml . | nindent 8 }}
+      {{- end }}
+      {{- with .Values.affinity }}
+      affinity:
+        {{- toYaml . | nindent 8 }}
+      {{- end }}
+      terminationGracePeriodSeconds: 10

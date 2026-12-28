@@ -1,0 +1,37 @@
+{{- if .Values.ingress.enabled -}}
+{{- if not .Values.auth.enabled }}
+{{- fail "ingress.enabled routes traffic to Mimicway without authentication: set auth.enabled, or reach it with kubectl port-forward" }}
+{{- end }}
+apiVersion: networking.k8s.io/v1
+kind: Ingress
+metadata:
+  name: {{ include "mimicway.fullname" . }}
+  labels:
+    {{- include "mimicway.labels" . | nindent 4 }}
+    app.kubernetes.io/component: routing
+  {{- with .Values.ingress.annotations }}
+  annotations:
+    {{- toYaml . | nindent 4 }}
+  {{- end }}
+spec:
+  {{- with .Values.ingress.className }}
+  ingressClassName: {{ . }}
+  {{- end }}
+  # Tokens and passwords cross this route: HTTPS only.
+  tls:
+    - hosts:
+        - {{ required "ingress.host is required" .Values.ingress.host | quote }}
+      secretName: {{ required "ingress.tlsSecret is required: tokens and passwords cross this route" .Values.ingress.tlsSecret }}
+  rules:
+    # Mimicway is served from the root of its host: its UI calls /api, /assets and /runtime-config.json.
+    - host: {{ .Values.ingress.host | quote }}
+      http:
+        paths:
+          - path: /
+            pathType: Prefix
+            backend:
+              service:
+                name: {{ include "mimicway.fullname" . }}
+                port:
+                  name: http
+{{- end }}

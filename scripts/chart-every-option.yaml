@@ -1,0 +1,60 @@
+# Values that use every option of the Helm chart, rendered by scripts/check-k8s-defaults.mjs and validated by the CI.
+image:
+  repository: registry.example.com/mimicway
+  tag: 1.2.3
+  digest: sha256:0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef
+  pullPolicy: Always
+  pullSecrets: [registry]
+auth:
+  keycloak:
+    url: https://keycloak.example.com
+    realm: my-realm
+    clientId: mimicway
+    issuer: https://login.example.com/realms/my-realm
+  superAdmins: [alice, bob]
+config:
+  RUST_LOG: mimicway=debug
+  MAX_CONFIG_BYTES: 4194304
+  TRUSTED_PROXIES: '10.244.3.17,10.244.5.9'
+  SHOW_RESET_BUTTON: true
+mocks:
+  existingConfigMap: my-mocks
+persistence:
+  size: 1Gi
+  storageClass: fast
+service:
+  port: 8080
+ingress:
+  enabled: true
+  className: nginx
+  annotations:
+    cert-manager.io/cluster-issuer: letsencrypt
+  host: mimicway.example.com
+  tlsSecret: mimicway-tls
+networkPolicy:
+  egress:
+    - to:
+        - namespaceSelector:
+            matchLabels:
+              kubernetes.io/metadata.name: keycloak
+      ports:
+        - port: 8443
+resources:
+  requests:
+    memory: 64Mi
+nodeSelector:
+  kubernetes.io/arch: arm64
+tolerations:
+  - key: dedicated
+    operator: Equal
+    value: tests
+    effect: NoSchedule
+affinity:
+  podAntiAffinity:
+    preferredDuringSchedulingIgnoredDuringExecution:
+      - weight: 1
+        podAffinityTerm:
+          topologyKey: kubernetes.io/hostname
+          labelSelector:
+            matchLabels:
+              app.kubernetes.io/name: mimicway

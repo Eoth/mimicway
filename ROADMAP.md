@@ -124,18 +124,8 @@ Every item of this release is done: see the [changelog](CHANGELOG.md).
 
 | Theme | Items, in order | Taken together because |
 |---|---|---|
-| Shipped | T8, U27 | what the release workflow publishes besides the archives |
+| Shipped | U27 | what the release workflow publishes besides the archives |
 | See what happened | U14, U22 | both read the request log after the fact |
-
-### T8. Packaging for clusters and compose
-
-Size M
-
-**Why.** Kubernetes users expect a Helm chart, and compose users a ready file.
-
-**What.** A Helm chart (published as an OCI artifact with the image) built from the same settings as `k8s/base`, and a `compose.yaml` at the root; security contexts stay as strict as the current manifests.
-
-**Done when.** `helm install` and `docker compose up` both give a working instance, tested in CI with kind.
 
 ### U27. Install channels
 

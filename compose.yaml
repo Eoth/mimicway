@@ -1,0 +1,19 @@
+# Mimicway on this machine alone: `docker compose up`, then http://localhost:7342. The mocks are kept in the volume.
+# To open it to other machines, turn authentication on first (README.md, "Configuration"), and publish the port behind
+# a reverse proxy that holds the certificate.
+services:
+  mimicway:
+    image: ${MIMICWAY_IMAGE:-ghcr.io/eoth/mimicway}
+    ports: ["127.0.0.1:7342:7342"]
+    volumes: ["mimicway-data:/data"]
+    restart: unless-stopped
+    # As strict as the Kubernetes manifests (k8s/base): an unprivileged user, a file system it cannot write but for its
+    # data, no Linux capability, and the same bounds of memory and processor.
+    user: "1000:1000"
+    read_only: true
+    cap_drop: [ALL]
+    security_opt: ["no-new-privileges:true"]
+    mem_limit: 256m
+    cpus: 0.5
+volumes:
+  mimicway-data:
