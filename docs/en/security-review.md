@@ -121,8 +121,8 @@ On a machine with network access, with [cosign](https://github.com/sigstore/cosi
 <!-- connected:start -->
 
 ```bash
-base=https://github.com/Eoth/mimicway/releases/download/v0.5.3
-for file in mimicway-0.5.3-x86_64-unknown-linux-musl.tar.gz SHA256SUMS SHA256SUMS.sigstore.json; do
+base=https://github.com/Eoth/mimicway/releases/download/v0.6.0
+for file in mimicway-0.6.0-x86_64-unknown-linux-musl.tar.gz SHA256SUMS SHA256SUMS.sigstore.json; do
   curl --fail --silent --show-error --location --remote-name "$base/$file"
 done
 cosign initialize
@@ -137,17 +137,17 @@ On the isolated machine, in that directory: the signature of the checksums, whic
 
 ```bash
 cosign verify-blob SHA256SUMS --bundle SHA256SUMS.sigstore.json --trusted-root trusted_root.json \
-  --certificate-identity https://github.com/Eoth/mimicway/.github/workflows/release.yml@refs/tags/v0.5.3 \
+  --certificate-identity https://github.com/Eoth/mimicway/.github/workflows/release.yml@refs/tags/v0.6.0 \
   --certificate-oidc-issuer https://token.actions.githubusercontent.com
 sha256sum --ignore-missing --check SHA256SUMS
-tar -xzf mimicway-0.5.3-x86_64-unknown-linux-musl.tar.gz --strip-components=1
+tar -xzf mimicway-0.6.0-x86_64-unknown-linux-musl.tar.gz --strip-components=1
 ```
 
 <!-- isolated:end -->
 
 ## What the binary says of itself
 
-From the version after 0.5.3 on, on any machine, without network access. `report` starts nothing: it prints the version, the commit, where this environment would make Mimicway listen, write and connect, and the limits in force.
+From version 0.6.0 on, on any machine, without network access. `report` starts nothing: it prints the version, the commit, where this environment would make Mimicway listen, write and connect, and the limits in force.
 
 <!-- binary:start -->
 

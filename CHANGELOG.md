@@ -6,6 +6,8 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/) and 
 
 ## [Unreleased]
 
+## [0.6.0] - 2026-12-28
+
 ### Added
 - Observation in automatic mode now takes the steps a user took by hand: before a response is rewritten, a proxy service is created in the observed service's group in front of each address of that response that no service reaches, so that the application calls the next step through Mimicway in the same run, and it is observed in automatic mode in turn; after each call kept, the suggested rules are saved, replacing the ones automatic mode wrote when the suggestion changes, never a rule a user wrote or changed, and never a rule that would send the application past Mimicway (a directory that repeats any name inside an address gets one rule per name seen). Every creation goes through the checks of the service form, `PROXY_ALLOWED_TARGETS` and the rights of whoever turned the mode on included; one observation creates 30 services at most, and 100 rules at most in a service. What it writes carries `automatic` in the configuration, with a fingerprint of what was written; `GET /api/observation/status` says what was created and saved, the bounds and what was left out. Switching the first service to manual mode returns its whole chain to manual mode, and `POST …/observe/undo` also removes what it wrote and nobody changed since. The observation panel offers the mode when observation is turned on, switches it while it runs, says what automatic mode did, and on the first service of the chain mocks the whole chain in one click or undoes automatic mode.
 - The management API slows down a client that repeats itself: 10 failed sign-ins at once per address, then one every 6 seconds (`LOGIN_FAILURES_PER_MINUTE`), and 1,200 calls that change something per signed-in user, or per address without authentication, then 20 a second (`API_WRITES_PER_MINUTE`). Past either, 429 with `Retry-After`; `0` lifts a limit. Mocked and proxied services are never limited. Behind an ingress or a reverse proxy, set `TRUSTED_PROXIES` to its own addresses, or everyone behind it shares one limit on failed sign-ins (the log says when that seems to happen).
@@ -320,7 +322,8 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/) and 
 - Optional Kafka support (Cargo feature `messaging-kafka`, not compiled by default).
 - Accessible Svelte 5 interface (WCAG 2.1 AA), dark mode.
 
-[Unreleased]: https://github.com/Eoth/mimicway/compare/v0.5.3...HEAD
+[Unreleased]: https://github.com/Eoth/mimicway/compare/v0.6.0...HEAD
+[0.6.0]: https://github.com/Eoth/mimicway/compare/v0.5.3...v0.6.0
 [0.5.3]: https://github.com/Eoth/mimicway/compare/v0.5.2...v0.5.3
 [0.5.2]: https://github.com/Eoth/mimicway/compare/v0.5.1...v0.5.2
 [0.5.1]: https://github.com/Eoth/mimicway/compare/v0.5.0...v0.5.1
