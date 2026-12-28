@@ -118,19 +118,7 @@ Every item of this release is done: see the [changelog](CHANGELOG.md).
 
 ## Release 0.8: mocks that behave like the real service
 
-| Theme | Items, in order | Taken together because |
-|---|---|---|
-| Real failures and payloads | U25 | the response path: how a body is sent, from where, and what follows it |
-
-### U25. A mock pack for language-model APIs
-
-Size S
-
-**Why.** The tests of an application that calls a language model pay for each call, wait for it, get a different answer each time, and spend energy on a result nobody reads.
-
-**What.** A ready-to-import pack in `examples/`: a chat endpoint in the request format most providers accept, answers streamed as server-sent events, the same text for the same request and seed, and the usual failures (rate limit, stream cut half-way, slow first token); a guide page shows how to point an application at it.
-
-**Done when.** A sample client reads the same streamed answer twice, and sees each failure case as the transport error it expects.
+Every item of this release is done: see the [changelog](CHANGELOG.md).
 
 ## Release 0.9: tests can rely on it
 

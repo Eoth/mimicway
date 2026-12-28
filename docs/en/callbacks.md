@@ -12,7 +12,7 @@ In the [form of a rule](matching-rules.md), open **"Callbacks (optional)"**, und
 
 - **Address to call**: written whole (`http://localhost:3000/hooks/paid`), or taken from the request (`{{body.callback_url}}`), as many payment APIs do.
 - **Wait before it**: counted from the end of the response, or of the callback before it.
-- **Method, headers and body**: the address, the values of the headers and the body are [templates](responses-and-templates.md#template-syntax--), as in the response: `{{body.id}}` is a field of the request, and a value computed by the [script](rhai-scripts.md) of the rule, a signature for instance, is there as well. A body in JSON goes with `Content-Type: application/json` when no header says otherwise.
+- **Method, headers and body**: the address, the values of the headers and the body are [templates](responses-and-templates.md#variables), as in the response: `{{body.id}}` is a field of the request, and a value computed by the [script](rhai-scripts.md) of the rule, a signature for instance, is there as well. A body in JSON goes with `Content-Type: application/json` when no header says otherwise.
 
 A rule may make several calls ("processing", then "paid"): they leave one after the other, in the order written.
 

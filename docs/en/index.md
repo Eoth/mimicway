@@ -37,6 +37,7 @@ It works on a demo service it creates, never on one of yours, and offers to dele
 | [Answer from a table of test data](data-tables.md) | Paste a spreadsheet: one rule answers with the row the request asks for. |
 | [Another answer for the test that asks for it](scenarios.md) | A rule holds several named answers, and each request says which one it wants. |
 | [Call back after the answer: webhooks](callbacks.md) | A rule answers "accepted", then Mimicway calls the address the request gave, with its values. |
+| [Test an application that calls a language model](language-model.md) | A pack to import answers in place of the model: streamed, the same text for the same question, its failures on demand. |
 | [Switch several services at once: situations](situations.md) | "The bank is down": one click gives several rules, across services, the scenario they have for it. |
 | [Freeze or shift the time of the responses](frozen-time.md) | A request, or a service, says what time it is: dates no longer make a test fail the next day. |
 | [Responses and templates](responses-and-templates.md) | Build the response (JSON or XML) in a visual editor, with fake data (names, addresses…) and simulated failures and slowness (chaos mode). |

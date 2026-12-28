@@ -1,0 +1,582 @@
+{
+  "services": [
+    {
+      "name": "model",
+      "listen_path": "/v1",
+      "real_target_url": "",
+      "is_mocked": true,
+      "rewrite_directory_urls": false,
+      "group_name": "language-model",
+      "wsdl_mode": "auto",
+      "rules": [
+        {
+          "name": "chat-stream",
+          "method": "POST",
+          "sub_path": "/chat/completions",
+          "action": "mock",
+          "script": "// The same model, messages and seed always give the same answer, streamed or not.\nlet asked = parse_json(request.body);\nlet key = to_json([asked.model, asked.messages, asked.seed]);\nlet openings = [\n    \"This answer was written by a mock, not by a model.\",\n    \"No model was called to write these few sentences.\",\n    \"Here is a made-up answer, always the same for this question.\"\n];\nlet middles = [\n    \"It has the shape of a real one, so that the code that reads it can be tested.\",\n    \"It costs nothing, arrives at once and does not change from one run to the next.\",\n    \"It comes in several pieces when the request asks for a stream.\"\n];\nlet endings = [\n    \"Change the question or the seed to get another one.\",\n    \"Edit the rule to choose what it says.\",\n    \"Ask for a scenario to see how your application takes a failure.\"\n];\nlet text = seeded_pick(key + \"a\", openings) + \" \" + seeded_pick(key + \"b\", middles) + \" \" + seeded_pick(key + \"c\", endings);\n\n// The text in 12 pieces, for the events of the stream.\nlet words = text.split(\" \");\nlet out = #{ id: \"chatcmpl-\" + seeded_int(key, 100000000, 999999999), text: text };\nlet sent = 0;\nfor i in 1..13 {\n    let piece = \"\";\n    while sent < words.len() * i / 12 {\n        piece += if sent == 0 { words[sent] } else { \" \" + words[sent] };\n        sent += 1;\n    }\n    out[\"piece_\" + i] = piece;\n}\n\n// Tokens are counted as four characters each.\nout.asked = to_json(asked.messages).len() / 4 + 1;\nout.answered = text.len() / 4 + 1;\nout.total = out.asked + out.answered;\nout\n",
+          "conditions": {
+            "all_of": [
+              {
+                "source": {
+                  "type": "JsonPointer",
+                  "key": "/messages/0"
+                },
+                "operator": {
+                  "type": "Exists"
+                }
+              },
+              {
+                "source": {
+                  "type": "JsonPointer",
+                  "key": "/stream"
+                },
+                "operator": {
+                  "type": "Eq",
+                  "value": "true"
+                }
+              }
+            ],
+            "any_of": []
+          },
+          "response": {
+            "status": 200,
+            "headers": [],
+            "body": [],
+            "chaos": null,
+            "events": {
+              "events": [
+                {
+                  "data": "{\"id\":\"{{script.id}}\",\"object\":\"chat.completion.chunk\",\"created\":1767225600,\"model\":{{body.model | json_value}},\"choices\":[{\"index\":0,\"delta\":{\"role\":\"assistant\",\"content\":\"\"},\"finish_reason\":null}]}",
+                  "delay_ms": 0
+                },
+                {
+                  "data": "{\"id\":\"{{script.id}}\",\"object\":\"chat.completion.chunk\",\"created\":1767225600,\"model\":{{body.model | json_value}},\"choices\":[{\"index\":0,\"delta\":{\"content\":{{script.piece_1 | json_value}}},\"finish_reason\":null}]}",
+                  "delay_ms": 20
+                },
+                {
+                  "data": "{\"id\":\"{{script.id}}\",\"object\":\"chat.completion.chunk\",\"created\":1767225600,\"model\":{{body.model | json_value}},\"choices\":[{\"index\":0,\"delta\":{\"content\":{{script.piece_2 | json_value}}},\"finish_reason\":null}]}",
+                  "delay_ms": 20
+                },
+                {
+                  "data": "{\"id\":\"{{script.id}}\",\"object\":\"chat.completion.chunk\",\"created\":1767225600,\"model\":{{body.model | json_value}},\"choices\":[{\"index\":0,\"delta\":{\"content\":{{script.piece_3 | json_value}}},\"finish_reason\":null}]}",
+                  "delay_ms": 20
+                },
+                {
+                  "data": "{\"id\":\"{{script.id}}\",\"object\":\"chat.completion.chunk\",\"created\":1767225600,\"model\":{{body.model | json_value}},\"choices\":[{\"index\":0,\"delta\":{\"content\":{{script.piece_4 | json_value}}},\"finish_reason\":null}]}",
+                  "delay_ms": 20
+                },
+                {
+                  "data": "{\"id\":\"{{script.id}}\",\"object\":\"chat.completion.chunk\",\"created\":1767225600,\"model\":{{body.model | json_value}},\"choices\":[{\"index\":0,\"delta\":{\"content\":{{script.piece_5 | json_value}}},\"finish_reason\":null}]}",
+                  "delay_ms": 20
+                },
+                {
+                  "data": "{\"id\":\"{{script.id}}\",\"object\":\"chat.completion.chunk\",\"created\":1767225600,\"model\":{{body.model | json_value}},\"choices\":[{\"index\":0,\"delta\":{\"content\":{{script.piece_6 | json_value}}},\"finish_reason\":null}]}",
+                  "delay_ms": 20
+                },
+                {
+                  "data": "{\"id\":\"{{script.id}}\",\"object\":\"chat.completion.chunk\",\"created\":1767225600,\"model\":{{body.model | json_value}},\"choices\":[{\"index\":0,\"delta\":{\"content\":{{script.piece_7 | json_value}}},\"finish_reason\":null}]}",
+                  "delay_ms": 20
+                },
+                {
+                  "data": "{\"id\":\"{{script.id}}\",\"object\":\"chat.completion.chunk\",\"created\":1767225600,\"model\":{{body.model | json_value}},\"choices\":[{\"index\":0,\"delta\":{\"content\":{{script.piece_8 | json_value}}},\"finish_reason\":null}]}",
+                  "delay_ms": 20
+                },
+                {
+                  "data": "{\"id\":\"{{script.id}}\",\"object\":\"chat.completion.chunk\",\"created\":1767225600,\"model\":{{body.model | json_value}},\"choices\":[{\"index\":0,\"delta\":{\"content\":{{script.piece_9 | json_value}}},\"finish_reason\":null}]}",
+                  "delay_ms": 20
+                },
+                {
+                  "data": "{\"id\":\"{{script.id}}\",\"object\":\"chat.completion.chunk\",\"created\":1767225600,\"model\":{{body.model | json_value}},\"choices\":[{\"index\":0,\"delta\":{\"content\":{{script.piece_10 | json_value}}},\"finish_reason\":null}]}",
+                  "delay_ms": 20
+                },
+                {
+                  "data": "{\"id\":\"{{script.id}}\",\"object\":\"chat.completion.chunk\",\"created\":1767225600,\"model\":{{body.model | json_value}},\"choices\":[{\"index\":0,\"delta\":{\"content\":{{script.piece_11 | json_value}}},\"finish_reason\":null}]}",
+                  "delay_ms": 20
+                },
+                {
+                  "data": "{\"id\":\"{{script.id}}\",\"object\":\"chat.completion.chunk\",\"created\":1767225600,\"model\":{{body.model | json_value}},\"choices\":[{\"index\":0,\"delta\":{\"content\":{{script.piece_12 | json_value}}},\"finish_reason\":null}]}",
+                  "delay_ms": 20
+                },
+                {
+                  "data": "{\"id\":\"{{script.id}}\",\"object\":\"chat.completion.chunk\",\"created\":1767225600,\"model\":{{body.model | json_value}},\"choices\":[{\"index\":0,\"delta\":{},\"finish_reason\":\"stop\"}],\"usage\":{\"prompt_tokens\":{{script.asked}},\"completion_tokens\":{{script.answered}},\"total_tokens\":{{script.total}}}}",
+                  "delay_ms": 0
+                },
+                {
+                  "data": "[DONE]",
+                  "delay_ms": 0
+                }
+              ]
+            }
+          },
+          "scenarios": [
+            {
+              "name": "rate-limited",
+              "response": {
+                "status": 429,
+                "headers": [
+                  {
+                    "name": "Content-Type",
+                    "value": "application/json"
+                  },
+                  {
+                    "name": "Retry-After",
+                    "value": "1"
+                  }
+                ],
+                "body": [
+                  {
+                    "type": "Template",
+                    "template": "{\"error\":{\"message\":\"Rate limit reached. Try again in 1 second.\",\"type\":\"rate_limit_error\",\"param\":null,\"code\":\"rate_limit_exceeded\"}}"
+                  }
+                ],
+                "chaos": null
+              }
+            },
+            {
+              "name": "overloaded",
+              "response": {
+                "status": 503,
+                "headers": [
+                  {
+                    "name": "Content-Type",
+                    "value": "application/json"
+                  }
+                ],
+                "body": [
+                  {
+                    "type": "Template",
+                    "template": "{\"error\":{\"message\":\"The model is overloaded. Try again later.\",\"type\":\"server_error\",\"param\":null,\"code\":\"overloaded\"}}"
+                  }
+                ],
+                "chaos": null
+              }
+            },
+            {
+              "name": "wrong-key",
+              "response": {
+                "status": 401,
+                "headers": [
+                  {
+                    "name": "Content-Type",
+                    "value": "application/json"
+                  }
+                ],
+                "body": [
+                  {
+                    "type": "Template",
+                    "template": "{\"error\":{\"message\":\"The API key is not valid.\",\"type\":\"invalid_request_error\",\"param\":null,\"code\":\"invalid_api_key\"}}"
+                  }
+                ],
+                "chaos": null
+              }
+            },
+            {
+              "name": "slow-first-token",
+              "response": {
+                "status": 200,
+                "headers": [],
+                "body": [],
+                "chaos": null,
+                "events": {
+                  "events": [
+                    {
+                      "data": "{\"id\":\"{{script.id}}\",\"object\":\"chat.completion.chunk\",\"created\":1767225600,\"model\":{{body.model | json_value}},\"choices\":[{\"index\":0,\"delta\":{\"role\":\"assistant\",\"content\":\"\"},\"finish_reason\":null}]}",
+                      "delay_ms": 10000
+                    },
+                    {
+                      "data": "{\"id\":\"{{script.id}}\",\"object\":\"chat.completion.chunk\",\"created\":1767225600,\"model\":{{body.model | json_value}},\"choices\":[{\"index\":0,\"delta\":{\"content\":{{script.piece_1 | json_value}}},\"finish_reason\":null}]}",
+                      "delay_ms": 20
+                    },
+                    {
+                      "data": "{\"id\":\"{{script.id}}\",\"object\":\"chat.completion.chunk\",\"created\":1767225600,\"model\":{{body.model | json_value}},\"choices\":[{\"index\":0,\"delta\":{\"content\":{{script.piece_2 | json_value}}},\"finish_reason\":null}]}",
+                      "delay_ms": 20
+                    },
+                    {
+                      "data": "{\"id\":\"{{script.id}}\",\"object\":\"chat.completion.chunk\",\"created\":1767225600,\"model\":{{body.model | json_value}},\"choices\":[{\"index\":0,\"delta\":{\"content\":{{script.piece_3 | json_value}}},\"finish_reason\":null}]}",
+                      "delay_ms": 20
+                    },
+                    {
+                      "data": "{\"id\":\"{{script.id}}\",\"object\":\"chat.completion.chunk\",\"created\":1767225600,\"model\":{{body.model | json_value}},\"choices\":[{\"index\":0,\"delta\":{\"content\":{{script.piece_4 | json_value}}},\"finish_reason\":null}]}",
+                      "delay_ms": 20
+                    },
+                    {
+                      "data": "{\"id\":\"{{script.id}}\",\"object\":\"chat.completion.chunk\",\"created\":1767225600,\"model\":{{body.model | json_value}},\"choices\":[{\"index\":0,\"delta\":{\"content\":{{script.piece_5 | json_value}}},\"finish_reason\":null}]}",
+                      "delay_ms": 20
+                    },
+                    {
+                      "data": "{\"id\":\"{{script.id}}\",\"object\":\"chat.completion.chunk\",\"created\":1767225600,\"model\":{{body.model | json_value}},\"choices\":[{\"index\":0,\"delta\":{\"content\":{{script.piece_6 | json_value}}},\"finish_reason\":null}]}",
+                      "delay_ms": 20
+                    },
+                    {
+                      "data": "{\"id\":\"{{script.id}}\",\"object\":\"chat.completion.chunk\",\"created\":1767225600,\"model\":{{body.model | json_value}},\"choices\":[{\"index\":0,\"delta\":{\"content\":{{script.piece_7 | json_value}}},\"finish_reason\":null}]}",
+                      "delay_ms": 20
+                    },
+                    {
+                      "data": "{\"id\":\"{{script.id}}\",\"object\":\"chat.completion.chunk\",\"created\":1767225600,\"model\":{{body.model | json_value}},\"choices\":[{\"index\":0,\"delta\":{\"content\":{{script.piece_8 | json_value}}},\"finish_reason\":null}]}",
+                      "delay_ms": 20
+                    },
+                    {
+                      "data": "{\"id\":\"{{script.id}}\",\"object\":\"chat.completion.chunk\",\"created\":1767225600,\"model\":{{body.model | json_value}},\"choices\":[{\"index\":0,\"delta\":{\"content\":{{script.piece_9 | json_value}}},\"finish_reason\":null}]}",
+                      "delay_ms": 20
+                    },
+                    {
+                      "data": "{\"id\":\"{{script.id}}\",\"object\":\"chat.completion.chunk\",\"created\":1767225600,\"model\":{{body.model | json_value}},\"choices\":[{\"index\":0,\"delta\":{\"content\":{{script.piece_10 | json_value}}},\"finish_reason\":null}]}",
+                      "delay_ms": 20
+                    },
+                    {
+                      "data": "{\"id\":\"{{script.id}}\",\"object\":\"chat.completion.chunk\",\"created\":1767225600,\"model\":{{body.model | json_value}},\"choices\":[{\"index\":0,\"delta\":{\"content\":{{script.piece_11 | json_value}}},\"finish_reason\":null}]}",
+                      "delay_ms": 20
+                    },
+                    {
+                      "data": "{\"id\":\"{{script.id}}\",\"object\":\"chat.completion.chunk\",\"created\":1767225600,\"model\":{{body.model | json_value}},\"choices\":[{\"index\":0,\"delta\":{\"content\":{{script.piece_12 | json_value}}},\"finish_reason\":null}]}",
+                      "delay_ms": 20
+                    },
+                    {
+                      "data": "{\"id\":\"{{script.id}}\",\"object\":\"chat.completion.chunk\",\"created\":1767225600,\"model\":{{body.model | json_value}},\"choices\":[{\"index\":0,\"delta\":{},\"finish_reason\":\"stop\"}],\"usage\":{\"prompt_tokens\":{{script.asked}},\"completion_tokens\":{{script.answered}},\"total_tokens\":{{script.total}}}}",
+                      "delay_ms": 0
+                    },
+                    {
+                      "data": "[DONE]",
+                      "delay_ms": 0
+                    }
+                  ]
+                }
+              }
+            },
+            {
+              "name": "stream-cut",
+              "response": {
+                "status": 200,
+                "headers": [],
+                "body": [],
+                "chaos": null,
+                "events": {
+                  "events": [
+                    {
+                      "data": "{\"id\":\"{{script.id}}\",\"object\":\"chat.completion.chunk\",\"created\":1767225600,\"model\":{{body.model | json_value}},\"choices\":[{\"index\":0,\"delta\":{\"role\":\"assistant\",\"content\":\"\"},\"finish_reason\":null}]}",
+                      "delay_ms": 0
+                    },
+                    {
+                      "data": "{\"id\":\"{{script.id}}\",\"object\":\"chat.completion.chunk\",\"created\":1767225600,\"model\":{{body.model | json_value}},\"choices\":[{\"index\":0,\"delta\":{\"content\":{{script.piece_1 | json_value}}},\"finish_reason\":null}]}",
+                      "delay_ms": 20
+                    },
+                    {
+                      "data": "{\"id\":\"{{script.id}}\",\"object\":\"chat.completion.chunk\",\"created\":1767225600,\"model\":{{body.model | json_value}},\"choices\":[{\"index\":0,\"delta\":{\"content\":{{script.piece_2 | json_value}}},\"finish_reason\":null}]}",
+                      "delay_ms": 20
+                    },
+                    {
+                      "data": "{\"id\":\"{{script.id}}\",\"object\":\"chat.completion.chunk\",\"created\":1767225600,\"model\":{{body.model | json_value}},\"choices\":[{\"index\":0,\"delta\":{\"content\":{{script.piece_3 | json_value}}},\"finish_reason\":null}]}",
+                      "delay_ms": 20
+                    },
+                    {
+                      "data": "{\"id\":\"{{script.id}}\",\"object\":\"chat.completion.chunk\",\"created\":1767225600,\"model\":{{body.model | json_value}},\"choices\":[{\"index\":0,\"delta\":{\"content\":{{script.piece_4 | json_value}}},\"finish_reason\":null}]}",
+                      "delay_ms": 20
+                    },
+                    {
+                      "data": "{\"id\":\"{{script.id}}\",\"object\":\"chat.completion.chunk\",\"created\":1767225600,\"model\":{{body.model | json_value}},\"choices\":[{\"index\":0,\"delta\":{\"content\":{{script.piece_5 | json_value}}},\"finish_reason\":null}]}",
+                      "delay_ms": 20
+                    },
+                    {
+                      "data": "{\"id\":\"{{script.id}}\",\"object\":\"chat.completion.chunk\",\"created\":1767225600,\"model\":{{body.model | json_value}},\"choices\":[{\"index\":0,\"delta\":{\"content\":{{script.piece_6 | json_value}}},\"finish_reason\":null}]}",
+                      "delay_ms": 20
+                    },
+                    {
+                      "data": "{\"id\":\"{{script.id}}\",\"object\":\"chat.completion.chunk\",\"created\":1767225600,\"model\":{{body.model | json_value}},\"choices\":[{\"index\":0,\"delta\":{\"content\":{{script.piece_7 | json_value}}},\"finish_reason\":null}]}",
+                      "delay_ms": 20
+                    },
+                    {
+                      "data": "{\"id\":\"{{script.id}}\",\"object\":\"chat.completion.chunk\",\"created\":1767225600,\"model\":{{body.model | json_value}},\"choices\":[{\"index\":0,\"delta\":{\"content\":{{script.piece_8 | json_value}}},\"finish_reason\":null}]}",
+                      "delay_ms": 20
+                    },
+                    {
+                      "data": "{\"id\":\"{{script.id}}\",\"object\":\"chat.completion.chunk\",\"created\":1767225600,\"model\":{{body.model | json_value}},\"choices\":[{\"index\":0,\"delta\":{\"content\":{{script.piece_9 | json_value}}},\"finish_reason\":null}]}",
+                      "delay_ms": 20
+                    },
+                    {
+                      "data": "{\"id\":\"{{script.id}}\",\"object\":\"chat.completion.chunk\",\"created\":1767225600,\"model\":{{body.model | json_value}},\"choices\":[{\"index\":0,\"delta\":{\"content\":{{script.piece_10 | json_value}}},\"finish_reason\":null}]}",
+                      "delay_ms": 20
+                    },
+                    {
+                      "data": "{\"id\":\"{{script.id}}\",\"object\":\"chat.completion.chunk\",\"created\":1767225600,\"model\":{{body.model | json_value}},\"choices\":[{\"index\":0,\"delta\":{\"content\":{{script.piece_11 | json_value}}},\"finish_reason\":null}]}",
+                      "delay_ms": 20
+                    },
+                    {
+                      "data": "{\"id\":\"{{script.id}}\",\"object\":\"chat.completion.chunk\",\"created\":1767225600,\"model\":{{body.model | json_value}},\"choices\":[{\"index\":0,\"delta\":{\"content\":{{script.piece_12 | json_value}}},\"finish_reason\":null}]}",
+                      "delay_ms": 20
+                    },
+                    {
+                      "data": "{\"id\":\"{{script.id}}\",\"object\":\"chat.completion.chunk\",\"created\":1767225600,\"model\":{{body.model | json_value}},\"choices\":[{\"index\":0,\"delta\":{},\"finish_reason\":\"stop\"}],\"usage\":{\"prompt_tokens\":{{script.asked}},\"completion_tokens\":{{script.answered}},\"total_tokens\":{{script.total}}}}",
+                      "delay_ms": 0
+                    },
+                    {
+                      "data": "[DONE]",
+                      "delay_ms": 0
+                    }
+                  ],
+                  "cut_at": 6
+                }
+              }
+            }
+          ],
+          "response_mode": "events"
+        },
+        {
+          "name": "chat",
+          "method": "POST",
+          "sub_path": "/chat/completions",
+          "action": "mock",
+          "script": "// The same model, messages and seed always give the same answer, streamed or not.\nlet asked = parse_json(request.body);\nlet key = to_json([asked.model, asked.messages, asked.seed]);\nlet openings = [\n    \"This answer was written by a mock, not by a model.\",\n    \"No model was called to write these few sentences.\",\n    \"Here is a made-up answer, always the same for this question.\"\n];\nlet middles = [\n    \"It has the shape of a real one, so that the code that reads it can be tested.\",\n    \"It costs nothing, arrives at once and does not change from one run to the next.\",\n    \"It comes in several pieces when the request asks for a stream.\"\n];\nlet endings = [\n    \"Change the question or the seed to get another one.\",\n    \"Edit the rule to choose what it says.\",\n    \"Ask for a scenario to see how your application takes a failure.\"\n];\nlet text = seeded_pick(key + \"a\", openings) + \" \" + seeded_pick(key + \"b\", middles) + \" \" + seeded_pick(key + \"c\", endings);\n\n// The text in 12 pieces, for the events of the stream.\nlet words = text.split(\" \");\nlet out = #{ id: \"chatcmpl-\" + seeded_int(key, 100000000, 999999999), text: text };\nlet sent = 0;\nfor i in 1..13 {\n    let piece = \"\";\n    while sent < words.len() * i / 12 {\n        piece += if sent == 0 { words[sent] } else { \" \" + words[sent] };\n        sent += 1;\n    }\n    out[\"piece_\" + i] = piece;\n}\n\n// Tokens are counted as four characters each.\nout.asked = to_json(asked.messages).len() / 4 + 1;\nout.answered = text.len() / 4 + 1;\nout.total = out.asked + out.answered;\nout\n",
+          "conditions": {
+            "all_of": [
+              {
+                "source": {
+                  "type": "JsonPointer",
+                  "key": "/messages/0"
+                },
+                "operator": {
+                  "type": "Exists"
+                }
+              }
+            ],
+            "any_of": []
+          },
+          "response": {
+            "status": 200,
+            "headers": [
+              {
+                "name": "Content-Type",
+                "value": "application/json"
+              }
+            ],
+            "body": [
+              {
+                "type": "Template",
+                "template": "{\"id\":\"{{script.id}}\",\"object\":\"chat.completion\",\"created\":1767225600,\"model\":{{body.model | json_value}},\"choices\":[{\"index\":0,\"message\":{\"role\":\"assistant\",\"content\":{{script.text | json_value}}},\"finish_reason\":\"stop\"}],\"usage\":{\"prompt_tokens\":{{script.asked}},\"completion_tokens\":{{script.answered}},\"total_tokens\":{{script.total}}}}"
+              }
+            ],
+            "chaos": null
+          },
+          "scenarios": [
+            {
+              "name": "rate-limited",
+              "response": {
+                "status": 429,
+                "headers": [
+                  {
+                    "name": "Content-Type",
+                    "value": "application/json"
+                  },
+                  {
+                    "name": "Retry-After",
+                    "value": "1"
+                  }
+                ],
+                "body": [
+                  {
+                    "type": "Template",
+                    "template": "{\"error\":{\"message\":\"Rate limit reached. Try again in 1 second.\",\"type\":\"rate_limit_error\",\"param\":null,\"code\":\"rate_limit_exceeded\"}}"
+                  }
+                ],
+                "chaos": null
+              }
+            },
+            {
+              "name": "overloaded",
+              "response": {
+                "status": 503,
+                "headers": [
+                  {
+                    "name": "Content-Type",
+                    "value": "application/json"
+                  }
+                ],
+                "body": [
+                  {
+                    "type": "Template",
+                    "template": "{\"error\":{\"message\":\"The model is overloaded. Try again later.\",\"type\":\"server_error\",\"param\":null,\"code\":\"overloaded\"}}"
+                  }
+                ],
+                "chaos": null
+              }
+            },
+            {
+              "name": "wrong-key",
+              "response": {
+                "status": 401,
+                "headers": [
+                  {
+                    "name": "Content-Type",
+                    "value": "application/json"
+                  }
+                ],
+                "body": [
+                  {
+                    "type": "Template",
+                    "template": "{\"error\":{\"message\":\"The API key is not valid.\",\"type\":\"invalid_request_error\",\"param\":null,\"code\":\"invalid_api_key\"}}"
+                  }
+                ],
+                "chaos": null
+              }
+            },
+            {
+              "name": "slow-first-token",
+              "response": {
+                "status": 200,
+                "headers": [
+                  {
+                    "name": "Content-Type",
+                    "value": "application/json"
+                  }
+                ],
+                "body": [
+                  {
+                    "type": "Template",
+                    "template": "{\"id\":\"{{script.id}}\",\"object\":\"chat.completion\",\"created\":1767225600,\"model\":{{body.model | json_value}},\"choices\":[{\"index\":0,\"message\":{\"role\":\"assistant\",\"content\":{{script.text | json_value}}},\"finish_reason\":\"stop\"}],\"usage\":{\"prompt_tokens\":{{script.asked}},\"completion_tokens\":{{script.answered}},\"total_tokens\":{{script.total}}}}"
+                  }
+                ],
+                "chaos": {
+                  "delay_ms": 10000
+                }
+              }
+            }
+          ]
+        },
+        {
+          "name": "chat-without-messages",
+          "method": "POST",
+          "sub_path": "/chat/completions",
+          "action": "mock",
+          "script": null,
+          "conditions": {
+            "all_of": [],
+            "any_of": []
+          },
+          "response": {
+            "status": 400,
+            "headers": [
+              {
+                "name": "Content-Type",
+                "value": "application/json"
+              }
+            ],
+            "body": [
+              {
+                "type": "Template",
+                "template": "{\"error\":{\"message\":\"The field \\\"messages\\\" is required.\",\"type\":\"invalid_request_error\",\"param\":null,\"code\":\"missing_field\"}}"
+              }
+            ],
+            "chaos": null
+          }
+        },
+        {
+          "name": "models",
+          "method": "GET",
+          "sub_path": "/models",
+          "action": "mock",
+          "script": null,
+          "conditions": {
+            "all_of": [],
+            "any_of": []
+          },
+          "response": {
+            "status": 200,
+            "headers": [
+              {
+                "name": "Content-Type",
+                "value": "application/json"
+              }
+            ],
+            "body": [
+              {
+                "type": "Template",
+                "template": "{\"object\":\"list\",\"data\":[{\"id\":\"mock-large\",\"object\":\"model\",\"created\":1767225600,\"owned_by\":\"mimicway\"},{\"id\":\"mock-small\",\"object\":\"model\",\"created\":1767225600,\"owned_by\":\"mimicway\"}]}"
+              }
+            ],
+            "chaos": null
+          }
+        }
+      ]
+    }
+  ],
+  "groups": [
+    {
+      "name": "language-model",
+      "code": "dha3h",
+      "admins": [],
+      "members": [],
+      "situations": [
+        {
+          "name": "rate-limited",
+          "answers": [
+            {
+              "service": "model",
+              "rule": "chat-stream",
+              "scenario": "rate-limited"
+            },
+            {
+              "service": "model",
+              "rule": "chat",
+              "scenario": "rate-limited"
+            }
+          ]
+        },
+        {
+          "name": "overloaded",
+          "answers": [
+            {
+              "service": "model",
+              "rule": "chat-stream",
+              "scenario": "overloaded"
+            },
+            {
+              "service": "model",
+              "rule": "chat",
+              "scenario": "overloaded"
+            }
+          ]
+        },
+        {
+          "name": "wrong-key",
+          "answers": [
+            {
+              "service": "model",
+              "rule": "chat-stream",
+              "scenario": "wrong-key"
+            },
+            {
+              "service": "model",
+              "rule": "chat",
+              "scenario": "wrong-key"
+            }
+          ]
+        },
+        {
+          "name": "slow-first-token",
+          "answers": [
+            {
+              "service": "model",
+              "rule": "chat-stream",
+              "scenario": "slow-first-token"
+            },
+            {
+              "service": "model",
+              "rule": "chat",
+              "scenario": "slow-first-token"
+            }
+          ]
+        },
+        {
+          "name": "stream-cut",
+          "answers": [
+            {
+              "service": "model",
+              "rule": "chat-stream",
+              "scenario": "stream-cut"
+            }
+          ]
+        }
+      ]
+    }
+  ]
+}

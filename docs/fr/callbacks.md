@@ -12,7 +12,7 @@ Dans le [formulaire d'une règle](matching-rules.md), ouvrez **« Rappels (facul
 
 - **Adresse à appeler** : écrite en entier (`http://localhost:3000/hooks/paid`), ou prise dans la requête (`{{body.callback_url}}`), comme le font beaucoup d'API de paiement.
 - **Attente avant** : comptée depuis la fin de la réponse, ou du rappel précédent.
-- **Méthode, en-têtes et corps** : l'adresse, les valeurs des en-têtes et le corps sont des [templates](responses-and-templates.md#syntaxe-des-templates--), comme dans la réponse : `{{body.id}}` est un champ de la requête, et une valeur calculée par le [script](rhai-scripts.md) de la règle, une signature par exemple, s'y trouve aussi. Un corps en JSON part avec `Content-Type: application/json` quand aucun en-tête ne dit autre chose.
+- **Méthode, en-têtes et corps** : l'adresse, les valeurs des en-têtes et le corps sont des [templates](responses-and-templates.md#variables), comme dans la réponse : `{{body.id}}` est un champ de la requête, et une valeur calculée par le [script](rhai-scripts.md) de la règle, une signature par exemple, s'y trouve aussi. Un corps en JSON part avec `Content-Type: application/json` quand aucun en-tête ne dit autre chose.
 
 Une règle peut faire plusieurs appels (« en cours », puis « payé ») : ils partent l'un après l'autre, dans l'ordre où ils sont écrits.
 

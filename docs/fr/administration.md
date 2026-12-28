@@ -43,6 +43,7 @@ Le dossier `examples/` du dépôt contient des fichiers à importer tels quels, 
 |---|---|
 | [oauth2-provider.json](../../examples/oauth2-provider.json) | Un fournisseur OAuth 2.0 et OpenID Connect : découverte, autorisation avec un code, jetons, informations sur l'utilisateur, introspection, révocation. Le secret de client `wrong`, le code `expired` et le jeton `expired` donnent les erreurs. Les jetons sont opaques : pas d'`id_token` signé. |
 | [payment-flow.json](../../examples/payment-flow.json) | Une API de paiement : créer, lire, lister, capturer, rembourser. La carte `4000000000000002` est refusée, un montant absent est une erreur, et le paiement `unknown` n'existe pas. |
+| [language-model.json](../../examples/language-model.json) | Un modèle de langage derrière l'API de conversation habituelle : des réponses en flux, les mêmes pour la même question, et les pannes avec lesquelles une application doit vivre. Voir [sa page](language-model.md). |
 | [devops-toolchain.json](../../examples/devops-toolchain.json) | Les outils d'une chaîne de CI : GitLab, Jenkins, Wiki.js et Keycloak, dans un groupe, avec de temps en temps des erreurs et des délais. |
 
 Chaque paiement et chaque jeton est inventé sur le moment : un pack ne garde rien d'un appel à l'autre.

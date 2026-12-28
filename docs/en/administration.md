@@ -43,6 +43,7 @@ The `examples/` directory of the repository holds files to import as they are, t
 |---|---|
 | [oauth2-provider.json](../../examples/oauth2-provider.json) | An OAuth 2.0 and OpenID Connect provider: discovery, authorization with a code, tokens, user information, introspection, revocation. The client secret `wrong`, the code `expired` and the token `expired` give the errors. The tokens are opaque: no signed `id_token`. |
 | [payment-flow.json](../../examples/payment-flow.json) | A payment API: create, read, list, capture, refund. The card `4000000000000002` is refused, an amount left out is an error, and the payment `unknown` does not exist. |
+| [language-model.json](../../examples/language-model.json) | A language model behind the usual chat API: streamed answers, the same for the same question, and the failures an application has to live with. See [its page](language-model.md). |
 | [devops-toolchain.json](../../examples/devops-toolchain.json) | The tools of a CI chain: GitLab, Jenkins, Wiki.js and Keycloak, in one group, with errors and delays now and then. |
 
 Each payment and token is made up on the spot: a pack keeps nothing from one call to the next.
