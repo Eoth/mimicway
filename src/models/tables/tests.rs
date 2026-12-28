@@ -107,11 +107,15 @@ async fn send(base: &str, method: &str, path: &str, body: Option<Value>) -> (u16
 }
 
 async fn served(service: Service) -> String {
-    let data = temp_data_dir("tables");
-    let config = MockConfig {
+    served_all(MockConfig {
         services: vec![service],
         groups: vec![],
-    };
+    })
+    .await
+}
+
+async fn served_all(config: MockConfig) -> String {
+    let data = temp_data_dir("tables");
     let state = test_state(&data, config, auth_disabled()).await;
     serve(crate::server::build_router(state, &data)).await
 }
@@ -217,4 +221,94 @@ async fn a_table_that_no_rule_could_read_is_refused() {
             204
         );
     }
+}
+
+/// Two services answer from the table of their group, but for one of its own under the same name; a collection starts
+/// from its rows, and starts again when they change.
+#[tokio::test]
+async fn the_services_of_a_group_share_its_tables() {
+    let id = in_table(json!({"type": "PathParam", "key": "id"}), "number");
+    let name = |name: &str| Service {
+        group_name: Some("Shops".into()),
+        rules: serde_json::from_value(json!([rule(
+            "found",
+            "GET",
+            json!({"all_of": [id], "any_of": []}),
+            200,
+            "{{row.city}}"
+        )]))
+        .unwrap(),
+        ..mock_service(name, "")
+    };
+    let table =
+        |rows: Value| json!([{"name": "customers", "columns": ["number", "city"], "rows": rows}]);
+    let own: Tables = serde_json::from_value(table(json!([["1", "Rome"]]))).unwrap();
+    let clients =
+        json!([{"path": "/clients/{number}", "table": "customers", "items": [{"city": "Lyon"}]}]);
+    let paris = table(json!([["1", "Paris"], ["", "Oslo"], ["1", "twice"]]));
+    let group = |tables: &Value| json!({"name": "Shops", "code": "shops", "tables": tables});
+    let base = served_all(MockConfig {
+        services: vec![
+            Service {
+                collections: serde_json::from_value(clients).unwrap(),
+                ..name("a")
+            },
+            Service {
+                tables: own,
+                ..name("b")
+            },
+            Service {
+                group_name: None,
+                ..name("alone")
+            },
+        ],
+        groups: vec![serde_json::from_value(group(&paris)).unwrap()],
+    })
+    .await;
+    let get = async |path: &str| send(&base, "GET", path, None).await;
+    assert_eq!(get("/shops/a/customers/1").await, (200, "Paris".into()));
+    assert_eq!(get("/shops/b/customers/1").await, (200, "Rome".into()));
+    assert_eq!(get("/alone/customers/1").await.0, 404);
+
+    let clients = async || {
+        let (status, body) = get("/shops/a/clients").await;
+        assert_eq!(status, 200);
+        serde_json::from_str::<Value>(&body).unwrap()
+    };
+    // An empty identifier is given one; the second row of an identifier is left out.
+    let start = clients().await;
+    assert_eq!(start[0], json!({"number": "1", "city": "Paris"}));
+    let cities: Vec<_> = start
+        .as_array()
+        .unwrap()
+        .iter()
+        .map(|c| &c["city"])
+        .collect();
+    assert_eq!(cities, ["Paris", "Oslo", "Lyon"]);
+    assert!(start[1]["number"].as_str().is_some_and(|id| id.len() > 1));
+    let made = send(&base, "POST", "/shops/a/clients", Some(json!({}))).await;
+    assert_eq!(made.0, 201);
+    let counts = async || get("/api/groups/Shops/services/a/collections").await.1;
+    assert!(counts().await.contains(r#""count":4"#));
+
+    // Neither the members of the group nor another table are a change of the rows.
+    let put =
+        async |tables: &Value| send(&base, "PUT", "/api/groups/Shops", Some(group(tables))).await;
+    let mut members = group(&paris);
+    members["members"] = json!(["ada"]);
+    assert_eq!(
+        send(&base, "PUT", "/api/groups/Shops", Some(members))
+            .await
+            .0,
+        200
+    );
+    assert!(counts().await.contains(r#""count":4"#));
+    assert_eq!(put(&table(json!([["7", "Nice"]]))).await.0, 200);
+    assert_eq!(get("/shops/a/customers/7").await, (200, "Nice".into()));
+    assert!(counts().await.contains(r#""count":2"#));
+    assert_eq!(clients().await[0], json!({"number": "7", "city": "Nice"}));
+
+    let (status, why) = put(&json!([{"name": "t", "columns": [], "rows": []}])).await;
+    assert_eq!(status, 400, "{why}");
+    assert_eq!(get("/shops/a/customers/7").await, (200, "Nice".into()));
 }

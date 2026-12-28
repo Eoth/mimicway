@@ -1,5 +1,5 @@
 <script>
-  // The data tables of a service in its form (src/models/tables.rs). The fields belong to the parent, which saves them,
+  // The data tables of a service, or of a group, in its form (src/models/tables.rs). The fields belong to the parent, which saves them,
   // shown or not. Folded for the services that have none, and loaded when opened; then the editor stays mounted, so
   // that folding loses nothing.
   import { t } from '../i18n.svelte.js';
@@ -7,8 +7,9 @@
   import { fromFields, readInVain } from '../tables.js';
 
   // `fields`: a TableField for each table (lib/table-field.svelte.js).
-  // `rules`: those of the service, which may read a table that is renamed or removed here.
-  let { fields = $bindable([]), rules = [] } = $props();
+  // `readers`: `{ rules, reach }` for each service that may read a table renamed or removed here; `reach(tables)` gives
+  // the tables that its rules would read.
+  let { fields = $bindable([]), readers = [] } = $props();
 
   // svelte-ignore state_referenced_locally
   let open = $state(fields.length > 0);
@@ -16,7 +17,7 @@
   // While a table is no table yet, the form says it when it is saved.
   const missing = $derived.by(() => {
     const { tables } = fromFields(fields);
-    return tables ? readInVain(tables, rules) : [];
+    return tables ? readers.flatMap(({ rules, reach }) => readInVain(reach(tables), rules)) : [];
   });
   $effect(() => {
     if (open) editor ??= import('./TableEditor.svelte');

@@ -464,7 +464,7 @@
   let currentService = $derived(
     services.find((s) => s.name === selectedService && s.group_name === selectedServiceGroup) ?? null,
   );
-  let availableGroupsList = $derived(groups.map((g) => ({ name: g.name, code: g.code })));
+  let availableGroupsList = $derived(groups.map(({ name, code, tables }) => ({ name, code, tables })));
 </script>
 
 {#snippet secondaryActions()}

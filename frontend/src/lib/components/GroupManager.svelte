@@ -5,6 +5,8 @@
   import ConfirmDialog from './ConfirmDialog.svelte';
   import RemovableList from './RemovableList.svelte';
   import FormField from './FormField.svelte';
+  import TableFields from './TableFields.svelte';
+  import { fromFields, inReach, toFields } from '../tables.js';
   import { t, tCount, say, textOf, reasonOf } from '../i18n.svelte.js';
 
   let {
@@ -25,6 +27,9 @@
   let newAdmin = $state('');
   let formError = $state('');
   let groupPendingDelete = $state(null);
+  // The tables of the group being edited, and why they were refused.
+  let tableFields = $state([]);
+  let tablesError = $state('');
 
   let servicesOfGroup = $derived((groupName) => services.filter((s) => s.group_name === groupName));
   let ungroupedServices = $derived(services.filter((s) => !s.group_name));
@@ -96,6 +101,25 @@
     editingGroup = editingGroup === name ? null : name;
     newMember = '';
     newAdmin = '';
+    tableFields = toFields(groups.find((g) => g.name === name)?.tables);
+    tablesError = '';
+  }
+
+  async function saveTables(e, group) {
+    e.preventDefault();
+    const { tables, wrong } = fromFields(tableFields);
+    if (!tables) {
+      tablesError = say('The table {0} needs a first line that names its columns, and quotes that are closed.', wrong);
+      return;
+    }
+    tablesError = '';
+    try {
+      const updated = await updateGroup(group.name, { ...group, tables });
+      setGroups(groups.map((g) => (g.name === group.name ? updated : g)));
+      onNotify(say('The tables of the group "{0}" are saved', group.name), 'success');
+    } catch (error) {
+      tablesError = reasonOf(error);
+    }
   }
 
   // Both take the service itself, never its name: names are unique within a group only, and a lookup by name acted
@@ -325,6 +349,27 @@
 
           {#if editingGroup === group.name}
             <div class="group-edit">
+              <form
+                onsubmit={(e) => saveTables(e, group)}
+                aria-label={t('Tables of the group {0}', group.name)}
+                data-testid="group-manager-tables-form"
+              >
+                {#if tablesError}
+                  <div class="form-error" role="alert">{textOf(tablesError)}</div>
+                {/if}
+                <TableFields
+                  bind:fields={tableFields}
+                  readers={groupServices.map((s) => ({ rules: s.rules, reach: (tables) => inReach(s.tables, tables) }))}
+                />
+                <p class="section-help">
+                  {t(
+                    'The rules of all the services of the group read them. A service may have its own under the same name.',
+                  )}
+                </p>
+                <button type="submit" class="btn btn-primary btn-sm" data-testid="group-manager-tables-save">
+                  {t('Save the tables')}
+                </button>
+              </form>
               <div class="edit-section">
                 <h4>{t('Add a service')}</h4>
                 {#if ungroupedServices.length === 0}

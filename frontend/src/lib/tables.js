@@ -1,4 +1,4 @@
-// The data tables of a service (src/models/tables.rs): a rule looks a value of the request up in a column, and answers
+// The data tables of a service, or of a group for all its services (src/models/tables.rs): a rule looks a value of the request up in a column, and answers
 // with its row.
 import { parseCsv } from './csv.js';
 import { t } from './i18n.svelte.js';
@@ -23,6 +23,12 @@ export function fromFields(fields) {
     tables.push({ name: name.trim(), columns: columns.map((column) => column.trim()), rows });
   }
   return { tables };
+}
+
+/** The tables that the rules of a service read: its own, and those of its group whose names it does not use. */
+export function inReach(own, ofGroup) {
+  const names = new Set((own ?? []).map(({ name }) => name));
+  return [...(own ?? []), ...(ofGroup ?? []).filter(({ name }) => !names.has(name))];
 }
 
 /** What tells one column of one table in a list of choices. */

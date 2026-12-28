@@ -19,6 +19,12 @@ Les lignes s'affichent alors dans une grille, 50 à la fois, où chaque cellule 
 
 Les fichiers sont lus et écrits dans le navigateur. Rien ne change dans le service tant qu'il n'est pas enregistré. Une table ou une colonne qu'une règle lit et qui n'est plus là est signalée sous les tables : la condition de cette règle ne serait jamais vraie.
 
+## La partager dans un groupe
+
+Plusieurs services qui connaissent les mêmes clients lisent une seule table : mettez-la dans leur [groupe](groups.md). Dans l'écran **« Groupes »**, **« Gérer »** ouvre le groupe, avec les mêmes **« Tables de données (facultatif) »** ; **« Enregistrer les tables »** les change pour tous ses services à la fois.
+
+Un service lit ses tables et celles de son groupe. Quand les deux ont une table du même nom, il lit la sienne.
+
 ## La lire depuis une règle
 
 Ajoutez une [règle](matching-rules.md) sur `GET /customers/{id}`, avec une condition :
@@ -46,9 +52,9 @@ Dans le fichier de configuration, ou dans un export :
 ## Prérequis et limites
 
 - Aucun prérequis : disponible dans toutes les installations, pour les services en mode simulé.
-- Les tables font partie du service, donc du fichier de configuration, de ses exports et de ses sauvegardes. Utilisez des données de test, jamais de vrais clients.
+- Les tables font partie du service ou du groupe, donc du fichier de configuration, de ses exports et de ses sauvegardes. Utilisez des données de test, jamais de vrais clients.
 - Chaque cellule est un texte, comparé tel qu'il est écrit : `7` n'est pas `07`, `Ada` n'est pas `ada`. Quand deux lignes contiennent la valeur, la première répond.
 - Une règle qui lit plusieurs tables répond avec la ligne de sa première condition sur une table qui est remplie.
-- Un service a au plus 20 tables, de 50 colonnes et 10 000 lignes chacune, et 1 Mio de texte pour toutes. Le fichier de configuration a sa propre limite, pour tous les services : 2 Mio (`MAX_CONFIG_BYTES`), où chaque cellule prend une dizaine d'octets de plus que son texte. Une table de 10 000 lignes et 10 colonnes en prend l'essentiel.
+- Un service, ou un groupe, a au plus 20 tables, de 50 colonnes et 10 000 lignes chacune, et 1 Mio de texte pour toutes. Le fichier de configuration a sa propre limite, pour tous les services : 2 Mio (`MAX_CONFIG_BYTES`), où chaque cellule prend une dizaine d'octets de plus que son texte. Une table de 10 000 lignes et 10 colonnes en prend l'essentiel.
 - Les règles Kafka ne lisent aucune table : pour un message, une telle condition n'est jamais vraie.
 - Un rapport de problème contient la règle et la requête, jamais la table : rejoué ailleurs, la condition sur la table est marquée « Invérifiable ».

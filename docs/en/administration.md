@@ -19,7 +19,7 @@ The page of a service and each group of the "Groups" screen have their own **"Ex
 **"Import"** loads a file exported earlier, whole or in part, or a [ready-made pack](#ready-made-packs). Before anything changes, the server compares the file with what is here, and the dialog says it for each group and each service:
 
 - **New**: it will be added. A new group whose code is already taken here gets another one, and the dialog says under which address its services will answer.
-- **Already here**: the same, nothing to do. A group of the same name stays as it is, its code and its members included.
+- **Already here**: the same, nothing to do. A group of the same name stays as it is, its code, its members and its [data tables](data-tables.md) included.
 - **Different here**: a service of that name exists with other settings or rules; the dialog names them. It stays as it is, unless you check **"Replace the one here"**.
 - **Cannot be imported**: with the reason, a right you do not have for instance.
 

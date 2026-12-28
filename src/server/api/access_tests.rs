@@ -136,6 +136,7 @@ async fn allowed(user: Option<&str>, method: &str, path: &str, body: Option<&Val
             code: "tmaaa".into(),
             admins: vec!["alice".into()],
             members: vec!["bob".into()],
+            tables: Default::default(),
         }],
     };
     let data_dir = temp_data_dir("access");

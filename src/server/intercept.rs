@@ -1,7 +1,7 @@
 use crate::engine::matcher::match_path;
 use crate::engine::script::{ScriptContext, ScriptEngine, ScriptResult};
 use crate::engine::{MatchEngine, RequestData, TemplateContext, apply_chaos_and_render};
-use crate::models::{MockConfig, RuleAction, START, Service, WsdlMode};
+use crate::models::{Group, MockConfig, RuleAction, START, Service, TablesInReach, WsdlMode};
 use crate::server::AppState;
 use crate::server::collections::{Call, Done};
 use crate::server::request_log::CapturedRequest;
@@ -56,40 +56,28 @@ pub async fn intercept_layer(
 
     let config = state.store.snapshot().await;
 
-    // Group codes by group name, gathered at the first grouped service: looking the group up for each service costs
+    // Groups by name, gathered at the first grouped service: looking the group up for each service costs
     // services × groups on every request. Inserted from the last group, so that the first of two groups with the same
     // name wins, as a search in order would find it.
-    let mut group_codes: Option<HashMap<&str, &str>> = None;
+    let mut groups: Option<HashMap<&str, &Group>> = None;
     let matched = config.services.iter().find_map(|s| {
-        let group_code = s.group_name.as_deref().and_then(|gn| {
-            group_codes
+        let group = s.group_name.as_deref().and_then(|gn| {
+            groups
                 .get_or_insert_with(|| {
-                    config
-                        .groups
-                        .iter()
-                        .rev()
-                        .map(|g| (g.name.as_str(), g.code.as_str()))
-                        .collect()
+                    let groups = config.groups.iter().rev();
+                    groups.map(|g| (g.name.as_str(), g)).collect()
                 })
                 .get(gn)
-                .filter(|c| !c.trim().is_empty())
-                .map(|c| c.to_string())
+                .copied()
         });
-        let effective = build_effective_pattern(group_code.as_deref(), &s.name, &s.listen_path);
-        match_path(&effective, &path).map(|(params, remaining)| (s, params, remaining, group_code))
+        let effective = build_effective_pattern(code_of(group), &s.name, &s.listen_path);
+        match_path(&effective, &path).map(|(params, remaining)| (s, params, remaining, group))
     });
 
     match matched {
-        Some((service, path_params, remaining, group_code)) => {
-            let request = handle_service(
-                &state,
-                service,
-                &path,
-                path_params,
-                remaining,
-                group_code,
-                req,
-            );
+        Some((service, path_params, remaining, group)) => {
+            let request =
+                handle_service(&state, service, &path, path_params, remaining, group, req);
             let locale = crate::engine::fake::Locale::of(service.fake_data_locale.as_deref());
             let mut response = crate::engine::fake::LOCALE.scope(locale, request).await;
             response
@@ -99,6 +87,12 @@ pub async fn intercept_layer(
         }
         None => next.run(req).await,
     }
+}
+
+/// What the addresses of the services of a group start with; none for a group that was given no code.
+fn code_of(group: Option<&Group>) -> Option<&str> {
+    let code = group.map(|group| group.code.as_str());
+    code.filter(|code| !code.trim().is_empty())
 }
 
 pub(crate) fn build_effective_pattern(
@@ -489,18 +483,16 @@ fn is_still(service: &Service, now: &MockConfig) -> bool {
 /// Answers a call that no rule took from a collection of the service (`server::collections`).
 async fn answer_from_collection(
     state: &AppState,
-    service: &Service,
-    path: &str,
-    method: &str,
+    (service, path, method): (&Service, &str, &str),
+    tables: &TablesInReach,
     call: Call<'_>,
     captured: Option<CapturedRequest>,
 ) -> Response {
     // Its service may have changed while its body came, as above: what it does is then kept nowhere.
     let answer = |now: &MockConfig| {
         let collection = call.collection().to_string();
-        let answered = state
-            .collections
-            .answer(service, call, is_still(service, now));
+        let kept = is_still(service, now) && tables.are_still(service, now);
+        let answered = state.collections.answer(service, tables, call, kept);
         (collection, answered)
     };
     let (collection, answered) = state.store.with_current(answer).await;
@@ -553,11 +545,11 @@ async fn handle_service(
     path: &str,
     path_params: HashMap<String, String>,
     remaining: String,
-    group_code: Option<String>,
+    group: Option<&Group>,
     req: Request<Body>,
 ) -> Response {
     let method_str = req.method().to_string();
-    let gc = group_code.as_deref();
+    let gc = code_of(group);
 
     if !service.is_mocked {
         // Service-level proxy: the request is streamed, nothing is buffered, so the request log keeps no details for the
@@ -678,7 +670,7 @@ async fn handle_service(
         method: method_str.clone(),
         remaining_path: remaining,
         state: None,
-        tables: service.tables.clone(),
+        tables: TablesInReach::new(service, group),
     };
 
     let matched = if service.rules.iter().any(|rule| rule.state.is_some()) {
@@ -709,7 +701,9 @@ async fn handle_service(
             &request_data.body,
         )
     {
-        return answer_from_collection(state, service, path, &method_str, call, captured).await;
+        let at = (service, path, method_str.as_str());
+        let tables = &request_data.tables;
+        return answer_from_collection(state, at, tables, call, captured).await;
     }
 
     let taken_by = matched.as_ref().map(|(rule, _)| rule.name.as_str());

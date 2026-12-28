@@ -35,6 +35,7 @@ fn group(name: &str, admins: &[&str]) -> Group {
         code: name.into(),
         admins: admins.iter().map(|a| a.to_string()).collect(),
         members: vec![],
+        tables: Default::default(),
     }
 }
 

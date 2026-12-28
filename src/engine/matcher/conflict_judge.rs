@@ -193,7 +193,7 @@ fn universe(rules: &[&Rule]) -> Vec<RequestData> {
                             v.iter().map(|v| (key.to_string(), v.to_string())).collect()
                         };
                         out.push(RequestData {
-                            tables: tables(),
+                            tables: tables().into(),
                             state: None,
                             query_params: map("q", q),
                             headers: map("h", h),

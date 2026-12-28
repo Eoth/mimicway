@@ -183,3 +183,31 @@ describe('GroupManager - a group whose code is a route of Mimicway', () => {
     ]);
   });
 });
+
+describe('GroupManager - tables', () => {
+  it('saves the tables of a group with the rest of it, and names the rules that would miss one', async () => {
+    const tables = [{ name: 'customers', columns: ['id'], rows: [['1']] }];
+    const group = { name: 'Shops', code: 'shops', admins: ['ada'], members: ['bob'], tables };
+    getGroups.mockResolvedValue([group]);
+    updateGroup.mockImplementation(async (_, saved) => saved);
+    const on = (table) => ({
+      name: `on ${table}`,
+      conditions: { all_of: [{ operator: { type: 'InTable', value: { table, column: 'id' } } }] },
+    });
+    const services = [
+      { name: 'a', group_name: 'Shops', rules: [on('customers'), on('own')], tables: [{ ...tables[0], name: 'own' }] },
+    ];
+    const view = render(GroupManager, { props: { services } });
+    await fireEvent.click(await view.findByTestId('group-manager-manage-button-Shops'));
+    const name = await view.findByTestId('service-form-table-name-0');
+    const missing = view.getByTestId('service-form-tables-missing');
+    expect(missing.textContent.trim()).toBe('');
+    await fireEvent.input(name, { target: { value: 'clients' } });
+    expect(missing.textContent).toContain('"on customers"');
+    expect(missing.textContent).not.toContain('"on own"');
+    await fireEvent.submit(view.getByTestId('group-manager-tables-form'));
+    await waitFor(() =>
+      expect(updateGroup).toHaveBeenCalledWith('Shops', { ...group, tables: [{ ...tables[0], name: 'clients' }] }),
+    );
+  });
+});

@@ -53,6 +53,13 @@
 
   const baseUrl = typeof window !== 'undefined' ? window.location.origin : '';
 
+  const tablesOfGroup = $derived(availableGroups.find((g) => g.name === groupName)?.tables);
+  const tableNames = $derived(
+    [...tableFields, ...(tablesOfGroup ?? [])]
+      .map((table) => table.name.trim())
+      .filter((name, i, all) => name && all.indexOf(name) === i),
+  );
+
   let testUrl = $derived(() => {
     const g = availableGroups.find((gr) => gr.name === groupName);
     return buildServiceTestUrl({ name, listenPath, groupCode: g?.code ?? '', baseUrl });
@@ -318,9 +325,12 @@
     </FormField>
   {/if}
 
-  <CollectionFields bind:fields={collectionFields} />
+  <CollectionFields bind:fields={collectionFields} tables={tableNames} />
 
-  <TableFields bind:fields={tableFields} rules={service?.rules} />
+  <TableFields
+    bind:fields={tableFields}
+    readers={[{ rules: service?.rules, reach: (own) => tableTexts.inReach(own, tablesOfGroup) }]}
+  />
 
   {#if name.trim()}
     <div class="url-preview">

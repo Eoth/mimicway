@@ -19,7 +19,7 @@ La page d'un service et chaque groupe de l'écran « Groupes » ont leur propre 
 **« Import »** charge un fichier exporté auparavant, entier ou partiel, ou un [pack prêt à l'emploi](#packs-prêts-à-lemploi). Avant tout changement, le serveur compare le fichier à ce qui est ici, et la fenêtre le dit pour chaque groupe et chaque service :
 
 - **Nouveau** : il sera ajouté. Un nouveau groupe dont le code est déjà pris ici en reçoit un autre, et la fenêtre dit sous quelle adresse ses services répondront.
-- **Déjà ici** : le même, rien à faire. Un groupe du même nom reste tel quel, son code et ses membres compris.
+- **Déjà ici** : le même, rien à faire. Un groupe du même nom reste tel quel, avec son code, ses membres et ses [tables de données](data-tables.md).
 - **Différent ici** : un service de ce nom existe avec d'autres réglages ou d'autres règles ; la fenêtre les nomme. Il reste tel quel, sauf si vous cochez **« Remplacer celui d'ici »**.
 - **Impossible à importer** : avec la raison, un droit que vous n'avez pas par exemple.
 

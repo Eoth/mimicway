@@ -1,5 +1,6 @@
-// The data tables of a service: rows of texts under named columns, which a rule looks a value of the request up in
+// The data tables of a service, or of a group for all its services: rows of texts under named columns, which a rule looks a value of the request up in
 // (`Operator::InTable`) and answers with (`{{row.name}}`).
+use super::{Group, MockConfig, Service};
 use serde::{Deserialize, Serialize};
 use std::collections::HashMap;
 use std::sync::{Arc, OnceLock};
@@ -62,6 +63,20 @@ impl Table {
         self.rows[row].get(column).map_or("", String::as_str)
     }
 
+    /// Each row as an object of texts. An empty cell under `id` says nothing: the item it starts is given one.
+    pub fn objects(
+        &self,
+        id: &str,
+    ) -> impl Iterator<Item = serde_json::Map<String, serde_json::Value>> {
+        (0..self.rows.len()).map(move |row| {
+            let cells = self.columns.iter().enumerate();
+            let said = cells.map(|(at, column)| (column.clone(), self.cell(row, at)));
+            said.filter(|(column, cell)| column != id || !cell.is_empty())
+                .map(|(column, cell)| (column, cell.into()))
+                .collect()
+        })
+    }
+
     /// The first row whose cell under `column` is `value`.
     pub fn row(&self, column: &str, value: &str) -> Option<Row<'_>> {
         let column = self.columns.iter().position(|name| name == column)?;
@@ -115,6 +130,43 @@ impl Serialize for Tables {
 impl<'de> Deserialize<'de> for Tables {
     fn deserialize<D: serde::Deserializer<'de>>(deserializer: D) -> Result<Self, D::Error> {
         Vec::deserialize(deserializer).map(Self::from)
+    }
+}
+
+/// The tables that a service reads: its own, then those of its group. One of its own hides one of the same name.
+#[derive(Debug, Clone, Default)]
+pub struct TablesInReach([Tables; 2]);
+
+impl TablesInReach {
+    pub fn new(service: &Service, group: Option<&Group>) -> Self {
+        let of_group = group.map(|group| group.tables.clone());
+        Self([service.tables.clone(), of_group.unwrap_or_default()])
+    }
+
+    /// Of a service in the configuration it is read from.
+    pub fn of(service: &Service, config: &MockConfig) -> Self {
+        let mut groups = config.groups.iter();
+        let is_its_own = |group: &&Group| Some(&group.name) == service.group_name.as_ref();
+        Self::new(service, groups.find(is_its_own))
+    }
+
+    /// Whether they are the ones of the service in another configuration: shared by both, as every change of others
+    /// leaves them.
+    pub fn are_still(&self, service: &Service, config: &MockConfig) -> bool {
+        let Self(now) = Self::of(service, config);
+        let mut both = self.0.iter().zip(&now);
+        both.all(|(Tables(was), Tables(is))| Arc::ptr_eq(was, is) || was == is)
+    }
+
+    pub fn named(&self, name: &str) -> Option<&Table> {
+        self.0.iter().find_map(|tables| tables.named(name))
+    }
+}
+
+/// The tables a call of the rule tester comes with.
+impl From<Tables> for TablesInReach {
+    fn from(tables: Tables) -> Self {
+        Self([tables, Tables::default()])
     }
 }
 

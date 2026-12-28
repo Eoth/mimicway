@@ -5,7 +5,7 @@ use super::{
     service_matches, validate_service,
 };
 use crate::i18n::tr;
-use crate::models::{ConditionGroup, MockConfig, Service};
+use crate::models::{ConditionGroup, MockConfig, Service, TablesInReach};
 use crate::server::observation::ObservationMode;
 use crate::server::recording::personal::Kind;
 use crate::server::recording::{LeftOut, Snapshot, rules};
@@ -114,11 +114,12 @@ async fn planned(snapshot: &Snapshot, config: Arc<MockConfig>) -> Result<rules::
 /// The rules of a recording to add to a service, and how many of them its own rules leave without a request.
 fn to_add(
     service: Option<&Service>,
+    config: &MockConfig,
     planned: &rules::Planned,
     replace: bool,
 ) -> (Vec<rules::RecordedRule>, usize) {
     let kept: Vec<rules::RecordedRule> = match service.filter(|_| !replace) {
-        Some(service) => rules::uncovered(service, planned)
+        Some(service) => rules::uncovered(service, &TablesInReach::of(service, config), planned)
             .into_iter()
             .cloned()
             .collect(),
@@ -226,7 +227,7 @@ pub(super) async fn read(
     let compared = tokio::task::spawn_blocking(move || {
         let service = &config.services[index];
         view.existing_rules = service.rules.len();
-        let (added, covered) = to_add(Some(service), &planned, false);
+        let (added, covered) = to_add(Some(service), &config, &planned, false);
         view.covered_rules = covered;
         view.refusal = refusal(&store, &config, index, &added, false);
         view.refusal_replacing = refusal(&store, &config, index, &planned.rules, true);
@@ -387,7 +388,7 @@ pub(super) async fn save(
             .services
             .iter()
             .find(|s| service_matches(s, service_group.as_deref(), &service_name));
-        to_add(service, &planned, asked.replace)
+        to_add(service, &config, &planned, asked.replace)
     })
     .await
     .map_err(|_| AppError::Unavailable)?;

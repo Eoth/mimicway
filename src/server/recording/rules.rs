@@ -38,7 +38,7 @@ use crate::engine::MatchEngine;
 use crate::engine::matcher::{PatternSegment, path_segments};
 use crate::models::{
     BodyFragment, Condition, ConditionGroup, ConditionSource, MockResponse, Operator, Rule,
-    RuleAction, Service, WsdlMode,
+    RuleAction, Service, TablesInReach, WsdlMode,
 };
 use crate::server::automatic::{MAX_ROUTE_IN_NAME, cut};
 use crate::server::suggestion::links::{Covers, OwnAddress, ServiceRef, redirect_response};
@@ -1054,7 +1054,11 @@ fn kept_first(service: &Service) -> usize {
 /// The rules of `planned` that would answer in `service` beside the rules it has: those with a request that none of the
 /// rules before them (`kept_first`) answers. A service that relays the requests for its WSDL has no rule for them,
 /// whatever its rules say.
-pub fn uncovered<'p>(service: &Service, planned: &'p Planned) -> Vec<&'p RecordedRule> {
+pub fn uncovered<'p>(
+    service: &Service,
+    tables: &TablesInReach,
+    planned: &'p Planned,
+) -> Vec<&'p RecordedRule> {
     let mut left = MAX_COMPARED_BYTES;
     // A rule that answers in one state of the service leaves the others to the recording.
     let before = service.rules[..kept_first(service)].iter();
@@ -1066,7 +1070,7 @@ pub fn uncovered<'p>(service: &Service, planned: &'p Planned) -> Vec<&'p Recorde
         }
         left -= cost;
         let mut request = entry.request();
-        request.tables = service.tables.clone();
+        request.tables = tables.clone();
         let answers = |rule: &&Rule| MatchEngine::matches_in_some_state(rule, &request).is_some();
         before.iter().any(answers)
     };

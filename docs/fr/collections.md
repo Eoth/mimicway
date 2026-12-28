@@ -10,6 +10,7 @@ Dans le formulaire d'un service, ouvrez **« Collections (facultatif) »** et cl
 
 - **Chemin d'un élément**, comme `/orders/{id}`. Il finit par le nom du champ qui identifie un élément, entre accolades. La collection elle-même est à `/orders`.
 - **Éléments au départ** : une liste JSON d'objets. Un élément sans identifiant en reçoit un.
+- **Table de départ**, quand le service ou son groupe a des [tables de données](data-tables.md) : chaque ligne est un élément, dont les champs sont les colonnes, tous des textes. La colonne qui identifie un élément porte le nom entre accolades.
 
 ![Les champs d'une collection : le chemin /orders/{id}, et deux commandes en liste JSON](screenshots/collections-form.png)
 
@@ -56,7 +57,7 @@ curl -X POST http://localhost:7342/api/services/shop/collections/reset
 ## Prérequis et limites
 
 - Aucun prérequis : disponible dans toute installation, pour les services en mode mock.
-- Les éléments sont gardés en mémoire. Ceux du départ reviennent quand Mimicway redémarre, quand le service change (ses règles comprises) et quand toute la configuration est remplacée. Ce que les appels créent n'est jamais écrit dans la configuration.
+- Les éléments sont gardés en mémoire. Ceux du départ reviennent quand Mimicway redémarre, quand le service change (ses règles comprises) ou quand changent les tables du groupe dont ils partent et quand toute la configuration est remplacée. Ce que les appels créent n'est jamais écrit dans la configuration.
 - Tous les clients d'un service partagent ses éléments : donnez à chaque série de tests qui tourne en même temps son propre service.
 - Un élément pèse 1 Mio au plus, une collection 10 000 éléments et 10 Mio, toutes les collections d'une instance 128 Mio. Au-delà, une création ou une modification reçoit 413 ou 507 et ne change rien. Les réponses que des clients n'ont pas encore lues pèsent au plus 24 Mio par service et 48 Mio ensemble : au-delà, un appel reçoit 503 avec `Retry-After`.
 - Une liste contient tous les éléments : ni page, ni filtre, ni tri.

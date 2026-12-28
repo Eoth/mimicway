@@ -1,6 +1,6 @@
 use crate::engine::shadowing::{RuleShape, hides};
 use crate::models::{
-    Condition, ConditionGroup, ConditionSource, Operator, Row, Rule, START, Tables,
+    Condition, ConditionGroup, ConditionSource, Operator, Row, Rule, START, TablesInReach,
 };
 use serde::Serialize;
 use std::collections::HashMap;
@@ -31,7 +31,7 @@ pub struct RequestData {
     /// The state the service is in (`server::states`), `None` for `START`.
     pub state: Option<String>,
     /// The tables of the service.
-    pub tables: Tables,
+    pub tables: TablesInReach,
 }
 
 /// How one condition was judged, for the rule tester only; the production path (`matches_group`) stays a plain

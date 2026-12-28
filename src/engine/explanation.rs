@@ -27,7 +27,7 @@ use super::matcher::{
     ConditionEvaluation, PatternSegment, RequestData, RuleTestInput, path_segments,
     pattern_segments,
 };
-use crate::models::{Condition, ConditionSource, Operator, Rule, Tables};
+use crate::models::{Condition, ConditionSource, Operator, Rule, TablesInReach};
 use crate::server::redaction::{REDACTED, is_sensitive_header};
 use serde::Serialize;
 
@@ -151,7 +151,11 @@ fn one_of(verdicts: &[ConditionVerdict]) -> Verdict {
     }
 }
 
-fn verdict(tested: ConditionEvaluation, whole_body: bool, tables: &Tables) -> ConditionVerdict {
+fn verdict(
+    tested: ConditionEvaluation,
+    whole_body: bool,
+    tables: &TablesInReach,
+) -> ConditionVerdict {
     let missing = match &tested.condition.source {
         ConditionSource::Header(_) => (tested.condition.operator != Operator::Exists
             && tested.found_value.as_deref() == Some(REDACTED))

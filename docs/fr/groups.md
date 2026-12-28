@@ -11,6 +11,7 @@ Un groupe rassemble plusieurs [services](services.md) sous :
 - Une **section repliable** dans la liste (un accordéon par groupe), pour qu'une longue liste reste facile à parcourir.
 - Un **préfixe d'URL commun** : les services d'un groupe sont joignables sous `/{code-du-groupe}/{nom-du-service}/...` plutôt que `/{nom-du-service}/...`.
 - **Leurs propres droits d'accès** (administrateurs et membres du groupe) quand l'[authentification](authentication.md) est activée.
+- **Des [tables de données](data-tables.md)** que lisent les règles de tous ses services.
 
 ![La liste des services avec des groupes repliés et dépliés](screenshots/groups-collapsed-expanded.png)
 

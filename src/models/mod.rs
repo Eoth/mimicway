@@ -6,7 +6,7 @@
 use serde::{Deserialize, Serialize};
 
 mod tables;
-pub use tables::{Row, Table, Tables};
+pub use tables::{Row, Table, Tables, TablesInReach};
 
 #[derive(Debug, Clone, Serialize, Deserialize, PartialEq)]
 pub struct MockConfig {
@@ -22,6 +22,9 @@ pub struct Group {
     pub admins: Vec<String>,
     #[serde(default)]
     pub members: Vec<String>,
+    /// Read by the rules of all its services.
+    #[serde(default, skip_serializing_if = "<[Table]>::is_empty")]
+    pub tables: Tables,
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize, PartialEq, Default)]
@@ -66,7 +69,10 @@ pub struct Service {
 #[derive(Debug, Clone, Serialize, Deserialize, PartialEq)]
 pub struct Collection {
     pub path: String,
-    /// The items the collection starts with.
+    /// A table in reach of the service, each row of which is an item the collection starts with.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub table: Option<String>,
+    /// The items the collection starts with, after those of its table.
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub items: Vec<serde_json::Map<String, serde_json::Value>>,
 }
@@ -1032,6 +1038,7 @@ groups:
                 code: "tmx01".into(),
                 admins: vec!["admin1".into()],
                 members: vec!["user1".into(), "user2".into()],
+                tables: Default::default(),
             }],
         };
         let yaml = yaml_serde::to_string(&config).expect("serialize");

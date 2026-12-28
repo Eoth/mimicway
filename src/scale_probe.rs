@@ -911,7 +911,7 @@ fn collection_items(n: usize) {
         let collections = Collections::default();
         let ask = |method, path: &str| {
             let call = Call::of(&service, method, path, b"{\"status\": \"new\"}").unwrap();
-            collections.answer(&service, call, true)
+            collections.answer(&service, &Default::default(), call, true)
         };
         for i in 1..=n {
             assert_eq!(ask("POST", "/orders").status, 201);
@@ -944,7 +944,7 @@ fn table_rows(n: usize) {
     warm_then_measure(&mut || {
         // Never read before.
         let table = crate::models::Table::new("t", columns.clone(), rows.clone());
-        let tables = crate::models::Tables::from(vec![table]);
+        let tables = crate::models::TablesInReach::from(crate::models::Tables::from(vec![table]));
         for (i, own) in rows.iter().enumerate() {
             let request = RequestData {
                 tables: tables.clone(),

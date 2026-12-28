@@ -11,6 +11,7 @@
   import ConfirmDialog from './ConfirmDialog.svelte';
   import { getHits, updateService, deleteService, reorderRules } from '../api.js';
   import { download, partOf } from '../export-file.js';
+  import { inReach } from '../tables.js';
   import { rulePath } from '../rule-sentence.js';
   import { buildServiceTestUrl } from '../service-url.js';
   import { t, say, reasonOf } from '../i18n.svelte.js';
@@ -68,10 +69,11 @@
     ),
   );
 
-  let groupCode = $derived(availableGroups.find((g) => g.name === service?.group_name)?.code ?? '');
+  let group = $derived(availableGroups.find((g) => g.name === service?.group_name));
+  let groupCode = $derived(group?.code ?? '');
+  let tables = $derived(inReach(service?.tables, group?.tables));
 
   function exportService() {
-    const group = availableGroups.find((g) => g.name === service.group_name);
     download(partOf([service], group), service.name);
   }
 
@@ -286,7 +288,7 @@
     {#if editingRuleIdx !== null}
       <RuleForm
         fakeDataLocale={service.fake_data_locale}
-        tables={service.tables}
+        {tables}
         rule={service.rules[editingRuleIdx]}
         existingRules={(service.rules ?? []).filter((_, i) => i !== editingRuleIdx)}
         draftPosition={editingRuleIdx}
@@ -300,7 +302,7 @@
     {:else if addingRule}
       <RuleForm
         fakeDataLocale={service.fake_data_locale}
-        tables={service.tables}
+        {tables}
         rule={clonedRule}
         existingRules={service.rules ?? []}
         draftPosition={(service.rules ?? []).length}

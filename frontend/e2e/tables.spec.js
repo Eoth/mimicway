@@ -96,3 +96,57 @@ test('a thousand customers answer with one rule', async ({ page, request }) => {
   await page.getByTestId('request-log-why-button').click();
   await expect(page.getByTestId('answer-explanation')).toContainText('The rule "unknown" answered');
 });
+
+test('two services of a group answer from one table, and one of them starts its items from it', async ({
+  page,
+  request,
+}) => {
+  test.setTimeout(120_000);
+  await request.delete(`${BASE}/api/config/reset`);
+  await request.post(`${BASE}/api/groups`, { data: { name: 'Shops', code: 'shops' } });
+  const operator = { type: 'InTable', value: { table: 'customers', column: 'id' } };
+  for (const name of ['orders', 'invoices']) {
+    const rule = {
+      name: 'known',
+      method: 'GET',
+      sub_path: '/of/{id}',
+      action: 'mock',
+      script: null,
+      conditions: { all_of: [{ source: { type: 'PathParam', key: 'id' }, operator }], any_of: [] },
+      response: { status: 200, headers: [], body: [{ type: 'Template', template: `${name} of {{row.name}}` }] },
+    };
+    const service = { name, group_name: 'Shops', listen_path: '', real_target_url: '', is_mocked: true, rules: [rule] };
+    const made = await request.post(`${BASE}/api/services`, { data: { wsdl_mode: 'auto', ...service } });
+    expect(made.status(), await made.text()).toBe(201);
+  }
+
+  await page.goto('/');
+  await page.getByTestId('app-nav-groups-button').click();
+  await page.getByTestId('group-manager-manage-button-Shops').click();
+  await page.getByTestId('service-form-tables').locator('summary').click();
+  // Read by two rules, and not there yet.
+  await expect(page.getByTestId('service-form-tables-missing')).toContainText('customers');
+  await page.getByTestId('service-form-table-add-button').click();
+  await page.getByTestId('service-form-table-name-0').fill('customers');
+  await page.getByTestId('service-form-table-text-0').fill('id;name\n1;Ada\n2;Grace');
+  await page.getByTestId('service-form-table-show-0').click();
+  await expect(page.getByRole('textbox', { name: 'id, row 1', exact: true })).toBeFocused();
+  await expect(page.getByTestId('service-form-tables-missing')).toBeEmpty();
+  await page.getByTestId('group-manager-tables-save').click();
+  await expect(page.getByTestId('notification')).toContainText('Shops');
+  for (const name of ['orders', 'invoices']) {
+    expect(await (await request.get(`${BASE}/shops/${name}/of/2`)).text()).toBe(`${name} of Grace`);
+  }
+
+  await page.goto('/');
+  await page.getByTestId('service-group-header-Shops').click();
+  await page.getByTestId('service-card-configure-button-orders').click();
+  await page.getByTestId('service-detail-edit-button').click();
+  await page.getByTestId('service-form-collections').locator('summary').click();
+  await page.getByTestId('service-form-collection-add-button').click();
+  await page.getByTestId('service-form-collection-path-0').fill('/customers/{id}');
+  await page.getByTestId('service-form-collection-table-0').selectOption('customers');
+  await page.getByTestId('service-form-submit-button').click();
+  await expect(page.getByTestId('service-form-submit-button')).toHaveCount(0);
+  expect(await (await request.get(`${BASE}/shops/orders/customers/1`)).json()).toEqual({ id: '1', name: 'Ada' });
+});

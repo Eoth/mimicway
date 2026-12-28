@@ -10,6 +10,7 @@ In the form of a service, open **"Collections (optional)"** and click **"+ Colle
 
 - **Path of an item**, such as `/orders/{id}`. It ends with the name of the field that identifies an item, between braces. The collection itself is at `/orders`.
 - **Items at the start**: a JSON list of objects. An item without identifier is given one.
+- **Table it starts from**, when the service or its group has [data tables](data-tables.md): each row is an item, whose fields are the columns, all of them texts. The column that identifies an item has the name between the braces.
 
 ![The fields of a collection: the path /orders/{id}, and two orders as a JSON list](screenshots/collections-form.png)
 
@@ -56,7 +57,7 @@ curl -X POST http://localhost:7342/api/services/shop/collections/reset
 ## Requirements and limits
 
 - No requirement: available in every installation, for services in mock mode.
-- The items are held in memory. The items of the start come back when Mimicway restarts, when the service changes (its rules included), and when the whole configuration is replaced. What the calls create is never written to the configuration.
+- The items are held in memory. The items of the start come back when Mimicway restarts, when the service changes (its rules included) or the tables of the group it starts from do, and when the whole configuration is replaced. What the calls create is never written to the configuration.
 - All the clients of a service share its items: give each run of tests that goes on at the same time its own service.
 - An item weighs 1 MiB at most, a collection 10,000 items and 10 MiB, all the collections of an instance 128 MiB. Past that, a creation or a change gets 413 or 507 and changes nothing. The answers on their way to clients that have not read them yet hold 24 MiB for a service and 48 MiB together: past that, a call gets 503 with `Retry-After`.
 - A list has every item: no page, no filter, no sort.

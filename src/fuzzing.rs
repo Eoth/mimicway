@@ -3,7 +3,9 @@
 //! and checks what must hold whatever the bytes. A panic, a timeout or a failed assertion is a finding.
 use crate::engine::template::render_template;
 use crate::engine::{MatchEngine, RequestData, TemplateContext};
-use crate::models::{Condition, ConditionGroup, ConditionSource, MockConfig, Operator, Table};
+use crate::models::{
+    Condition, ConditionGroup, ConditionSource, MockConfig, Operator, Table, Tables,
+};
 use std::collections::HashMap;
 
 /// Splits the input at its 0xFF bytes, which never occur in UTF-8 text, into the `N` fields of one case. Missing fields
@@ -74,7 +76,12 @@ pub fn request_conditions(data: &[u8]) {
         method: "POST".into(),
         remaining_path: String::new(),
         state: None,
-        tables: vec![Table::new("t", vec!["c".into()], vec![vec![text(operand)]])].into(),
+        tables: Tables::from(vec![Table::new(
+            "t",
+            vec!["c".into()],
+            vec![vec![text(operand)]],
+        )])
+        .into(),
     };
     for group in [
         ConditionGroup {

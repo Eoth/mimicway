@@ -120,21 +120,8 @@ Every item of this release is done: see the [changelog](CHANGELOG.md).
 
 | Theme | Items, in order | Taken together because |
 |---|---|---|
-| State and data | U21 | the data a service answers with |
 | Situations and time | U4, U20, U6 | all three choose an answer from the context of the request |
 | Real failures and payloads | U11, U12, U7, U25 | the response path: how a body is sent, from where, and what follows it |
-
-### U21. Data tables: the groups and the collections
-
-Size S (a table in the form of a service, its grid, its files, and the rule that answers with its row, are there: [Answer from a table of test data](docs/en/data-tables.md))
-
-**Why.** Two services that share the same customers each need their copy of the table.
-
-**What.**
-
-A table of a group, that all its services read; a [collection](docs/en/collections.md) that starts from a table.
-
-**Done when.** Two services of a group answer from one table.
 
 ### U4. Scenarios selected per request
 

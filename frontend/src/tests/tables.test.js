@@ -9,7 +9,7 @@ import { conditionLabel } from '../lib/condition-labels.js';
 import { parseCsv } from '../lib/csv.js';
 import { TableField } from '../lib/table-field.svelte.js';
 import { decode, fileText, openInto } from '../lib/table-files.js';
-import { fromFields, readInVain, tablesRead, toFields } from '../lib/tables.js';
+import { fromFields, inReach, readInVain, tablesRead, toFields } from '../lib/tables.js';
 import { seeded } from './helpers/fast-check-seed.js';
 
 const tables = [{ name: 'customers', columns: ['id', 'name'], rows: [['1', 'Ada']] }];
@@ -219,6 +219,12 @@ it('says which rules read a table or a column that is no longer there', () => {
     { rule: 'gone', table: 'plans', column: 'id' },
   ]);
   expect(readInVain(undefined, undefined)).toEqual([]);
+});
+
+it('of a group is hidden by one of the service under the same name', () => {
+  const [own, hidden, other] = [{ name: 'a', columns: ['x'] }, { name: 'a' }, { name: 'b' }];
+  expect(inReach([own], [hidden, other])).toEqual([own, other]);
+  expect(inReach(undefined, undefined)).toEqual([]);
 });
 
 describe('a table in the forms', () => {

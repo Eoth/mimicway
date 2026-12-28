@@ -668,7 +668,10 @@ fn a_saved_rule_has_a_name_of_its_own_and_a_rule_that_would_never_answer_is_left
     service.rules[0].name = "get /a".into();
     service.rules[0].sub_path = Some("/b".into());
     let planned = plan_of(&gets(&[("/a?x=1", "1"), ("/a?x=2", "2"), ("/b", "3")]));
-    let kept: Vec<RecordedRule> = uncovered(&service, &planned).into_iter().cloned().collect();
+    let kept: Vec<RecordedRule> = uncovered(&service, &Default::default(), &planned)
+        .into_iter()
+        .cloned()
+        .collect();
     assert_eq!(kept.len(), 2);
     let saved = add_to(&mut service, &kept, false);
     assert_eq!((saved.rules_added, saved.rules_removed), (2, 0));
@@ -937,6 +940,9 @@ fn a_rule_of_one_state_covers_no_recorded_one() {
             rules: vec![own],
             ..crate::server::test_support::mock_service("s", "")
         };
-        assert_eq!(uncovered(&service, &planned).len(), kept);
+        assert_eq!(
+            uncovered(&service, &Default::default(), &planned).len(),
+            kept
+        );
     }
 }

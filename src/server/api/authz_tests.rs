@@ -20,6 +20,7 @@ fn group(name: &str, code: &str, admins: &[&str], members: &[&str]) -> Group {
         code: code.into(),
         admins: admins.iter().map(|s| s.to_string()).collect(),
         members: members.iter().map(|s| s.to_string()).collect(),
+        tables: Default::default(),
     }
 }
 

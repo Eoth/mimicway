@@ -347,11 +347,12 @@ fn check_collections(collections: &[crate::models::Collection]) -> Result<(), Va
 const MAX_TABLES: usize = 20;
 const MAX_COLUMNS: usize = 50;
 const MAX_ROWS: usize = 10_000;
-/// What the texts of the tables of a service weigh together. Written in the configuration, a cell weighs some ten bytes
+/// What the texts of the tables of a service, or of a group, weigh together. Written in the configuration, a cell weighs some ten bytes
 /// more: many short cells meet its own bound first (MAX_CONFIG_BYTES, src/store/quotas.rs).
 const MAX_TABLE_BYTES: usize = 1024 * 1024;
 
-fn check_tables(tables: &crate::models::Tables) -> Result<(), ValidationError> {
+/// Of a service, or of a group.
+pub fn check_tables(tables: &crate::models::Tables) -> Result<(), ValidationError> {
     let error = |message| {
         Err(ValidationError {
             field: "tables",
@@ -359,7 +360,10 @@ fn check_tables(tables: &crate::models::Tables) -> Result<(), ValidationError> {
         })
     };
     if tables.len() > MAX_TABLES {
-        return error(tr("A service has at most {0} tables.", &[&MAX_TABLES]));
+        return error(tr(
+            "A service, or a group, has at most {0} tables.",
+            &[&MAX_TABLES],
+        ));
     }
     let mut names = std::collections::HashSet::new();
     let mut bytes = 0;
@@ -405,7 +409,7 @@ fn check_tables(tables: &crate::models::Tables) -> Result<(), ValidationError> {
         bytes += cells.map(String::len).sum::<usize>();
         if table.rows.len() > MAX_ROWS || bytes > MAX_TABLE_BYTES {
             return error(tr(
-                "The table {0} is too large: at most {1} rows, and 1 MiB for all the tables of a service.",
+                "The table {0} is too large: at most {1} rows, and 1 MiB for all the tables of a service or of a group.",
                 &[name, &MAX_ROWS],
             ));
         }

@@ -10,7 +10,17 @@ import { save } from './save-file.js';
 export function partOf(services, group = null) {
   return {
     services: services.map((service) => withoutMarks(service)),
-    groups: group ? [{ name: group.name, code: group.code, admins: [], members: [] }] : [],
+    groups: group
+      ? [
+          {
+            name: group.name,
+            code: group.code,
+            admins: [],
+            members: [],
+            ...(group.tables?.length && { tables: group.tables }),
+          },
+        ]
+      : [],
   };
 }
 

@@ -11,13 +11,21 @@ import { seeded } from './helpers/fast-check-seed.js';
 vi.mock('../lib/api.js');
 
 describe('the fields of the collections', () => {
-  const item = fc.dictionary(fc.string(), fc.jsonValue());
-  const collection = fc.record({ path: fc.constantFrom('/orders/{id}', '/{n}'), items: fc.array(item) });
+  const item = fc.dictionary(fc.string(), fc.jsonValue({ maxDepth: 2 }), { maxKeys: 5 });
+  const collection = fc.record({
+    path: fc.constantFrom('/orders/{id}', '/{n}'),
+    table: fc.constantFrom(undefined, 'customers'),
+    items: fc.array(item, { maxLength: 5 }),
+  });
 
   it('give back the collections they were filled from', () => {
     fc.assert(
       fc.property(fc.array(collection), (collections) => {
-        const kept = collections.map(({ path, items }) => (items.length ? { path, items } : { path }));
+        const kept = collections.map(({ path, table, items }) => ({
+          path,
+          table,
+          items: items.length ? items : undefined,
+        }));
         // As the server sends them.
         const sent = JSON.parse(JSON.stringify(kept));
         expect(JSON.stringify(fromFields(toFields(sent)))).toBe(JSON.stringify({ collections: sent }));

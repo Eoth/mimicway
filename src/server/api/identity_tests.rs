@@ -425,6 +425,7 @@ async fn no_call_outlives_the_identity_of_its_service_whatever_the_route() {
                 code: "tmaaa".into(),
                 admins: vec![],
                 members: vec![],
+                tables: Default::default(),
             }],
         };
         let data_dir = temp_data_dir("identity");

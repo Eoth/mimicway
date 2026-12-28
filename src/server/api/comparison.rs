@@ -5,7 +5,7 @@
 //! | In the file | Here | Verdict |
 //! |---|---|---|
 //! | a group | no group of that name | new, under its code, or under another one when its code is taken |
-//! | a group | a group of the same name | same: it stays as it is, its code and its members included |
+//! | a group | a group of the same name | same: it stays as it is, its code, its members and its tables included |
 //! | a service | nothing at its place (group, name) | new |
 //! | a service | the same, but for the marks of automatic mode | same |
 //! | a service | another one | different, with what differs |

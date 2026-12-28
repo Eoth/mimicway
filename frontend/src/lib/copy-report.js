@@ -4,7 +4,7 @@
 import { explainAnswer, getGroups, getService, getVersion } from './api.js';
 import { requestOf, writeReport } from './problem-report.js';
 import { rulePath, ruleSentence } from './rule-sentence.js';
-import { tablesRead } from './tables.js';
+import { inReach, tablesRead } from './tables.js';
 
 /**
  * The verdict of the rules as they are saved now, on the request of a line. With `ruleName`, that rule alone;
@@ -18,15 +18,15 @@ export async function explainLine(log, ruleName = null) {
     log.group_name ? getGroups() : [],
     getVersion().catch(() => null),
   ]);
+  const group = groups.find((g) => g.name === log.group_name);
   const rules = (service.rules ?? []).filter((rule) => ruleName === null || rule.name === ruleName);
   const { explanation } = await explainAnswer({
     rules,
     answered: ruleName ?? log.rule_matched ?? null,
-    tables: tablesRead(service.tables, rules),
+    tables: tablesRead(inReach(service.tables, group?.tables), rules),
     request,
   });
-  const groupCode = groups.find((g) => g.name === log.group_name)?.code ?? '';
-  const path = explanation && rulePath(service, groupCode, explanation.rule.sub_path);
+  const path = explanation && rulePath(service, group?.code ?? '', explanation.rule.sub_path);
   return { request, explanation, path, version: about?.version ?? '' };
 }
 

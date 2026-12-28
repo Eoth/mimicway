@@ -12,6 +12,7 @@ fn group(name: &str, code: &str) -> Group {
         code: code.into(),
         admins: vec![],
         members: vec![],
+        tables: Default::default(),
     }
 }
 

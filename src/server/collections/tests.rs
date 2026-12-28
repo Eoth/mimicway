@@ -17,10 +17,14 @@ fn service(path: &str, items: Value) -> Service {
     }
 }
 
+fn no_tables() -> TablesInReach {
+    TablesInReach::default()
+}
+
 fn ask(collections: &Collections, service: &Service, call: (&str, &str, &str)) -> Answer {
     let (method, path, body) = call;
     let call = Call::of(service, method, path, body.as_bytes()).unwrap();
-    collections.answer(service, call, true)
+    collections.answer(service, &no_tables(), call, true)
 }
 
 fn json_of(answer: &Answer) -> Value {
@@ -227,7 +231,7 @@ proptest! {
             if let Some(said) = said {
                 prop_assert_eq!(json_of(&answer), said);
             }
-            prop_assert_eq!(collections.counts(&service), [model.items.len()]);
+            prop_assert_eq!(collections.counts(&service, &no_tables()), [model.items.len()]);
         }
     }
 }
@@ -272,7 +276,7 @@ fn a_collection_past_its_bounds_keeps_what_it_has() {
         ask(&collections, &service, ("PUT", "/orders/1", &larger)).status,
         200
     );
-    assert_eq!(collections.counts(&service), [10]);
+    assert_eq!(collections.counts(&service, &no_tables()), [10]);
     assert_eq!(
         ask(&collections, &service, ("DELETE", "/orders/1", "")).status,
         204
@@ -367,17 +371,22 @@ fn answers_that_are_not_read_are_bounded() {
     assert_eq!(ask(&collections, &other, call).status, 201);
     // Nothing is changed by a call that is not answered.
     loop {
-        let before = collections.counts(&service);
+        let before = collections.counts(&service, &no_tables());
         let made = ask(&collections, &service, ("POST", "/orders", &half));
         if made.status == 503 {
-            assert_eq!(collections.counts(&service), before);
+            assert_eq!(collections.counts(&service, &no_tables()), before);
             break;
         }
         waiting.push(made);
     }
     // Nor does a reset, or a change of the service, make room for what is still on its way.
     let late = || Call::of(&service, "POST", "/orders", half.as_bytes()).unwrap();
-    assert_eq!(collections.answer(&service, late(), false).status, 503);
+    assert_eq!(
+        collections
+            .answer(&service, &no_tables(), late(), false)
+            .status,
+        503
+    );
     collections.reset(&service);
     assert_eq!(ask(&collections, &service, call).status, 503);
     assert_eq!(ask(&collections, &other, call).status, 201);
@@ -405,7 +414,9 @@ fn a_path_leads_to_one_collection() {
         let collection = call.collection().to_string();
         Some((
             collection,
-            Collections::default().answer(&service, call, true).act,
+            Collections::default()
+                .answer(&service, &no_tables(), call, true)
+                .act,
         ))
     };
     let of = |path: &str, act| Some((path.to_string(), act));

@@ -4,8 +4,9 @@
   import { tick } from 'svelte';
   import { t } from '../i18n.svelte.js';
 
-  // `fields`: `{ path, items }` for each collection, the items as text (lib/collections.js).
-  let { fields = $bindable([]) } = $props();
+  // `fields`: `{ path, table, items }` for each collection, the items as text (lib/collections.js). `tables`: the names
+  // of those it may start from.
+  let { fields = $bindable([]), tables = [] } = $props();
 
   // svelte-ignore state_referenced_locally
   let open = $state(fields.length > 0);
@@ -16,7 +17,7 @@
     block?.querySelector(selector)?.focus();
   };
   function add() {
-    fields.push({ path: '', items: '' });
+    fields.push({ path: '', table: '', items: '' });
     focus(`#collection-path-${fields.length - 1}`);
   }
   function remove(at) {
@@ -47,7 +48,7 @@
         <input
           id="collection-path-{at}"
           type="text"
-          required={field.items.trim() !== ''}
+          required={field.items.trim() !== '' || field.table !== ''}
           bind:value={field.path}
           aria-describedby="collection-path-hint-{at}"
           data-testid="service-form-collection-path-{at}"
@@ -56,6 +57,26 @@
           {t('It ends with the name of the field that identifies an item, between braces: {0}', '/orders/{id}')}
         </span>
       </div>
+      {#if tables.length || field.table}
+        <div class="form-field">
+          <label for="collection-table-{at}">{t('Table it starts from')}</label>
+          <select
+            id="collection-table-{at}"
+            bind:value={field.table}
+            aria-describedby="collection-table-hint-{at}"
+            data-testid="service-form-collection-table-{at}"
+          >
+            <option value="">{t('None')}</option>
+            <!-- The one it starts from already, even when it is gone. -->
+            {#each field.table && !tables.includes(field.table) ? [...tables, field.table] : tables as name (name)}
+              <option value={name} translate="no">{name}</option>
+            {/each}
+          </select>
+          <span class="field-hint" id="collection-table-hint-{at}">
+            {t('Each row is an item, whose fields are the columns.')}
+          </span>
+        </div>
+      {/if}
       <div class="form-field">
         <label for="collection-items-{at}">{t('Items at the start (JSON list, optional)')}</label>
         <textarea

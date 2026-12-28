@@ -5,8 +5,9 @@ import { t } from './i18n.svelte.js';
 
 /** The fields of the form: the examples as the text of a JSON list. */
 export function toFields(collections) {
-  return (collections ?? []).map(({ path, items }) => ({
+  return (collections ?? []).map(({ path, table, items }) => ({
     path,
+    table: table ?? '',
     items: items?.length ? JSON.stringify(items, null, 2) : '',
   }));
 }
@@ -17,9 +18,10 @@ export function toFields(collections) {
  */
 export function fromFields(fields) {
   const collections = [];
-  for (const { path, items } of fields) {
-    if (!path.trim() && !items.trim()) continue;
+  for (const { path, table, items } of fields) {
+    if (!path.trim() && !table && !items.trim()) continue;
     const collection = { path: path.trim() };
+    if (table) collection.table = table;
     if (items.trim()) {
       const read = listOfObjects(items);
       if (!read) return { wrong: path };

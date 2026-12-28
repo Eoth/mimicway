@@ -30,7 +30,7 @@
 //! (`MockStore::on_change`), a restart, and the reset of the API. A call read before its service changed finds the
 //! examples it was read with, and keeps nothing.
 use crate::engine::matcher::{PatternSegment, pattern_segments};
-use crate::models::{Collection, Service};
+use crate::models::{Collection, MockConfig, Service, TablesInReach};
 use crate::store::ConfigChange;
 use axum::body::Bytes;
 use axum::http::StatusCode;
@@ -256,17 +256,18 @@ struct Items {
 }
 
 impl Items {
-    fn from_examples(collection: &Collection, field: &str) -> Self {
+    fn from_examples(collection: &Collection, field: &str, tables: &TablesInReach) -> Self {
         let mut items = Self::default();
+        let named = collection.table.as_deref();
+        let table = named.and_then(|name| tables.named(name));
+        let rows = table.into_iter().flat_map(|table| table.objects(field));
+        let rows: Vec<_> = rows.take(MAX_ITEMS).collect();
+        let examples = || rows.iter().chain(&collection.items);
         // Before any of them is given one.
-        for id in collection
-            .items
-            .iter()
-            .filter_map(|example| example.get(field))
-        {
+        for id in examples().filter_map(|example| example.get(field)) {
             items.has_seen(id);
         }
-        for example in &collection.items {
+        for example in examples() {
             let mut example = example.clone();
             let id = match example.get(field) {
                 None | Some(Value::Null) => items.new_id(),
@@ -571,9 +572,9 @@ struct OfService {
     sending: Sending,
 }
 
-fn examples_of(service: &Service) -> Vec<Items> {
+fn examples_of(service: &Service, tables: &TablesInReach) -> Vec<Items> {
     let of = |collection: &Collection| match parts_of(&collection.path) {
-        Some((_, field)) => Items::from_examples(collection, &field),
+        Some((_, field)) => Items::from_examples(collection, &field, tables),
         None => Items::default(),
     };
     service.collections.iter().map(of).collect()
@@ -622,13 +623,19 @@ impl Collections {
     }
 
     /// Answers a call read on `service`. `kept`: whether the service is still the one the call was read from.
-    pub fn answer(&self, service: &Service, call: Call, kept: bool) -> Answer {
+    pub fn answer(
+        &self,
+        service: &Service,
+        tables: &TablesInReach,
+        call: Call,
+        kept: bool,
+    ) -> Answer {
         let Call(asked) = call;
         let mut held = self.lock();
         if !kept {
             let sending = sending_of(service, &mut held.bounds, &self.all);
             drop(held);
-            let mut examples = examples_of(service);
+            let mut examples = examples_of(service, tables);
             let items = &mut examples[asked.at];
             return answer(items, asked, MAX_ALL_BYTES, &sending).unwrap_or_else(|no| no);
         }
@@ -639,7 +646,7 @@ impl Collections {
         } = &mut *held;
         let of_group = services.entry(service.group_name.clone()).or_default();
         let of_service = of_group.entry(service.name.clone()).or_insert_with(|| {
-            let examples = examples_of(service);
+            let examples = examples_of(service, tables);
             *bytes += examples.iter().map(Items::weight).sum::<usize>();
             OfService {
                 collections: examples,
@@ -655,7 +662,7 @@ impl Collections {
     }
 
     /// How many items each collection of a service holds, in their order.
-    pub fn counts(&self, service: &Service) -> Vec<usize> {
+    pub fn counts(&self, service: &Service, tables: &TablesInReach) -> Vec<usize> {
         let held = self.lock();
         let of_group = held.services.get(&service.group_name);
         match of_group.and_then(|of_group| of_group.get(&service.name)) {
@@ -664,7 +671,7 @@ impl Collections {
                 .collect(),
             None => {
                 drop(held);
-                let examples = examples_of(service);
+                let examples = examples_of(service, tables);
                 examples.iter().map(|i| i.by_place.len()).collect()
             }
         }
@@ -683,7 +690,23 @@ impl Collections {
     pub fn follow(&self, change: &ConfigChange<'_>) {
         let mut held = self.lock();
         change.forget_changed_services(&mut held.services);
+        if let ConfigChange::Edited { before, after } = change {
+            forget_changed_tables(&mut held.services, before, after);
+        }
         held.count_again();
+    }
+}
+
+/// Forgets the services with a collection that starts from a table of their group, once a table of the group changed.
+fn forget_changed_tables(held: &mut ByService, before: &MockConfig, after: &MockConfig) {
+    for service in after.services.iter() {
+        let Some(of_group) = held.get_mut(&service.group_name) else {
+            continue;
+        };
+        let starts_from_a_table = service.collections.iter().any(|c| c.table.is_some());
+        if starts_from_a_table && !TablesInReach::of(service, before).are_still(service, after) {
+            of_group.remove(&service.name);
+        }
     }
 }
 

@@ -34,10 +34,11 @@ fn asked(path: &str, query: &[(&str, &str)], headers: &[(&str, &str)], body: &st
             .collect()
     };
     RequestData {
-        tables: serde_json::from_value(json!([
+        tables: serde_json::from_value::<crate::models::Tables>(json!([
             {"name": "plans", "columns": ["code", "label"], "rows": [["vip", "Gold"]]}
         ]))
-        .unwrap(),
+        .unwrap()
+        .into(),
         state: None,
         query_params: of(query),
         headers: of(headers),

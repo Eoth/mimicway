@@ -8,11 +8,13 @@ use crate::engine::matcher::{
 use crate::engine::script::ScriptContext;
 use crate::i18n::tr;
 use crate::models::START;
-use crate::models::{ConditionGroup, Group, MockConfig, Rule, RuleAction, Service};
+use crate::models::{ConditionGroup, Group, MockConfig, Rule, RuleAction, Service, TablesInReach};
 use crate::server::AppState;
 use crate::server::json_body::JsonBody;
 use crate::server::request_log::{Hits, LogEntry};
-use crate::server::validation::{check_state_name, validate_backup_filename, validate_service};
+use crate::server::validation::{
+    check_state_name, check_tables, validate_backup_filename, validate_service,
+};
 use axum::Extension;
 use axum::extract::{Path, Query, State};
 use axum::http::StatusCode;
@@ -748,7 +750,8 @@ async fn collections_impl(
     if reset {
         state.collections.reset(service);
     }
-    let counts = state.collections.counts(service).into_iter();
+    let tables = TablesInReach::of(service, &config);
+    let counts = state.collections.counts(service, &tables).into_iter();
     let paths = service.collections.iter().map(|c| c.path.clone());
     let all = paths.zip(counts);
     Ok(Json(
@@ -2076,6 +2079,7 @@ fn check_group_identity(
             &[&group.name],
         )));
     }
+    check_tables(&group.tables).map_err(|e| AppError::Validation(e.message))?;
     group.code = if group.code.trim().is_empty() {
         let existing: Vec<String> = cfg.groups.iter().map(|g| g.code.clone()).collect();
         crate::server::codegen::generate_code(&group.name, &existing)
@@ -2414,7 +2418,7 @@ struct RuleTestCapturedRequest {
 }
 
 impl RuleTestCapturedRequest {
-    fn into_data(self, tables: crate::models::Tables) -> RequestData {
+    fn into_data(self, tables: impl Into<TablesInReach>) -> RequestData {
         RequestData {
             query_params: self.query_params,
             headers: self.headers,
@@ -2424,7 +2428,7 @@ impl RuleTestCapturedRequest {
             method: self.method,
             remaining_path: self.remaining_path,
             state: self.state,
-            tables,
+            tables: tables.into(),
         }
     }
 }
@@ -2941,6 +2945,7 @@ mod tests {
                 code: format!("grp{i:02}"),
                 admins: vec![],
                 members: vec![],
+                tables: Default::default(),
             })
             .collect()
     }
@@ -4106,6 +4111,7 @@ mod tests {
             code: "tma01".into(),
             admins: vec![],
             members: vec![],
+            tables: Default::default(),
         };
         let base = spawn_test_app(MockConfig {
             services: vec![svc],
