@@ -22,8 +22,9 @@
 //! test needs on one of them.
 //!
 //! **What an answer holds.** An answer on its way to a client that reads slowly keeps its bytes, which the next call may
-//! have replaced in the collection: the answers of every collection hold `MAX_SENT_BYTES` together. Past that, a call is
-//! answered 503 and changes nothing. The lists sent of a collection that did not change are one.
+//! have replaced in the collection: the answers of a service hold `MAX_SENT_OF_SERVICE` together, those of all of them
+//! `MAX_SENT_BYTES`. Past that, a call is answered 503 and changes nothing: the clients of one service do not take the
+//! answers of the others. The same item or list sent to several clients is counted once until it changes.
 //!
 //! **Back to the examples.** A change of the service, of its name or of its group, a configuration replaced
 //! (`MockStore::on_change`), a restart, and the reset of the API. A call read before its service changed finds the
@@ -47,8 +48,9 @@ pub const MAX_BYTES: usize = 10 * 1024 * 1024;
 pub const MAX_ALL_BYTES: usize = 128 * 1024 * 1024;
 /// About what an item takes in memory beside its JSON: its identifier twice, and its places.
 const ITEM_OVERHEAD: usize = 256;
-/// What the answers on their way to the clients weigh together.
-const MAX_SENT_BYTES: usize = 32 * 1024 * 1024;
+/// What the answers on their way to the clients weigh together, and those of one service: two lists at least.
+const MAX_SENT_BYTES: usize = 48 * 1024 * 1024;
+const MAX_SENT_OF_SERVICE: usize = 24 * 1024 * 1024;
 /// The longest identifier: it is a segment of a path.
 const MAX_ID_CHARS: usize = 200;
 
@@ -119,19 +121,12 @@ impl Answer {
     }
 }
 
-/// What an answer holds until it is sent, and its share of `MAX_SENT_BYTES`.
+/// What the answers hold until the last of them is sent, and their share of both bounds.
 struct Sent {
     json: Bytes,
-    _share: OwnedSemaphorePermit,
+    _shares: [OwnedSemaphorePermit; 2],
 }
 
-impl AsRef<[u8]> for Sent {
-    fn as_ref(&self) -> &[u8] {
-        &self.json
-    }
-}
-
-/// The same bytes for several answers, whose share is given back with the last one.
 struct Shared(Arc<Sent>);
 
 impl AsRef<[u8]> for Shared {
@@ -140,35 +135,69 @@ impl AsRef<[u8]> for Shared {
     }
 }
 
-/// `MAX_SENT_BYTES`, less what the answers on their way hold.
+/// What the answers on their way leave of the two bounds: for a service, then for all of them.
 #[derive(Clone)]
-struct Sending(Arc<Semaphore>);
+struct Sending([Arc<Semaphore>; 2]);
 
 impl Default for Sending {
     fn default() -> Self {
-        Self(Arc::new(Semaphore::new(MAX_SENT_BYTES)))
+        Self([MAX_SENT_OF_SERVICE, MAX_SENT_BYTES].map(|bytes| Arc::new(Semaphore::new(bytes))))
     }
 }
 
 impl Sending {
-    fn share(&self, bytes: usize) -> Result<OwnedSemaphorePermit, Answer> {
-        let share = u32::try_from(bytes).ok();
-        share
-            .and_then(|bytes| self.0.clone().try_acquire_many_owned(bytes).ok())
-            .ok_or_else(|| {
-                Answer::refused(
-                    StatusCode::SERVICE_UNAVAILABLE,
-                    "Too many answers of the collections are being sent: retry in a moment.",
-                )
-            })
+    /// For another service.
+    fn of_service(&self) -> Self {
+        let Self([own, _]) = Self::default();
+        Self([own, self.0[1].clone()])
     }
 
-    fn item(&self, json: &Bytes) -> Result<Bytes, Answer> {
-        let sent = Sent {
-            json: json.clone(),
-            _share: self.share(json.len())?,
+    /// `bytes`: what `json` weighs at most, checked before it is written.
+    fn send(
+        &self,
+        last: &mut Weak<Sent>,
+        bytes: usize,
+        json: impl FnOnce() -> Bytes,
+    ) -> Result<Bytes, Answer> {
+        if let Some(sent) = last.upgrade() {
+            return Ok(Bytes::from_owner(Shared(sent)));
+        }
+        let share = |of: &Arc<Semaphore>| {
+            let bytes = u32::try_from(bytes).ok()?;
+            of.clone().try_acquire_many_owned(bytes).ok()
         };
-        Ok(Bytes::from_owner(sent))
+        let [own, all] = &self.0;
+        let (Some(own), Some(all)) = (share(own), share(all)) else {
+            return Err(Answer::refused(
+                StatusCode::SERVICE_UNAVAILABLE,
+                "Too many answers of the collections are being sent: retry in a moment.",
+            ));
+        };
+        let sent = Arc::new(Sent {
+            json: json(),
+            _shares: [own, all],
+        });
+        *last = Arc::downgrade(&sent);
+        Ok(Bytes::from_owner(Shared(sent)))
+    }
+}
+
+/// An item, as the JSON it is answered with.
+struct Item {
+    id: String,
+    json: Bytes,
+    /// Those bytes, while an answer holds them.
+    sent: Weak<Sent>,
+}
+
+impl Item {
+    fn new(id: String, json: Bytes) -> Self {
+        let sent = Weak::new();
+        Self { id, json, sent }
+    }
+
+    fn send(&mut self, sending: &Sending) -> Result<Bytes, Answer> {
+        sending.send(&mut self.sent, self.json.len(), || self.json.clone())
     }
 }
 
@@ -224,10 +253,10 @@ fn merge(target: &mut Value, patch: Value) {
     }
 }
 
-/// The items of a collection, each as the JSON it is answered with.
+/// The items of a collection.
 #[derive(Default)]
 struct Items {
-    by_place: BTreeMap<u64, (String, Bytes)>,
+    by_place: BTreeMap<u64, Item>,
     places: HashMap<String, u64>,
     next_place: u64,
     bytes: usize,
@@ -259,7 +288,7 @@ impl Items {
             match id_text(&id).filter(|text| !items.places.contains_key(text)) {
                 Some(text) => {
                     example.insert(field.to_string(), id.clone());
-                    items.insert(&id, text, json_of(Value::Object(example)));
+                    items.insert(&id, Item::new(text, json_of(Value::Object(example))));
                 }
                 // `validate_service` refuses it; a file edited by hand may hold it.
                 None => tracing::warn!(
@@ -281,26 +310,25 @@ impl Items {
         self.bytes + self.by_place.len() * ITEM_OVERHEAD
     }
 
-    fn insert(&mut self, id: &Value, text: String, json: Bytes) {
+    fn insert(&mut self, id: &Value, item: Item) {
         self.listed = Weak::new();
         self.has_seen(id);
-        self.bytes += json.len();
-        self.places.insert(text.clone(), self.next_place);
-        self.by_place.insert(self.next_place, (text, json));
+        self.bytes += item.json.len();
+        self.places.insert(item.id.clone(), self.next_place);
+        self.by_place.insert(self.next_place, item);
         self.next_place += 1;
     }
 
-    fn get(&self, id: &str) -> Option<&Bytes> {
-        let (_, json) = self.by_place.get(self.places.get(id)?)?;
-        Some(json)
+    fn get(&mut self, id: &str) -> Option<&mut Item> {
+        self.by_place.get_mut(self.places.get(id)?)
     }
 
-    fn set(&mut self, id: &str, json: Bytes) {
+    fn set(&mut self, item: Item) {
         self.listed = Weak::new();
-        let place = self.places.get(id).copied();
-        if let Some((_, kept)) = place.and_then(|place| self.by_place.get_mut(&place)) {
-            self.bytes = self.bytes + json.len() - kept.len();
-            *kept = json;
+        if let Some(kept) = self.get(&item.id) {
+            let (added, removed) = (item.json.len(), kept.json.len());
+            *kept = item;
+            self.bytes = self.bytes + added - removed;
         }
     }
 
@@ -308,7 +336,7 @@ impl Items {
         self.listed = Weak::new();
         let place = self.places.remove(id);
         let removed = place.and_then(|place| self.by_place.remove(&place));
-        self.bytes -= removed.as_ref().map_or(0, |(_, json)| json.len());
+        self.bytes -= removed.as_ref().map_or(0, |item| item.json.len());
         removed.is_some()
     }
 
@@ -320,26 +348,20 @@ impl Items {
     }
 
     fn list(&mut self, sending: &Sending) -> Result<Bytes, Answer> {
-        if let Some(listed) = self.listed.upgrade() {
-            return Ok(Bytes::from_owner(Shared(listed)));
-        }
         let most = self.bytes + self.by_place.len() + 2;
-        let share = sending.share(most)?;
-        let mut all = Vec::with_capacity(most);
-        all.push(b'[');
-        for (at, (_, json)) in self.by_place.values().enumerate() {
-            if at > 0 {
-                all.push(b',');
+        let items = &self.by_place;
+        sending.send(&mut self.listed, most, || {
+            let mut all = Vec::with_capacity(most);
+            all.push(b'[');
+            for (at, item) in items.values().enumerate() {
+                if at > 0 {
+                    all.push(b',');
+                }
+                all.extend_from_slice(&item.json);
             }
-            all.extend_from_slice(json);
-        }
-        all.push(b']');
-        let listed = Arc::new(Sent {
-            json: all.into(),
-            _share: share,
-        });
-        self.listed = Arc::downgrade(&listed);
-        Ok(Bytes::from_owner(Shared(listed)))
+            all.push(b']');
+            all.into()
+        })
     }
 }
 
@@ -498,8 +520,9 @@ fn answer(
                     return Err(full(FULL));
                 }
                 fits(items, json.len(), 0)?;
-                let sent = sending.item(&json)?;
-                items.insert(&id, text.clone(), json);
+                let mut item = Item::new(text.clone(), json);
+                let sent = item.send(sending)?;
+                items.insert(&id, item);
                 Ok(Answer {
                     created: Some(text.clone()),
                     ..Answer::with(StatusCode::CREATED, Act::Created, Some(&text), Some(sent))
@@ -527,13 +550,13 @@ fn answer(
         "PUT" => Act::Replaced,
         "PATCH" => Act::Changed,
         _ => {
-            let sent = Some(sending.item(kept)?);
+            let sent = Some(kept.send(sending)?);
             return Ok(Answer::with(StatusCode::OK, Act::Read, Some(&id), sent));
         }
     };
     let body = body?;
     // What is kept was written by this module.
-    let before: Value = serde_json::from_slice(kept).unwrap_or_default();
+    let before: Value = serde_json::from_slice(&kept.json).unwrap_or_default();
     let own = before.get(&field).cloned().unwrap_or_default();
     let mut item = match act {
         Act::Changed => {
@@ -545,14 +568,21 @@ fn answer(
     };
     item[&field] = own;
     let json = json_of(item);
-    fits(items, json.len(), kept.len())?;
-    let sent = sending.item(&json)?;
-    items.set(&id, json);
+    let removed = kept.json.len();
+    fits(items, json.len(), removed)?;
+    let mut item = Item::new(id.clone(), json);
+    let sent = item.send(sending)?;
+    items.set(item);
     Ok(Answer::with(StatusCode::OK, act, Some(&id), Some(sent)))
 }
 
 /// By group, then by name: what identifies a service. One that is not there holds its examples.
-type ByService = HashMap<Option<String>, HashMap<String, Vec<Items>>>;
+type ByService = HashMap<Option<String>, HashMap<String, OfService>>;
+
+struct OfService {
+    collections: Vec<Items>,
+    sending: Sending,
+}
 
 fn examples_of(service: &Service) -> Vec<Items> {
     let of = |collection: &Collection| match parts_of(&collection.path) {
@@ -594,12 +624,15 @@ impl Collections {
         let of_service = of_group.entry(service.name.clone()).or_insert_with(|| {
             let examples = examples_of(service);
             *bytes += examples.iter().map(Items::weight).sum::<usize>();
-            examples
+            OfService {
+                collections: examples,
+                sending: self.sending.of_service(),
+            }
         });
-        let items = &mut of_service[asked.at];
+        let items = &mut of_service.collections[asked.at];
         let before = items.weight();
         let room = MAX_ALL_BYTES.saturating_sub(*bytes);
-        let answered = answer(items, asked, room, &self.sending);
+        let answered = answer(items, asked, room, &of_service.sending);
         *bytes = *bytes + items.weight() - before;
         answered.unwrap_or_else(|refused| refused)
     }
@@ -609,7 +642,9 @@ impl Collections {
         let held = self.lock();
         let of_group = held.services.get(&service.group_name);
         match of_group.and_then(|of_group| of_group.get(&service.name)) {
-            Some(collections) => collections.iter().map(|i| i.by_place.len()).collect(),
+            Some(held) => (held.collections.iter())
+                .map(|i| i.by_place.len())
+                .collect(),
             None => {
                 drop(held);
                 let examples = examples_of(service);
@@ -638,7 +673,8 @@ impl Collections {
 impl Held {
     fn count_again(&mut self) {
         let all = self.services.values().flat_map(|group| group.values());
-        self.bytes = all.flatten().map(Items::weight).sum();
+        let all = all.flat_map(|of_service| &of_service.collections);
+        self.bytes = all.map(Items::weight).sum();
     }
 }
 

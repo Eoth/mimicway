@@ -58,6 +58,6 @@ curl -X POST http://localhost:7342/api/services/shop/collections/reset
 - No requirement: available in every installation, for services in mock mode.
 - The items are held in memory. The items of the start come back when Mimicway restarts, when the service changes (its rules included), and when the whole configuration is replaced. What the calls create is never written to the configuration.
 - All the clients of a service share its items: give each run of tests that goes on at the same time its own service.
-- An item weighs 1 MiB at most, a collection 10,000 items and 10 MiB, all the collections of an instance 128 MiB. Past that, a creation or a change gets 413 or 507 and changes nothing. The answers on their way to clients that have not read them yet hold 32 MiB together: past that, a call gets 503 with `Retry-After`.
+- An item weighs 1 MiB at most, a collection 10,000 items and 10 MiB, all the collections of an instance 128 MiB. Past that, a creation or a change gets 413 or 507 and changes nothing. The answers on their way to clients that have not read them yet hold 24 MiB for a service and 48 MiB together: past that, a call gets 503 with `Retry-After`.
 - A list has every item: no page, no filter, no sort.
 - The path has one parameter, the last one: `/customers/{customer}/orders/{id}` is refused. An identifier is a whole number or a text without a slash.

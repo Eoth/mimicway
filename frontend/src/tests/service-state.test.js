@@ -67,6 +67,44 @@ describe('the state a service is in', () => {
     expect(queryByRole('alert') !== null).toBe(refused);
   });
 
+  it('can be changed after a reading that gets no answer, which is not shown when it comes', async () => {
+    const { select, getByTestId } = await shown();
+    const [slow, settle] = later();
+    getState.mockReturnValue(slow);
+    vi.useFakeTimers();
+    try {
+      await fireEvent.click(getByTestId('service-state-refresh-button'));
+      setState.mockResolvedValue({ state: 'b', known });
+      select.value = 'b';
+      await fireEvent.change(select);
+      expect(setState).not.toHaveBeenCalled();
+      await vi.advanceTimersByTimeAsync(5000);
+      expect(setState).toHaveBeenCalled();
+      settle({ state: 'start', known });
+      await vi.advanceTimersByTimeAsync(0);
+      expect(select.value).toBe('b');
+      expect(getByTestId('service-state-reset-button').disabled).toBe(false);
+    } finally {
+      vi.useRealTimers();
+    }
+  });
+
+  it('is never an old one of the service shown again', async () => {
+    const { rerender, select, findByTestId, getByTestId } = await shown();
+    expect(select.value).toBe('start');
+    const [slow, settle] = later();
+    getState.mockReturnValueOnce(slow);
+    await fireEvent.click(getByTestId('service-state-refresh-button'));
+    getState.mockResolvedValue({ state: 'b', known });
+    await rerender({ service: { name: 't', group_name: null } });
+    await rerender({ service: s });
+    const again = await findByTestId('service-state-select');
+    settle({ state: 'a', known });
+    await slow;
+    await new Promise((resolve) => setTimeout(resolve, 20));
+    expect(again.value).toBe('b');
+  });
+
   it('is never that of the service shown before', async () => {
     const { rerender, findByRole, queryByTestId } = await shown();
     getState.mockRejectedValue(new Error('down'));

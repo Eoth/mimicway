@@ -184,9 +184,14 @@ fn contested(
             true => of_route.len(),
             false => of_route.len() * share / cost,
         };
-        // Spread over the calls of the route, as they were observed.
-        for (key, exchange, others) in (0..asked).map(|i| &of_route[i * of_route.len() / asked]) {
-            left = left.saturating_sub(asked_of(own, others));
+        // Spread over the calls of the route, as they were observed; each stands for those up to the next one.
+        let place = |i: usize| i * of_route.len() / asked;
+        for i in 0..asked {
+            let (key, exchange, others) = &of_route[place(i)];
+            let Some(rest) = left.checked_sub(asked_of(own, others)) else {
+                break;
+            };
+            left = rest;
             let request = request_of(key, exchange);
             let answer = |at: usize| {
                 let first = MatchEngine::first_match(&rules[at], &request);
@@ -198,7 +203,7 @@ fn contested(
             let takers = others.iter().filter_map(|&at| Some((at, answer(at)?)));
             let takers: Vec<_> = takers.map(|(at, said)| (at, said == observed)).collect();
             if !takers.is_empty() {
-                let counts = of_route.len() / asked;
+                let counts = place(i + 1) - place(i);
                 calls.push(Call {
                     own,
                     counts,

@@ -323,7 +323,7 @@ fn answers_that_are_not_read_are_bounded() {
             201
         );
     }
-    let free = || collections.sending.0.available_permits();
+    let free = || collections.sending.0[1].available_permits();
     assert_eq!(free(), MAX_SENT_BYTES);
     // The same list for all of them.
     let same: Vec<_> = (0..200)
@@ -336,6 +336,16 @@ fn answers_that_are_not_read_are_bounded() {
     );
     drop(same);
     assert_eq!(free(), MAX_SENT_BYTES);
+    // And the same item.
+    let same: Vec<_> = (0..200)
+        .map(|_| ask(&collections, &service, ("GET", "/orders/3", "")))
+        .collect();
+    assert!(same.iter().all(|answer| answer.status == 200));
+    assert_eq!(
+        MAX_SENT_BYTES - free(),
+        same[0].body.as_ref().unwrap().len()
+    );
+    drop(same);
 
     let mut waiting = Vec::new();
     let refused = loop {
@@ -347,7 +357,14 @@ fn answers_that_are_not_read_are_bounded() {
         waiting.extend([change, list]);
     };
     assert_eq!(refused, 503);
-    assert!(waiting.len() > 20, "{}", waiting.len());
+    assert!(waiting.len() > 10, "{}", waiting.len());
+    // The clients of another service are answered.
+    let other = Service {
+        name: "other".into(),
+        ..service.clone()
+    };
+    let call = ("POST", "/orders", half.as_str());
+    assert_eq!(ask(&collections, &other, call).status, 201);
     // Nothing is changed by a call that is not answered.
     loop {
         let before = collections.counts(&service);

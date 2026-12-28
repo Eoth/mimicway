@@ -906,3 +906,53 @@ fn no_other_order_of_the_routes_answers_more_of_the_calls() {
         worse_in_all.join("\n")
     );
 }
+
+/// Of a route with many rules, a part of the calls is asked: each stands for as many as there are, or the order would be
+/// changed for the calls of a route that has fewer.
+#[test]
+fn a_call_asked_stands_for_those_that_are_not() {
+    // One path, and a rule for each of its calls, then one for any call when `any`.
+    let route = |sub_path: &str, path: &str, kinds: std::ops::Range<usize>, any: bool| {
+        let call = Call::new(Beside::Nothing, path, "", "");
+        let mut found = suggested(std::slice::from_ref(&call), &Seeds::drawn()).remove(0);
+        let Suggestion::Unconditional { rule } = found.outcome else {
+            panic!("{found:?}");
+        };
+        let of_kind = |kind: Option<usize>| {
+            let mut rule = (*rule).clone();
+            rule.sub_path = sub_path.into();
+            let condition = kind.map(|kind| Condition {
+                source: ConditionSource::QueryParam("view".into()),
+                operator: Operator::Eq(format!("k{kind}")),
+            });
+            rule.conditions.all_of = condition.into_iter().collect();
+            rule.response.body = vec![BodyFragment::Literal {
+                value: sub_path.into(),
+            }];
+            rule
+        };
+        let rules = kinds.clone().map(Some).chain(any.then_some(None));
+        found.outcome = Suggestion::Rules {
+            rules: rules.map(of_kind).collect(),
+        };
+        found.sub_path = sub_path.into();
+        found.every_path = vec![path.into()];
+        let (key, exchanges) = call.observed();
+        let calls = kinds.map(|kind| {
+            let mut exchange = exchanges[0].clone();
+            exchange.request_query_params = HashMap::from([("view".into(), format!("k{kind}"))]);
+            exchange
+        });
+        (found, (key, calls.collect::<Vec<_>>()))
+    };
+    let (mut routes, endpoints): (Vec<_>, Vec<_>) = [
+        route("/list/{b}/{y}", "/list/open/1", 0..199, true),
+        route("/{a}/open/{x}", "/list/open/2", 1000..1120, true),
+        // Asked of the calls of the first one, which it never answers.
+        route("/{p}/{q}/1", "/other/thing/1", 2000..2285, false),
+    ]
+    .into_iter()
+    .unzip();
+    order::put_in_order(&mut routes, &endpoints);
+    assert_eq!(routes[0].sub_path, "/list/{b}/{y}");
+}

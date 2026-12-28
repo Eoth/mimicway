@@ -1,6 +1,7 @@
 // JSON whose whole numbers stay as they are written. `JSON.parse` rounds those past 2^53, which the server keeps: an
 // identifier of 64 bits, in an item of a collection. Here such a number is a raw JSON text (`JSON.rawJSON`), which
-// `JSON.stringify` writes as it was; a browser without it (before 2025) rounds.
+// `JSON.stringify` writes as it was; a browser without it (before 2025) rounds. No text may be made of one (`${n}` throws):
+// the items are only sent back, or written by `JSON.stringify`.
 const LONG = /\d{16}/;
 const WHOLE = /^-?\d+$/;
 
