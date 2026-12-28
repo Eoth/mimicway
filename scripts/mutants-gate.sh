@@ -115,6 +115,10 @@ command -v prlimit > /dev/null || { fail "prlimit (util-linux) is missing: it li
 host=$(rustc -vV | sed -n 's/^host: //p')
 export "CARGO_TARGET_$(echo "$host" | tr 'a-z.-' 'A-Z__')_RUNNER=prlimit --data=2147483648 --"
 
+# Optimised a little, the tests cost an eighth of the processor time and each build three times more: a mutant is
+# judged about three times sooner. Debug assertions and overflow checks stay on.
+export CARGO_PROFILE_DEV_OPT_LEVEL=1
+
 # A CI job (a shard or a diff) stops judging at the deadline; a run of the whole scope by hand has none.
 limit=()
 if [ -n "${MUTANTS_SHARD:-}" ] || [ $# -ge 1 ]; then limit=(timeout --signal=INT --kill-after=300 "$deadline"); fi
