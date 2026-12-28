@@ -13,6 +13,7 @@ pub mod automatic;
 pub(crate) use api::accepted_import;
 pub mod browser_guard;
 pub(crate) mod codegen;
+pub mod collections;
 pub(crate) mod event_stream;
 mod intercept;
 pub(crate) mod json_body;
@@ -55,6 +56,7 @@ pub struct AppState {
     pub seq_counters: Arc<RwLock<HashMap<String, Arc<AtomicU64>>>>,
     pub request_log: RequestLog,
     pub states: states::ServiceStates,
+    pub collections: collections::Collections,
     pub auth_config: AuthConfig,
     pub keycloak: Option<KeycloakClient>,
     pub script_engine: ScriptEngine,
@@ -129,9 +131,11 @@ pub fn build_router_with(
     let observation = state.observation.clone();
     let request_log = state.request_log.clone();
     let states = state.states.clone();
+    let collections = state.collections.clone();
     state.store.on_change(move |change| {
         request_log.follow(&change);
         states.follow(&change);
+        collections.follow(&change);
         observation.follow(change);
     });
     let cors = guard.cors_layer();
@@ -247,6 +251,7 @@ mod tests {
             seq_counters: Arc::new(RwLock::new(HashMap::new())),
             request_log: RequestLog::new(),
             states: Default::default(),
+            collections: Default::default(),
             auth_config,
             keycloak: None,
             script_engine: crate::engine::script::ScriptEngine::new(),

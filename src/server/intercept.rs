@@ -3,6 +3,7 @@ use crate::engine::script::{ScriptContext, ScriptEngine, ScriptResult};
 use crate::engine::{MatchEngine, RequestData, TemplateContext, apply_chaos_and_render};
 use crate::models::{MockConfig, RuleAction, START, Service, WsdlMode};
 use crate::server::AppState;
+use crate::server::collections::{Call, Done};
 use crate::server::request_log::CapturedRequest;
 use crate::server::states;
 use crate::server::validation::is_internal_route;
@@ -75,15 +76,14 @@ pub async fn intercept_layer(
                 .map(|c| c.to_string())
         });
         let effective = build_effective_pattern(group_code.as_deref(), &s.name, &s.listen_path);
-        match_path(&effective, &path)
-            .map(|(params, remaining)| (s.clone(), params, remaining, group_code))
+        match_path(&effective, &path).map(|(params, remaining)| (s, params, remaining, group_code))
     });
 
     match matched {
         Some((service, path_params, remaining, group_code)) => {
             let request = handle_service(
                 &state,
-                &service,
+                service,
                 &path,
                 path_params,
                 remaining,
@@ -479,6 +479,70 @@ fn observed_exchange(
     exchange
 }
 
+/// Whether the configuration still holds this service as it was read.
+fn is_still(service: &Service, now: &MockConfig) -> bool {
+    let is_this = |s: &&Service| s.name == service.name && s.group_name == service.group_name;
+    let now = now.services.iter().find(is_this);
+    now.is_some_and(|now| std::ptr::eq(now, service) || now == service)
+}
+
+/// Answers a call that no rule took from a collection of the service (`server::collections`).
+async fn answer_from_collection(
+    state: &AppState,
+    service: &Service,
+    path: &str,
+    method: &str,
+    call: Call<'_>,
+    captured: Option<CapturedRequest>,
+) -> Response {
+    // Its service may have changed while its body came, as above: what it does is then kept nowhere.
+    let answer = |now: &MockConfig| {
+        let collection = call.collection().to_string();
+        let answered = state
+            .collections
+            .answer(service, call, is_still(service, now));
+        (collection, answered)
+    };
+    let (collection, answered) = state.store.with_current(answer).await;
+    tracing::info!(
+        service_key = %service.name, method = %method, path = %path,
+        mode = "collection", status = %answered.status.as_u16(),
+        "request handled"
+    );
+    let done = Done {
+        collection,
+        act: answered.act,
+        id: answered.id,
+    };
+    state.request_log.log_collection(
+        service,
+        method,
+        path,
+        done,
+        answered.status.as_u16(),
+        captured,
+    );
+    let mut response = axum::http::Response::builder().status(answered.status);
+    if let Some(id) = answered.created {
+        let id: String = url::form_urlencoded::byte_serialize(id.as_bytes()).collect();
+        let location = format!("{}/{}", path.trim_end_matches('/'), id.replace('+', "%20"));
+        response = response.header("location", location);
+    }
+    if let Some(allow) = answered.allow {
+        response = response.header("allow", allow);
+    }
+    let body = match answered.body {
+        Some(json) => {
+            response = response.header("content-type", "application/json");
+            Body::from(json)
+        }
+        None => Body::empty(),
+    };
+    response
+        .body(body)
+        .unwrap_or_else(|_| StatusCode::INTERNAL_SERVER_ERROR.into_response())
+}
+
 async fn handle_service(
     state: &AppState,
     service: &Service,
@@ -617,11 +681,9 @@ async fn handle_service(
         // The body may have taken long to come: a service changed meanwhile is not moved by the rules it had. No change
         // happens within this step.
         let choose = |now: &MockConfig| {
-            let is_this =
-                |s: &&Service| s.name == service.name && s.group_name == service.group_name;
-            let now = now.services.iter().find(is_this);
-            let unchanged = now.is_some_and(|now| std::ptr::eq(now, service) || now == service);
-            state.states.choose(service, may_answer, unchanged)
+            state
+                .states
+                .choose(service, may_answer, is_still(service, now))
         };
         let (found, matched) = state.store.with_current(choose).await;
         request_data.state = Some(found);
@@ -633,6 +695,17 @@ async fn handle_service(
     // The request is already fully buffered for matching (`request_data`), so keeping its details for the rule tester
     // costs one copy, not a new capture (see CapturedRequest in request_log.rs).
     let captured = Some(CapturedRequest::from_request_data(&request_data));
+
+    if matched.is_none()
+        && let Some(call) = Call::of(
+            service,
+            &method_str,
+            &request_data.remaining_path,
+            &request_data.body,
+        )
+    {
+        return answer_from_collection(state, service, path, &method_str, call, captured).await;
+    }
 
     let taken_by = matched.as_ref().map(|(rule, _)| rule.name.as_str());
     state.request_log.count(service, taken_by);
@@ -1096,6 +1169,7 @@ mod tests {
         store
             .replace(MockConfig {
                 services: vec![Service {
+                    collections: Vec::new(),
                     name: "upstream".into(),
                     listen_path: "".into(),
                     real_target_url: format!("http://127.0.0.1:{target_port}"),
@@ -1129,6 +1203,7 @@ mod tests {
             seq_counters: std::sync::Arc::new(std::sync::RwLock::new(HashMap::new())),
             request_log: crate::server::request_log::RequestLog::new(),
             states: Default::default(),
+            collections: Default::default(),
             auth_config: disabled_auth_config(),
             keycloak: None,
             script_engine: ScriptEngine::new(),
@@ -1200,6 +1275,7 @@ mod tests {
         store
             .replace(MockConfig {
                 services: vec![Service {
+                    collections: Vec::new(),
                     name: "upstream2".into(),
                     listen_path: "".into(),
                     real_target_url: format!("http://127.0.0.1:{target_port}"),
@@ -1249,6 +1325,7 @@ mod tests {
             seq_counters: std::sync::Arc::new(std::sync::RwLock::new(HashMap::new())),
             request_log: crate::server::request_log::RequestLog::new(),
             states: Default::default(),
+            collections: Default::default(),
             auth_config: disabled_auth_config(),
             keycloak: None,
             script_engine: ScriptEngine::new(),
@@ -1324,6 +1401,7 @@ mod tests {
         store
             .replace(MockConfig {
                 services: vec![Service {
+                    collections: Vec::new(),
                     name: "mocksvc".into(),
                     listen_path: "/{id}/*".into(),
                     real_target_url: "http://unused.invalid".into(),
@@ -1373,6 +1451,7 @@ mod tests {
             seq_counters: std::sync::Arc::new(std::sync::RwLock::new(HashMap::new())),
             request_log: crate::server::request_log::RequestLog::new(),
             states: Default::default(),
+            collections: Default::default(),
             auth_config: disabled_auth_config(),
             keycloak: None,
             script_engine: ScriptEngine::new(),
@@ -1445,6 +1524,7 @@ mod tests {
             seq_counters: std::sync::Arc::new(std::sync::RwLock::new(HashMap::new())),
             request_log: crate::server::request_log::RequestLog::new(),
             states: Default::default(),
+            collections: Default::default(),
             auth_config: disabled_auth_config(),
             keycloak: None,
             script_engine: ScriptEngine::new(),
@@ -1467,6 +1547,7 @@ mod tests {
 
     fn purely_mocked_service(rules: Vec<Rule>) -> Service {
         Service {
+            collections: Vec::new(),
             name: "nocible".into(),
             listen_path: "".into(),
             real_target_url: "".into(),

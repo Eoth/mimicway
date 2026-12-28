@@ -31,7 +31,7 @@ export const SLACK = 0.0099;
 
 export const BUDGETS = {
   // Bytes, compressed as they are sent: what the first load may ask for, with the catalogue of another language.
-  interface: 154_000,
+  interface: 156_500,
   // The parts loaded when they open: the tutorial, the example, the import of a file, the explanation of an answer
   // and its report, the Kafka and TCP screens.
   onDemand: 23_700,

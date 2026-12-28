@@ -120,19 +120,9 @@ Every item of this release is done: see the [changelog](CHANGELOG.md).
 
 | Theme | Items, in order | Taken together because |
 |---|---|---|
-| State and data | U5 b, U21 | one in-memory state per service, shown in the request log |
+| State and data | U21 | the data a service answers with |
 | Situations and time | U4, U20, U6 | all three choose an answer from the context of the request |
 | Real failures and payloads | U11, U12, U7, U25 | the response path: how a body is sent, from where, and what follows it |
-
-### U5. Instant CRUD
-
-Size M
-
-**Why.** Many APIs are "create, then read what was created". Static rules cannot follow, and scripts have no memory. The [state of a service](docs/en/service-state.md) follows a progress, not data.
-
-**What.** Resource services, the part left (its letter, b, is how other items name it): a service type that, from a path such as `/orders/{id}`, answers POST, GET (one and list), PUT, PATCH and DELETE on an in-memory collection, seeded from examples, reset by API. The collection lives in memory, per service, like the state (`src/server/states.rs`): a reset of the configuration, and any change of the service, put it back to its start; the request log shows what each call did; nothing new is written to the configuration file but the service itself.
-
-**Done when.** A create-then-read test passes against a resource service with no rule written.
 
 ### U21. Data tables
 
@@ -140,7 +130,7 @@ Size L, to split (the table and the rule that reads it, then the grid)
 
 **Why.** A tester holds the test data as a spreadsheet: twenty customers, their status, their balance. Turning it into mocks means one rule per row, or a script.
 
-**What.** A table per service or per group: named columns and rows, edited in a grid that works by keyboard, imported from and exported to CSV (parsed in the browser, bounded in rows and bytes like the configuration; exported cells that start with `=`, `+`, `-` or `@` are written as text, so that a spreadsheet does not run them). A rule answers with the row whose key equals a value of the request (`{{row.name}}`), and another rule answers when no row matches. A resource service (U5 b) can start from a table.
+**What.** A table per service or per group: named columns and rows, edited in a grid that works by keyboard, imported from and exported to CSV (parsed in the browser, bounded in rows and bytes like the configuration; exported cells that start with `=`, `+`, `-` or `@` are written as text, so that a spreadsheet does not run them). A rule answers with the row whose key equals a value of the request (`{{row.name}}`), and another rule answers when no row matches. A [collection](docs/en/collections.md) can start from a table.
 
 **Done when.** A CSV of 1,000 customers, imported, answers `GET /customers/{id}` with the right row and without a script; the grid passes the accessibility check of the end-to-end suite; a cell that starts with `=` comes back as text from an export.
 

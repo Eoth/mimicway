@@ -219,6 +219,20 @@ fn table() -> Vec<Case> {
         ),
         case(
             "POST",
+            "/services/{name}/collections/reset",
+            "/services/orders/collections/reset",
+            N,
+            Other,
+        ),
+        case(
+            "POST",
+            "/groups/{group}/services/{name}/collections/reset",
+            "/groups/team-a/services/billing/collections/reset",
+            N,
+            Other,
+        ),
+        case(
+            "POST",
             "/services/{name}/observe",
             "/services/orders/observe",
             N,

@@ -162,5 +162,11 @@
   "Unknown fake data locale. Choose one of {0}.": "Langue des données fictives inconnue. Choisissez parmi {0}.",
   "This name is too long or has no letter nor digit, or this recording already has a choice for too many fields.": "Ce nom est trop long ou n'a ni lettre ni chiffre, ou cet enregistrement porte déjà un choix pour trop de champs.",
   "Rule \"{0}\": the number of answers before another state is 1 or more, and goes with that state.": "Règle « {0} » : le nombre de réponses avant un autre état est d'au moins 1, et va avec cet état.",
-  "The name of a state is 1 to {0} characters long, without a space at either end.": "Le nom d'un état compte de 1 à {0} caractères, sans espace au début ni à la fin."
+  "The name of a state is 1 to {0} characters long, without a space at either end.": "Le nom d'un état compte de 1 à {0} caractères, sans espace au début ni à la fin.",
+  "\"{0}\" is no identifier for an item of {1}: a whole number is, or a text without a slash.": "« {0} » n'est pas un identifiant pour un élément de {1} : il faut un nombre entier, ou un texte sans barre oblique.",
+  "A service has at most {0} collections.": "Un service a au plus {0} collections.",
+  "The examples of {0} are too large: at most {1} items, 1 MiB each and 10 MiB together.": "Les exemples de {0} sont trop volumineux : au plus {1} éléments, 1 Mio chacun et 10 Mio ensemble.",
+  "The path of a collection ends with its only parameter, as /orders/{id} does: \"{0}\" does not.": "Le chemin d'une collection finit par son seul paramètre, comme /orders/{id} : « {0} » ne le fait pas.",
+  "Two collections have the path \"{0}\".": "Deux collections ont le chemin « {0} ».",
+  "Two items of {0} have the identifier \"{1}\".": "Deux éléments de {0} ont l'identifiant « {1} »."
 }

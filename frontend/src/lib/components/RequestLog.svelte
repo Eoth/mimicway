@@ -5,6 +5,7 @@
   // view, down to 320 CSS pixels. The filters live in lib/log-filters.svelte.js, kept while the page stays open.
   import { clearLogs, getLogs } from '../api.js';
   import ConfirmDialog from './ConfirmDialog.svelte';
+  import { whatWasDone } from '../collections.js';
   import { HTTP_METHODS } from '../http-methods.js';
   import { formatDateTimePrecise } from '../format-date.js';
   import { reasonOf, say, t, tCount } from '../i18n.svelte.js';
@@ -94,7 +95,7 @@
   let activeFilters = $derived(activeFilterCount(filters));
 
   function modeBadge(mode) {
-    if (mode === 'mock') return 'badge-mock';
+    if (mode === 'mock' || mode === 'collection') return 'badge-mock';
     if (mode === 'proxy') return 'badge-proxy';
     return 'badge-error';
   }
@@ -169,6 +170,7 @@
       <option value="">{t('All modes')}</option>
       <option value="mock">{t('Mock')}</option>
       <option value="proxy">{t('Proxy')}</option>
+      <option value="collection">{t('Collection')}</option>
       <option value="no-rule">{t('No rule')}</option>
     </select>
 
@@ -264,11 +266,10 @@
               </button>
             </span>
           {:else}
-            <span class="entry-detail cut" translate="no" title={log.rule_matched || log.target_url || '-'}>
+            {@const did = log.collection ? whatWasDone(log.collection) : log.rule_matched || log.target_url || '-'}
+            <span class="entry-detail cut" translate={log.collection ? undefined : 'no'} title={did}>
               <span class="sr-only">{t('Rule / target')}</span>
-              <span>
-                {log.rule_matched || log.target_url || '-'}{log.captured?.state ? ` [${log.captured.state}]` : ''}
-              </span>
+              <span>{did}{log.captured?.state ? ` [${log.captured.state}]` : ''}</span>
             </span>
           {/if}
           <span class="status" class:status-ok={log.status < 400} class:status-err={log.status >= 400}>
@@ -352,6 +353,12 @@
           <div class="detail-row">
             <dt>{t('Matched rule')}</dt>
             <dd class="dd-mono">{detailLog.rule_matched}</dd>
+          </div>
+        {/if}
+        {#if detailLog.collection}
+          <div class="detail-row">
+            <dt>{t('Collection')}</dt>
+            <dd class="dd-mono">{whatWasDone(detailLog.collection)}</dd>
           </div>
         {/if}
         {#if detailLog.captured?.state}

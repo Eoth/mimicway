@@ -306,6 +306,16 @@ export function updateGroupMembers(name, members) {
   return request('PUT', `/groups/${encodeURIComponent(name)}/members`, members);
 }
 
+/** How many items each collection of a service holds, `[{ path, count }]` (src/server/collections.rs). */
+export function getCollections(name, groupName = null) {
+  return request('GET', servicePath(name, groupName, '/collections'));
+}
+
+/** Puts the items of the start back; the same answer. */
+export function resetCollections(name, groupName = null) {
+  return request('POST', servicePath(name, groupName, '/collections/reset'));
+}
+
 /** The state a service is in, `{ state, known }`: `known` holds those its rules name (src/server/states.rs). */
 export function getState(name, groupName = null) {
   return request('GET', servicePath(name, groupName, '/state'));

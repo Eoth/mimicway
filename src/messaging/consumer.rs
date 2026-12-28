@@ -229,6 +229,7 @@ mod tests {
         let store = MockStore::new(MockStore::config_file(&dir)).unwrap();
         let config = MockConfig {
             services: vec![Service {
+                collections: Vec::new(),
                 name: "svc-a".into(),
                 listen_path: String::new(),
                 real_target_url: "http://unused".into(),

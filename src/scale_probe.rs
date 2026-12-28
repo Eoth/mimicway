@@ -149,6 +149,14 @@ pub const FAMILIES: &[Family] = &[
         env: &[],
         run: suggested_shapes,
     },
+    Family {
+        name: "collection-items",
+        n: 500,
+        growth: Growth::Linear,
+        about: "n items created in a collection, read, changed, and the list of them all",
+        env: &[],
+        run: collection_items,
+    },
     // Routes with a segment that a person's value left: each may take the calls of others.
     Family {
         name: "suggested-routes",
@@ -507,6 +515,7 @@ fn router(rt: &tokio::runtime::Runtime, dir: &Path, config: MockConfig) -> axum:
             seq_counters: Default::default(),
             request_log: crate::server::request_log::RequestLog::new(),
             states: Default::default(),
+            collections: Default::default(),
             auth_config: crate::auth::AuthConfig {
                 enabled: false,
                 keycloak_url: String::new(),
@@ -867,6 +876,30 @@ fn service_states(n: usize) {
         });
         assert_eq!(states.current(&after.services[0]), "start");
         assert_eq!(states.current(&after.services[n - 1]), "done");
+    });
+}
+
+fn collection_items(n: usize) {
+    use crate::models::Service;
+    use crate::server::collections::{Call, Collections};
+    let service: Service = serde_json::from_value(json!({
+        "name": "s", "listen_path": "", "real_target_url": "", "is_mocked": true, "group_name": null,
+        "wsdl_mode": "auto", "rules": [], "collections": [{"path": "/orders/{id}"}]
+    }))
+    .unwrap();
+    warm_then_measure(&mut || {
+        let collections = Collections::default();
+        let ask = |method, path: &str| {
+            let call = Call::of(&service, method, path, b"{\"status\": \"new\"}").unwrap();
+            collections.answer(&service, call, true)
+        };
+        for i in 1..=n {
+            assert_eq!(ask("POST", "/orders").status, 201);
+            let item = format!("/orders/{i}");
+            assert_eq!(ask("GET", &item).status, 200);
+            assert_eq!(ask("PATCH", &item).status, 200);
+        }
+        black_box(ask("GET", "/orders"));
     });
 }
 

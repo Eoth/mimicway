@@ -74,6 +74,9 @@ pub struct LogEntry {
     /// For a response sent as server-sent events: what the stream has sent so far, updated as it goes.
     #[serde(skip_serializing_if = "Option::is_none")]
     pub stream: Option<StreamRecord>,
+    /// What the call did to a collection of the service, when no rule took it.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub collection: Option<crate::server::collections::Done>,
 }
 
 /// The part of a log entry that a stream of events fills while it runs: the entry is written once, when the stream
@@ -317,6 +320,33 @@ impl RequestLog {
             status,
             captured,
             stream: None,
+            collection: None,
+        });
+    }
+
+    /// Logs a mocked request that a collection of the service answered.
+    pub fn log_collection(
+        &self,
+        service: &crate::models::Service,
+        method: &str,
+        path: &str,
+        done: crate::server::collections::Done,
+        status: u16,
+        captured: Option<CapturedRequest>,
+    ) {
+        self.push(LogEntry {
+            timestamp: Self::now_ms(),
+            service_name: service.name.clone(),
+            group_name: service.group_name.clone(),
+            method: method.into(),
+            path: path.into(),
+            mode: "collection".into(),
+            rule_matched: None,
+            target_url: None,
+            status,
+            captured,
+            stream: None,
+            collection: Some(done),
         });
     }
 
@@ -334,6 +364,7 @@ impl RequestLog {
     ) -> StreamRecord {
         let record = StreamRecord::new(planned);
         self.push(LogEntry {
+            collection: None,
             timestamp: Self::now_ms(),
             service_name: service.name.clone(),
             group_name: service.group_name.clone(),
@@ -370,6 +401,7 @@ impl RequestLog {
             status,
             captured,
             stream: None,
+            collection: None,
         });
     }
 
@@ -392,6 +424,7 @@ impl RequestLog {
             status: 404,
             captured,
             stream: None,
+            collection: None,
         });
     }
 }

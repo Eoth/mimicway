@@ -3,6 +3,8 @@
   import { tick, untrack } from 'svelte';
   import FormField from './FormField.svelte';
   import ToggleSwitch from './ToggleSwitch.svelte';
+  import CollectionFields from './CollectionFields.svelte';
+  import { fromFields, toFields } from '../collections.js';
   import { buildServiceTestUrl } from '../service-url.js';
   import { getLocale, t, tCount, say, textOf, reasonOf } from '../i18n.svelte.js';
   import { validateServiceName } from '../service-name.js';
@@ -44,6 +46,8 @@
     }),
   );
 
+  let collectionFields = $state(untrack(() => toFields(service?.collections)));
+
   const baseUrl = typeof window !== 'undefined' ? window.location.origin : '';
 
   let testUrl = $derived(() => {
@@ -67,7 +71,7 @@
     }
   }
 
-  function buildPayload() {
+  function buildPayload(collections) {
     const isSoap = serviceType === 'soap';
     // A purely mocked service is always mocked (the server refuses a pure proxy without a target) and sends an empty
     // real_target_url, whatever the hidden field still holds.
@@ -84,6 +88,7 @@
     };
     if (fakeDataLocale) payload.fake_data_locale = fakeDataLocale;
     if (groupName) payload.group_name = groupName;
+    if (collections.length) payload.collections = collections;
     return keepMark(payload, service);
   }
 
@@ -116,7 +121,12 @@
       return;
     }
 
-    const payload = buildPayload();
+    const { collections, wrong } = fromFields(collectionFields);
+    if (!collections) {
+      error = say('The items of the collection {0} are not a JSON list of objects.', wrong);
+      return;
+    }
+    const payload = buildPayload(collections);
 
     // Warn rather than block, as the rule conflict check does (RuleForm.svelte): the proxy rules keep working until the
     // user confirms.
@@ -298,6 +308,8 @@
       {/snippet}
     </FormField>
   {/if}
+
+  <CollectionFields bind:fields={collectionFields} />
 
   {#if name.trim()}
     <div class="url-preview">

@@ -13,6 +13,8 @@
     // How many requests each rule took, by name, and how many none did (`getHits`); null until they are known.
     hits = null,
     onShowUnmatched = () => {},
+    // Whether the service answers without a rule too (src/server/collections.rs).
+    hasCollections = false,
   } = $props();
 
   let dragIdx = $state(null);
@@ -107,7 +109,9 @@
 
   {#if rules.length === 0}
     <p class="empty-rules" role="status" data-testid="rule-list-empty-message">
-      {t('No rule defined. Requests will get 404.')}
+      {hasCollections
+        ? t('No rule defined: only the collections of the service answer.')
+        : t('No rule defined. Requests will get 404.')}
     </p>
   {:else}
     <p class="rule-hint" id="rule-order-hint">

@@ -5,6 +5,7 @@
   import RuleForm from './RuleForm.svelte';
   import UrlHealthBadge from './UrlHealthBadge.svelte';
   import RecordingPanel from './RecordingPanel.svelte';
+  import ServiceCollections from './ServiceCollections.svelte';
   import ServiceState from './ServiceState.svelte';
   import ObservationSuggestions from './ObservationSuggestions.svelte';
   import ConfirmDialog from './ConfirmDialog.svelte';
@@ -239,6 +240,9 @@
           {#if service.rules?.some((rule) => rule.state)}
             <ServiceState {service} />
           {/if}
+          {#if service.collections?.length}
+            <ServiceCollections {service} />
+          {/if}
         </dl>
         <div class="detail-actions">
           <button
@@ -311,6 +315,7 @@
     {:else}
       <RuleList
         rules={service.rules ?? []}
+        hasCollections={service.collections?.length > 0}
         pathOf={(rule) => rulePath(service, groupCode, rule.sub_path)}
         {hits}
         {onShowUnmatched}

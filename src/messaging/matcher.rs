@@ -59,6 +59,7 @@ mod tests {
 
     fn service_with_rule(name: &str, conditions: ConditionGroup, body_literal: &str) -> Service {
         Service {
+            collections: Vec::new(),
             name: name.into(),
             listen_path: String::new(),
             real_target_url: "http://unused".into(),

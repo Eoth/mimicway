@@ -127,6 +127,7 @@ pub fn validate_service(service: &Service) -> Result<(), ValidationError> {
             ),
         );
     }
+    check_collections(&service.collections)?;
     if name.is_empty() {
         return error("name", tr("The service name is required.", &[]));
     }
@@ -271,6 +272,69 @@ pub fn validate_service(service: &Service) -> Result<(), ValidationError> {
     Ok(())
 }
 
+const MAX_COLLECTIONS: usize = 50;
+
+/// What `server::collections` can answer: a path that ends with its only parameter, one collection at a path, and
+/// examples that each have an identifier of their own or none.
+fn check_collections(collections: &[crate::models::Collection]) -> Result<(), ValidationError> {
+    use crate::server::collections::{MAX_BYTES, MAX_ITEM_BYTES, MAX_ITEMS, id_text, parts_of};
+    let error = |message| {
+        Err(ValidationError {
+            field: "collections",
+            message,
+        })
+    };
+    if collections.len() > MAX_COLLECTIONS {
+        return error(tr(
+            "A service has at most {0} collections.",
+            &[&MAX_COLLECTIONS],
+        ));
+    }
+    let mut paths = std::collections::HashSet::new();
+    for collection in collections {
+        let path = &collection.path;
+        let Some((base, field)) = parts_of(path) else {
+            return error(tr(
+                "The path of a collection ends with its only parameter, as /orders/{id} does: \"{0}\" does not.",
+                &[path],
+            ));
+        };
+        if !paths.insert(base) {
+            return error(tr("Two collections have the path \"{0}\".", &[path]));
+        }
+        let mut ids = std::collections::HashSet::new();
+        let mut bytes = 0;
+        for item in &collection.items {
+            let id = item.get(&field).filter(|id| !id.is_null());
+            let text = id.map(|id| id_text(id).ok_or(id)).transpose();
+            match text {
+                Err(id) => {
+                    return error(tr(
+                        "\"{0}\" is no identifier for an item of {1}: a whole number is, or a text without a slash.",
+                        &[&id.to_string().chars().take(50).collect::<String>(), path],
+                    ));
+                }
+                Ok(Some(text)) if !ids.insert(text.clone()) => {
+                    return error(tr(
+                        "Two items of {0} have the identifier \"{1}\".",
+                        &[path, &text],
+                    ));
+                }
+                _ => {}
+            }
+            let size = serde_json::to_string(item).map_or(0, |json| json.len());
+            bytes += size;
+            if size > MAX_ITEM_BYTES || bytes > MAX_BYTES || collection.items.len() > MAX_ITEMS {
+                return error(tr(
+                    "The examples of {0} are too large: at most {1} items, 1 MiB each and 10 MiB together.",
+                    &[path, &MAX_ITEMS],
+                ));
+            }
+        }
+    }
+    Ok(())
+}
+
 const MAX_STATE_NAME: usize = 64;
 
 /// A state is compared as it is written: a space at either end, which nobody sees, is refused.
@@ -392,6 +456,7 @@ mod tests {
 
     fn svc(name: &str, listen_path: &str) -> Service {
         Service {
+            collections: Vec::new(),
             name: name.into(),
             listen_path: listen_path.into(),
             real_target_url: "http://example.com".into(),

@@ -204,6 +204,7 @@ const UNTRANSLATED = new Set([
   'mock',
   'proxy',
   'no-rule',
+  'collection',
   'Content-Type',
   'application/json',
   'orders.in',

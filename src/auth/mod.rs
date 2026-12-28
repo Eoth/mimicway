@@ -141,6 +141,7 @@ mod tests {
 
     fn test_service(group: Option<&str>) -> Service {
         Service {
+            collections: Vec::new(),
             name: "svc".into(),
             listen_path: "/v1/*".into(),
             real_target_url: "http://svc:80".into(),

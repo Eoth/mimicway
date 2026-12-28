@@ -23,8 +23,9 @@ vi.mock('../lib/api.js');
 const FRENCH_TEXTS = {
   app: ['+ Ajouter un service', 'Sans groupe', 'Configurer'],
   'service-form': ['Nom du service', 'URL cible réelle'],
+  'service-form-collections': ['Éléments au départ (liste JSON, facultatif)', 'Retirer la collection 1'],
   'service-detail-proxied': ['Modifier le service', 'Utiliser cette suggestion'],
-  'service-detail-mocked': ['+ Ajouter une règle', 'Dupliquer', 'Revenir au départ'],
+  'service-detail-mocked': ['+ Ajouter une règle', 'Dupliquer', 'Revenir au départ', '2 éléments'],
   'rule-form': [
     'Nom de la règle',
     'Tester contre une requête réelle',
@@ -42,7 +43,7 @@ const FRENCH_TEXTS = {
     'Analyser et choisir les valeurs',
     'XML invalide : vérifiez les balises (noms vides, imbrication incorrecte).',
   ],
-  'request-log': ['Journal des requêtes', 'Détail de la requête'],
+  'request-log': ['Journal des requêtes', 'Détail de la requête', '/c1/{id} : 7 créé'],
   'request-log-why': [
     "Aucune règle n'a pris cette requête. La plus proche est « r1 » ; voici ce qui l'a empêchée de répondre.",
     'Une seule de celles-ci suffit :',

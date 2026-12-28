@@ -26,7 +26,8 @@ mod quotas;
 
 pub use quotas::Quotas;
 
-use crate::models::MockConfig;
+use crate::models::{MockConfig, Service};
+use std::collections::HashMap;
 use std::path::{Path, PathBuf};
 use std::sync::Arc;
 use std::sync::atomic::{AtomicU64, AtomicUsize, Ordering};
@@ -207,6 +208,39 @@ pub enum ConfigChange<'a> {
     },
     /// The whole configuration replaced (an import, a restore, a reset): nothing of what was there carries over.
     Replaced,
+}
+
+impl ConfigChange<'_> {
+    /// Forgets what is kept by group, then by name, for every service that is not the one it was before the change.
+    pub fn forget_changed_services<T>(
+        &self,
+        kept: &mut HashMap<Option<String>, HashMap<String, T>>,
+    ) {
+        let ConfigChange::Edited { before, after } = self else {
+            kept.clear();
+            return;
+        };
+        if kept.is_empty() {
+            return;
+        }
+        let by_name = |services: &[Service]| -> HashMap<(Option<String>, String), usize> {
+            let named = services.iter().enumerate();
+            named
+                .map(|(at, s)| ((s.group_name.clone(), s.name.clone()), at))
+                .collect()
+        };
+        let (was, is) = (by_name(&before.services), by_name(&after.services));
+        kept.retain(|group, of_group| {
+            of_group.retain(|name, _| {
+                let key = (group.clone(), name.clone());
+                match (was.get(&key), is.get(&key)) {
+                    (Some(was), Some(is)) => before.services[*was] == after.services[*is],
+                    _ => false,
+                }
+            });
+            !of_group.is_empty()
+        });
+    }
 }
 
 type ChangeListener = Arc<dyn Fn(ConfigChange<'_>) + Send + Sync>;
@@ -950,6 +984,7 @@ mod tests {
     fn sample_config() -> MockConfig {
         MockConfig {
             services: vec![Service {
+                collections: Vec::new(),
                 name: "svc-a".into(),
 
                 listen_path: "/svc-a/*".into(),
@@ -1058,6 +1093,7 @@ mod tests {
             .update(|cfg| {
                 cfg.services[0].is_mocked = false;
                 cfg.services.push(Service {
+                    collections: Vec::new(),
                     name: "svc-b".into(),
 
                     listen_path: "/svc-b/*".into(),
@@ -1775,6 +1811,7 @@ mod tests {
             handles.push(tokio::spawn(async move {
                 s.update(move |cfg| {
                     cfg.services.push(Service {
+                        collections: Vec::new(),
                         name: format!("concurrent-{i}"),
                         listen_path: format!("/concurrent-{i}/*"),
                         real_target_url: "http://x:8080".into(),

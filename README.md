@@ -118,6 +118,7 @@ The top bar keeps Logs and Groups in reach. Open **Configuration** for import, e
 | Groups | Shared URL prefix, per-group admins and members | [Groups](docs/en/groups.md) |
 | Matching rules | Method, sub-path, conditions on path, query, headers, JSON, XML/XPath, form; AND/OR | [Matching rules](docs/en/matching-rules.md) |
 | Answers that change from one call to the next | A service in a named state, moved by its rules: "in progress" for two calls, then "finished" | [State of a service](docs/en/service-state.md) |
+| A service that keeps what is created in it | Create, then read: orders or customers kept in memory, changed and deleted by the calls, with no rule | [Collections](docs/en/collections.md) |
 | Responses | Templates in bodies and headers, visual JSON/XML builder, fake data, chaos mode (latency, error rate), server-sent events (delays, end marker, cut stream) | [Responses and templates](docs/en/responses-and-templates.md) |
 | Scripts | A sandboxed Rhai script per rule, keyboard completion, deterministic values per seed, dates, JSON/XML helpers | [Rhai scripts](docs/en/rhai-scripts.md) |
 | Rule tester and conflicts | Replay a draft rule against a captured request with a per-condition verdict; warning when a new rule overlaps another | [Rule tester](docs/en/rule-tester-and-conflicts.md) |
@@ -217,6 +218,7 @@ All under `/api`, JSON in and out. Error messages follow the request's `Accept-L
 | GET | `…/{name}/linked-backends` | Backends the observed responses point to, and who serves them. |
 | GET | `…/{name}/hits` | How many requests each rule took, and how many none did, since the log was cleared. |
 | GET, PUT | `…/{name}/state` | The [state](docs/en/service-state.md) the service is in, and those its rules name; set it: `{"state": "start"}`. |
+| GET | `…/{name}/collections` | How many items each [collection](docs/en/collections.md) of the service holds; `POST …/collections/reset` puts those of the start back. |
 | GET | `…/{name}/observed-calls` | Calls kept by observation, failed relays included, the most recent first. |
 | GET | `…/{name}/observed-calls/{id}` | One call kept: its request, and its response or why none came. |
 | GET | `/api/observation/status` | Services under observation. |

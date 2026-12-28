@@ -118,6 +118,7 @@ La barre du haut garde les boutons Logs et Groupes à portée de main. Ouvrez **
 | Groupes | Préfixe d'URL commun, administrateurs et membres par groupe | [Groupes](docs/fr/groups.md) |
 | Règles de correspondance | Méthode, sous-chemin, conditions sur le chemin, la query, les en-têtes, le JSON, le XML/XPath, le formulaire ; ET/OU | [Règles de correspondance](docs/fr/matching-rules.md) |
 | Réponses qui changent d'un appel à l'autre | Un service dans un état nommé, que ses règles font changer : « en cours » pendant deux appels, puis « terminé » | [État d'un service](docs/fr/service-state.md) |
+| Un service qui garde ce qu'on y crée | Créer, puis relire : des commandes ou des clients gardés en mémoire, modifiés et supprimés par les appels, sans règle | [Collections](docs/fr/collections.md) |
 | Réponses | Templates dans les corps et les en-têtes, constructeur visuel JSON/XML, données factices, mode Chaos (latence, taux d'erreur), server-sent events (délais, marque de fin, flux coupé) | [Réponses et templates](docs/fr/responses-and-templates.md) |
 | Scripts | Un script Rhai en bac à sable par règle, autocomplétion au clavier, valeurs déterministes par graine, dates, aides JSON/XML | [Scripts Rhai](docs/fr/rhai-scripts.md) |
 | Testeur de règle et conflits | Rejouer un brouillon de règle contre une requête capturée avec un verdict par condition ; avertissement quand une nouvelle règle en chevauche une autre | [Testeur de règle](docs/fr/rule-tester-and-conflicts.md) |
@@ -217,6 +218,7 @@ Tout est sous `/api`, en JSON à l'entrée comme à la sortie. Les messages d'er
 | GET | `…/{name}/linked-backends` | Backends que désignent les réponses observées, et qui les sert. |
 | GET | `…/{name}/hits` | Combien de requêtes chaque règle a prises, et combien aucune, depuis que le journal a été vidé. |
 | GET, PUT | `…/{name}/state` | L'[état](docs/fr/service-state.md) du service, et ceux que ses règles nomment ; le fixer : `{"state": "start"}`. |
+| GET | `…/{name}/collections` | Combien d'éléments contient chaque [collection](docs/fr/collections.md) du service ; `POST …/collections/reset` remet ceux du départ. |
 | GET | `…/{name}/observed-calls` | Appels gardés par l'observation, relais en échec compris, le plus récent d'abord. |
 | GET | `…/{name}/observed-calls/{id}` | Un appel gardé : sa requête, et sa réponse ou la raison de son absence. |
 | GET | `/api/observation/status` | Services en cours d'observation. |

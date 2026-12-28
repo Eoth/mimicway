@@ -143,31 +143,7 @@ impl ServiceStates {
     /// Follows a change of the configuration (`MockStore::on_change`): a service that is not the one it was is in
     /// `START` again.
     pub fn follow(&self, change: &ConfigChange<'_>) {
-        let mut states = self.lock();
-        let ConfigChange::Edited { before, after } = change else {
-            states.services.clear();
-            return;
-        };
-        if states.services.is_empty() {
-            return;
-        }
-        let by_name = |services: &'_ [Service]| -> HashMap<(Option<String>, String), usize> {
-            let named = services.iter().enumerate();
-            named
-                .map(|(at, s)| ((s.group_name.clone(), s.name.clone()), at))
-                .collect()
-        };
-        let (was, is) = (by_name(&before.services), by_name(&after.services));
-        states.services.retain(|group, of_group| {
-            of_group.retain(|name, _| {
-                let key = (group.clone(), name.clone());
-                match (was.get(&key), is.get(&key)) {
-                    (Some(was), Some(is)) => before.services[*was] == after.services[*is],
-                    _ => false,
-                }
-            });
-            !of_group.is_empty()
-        });
+        change.forget_changed_services(&mut self.lock().services);
     }
 }
 

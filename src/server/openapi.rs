@@ -144,6 +144,7 @@ fn read_within(text: &str, limits: &Limits) -> Result<Draft, String> {
         });
     }
     let service = Service {
+        collections: Vec::new(),
         name: service_name(
             root.get("info")
                 .and_then(|info| info.get("title")?.text())

@@ -81,6 +81,19 @@ pub fn routes() -> Router<AppState> {
             "/groups/{group}/services/{name}/state",
             get(get_state_grouped).put(set_state_grouped),
         )
+        .route("/services/{name}/collections", get(get_collections))
+        .route(
+            "/services/{name}/collections/reset",
+            post(reset_collections),
+        )
+        .route(
+            "/groups/{group}/services/{name}/collections",
+            get(get_collections_grouped),
+        )
+        .route(
+            "/groups/{group}/services/{name}/collections/reset",
+            post(reset_collections_grouped),
+        )
         .route("/observation/status", get(get_observation_status))
         .route(
             "/services/{name}/observe",
@@ -708,6 +721,72 @@ async fn set_state_grouped(
     JsonBody(to): JsonBody<SetState>,
 ) -> Result<Json<StateResponse>, AppError> {
     state_impl(state, user, Some(group), name, Some(to)).await
+}
+
+// --------------- Collections ---------------
+// How many items the collections of a service hold (`server::collections`), and their return to the examples. Same
+// access rule as the state: nothing of the configuration changes.
+
+#[derive(serde::Serialize)]
+struct CollectionCount {
+    path: String,
+    count: usize,
+}
+
+async fn collections_impl(
+    state: AppState,
+    user: AuthUser,
+    group: Option<String>,
+    name: String,
+    reset: bool,
+) -> Result<Json<Vec<CollectionCount>>, AppError> {
+    let config = readable_service_config(&state, &user, group.as_deref(), &name).await?;
+    let mut services = config.services.iter();
+    let service = services
+        .find(|s| service_matches(s, group.as_deref(), &name))
+        .ok_or(AppError::NotFound)?;
+    if reset {
+        state.collections.reset(service);
+    }
+    let counts = state.collections.counts(service).into_iter();
+    let paths = service.collections.iter().map(|c| c.path.clone());
+    let all = paths.zip(counts);
+    Ok(Json(
+        all.map(|(path, count)| CollectionCount { path, count })
+            .collect(),
+    ))
+}
+
+async fn get_collections(
+    State(state): State<AppState>,
+    Extension(user): Extension<AuthUser>,
+    Path(name): Path<String>,
+) -> Result<Json<Vec<CollectionCount>>, AppError> {
+    collections_impl(state, user, None, name, false).await
+}
+
+async fn get_collections_grouped(
+    State(state): State<AppState>,
+    Extension(user): Extension<AuthUser>,
+    Path((group, name)): Path<(String, String)>,
+) -> Result<Json<Vec<CollectionCount>>, AppError> {
+    collections_impl(state, user, Some(group), name, false).await
+}
+
+async fn reset_collections(
+    State(state): State<AppState>,
+    Extension(user): Extension<AuthUser>,
+    Path(name): Path<String>,
+) -> Result<Json<Vec<CollectionCount>>, AppError> {
+    collections_impl(state, user, None, name, true).await
+}
+
+async fn reset_collections_grouped(
+    State(state): State<AppState>,
+    Extension(user): Extension<AuthUser>,
+    Path((group, name)): Path<(String, String)>,
+) -> Result<Json<Vec<CollectionCount>>, AppError> {
+    collections_impl(state, user, Some(group), name, true).await
 }
 
 // --------------- Traffic observation (service-level proxy) ---------------
@@ -2751,6 +2830,7 @@ mod tests {
     // reorder): names are unique per group, not globally.
     fn svc_named(name: &str, group: Option<&str>) -> Service {
         Service {
+            collections: Vec::new(),
             name: name.into(),
             listen_path: "".into(),
             real_target_url: "http://example.com".into(),
@@ -2815,6 +2895,7 @@ mod tests {
             seq_counters: Arc::new(std::sync::RwLock::new(std::collections::HashMap::new())),
             request_log: crate::server::request_log::RequestLog::new(),
             states: Default::default(),
+            collections: Default::default(),
             auth_config: crate::auth::AuthConfig {
                 enabled: false,
                 keycloak_url: String::new(),
@@ -3007,6 +3088,7 @@ mod tests {
             seq_counters: Arc::new(std::sync::RwLock::new(std::collections::HashMap::new())),
             request_log: crate::server::request_log::RequestLog::new(),
             states: Default::default(),
+            collections: Default::default(),
             auth_config: crate::auth::AuthConfig {
                 enabled: false,
                 keycloak_url: String::new(),

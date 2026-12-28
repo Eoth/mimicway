@@ -47,10 +47,22 @@ pub struct Service {
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub fake_data_locale: Option<String>,
     pub rules: Vec<Rule>,
+    /// What the service keeps in memory and answers without a rule (`server::collections`).
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub collections: Vec<Collection>,
     /// Set when automatic observation created this service (decision 4): which observation, and the fingerprint of
     /// what it wrote. Absent from a file that never used automatic mode, which loads and is written back unchanged.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub automatic: Option<AutomaticMark>,
+}
+
+/// Items that calls create, read, change and delete: at `/orders/{id}`, their identifier is in the field `id`.
+#[derive(Debug, Clone, Serialize, Deserialize, PartialEq)]
+pub struct Collection {
+    pub path: String,
+    /// The items the collection starts with.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub items: Vec<serde_json::Map<String, serde_json::Value>>,
 }
 
 /// What automatic observation wrote (`server::automatic`): the service whose automatic observation wrote it, and the
@@ -435,6 +447,7 @@ mod tests {
     fn sample_config() -> MockConfig {
         MockConfig {
             services: vec![Service {
+                collections: Vec::new(),
                 name: "service-a".into(),
 
                 listen_path: "/service-a/*".into(),

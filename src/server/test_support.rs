@@ -92,6 +92,7 @@ pub(crate) async fn test_state(
         seq_counters: Arc::new(RwLock::new(HashMap::new())),
         request_log: crate::server::request_log::RequestLog::new(),
         states: Default::default(),
+        collections: Default::default(),
         auth_config,
         keycloak: None,
         script_engine: crate::engine::script::ScriptEngine::new(),

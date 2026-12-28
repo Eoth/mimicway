@@ -42,6 +42,7 @@ export const fullRule = {
   },
 };
 export const mocked = { ...proxied, name: 'b2', is_mocked: true, group_name: null, rules: [fullRule] };
+const collections = [{ path: '/c1/{id}', items: [{ id: 1 }] }];
 const captured = {
   remaining_path: '/x1',
   path_params: {},
@@ -89,6 +90,19 @@ const logs = [
     status: 404,
     captured: { ...captured, remaining_path: '/x9' },
   },
+  ...['Listed', 'Read', 'Created', 'Replaced', 'Changed', 'Deleted', 'NotFound', 'Refused'].map((act, i) => ({
+    timestamp: 4 + i,
+    service_name: 'b2',
+    group_name: null,
+    method: 'GET',
+    path: '/b2/c1',
+    mode: 'collection',
+    rule_matched: null,
+    target_url: null,
+    status: 200,
+    captured: null,
+    collection: { collection: '/c1/{id}', act, id: act === 'Listed' ? null : '7' },
+  })),
 ];
 
 const [asked, present] = [fullRule.conditions.all_of[0], fullRule.conditions.any_of[0]];
@@ -166,6 +180,10 @@ export function answerApi(api) {
   api.getVersion.mockResolvedValue({ version: '1' });
   api.explainAnswer.mockResolvedValue({ explanation });
   api.getState.mockResolvedValue({ state: '2', known: ['1', '2'] });
+  api.getCollections.mockResolvedValue([
+    { path: '/c1/{id}', count: 1 },
+    { path: '/c2/{id}', count: 2 },
+  ]);
   api.getHits.mockImplementation(async (name) => ({ rules: name === 'b2' ? { r1: 3 } : {}, unmatched: 1 }));
   api.getMessagingLogs.mockResolvedValue([
     {
@@ -436,6 +454,11 @@ export const SCREEN_GROUPS = [
       },
       { id: 'service-form', component: component('ServiceForm'), props: { availableGroups: [group] } },
       {
+        id: 'service-form-collections',
+        component: component('ServiceForm'),
+        props: { service: { ...mocked, collections }, isEdit: true },
+      },
+      {
         id: 'service-detail-proxied',
         component: component('ServiceDetail'),
         props: { service: proxied, availableGroups: [group] },
@@ -445,7 +468,11 @@ export const SCREEN_GROUPS = [
           await appeared(c, 'observation-suggestion-a1-0-0');
         },
       },
-      { id: 'service-detail-mocked', component: component('ServiceDetail'), props: { service: mocked } },
+      {
+        id: 'service-detail-mocked',
+        component: component('ServiceDetail'),
+        props: { service: { ...mocked, collections } },
+      },
     ],
   },
   {

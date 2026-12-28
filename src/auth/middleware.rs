@@ -176,6 +176,7 @@ mod tests {
             )),
             request_log: crate::server::request_log::RequestLog::new(),
             states: Default::default(),
+            collections: Default::default(),
             auth_config,
             keycloak,
             script_engine: crate::engine::script::ScriptEngine::new(),
