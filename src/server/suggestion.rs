@@ -21,6 +21,7 @@ use crate::models::{
     BodyFragment, Condition, ConditionGroup, ConditionSource, HeaderEntry, MockResponse, Operator,
 };
 use crate::server::observation::{ObservationKey, ObservedExchange};
+use crate::server::recording::personal::names_nobody;
 use crate::server::recording::suggested::Cleaner;
 use std::collections::hash_map::Entry;
 use std::collections::{BTreeMap, BTreeSet, HashMap};
@@ -762,9 +763,10 @@ fn suggested_headers(exchange: &ObservedExchange) -> Vec<HeaderEntry> {
     literal_headers(headers.into_iter())
 }
 
-/// Whether a rule made from a backend's answer keeps this header.
+/// Whether a rule made from a backend's answer keeps this header: not one whose very name is a personal value.
 pub(crate) fn is_kept_header(name: &str) -> bool {
-    !NEVER_SUGGESTED_RESPONSE_HEADERS.contains(&name.to_lowercase().as_str())
+    names_nobody(name)
+        && !NEVER_SUGGESTED_RESPONSE_HEADERS.contains(&name.to_lowercase().as_str())
         && !crate::server::redaction::is_sensitive_header(name)
 }
 

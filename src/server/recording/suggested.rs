@@ -15,7 +15,7 @@
 //! - **A script writes texts of the answers as they are.** When they hold a personal value, the suggestion gives way to the
 //!   one without lists, as for the address of a backend (`links::redirect_suggestions`).
 use super::personal::{self, Choices, Known, Replaced, Seeds};
-use super::rules::{Field, Said, held_segment, said};
+use super::rules::{Field, Said, held_segment, learn_credentials, said};
 use crate::engine::matcher::PatternSegment;
 use crate::models::{BodyFragment, Condition, ConditionGroup, ConditionSource, Operator};
 use crate::server::observation::{ObservationKey, ObservedExchange};
@@ -23,6 +23,7 @@ use crate::server::suggestion::{
     EndpointSuggestion, MAX_LISTED_PATHS, RepeatedList, SuggestedRule, Suggestion,
     in_form_of_0_5_0, request_fields, rules_of,
 };
+use std::cmp::Reverse;
 use std::collections::{BTreeSet, HashMap, HashSet};
 
 /// The personal values and the credentials of the traffic of one service, to be left out of what it suggests.
@@ -52,13 +53,13 @@ impl<'a> Cleaner<'a> {
             for part in parts {
                 let asked: Vec<_> = part.iter().map(|(f, v)| (f.names(), v.as_str())).collect();
                 known.learn_asked(&asked, &nothing);
+                learn_credentials(part, xml_of(part, exchange), &mut known);
             }
         }
         let mut asked = HashMap::new();
         for (exchange, parts) in exchanges().zip(requests) {
             for fields in parts {
-                let xml = matches!(fields.first(), Some((Field::Xml(_), _)));
-                let xml = xml.then_some(exchange.request_body.as_str());
+                let xml = xml_of(&fields, exchange);
                 let part = said(fields.clone(), xml, &known, &mut Replaced::default());
                 for (field, value) in fields {
                     match part.fields.get(&field) {
@@ -103,13 +104,7 @@ impl<'a> Cleaner<'a> {
 
     /// Whether a rule that repeats these fields, or this list, would write a personal value: their names.
     pub fn tells(&self, repeated: &[ConditionSource], list: Option<&RepeatedList>) -> bool {
-        let telling = |field: Field| {
-            field.names_somebody()
-                || field
-                    .names()
-                    .iter()
-                    .any(|name| self.known.is_name_of_somebody(name))
-        };
+        let telling = |field: Field| field.names_somebody(&self.known);
         let of_items = list.iter().flat_map(|list| {
             let fields = list.fields.iter().map(|name| Field::Json(name.clone()));
             fields.chain(Field::of(&list.items))
@@ -357,8 +352,8 @@ pub fn clean_all(cleaner: &Cleaner, suggestions: &mut Vec<EndpointSuggestion>) {
     *suggestions = joined;
 }
 
-/// Merges the rules that ask for the same thing, and puts last those that ask for the least. Returns how many answers
-/// are lost.
+/// Merges the rules that ask for the same thing, and puts a rule after every one that asks for all it does and more, or
+/// for a value where it asks for a shape: it would take their requests. Returns how many answers are lost.
 fn merge(rules: &mut Vec<SuggestedRule>) -> usize {
     let mut kept: Vec<SuggestedRule> = Vec::with_capacity(rules.len());
     let mut told: Vec<Option<Told>> = Vec::new();
@@ -371,7 +366,7 @@ fn merge(rules: &mut Vec<SuggestedRule>) -> usize {
         }
         let calls = rule.sample_count;
         // Only a rule that asks for no value of its own may be the same as another one.
-        let same = (looseness(&rule) > 0)
+        let same = (looseness(&rule).1 > 0)
             .then(|| kept.iter().position(|k| k.conditions == rule.conditions));
         match same.flatten() {
             Some(at) => {
@@ -398,20 +393,24 @@ fn merge(rules: &mut Vec<SuggestedRule>) -> usize {
 }
 
 /// What a rule answers, the one to keep first: the lowest status, then the longest answer.
-type Told = (u16, std::cmp::Reverse<usize>, String);
+type Told = (u16, Reverse<usize>, String);
 
 fn telling_most(rule: &SuggestedRule) -> Told {
+    let body = rule.response.body.iter().map(|fragment| match fragment {
+        BodyFragment::Literal { value } => value.len(),
+        BodyFragment::Template { template } => template.len(),
+        _ => 0,
+    });
+    let length = Reverse(body.sum());
     let response = serde_json::to_string(&rule.response).unwrap_or_default();
-    let length = std::cmp::Reverse(response.len());
     (rule.response.status, length, response)
 }
 
-/// How little a rule asks for: values (0), the shape of one, or its presence. The element of a SOAP operation, which
-/// every rule of a suggestion asks for, counts for nothing.
-fn looseness(rule: &SuggestedRule) -> usize {
-    let conditions = &rule.conditions;
-    let all = conditions.all_of.iter().chain(&conditions.any_of);
-    all.map(|c| match (&c.operator, &c.source) {
+/// How little a rule asks for: of how many fields, the most first, then what of them all: a value (0), the shape of one,
+/// or its presence. The element of a SOAP operation, which every rule of a suggestion asks for, counts for nothing. A
+/// rule that takes all the requests of another one has a greater one, or the same when they ask for the same.
+fn looseness(rule: &SuggestedRule) -> (Reverse<usize>, usize) {
+    let of = |c: &Condition| match (&c.operator, &c.source) {
         (Operator::Exists, ConditionSource::XPath(path))
             if path
                 .strip_prefix("Envelope/Body/")
@@ -422,9 +421,13 @@ fn looseness(rule: &SuggestedRule) -> usize {
         (Operator::Exists, _) => 2,
         (Operator::Regex(_), _) => 1,
         _ => 0,
-    })
-    .max()
-    .unwrap_or(0)
+    };
+    let ConditionGroup { all_of, any_of } = &rule.conditions;
+    // Several values of one field are one condition.
+    let one_of = any_of.iter().map(of).max();
+    let fields = all_of.len() + usize::from(one_of.is_some());
+    let asked = all_of.iter().map(of).sum::<usize>() + one_of.unwrap_or(0);
+    (Reverse(fields), asked)
 }
 
 fn content_type(rule: &SuggestedRule) -> Option<&str> {
@@ -438,6 +441,12 @@ fn content_type(rule: &SuggestedRule) -> Option<&str> {
 fn name_of(source: &ConditionSource) -> Option<String> {
     let field = Field::of(source)?;
     field.names().last().map(|name| name.to_string())
+}
+
+/// The XML body the fields of one part come from.
+fn xml_of<'e>(fields: &[(Field, String)], exchange: &'e ObservedExchange) -> Option<&'e str> {
+    let xml = matches!(fields.first(), Some((Field::Xml(_), _)));
+    xml.then_some(exchange.request_body.as_str())
 }
 
 /// The fields of a request a condition may read, by part.

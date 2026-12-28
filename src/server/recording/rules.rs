@@ -96,7 +96,7 @@ impl Field {
     }
 
     /// Whether its very name holds a personal value (`{"zed@corp.fr": …}`), which no condition may write.
-    pub(super) fn names_somebody(&self) -> bool {
+    pub(super) fn names_somebody(&self, known: &Known) -> bool {
         let whole = match self {
             Field::PathParam(name)
             | Field::Query(name)
@@ -109,6 +109,10 @@ impl Field {
         };
         !personal::names_nobody(&whole)
             || whole.split('/').any(|part| !personal::names_nobody(part))
+            || self
+                .names()
+                .iter()
+                .any(|name| known.is_name_of_somebody(name))
     }
 
     /// The names it is under, by which a credential is recognised.
@@ -224,6 +228,17 @@ pub(super) struct Part {
     whole: bool,
 }
 
+/// Adds to `known` the credentials of the fields of one part of a request, so that none is written where it comes back
+/// under a name that says nothing.
+pub(super) fn learn_credentials(fields: &[(Field, String)], xml: Option<&str>, known: &mut Known) {
+    let part = Fields::of(fields.iter().map(|(f, v)| (f.names(), v.as_str())), xml);
+    for (field, value) in fields {
+        if part.is_secret(&field.names(), value) {
+            known.learn_credential(value);
+        }
+    }
+}
+
 /// The fields of one part of a request, each with its value, or its shape or its presence alone when it holds a
 /// credential or a personal value.
 pub(super) fn said(
@@ -248,7 +263,7 @@ pub(super) fn said(
     let mut said = BTreeMap::new();
     for ((field, value), (secret, held)) in fields.into_iter().zip(secret.into_iter().zip(held)) {
         // A condition reads the first value of a name.
-        let named = field.names_somebody();
+        let named = field.names_somebody(known);
         said.entry(field).or_insert(match held {
             _ if named => Said::Unwritable,
             Held::Name => Said::Unwritable,
@@ -264,6 +279,70 @@ pub(super) fn said(
         whole: said.len() == fields,
         fields: said,
         holds_secret: any,
+    }
+}
+
+/// What is read of the body of a request.
+struct BodyFields<'a> {
+    text: Option<&'a str>,
+    form: bool,
+    fields: Vec<(Field, String)>,
+    /// The body, when it is the XML these fields come from.
+    xml: Option<&'a str>,
+    operation: Option<String>,
+    /// Whether the fields say all that the body says.
+    whole: bool,
+}
+
+impl<'a> BodyFields<'a> {
+    fn read(entry: &'a Entry) -> Self {
+        let text = std::str::from_utf8(&entry.body)
+            .ok()
+            .filter(|t| !t.is_empty());
+        let mut operation = None;
+        let form = entry.content_type.as_deref().is_some_and(|value| {
+            let media = value.split(';').next().unwrap_or_default().trim();
+            media.eq_ignore_ascii_case("application/x-www-form-urlencoded")
+        });
+        let mut xml = None;
+        let whole;
+        let mut fields: Vec<(Field, String)> = Vec::new();
+        match text {
+            Some(text) if form => {
+                let pairs = url::form_urlencoded::parse(text.as_bytes());
+                fields.extend(
+                    pairs.map(|(name, value)| (Field::Form(name.into_owned()), value.into_owned())),
+                );
+                let names: HashSet<&Field> = fields.iter().map(|(field, _)| field).collect();
+                whole = names.len() == fields.len();
+            }
+            Some(text) => {
+                let (mut read, named) = request_fields(text);
+                operation = named;
+                whole = unread::read_whole(text, &mut read);
+                for (source, value) in read {
+                    match source {
+                        ConditionSource::XPath(path) => {
+                            xml = Some(text);
+                            fields.push((Field::Xml(path), value));
+                        }
+                        ConditionSource::JsonPointer(pointer) => {
+                            fields.push((Field::Json(pointer), value));
+                        }
+                        _ => {}
+                    }
+                }
+            }
+            None => whole = entry.body.is_empty(),
+        }
+        Self {
+            text,
+            form,
+            fields,
+            xml,
+            operation,
+            whole,
+        }
     }
 }
 
@@ -296,45 +375,14 @@ impl<'a> Asked<'a> {
             known,
             replaced,
         );
-        let text = std::str::from_utf8(&entry.body)
-            .ok()
-            .filter(|t| !t.is_empty());
-        let mut operation = None;
-        let form = entry.content_type.as_deref().is_some_and(|value| {
-            let media = value.split(';').next().unwrap_or_default().trim();
-            media.eq_ignore_ascii_case("application/x-www-form-urlencoded")
-        });
-        let mut xml = None;
-        let mut whole;
-        let mut fields: Vec<(Field, String)> = Vec::new();
-        match text {
-            Some(text) if form => {
-                let pairs = url::form_urlencoded::parse(text.as_bytes());
-                fields.extend(
-                    pairs.map(|(name, value)| (Field::Form(name.into_owned()), value.into_owned())),
-                );
-                let names: HashSet<&Field> = fields.iter().map(|(field, _)| field).collect();
-                whole = names.len() == fields.len();
-            }
-            Some(text) => {
-                let (mut read, named) = request_fields(text);
-                operation = named;
-                whole = unread::read_whole(text, &mut read);
-                for (source, value) in read {
-                    match source {
-                        ConditionSource::XPath(path) => {
-                            xml = Some(text);
-                            fields.push((Field::Xml(path), value));
-                        }
-                        ConditionSource::JsonPointer(pointer) => {
-                            fields.push((Field::Json(pointer), value));
-                        }
-                        _ => {}
-                    }
-                }
-            }
-            None => whole = entry.body.is_empty(),
-        }
+        let BodyFields {
+            text,
+            form,
+            fields,
+            xml,
+            operation,
+            mut whole,
+        } = BodyFields::read(entry);
         let mut head_fields = head.fields;
         for segment in segments {
             if let Segment::Held { name, said } = segment {
@@ -836,17 +884,21 @@ fn known_in(entries: &[Arc<Entry>], choices: &Choices) -> Known {
         if let Ok(body) = std::str::from_utf8(&entry.body) {
             known.learn_body(body, entry.content_type.as_deref(), &nothing);
         }
+        let body = BodyFields::read(entry);
+        learn_credentials(&body.fields, body.xml, &mut known);
         let head = entry.path_params.iter().chain(&entry.query);
-        let head: Vec<_> = head
-            .map(|(name, value)| (secrets::names(name), value.as_str()))
+        let head: Vec<(Field, String)> = head
+            .map(|(name, value)| (Field::Query(name.clone()), value.clone()))
             .collect();
+        learn_credentials(&head, None, &mut known);
+        let head: Vec<_> = head.iter().map(|(f, v)| (f.names(), v.as_str())).collect();
         known.learn_asked(&head, &nothing);
     }
     known
 }
 
-/// The rules `entries` become, `calls_of` the calls each one stands for, their answers sent to the services of Mimicway that reach the addresses they name, as
-/// those of a suggestion are, and the personal values they hold replaced.
+/// The rules `entries` become, `calls_of` the calls each one stands for, their answers sent to the services of Mimicway
+/// that reach the addresses they name, as those of a suggestion are, and the personal values they hold replaced.
 pub fn plan(
     entries: &[Arc<Entry>],
     calls_of: &[usize],

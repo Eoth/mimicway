@@ -1591,3 +1591,155 @@ async fn a_long_answer_is_in_the_recording_saved_right_after() {
     let (status, saved) = app.api("POST", "/save", Some(json!({"mock": true}))).await;
     assert_eq!((status, &saved["rules_added"]), (200, &json!(1)), "{saved}");
 }
+
+/// What a request says is a credential, for the judge below: where it is said, and where it comes back.
+#[derive(Debug, Clone, Copy)]
+enum At {
+    Password,
+    SessionToken,
+    JsonPassword,
+    JsonNested,
+    FormPassword,
+    XmlPassword,
+    AnswerToken,
+}
+
+/// A request that holds `value` under a name that says nothing, or in its path.
+fn coming_back(
+    form: usize,
+    value: &str,
+) -> (
+    String,
+    BTreeMap<String, String>,
+    Option<&'static str>,
+    String,
+) {
+    let query = |name: &str, value: String| BTreeMap::from([(name.to_string(), value)]);
+    let none = BTreeMap::new;
+    let json = Some("application/json");
+    match form {
+        0 => ("/s".into(), query("ref", value.into()), None, String::new()),
+        1 => (format!("/p/{value}"), none(), None, String::new()),
+        2 => (
+            format!("/p/a%40corp.fr%2C{value}"),
+            none(),
+            None,
+            String::new(),
+        ),
+        3 => (format!("/p/x,{value}"), none(), None, String::new()),
+        4 => ("/j".into(), none(), json, json!({"ref": value}).to_string()),
+        5 => (
+            "/j".into(),
+            none(),
+            json,
+            json!({"a": [{"b": {"ref": value}}]}).to_string(),
+        ),
+        6 => (
+            "/j".into(),
+            none(),
+            json,
+            format!("[{}\"{value}\"]", "1,".repeat(40)),
+        ),
+        7 => (
+            "/f".into(),
+            none(),
+            Some("application/x-www-form-urlencoded"),
+            format!("ref={value}&x=1"),
+        ),
+        8 => (
+            "/x".into(),
+            none(),
+            Some("text/xml"),
+            format!("<a><ref>{value}</ref></a>"),
+        ),
+        9 => (
+            "/s".into(),
+            query("next", format!("/go/{value}")),
+            None,
+            String::new(),
+        ),
+        10 => (
+            "/s".into(),
+            query("next", format!("https://h.test/go?ref={value}&x=1")),
+            None,
+            String::new(),
+        ),
+        11 => ("/s".into(), query(value, "1".into()), None, String::new()),
+        _ => ("/j".into(), none(), json, json!({value: 1}).to_string()),
+    }
+}
+
+proptest! {
+    #![proptest_config(crate::test_seed::config(400, 0xC4ED_E471))]
+
+    /// The judge of what the user keeps: whatever the choices, a value that a request or an answer gives as a credential
+    /// is in no name, path nor condition of a rule, wherever it comes back.
+    #[test]
+    fn no_credential_is_written_in_what_a_rule_asks_for(
+        value in prop::sample::select(vec![
+            "tok8f7d6c5b4a", "AlbatrosBleu", "0612345678", "zed7@corp.fr", "correct-horse-2",
+            "eyJhbGciOiJIUzI1NiJ9.eyJzdWIiOiJ6ZWQifQ.c2lnbmF0dXJlMTIz",
+        ]),
+        said in prop::sample::select(vec![
+            At::Password, At::SessionToken, At::JsonPassword, At::JsonNested, At::FormPassword, At::XmlPassword,
+            At::AnswerToken,
+        ]),
+        forms in prop::collection::vec(0_usize..13, 1..5),
+        choices in prop::collection::vec(
+            (
+                prop::sample::select(vec!["/", "ref", "password", "session_token", "next", "", "x"]),
+                prop::sample::select(vec![None, Some(personal::Kind::FirstName), Some(personal::Kind::Phone)]),
+            ),
+            0..5,
+        ),
+        first in any::<bool>(),
+    ) {
+        // An answer gives a credential by its name for one word with a digit (`personal::fits`).
+        prop_assume!(!matches!(said, At::AnswerToken) || value.contains(|c: char| c.is_ascii_digit()));
+        let state = RecordingState::default();
+        let entry = |seq: u64, (path, query, media, body): (String, BTreeMap<String, String>, Option<&str>, String)| {
+            Entry {
+                seq,
+                query,
+                content_type: media.map(str::to_string),
+                body: body.into_bytes(),
+                answer: seq.to_string(),
+                ..sized(&state, &path, 10)
+            }
+        };
+        let none = BTreeMap::new;
+        let json = Some("application/json");
+        let login = match said {
+            At::Password => ("/login".into(), BTreeMap::from([("password".into(), value.into())]), None, String::new()),
+            At::SessionToken => ("/login".into(), BTreeMap::from([("session_token".into(), value.into())]), None, String::new()),
+            At::JsonPassword => ("/login".into(), none(), json, json!({"password": value}).to_string()),
+            At::JsonNested => ("/login".into(), none(), json, json!({"auth": {"secret": {"value": value}}}).to_string()),
+            At::FormPassword => ("/login".into(), none(), Some("application/x-www-form-urlencoded"), format!("password={value}")),
+            At::XmlPassword => ("/login".into(), none(), Some("text/xml"), format!("<a><password>{value}</password></a>")),
+            At::AnswerToken => ("/login".into(), none(), None, String::new()),
+        };
+        let mut login = entry(100, login);
+        if matches!(said, At::AnswerToken) {
+            login.headers = vec![("content-type".into(), "application/json".into())];
+            login.answer = json!({"session_token": value}).to_string();
+        }
+        let mut entries: Vec<Arc<Entry>> = forms
+            .iter()
+            .enumerate()
+            .map(|(seq, form)| Arc::new(entry(seq as u64, coming_back(*form, value))))
+            .collect();
+        entries.insert(if first { 0 } else { entries.len() }, Arc::new(login));
+        let mut chosen = personal::Choices::default();
+        for (field, kind) in choices {
+            chosen.set(field, Some(kind));
+        }
+        let calls = vec![1; entries.len()];
+        let covers = crate::server::suggestion::links::Covers::from_config(&crate::models::MockConfig::empty());
+        let planned = rules::plan(&entries, &calls, &covers, &personal::Seeds::drawn(), &chosen);
+        for recorded in &planned.rules {
+            let rule = &recorded.rule;
+            let asks = json!([rule.name, rule.sub_path, rule.conditions]).to_string();
+            prop_assert!(!asks.to_lowercase().contains(&value.to_lowercase()), "{}", asks);
+        }
+    }
+}

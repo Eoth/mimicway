@@ -1164,3 +1164,176 @@ proptest! {
         prop_assert_eq!(takers, [kind], "{}", value);
     }
 }
+
+/// `text` with its values replaced, as the mock sends it.
+fn sent(text: &str, media: &str, known: &Known) -> String {
+    let body = [BodyFragment::Literal { value: text.into() }];
+    match replace_in_body(
+        &body,
+        Some(media),
+        &seeds(),
+        known,
+        &mut Replaced::default(),
+    ) {
+        Some(template) => render(&template, "fr-FR"),
+        None => text.into(),
+    }
+}
+
+/// A birth date is replaced as one when it is nothing else, however its time is written.
+#[test]
+fn a_birth_date_is_one_with_its_time_and_with_nothing_else() {
+    let known = Known::default();
+    for time in [
+        "T10:30:00z",
+        "t10:30:00z",
+        "T10:30:00.000Z",
+        "T10:30:00.000000000Z",
+        " 10:30",
+        " 1:30 PM",
+        "T10:30+02:00",
+        " 10:30:00 +0200",
+        "T103000Z",
+        "T10:30:00 UTC",
+        "",
+    ] {
+        let read = sent(
+            &json!({"birthDate": format!("1985-07-14{time}")}).to_string(),
+            "application/json",
+            &known,
+        );
+        let read: Value = serde_json::from_str(&read).unwrap();
+        let date = read["birthDate"].as_str().unwrap();
+        assert!(
+            is_date(&date[..10]) && !date.starts_with("1985-07-14"),
+            "{date}"
+        );
+        assert_eq!(&date[10..], time);
+    }
+    for beside in [
+        "T10:30:00Z +33612345678",
+        "T10:00 0612345678",
+        " 0612345678",
+        "T10:30:00.612345678",
+        ", Dupontel",
+        " Marchand",
+        " 10:30 Rose",
+        "T10:30:00Z 0612",
+    ] {
+        let value = format!("1985-07-14{beside}");
+        let after = sent(
+            &json!({"birthDate": value}).to_string(),
+            "application/json",
+            &known,
+        );
+        let beside = beside.trim_matches(|c: char| !c.is_alphanumeric());
+        let last = beside.rsplit([' ', '+', '.']).next().unwrap();
+        assert!(!after.contains(last), "{value}: {after}");
+    }
+}
+
+/// A date in an address or in a form is read there as the date it is.
+#[test]
+fn a_birth_date_stays_encoded_where_it_was() {
+    let known = Known::default();
+    let read = |query: &str| -> String {
+        let mut pairs = url::form_urlencoded::parse(query.as_bytes());
+        pairs
+            .find(|(name, _)| name == "birthDate")
+            .unwrap()
+            .1
+            .into_owned()
+    };
+    for (query, time) in [
+        ("birthDate=1985-07-14+10%3A30&x=1", " 10:30"),
+        ("birthDate=1985-07-14T10%3A00%2B02%3A00&x=1", "T10:00+02:00"),
+        ("birthDate=1985-07-14%2010:30&x=1", " 10:30"),
+    ] {
+        let form = sent(query, "application/x-www-form-urlencoded", &known);
+        let link = sent(
+            &json!({"link": format!("/go?{query}")}).to_string(),
+            "application/json",
+            &known,
+        );
+        let link: Value = serde_json::from_str(&link).unwrap();
+        let header = replace_in_header(
+            &format!("/go?{query}"),
+            &seeds(),
+            &known,
+            &mut Replaced::default(),
+        );
+        for address in [
+            form.as_str(),
+            link["link"].as_str().unwrap(),
+            &header.unwrap(),
+        ] {
+            let date = read(address.trim_start_matches("/go?"));
+            assert!(
+                is_date(&date[..10]) && !date.starts_with("1985-07-14"),
+                "{address}"
+            );
+            assert_eq!(&date[10..], time, "{address}");
+            assert!(!address.contains(' '), "{address}");
+        }
+    }
+}
+
+/// A number replaced is one that a reader takes, however great.
+#[test]
+fn a_number_replaced_is_never_out_of_range() {
+    let mut choices = Choices::default();
+    choices.set("rate", Some(Some(Kind::Phone)));
+    let known = Known::with(&choices);
+    let long = format!("1{}", "0".repeat(308));
+    for number in [
+        "1.7e308", "-1.0e308", "17e307", "0.17e309", "1.0E+308", "1.5e-320", &long, "12.50", "-3",
+    ] {
+        let after = sent(
+            &format!("{{\"rate\":{number}}}"),
+            "application/json",
+            &known,
+        );
+        let read: Value = serde_json::from_str(&after).unwrap_or_else(|e| panic!("{e}: {after}"));
+        assert_ne!(read["rate"].as_f64(), number.parse().ok(), "{after}");
+    }
+}
+
+/// A field chosen by the name the rules show for it, wherever an answer writes it.
+#[test]
+fn a_choice_by_the_whole_name_counts_in_the_answers() {
+    const FORM: &str = "application/x-www-form-urlencoded";
+    let json = "application/json";
+    let mut choices = Choices::default();
+    choices.set("user.pseudo", Some(Some(Kind::FirstName)));
+    choices.set("pseudo", Some(None));
+    let known = Known::with(&choices);
+    for (text, media) in [
+        (r#"{"user":{"pseudo":"Celestine"}}"#, json),
+        (r#"{"data":[{"user":[{"pseudo":"Celestine"}]}]}"#, json),
+        (r#"{"url":"/x?user.pseudo=Celestine"}"#, json),
+        (r#"{"user":{"pseudo":["Celestine"]}}"#, json),
+        ("user.pseudo=Celestine", FORM),
+        ("user%5Bpseudo%5D=Celestine", FORM),
+        ("<user><pseudo>Celestine</pseudo></user>", "text/xml"),
+    ] {
+        let after = sent(text, media, &known);
+        assert!(!after.contains("Celestine"), "{after}");
+    }
+    let other = r#"{"team":{"pseudo":"Celestine"}}"#;
+    assert_eq!(sent(other, json, &known), other);
+}
+
+/// What a segment of a path holds, whatever stands first in it.
+#[test]
+fn a_credential_is_seen_anywhere_in_a_segment() {
+    let mut known = Known::default();
+    known.learn_credential("AlbatrosBleu");
+    for segment in [
+        "a@corp.fr,eyJhbGciOiJIUzI1NiJ9.eyJzdWIiOiJ6ZWQifQ.c2lnbmF0dXJlMTIz",
+        "a@corp.fr,AlbatrosBleu",
+        "albatrosbleu",
+    ] {
+        let read = in_segment(segment, &known);
+        assert_eq!(read, Some((Held::Value, Kind::Credential)), "{segment}");
+    }
+}

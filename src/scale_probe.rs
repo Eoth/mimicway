@@ -241,6 +241,14 @@ pub const FAMILIES: &[Family] = &[
         run: recorded_long_names,
     },
     Family {
+        name: "recorded-chosen",
+        n: 2000,
+        growth: Growth::Linear,
+        about: "the rules of recorded answers with a field the user chose: a number of n digits, n lists one in another, n fields",
+        env: &[],
+        run: recorded_chosen,
+    },
+    Family {
         name: "rate-limited-clients",
         n: 500,
         growth: Growth::Linear,
@@ -1052,6 +1060,11 @@ fn record_answers(
 ) {
     let state = crate::server::recording::RecordingState::default();
     state.start(None, "recorded");
+    // Every name is looked up among those the user chose, once there is one.
+    let phone = Some(Some(crate::server::recording::personal::Kind::Phone));
+    for chosen in ["rate", "holder.a"] {
+        state.choose(None, "recorded", |choices| choices.set(chosen, phone));
+    }
     rt.block_on(async {
         for (body, (media, answer)) in bodies.iter().zip(answers) {
             let request = axum::http::Request::post("/recorded/ws")
@@ -1096,6 +1109,29 @@ fn record_answers(
     );
     assert_eq!(planned.rules.len(), bodies.len(), "a rule per request");
     black_box(planned);
+}
+
+fn recorded_chosen(n: usize) {
+    let rt = runtime();
+    let answers = [
+        (
+            "application/json",
+            format!("{{\"rate\":-1.{}}}", "5".repeat(n)),
+        ),
+        (
+            "application/json",
+            format!("{{\"a\":{}\"x\"{}}}", "[\"x\",".repeat(n), "]".repeat(n)),
+        ),
+        (
+            "application/json",
+            format!(
+                "[{}1]",
+                "{\"holder\":{\"a\":\"0612345678\"}},".repeat(n / 10)
+            ),
+        ),
+    ];
+    let bodies = json_bodies(answers.len(), 1);
+    warm_then_measure(&mut || record_answers(&rt, "application/json", &bodies, &answers));
 }
 
 fn recorded_long_names(n: usize) {

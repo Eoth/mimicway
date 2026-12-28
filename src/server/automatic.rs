@@ -16,6 +16,7 @@
 //!
 //! Everything written carries a mark (`AutomaticMark`) with the fingerprint of what was written: a service or a rule that
 //! no longer matches its fingerprint was changed by a user, and automatic mode leaves it alone from then on.
+use crate::engine::matcher::{PatternSegment, pattern_segments};
 use crate::models::{
     AutomaticMark, MockConfig, ObservationRef, ResponseEditorMode, Rule, RuleAction, Service,
     WsdlMode,
@@ -819,6 +820,19 @@ fn rule_place(rule: &Rule) -> (String, String, Option<String>) {
     )
 }
 
+/// Whether a rule answers every path that another one does, as automatic mode writes them: literal segments and
+/// parameters.
+fn takes_path_of(rule: &Rule, other: &Rule) -> bool {
+    let segments = |rule: &Rule| pattern_segments(rule.sub_path.as_deref().unwrap_or_default());
+    let (own, others) = (segments(rule), segments(other));
+    rule.method.eq_ignore_ascii_case(&other.method)
+        && own.len() == others.len()
+        && own.iter().zip(&others).all(|pair| match pair {
+            (PatternSegment::Literal(own), PatternSegment::Literal(other)) => own == other,
+            (own, _) => !matches!(own, PatternSegment::Literal(_)),
+        })
+}
+
 /// What a rule says, its name and mark aside: two rules that say the same are the same rule for automatic mode.
 fn rule_content(rule: &Rule) -> String {
     let mut content = rule.clone();
@@ -952,8 +966,8 @@ type WantedRule = ((String, String, Option<String>), String, Rule);
 /// since, stays where it is, and so does every rule automatic mode wrote for the same place (method, sub-path, SOAP
 /// operation, `rule_place`): a place where a user wrote or changed a rule is theirs, automatic mode adds nothing there
 /// and removes nothing. Elsewhere, a rule automatic mode wrote and nobody changed stays if it is still wanted, and goes
-/// otherwise; the wanted rules not there yet come last, while the rules that carry a mark number at most
-/// `MAX_RULES_PER_SERVICE`. Returns whether that bound left a wanted rule out.
+/// otherwise; the wanted rules not there yet come last, but those that a rule kept would hide, just before it (the
+/// `wanted` are in the order they answer), while the rules that carry a mark number at most `MAX_RULES_PER_SERVICE`. Returns whether that bound left a wanted rule out.
 fn merged(service: &Service, wanted: &[WantedRule], root: &ObservationRef) -> (Vec<Rule>, bool) {
     let users: BTreeSet<_> = service
         .rules
@@ -968,19 +982,30 @@ fn merged(service: &Service, wanted: &[WantedRule], root: &ObservationRef) -> (V
         .collect();
     let mut kept_contents = BTreeSet::new();
     let mut rules: Vec<Rule> = Vec::with_capacity(service.rules.len() + wanted.len());
+    // The place among the `wanted` of each rule of automatic mode.
+    let mut order: Vec<Option<usize>> = Vec::with_capacity(rules.capacity());
+    let numbers: HashMap<&str, usize> = wanted
+        .iter()
+        .enumerate()
+        .rev()
+        .map(|(number, (_, content))| (content.as_str(), number))
+        .collect();
     for rule in &service.rules {
+        let mut number = None;
         let keep = !intact_rule(rule) || users.contains(&rule_place(rule)) || {
             let content = rule_content(rule);
-            wanted.iter().any(|(_, c)| *c == content) && kept_contents.insert(content)
+            number = numbers.get(content.as_str()).copied();
+            number.is_some() && kept_contents.insert(content)
         };
         if keep {
             rules.push(rule.clone());
+            order.push(number);
         }
     }
     let mut taken: BTreeSet<String> = rules.iter().map(|r| r.name.trim().to_lowercase()).collect();
     let mut marked = rules.iter().filter(|r| r.automatic.is_some()).count();
     let mut bound_reached = false;
-    for ((_, name, rule), content) in &wanted {
+    for (number, ((_, name, rule), content)) in wanted.iter().enumerate() {
         if kept_contents.contains(content) {
             continue;
         }
@@ -995,7 +1020,13 @@ fn merged(service: &Service, wanted: &[WantedRule], root: &ObservationRef) -> (V
             observation: root.clone(),
             fingerprint: rule_fingerprint(&rule),
         });
-        rules.push(rule);
+        let hides = |(kept, order): (&Rule, &Option<usize>)| {
+            order.is_some_and(|order| order > number) && takes_path_of(kept, &rule)
+        };
+        let at = rules.iter().zip(&order).position(hides);
+        let at = at.unwrap_or(rules.len());
+        rules.insert(at, rule);
+        order.insert(at, Some(number));
         marked += 1;
     }
     (rules, bound_reached)

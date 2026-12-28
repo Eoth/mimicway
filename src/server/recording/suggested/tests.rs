@@ -359,3 +359,188 @@ async fn the_answer_kept_does_not_change_with_the_calls() {
     }
     assert_eq!(written.len(), 1, "{written:?}");
 }
+
+/// The general answer first, then those of a parameter: the rules that ask for more are read before.
+#[tokio::test]
+async fn paths_that_become_one_route_answer_as_the_backend_did() {
+    let (target, backend) = backend(answering(|parts, _| {
+        match parts.uri.query() {
+            Some("plan=one") => "X",
+            Some("plan=two") => "Y",
+            _ if parts.uri.path().ends_with("/list") => "list",
+            _ => "default",
+        }
+        .into_response()
+    }))
+    .await;
+    let app = App::proxying(&target).await;
+    observe(&app, "automatic").await;
+    let calls = [
+        "/p/a%40corp.fr",
+        "/p/b%40corp.fr?plan=one",
+        "/p/b%40corp.fr?plan=two",
+        "/p/Dupontel/open?lastName=Dupontel",
+        "/p/list/open",
+        "/p/Dupontel/list",
+    ];
+    let mut before = Vec::new();
+    for path in calls {
+        for _ in 0..2 {
+            app.get(path).await;
+        }
+        before.push(app.get(path).await);
+        app.state.observation.automatic.settled().await;
+    }
+    backend.abort();
+    let mocked = app.state.store.try_update(|config| {
+        config.services[0].is_mocked = true;
+        Ok::<_, ()>(())
+    });
+    mocked.await.unwrap().unwrap();
+    for (path, answer) in calls.into_iter().zip(before) {
+        assert_eq!(app.get(path).await, answer, "{path}");
+    }
+}
+
+/// A name or a number recognised elsewhere is not written as the name of a field nor of a header.
+#[tokio::test]
+async fn automatic_mode_writes_nobody_in_a_name() {
+    let (target, _running) = backend(answering(|parts, _| match parts.uri.path() {
+        "/me" => (
+            [
+                ("content-type", "application/json"),
+                ("x-next", "/go?lastName=Dupontel"),
+                ("0671829314", "abc"),
+            ],
+            "{\"page\":{\"lastName\":\"Page\"}}",
+        )
+            .into_response(),
+        _ if parts.uri.query().unwrap_or_default().ends_with("one") => "X".into_response(),
+        _ => "Y".into_response(),
+    }))
+    .await;
+    let app = App::proxying(&target).await;
+    observe(&app, "automatic").await;
+    for _ in 0..3 {
+        for path in [
+            "/me",
+            "/search?Dupontel=one",
+            "/search?Dupontel=two",
+            "/list?page=one",
+            "/list?page=two",
+        ] {
+            assert_eq!(app.get(path).await.0, 200);
+        }
+    }
+    app.state.observation.automatic.settled().await;
+    app.state.store.flush().await;
+    assert_hidden(&String::from_utf8_lossy(&all_bytes(&app.data_dir)));
+    // Whoever Mr Page is, the page asked for tells the answers apart.
+    let rules = app.state.store.snapshot().await.services[0].rules.clone();
+    assert_eq!(
+        rules
+            .iter()
+            .filter(|r| r.sub_path.as_deref() == Some("/list"))
+            .count(),
+        2
+    );
+}
+
+/// Between two answers to the same thing, the longest body, whatever the headers.
+#[tokio::test]
+async fn the_answer_kept_is_the_longest_not_the_one_with_most_headers() {
+    let (target, _running) = backend(answering(|parts, _| match parts.uri.query() {
+        Some("email=a%40corp.fr") => ([("x-extra", "a-very-long-header")], "X").into_response(),
+        _ => "long body".into_response(),
+    }))
+    .await;
+    let app = App::proxying(&target).await;
+    observe(&app, "automatic").await;
+    for _ in 0..4 {
+        app.get("/lookup?email=a%40corp.fr").await;
+        app.get("/lookup?email=b%40corp.fr").await;
+    }
+    app.state.observation.automatic.settled().await;
+    let rules = app.state.store.snapshot().await.services[0].rules.clone();
+    let [rule] = rules.as_slice() else {
+        panic!("{rules:?}")
+    };
+    assert!(json!(rule.response.body).to_string().contains("long body"));
+}
+
+/// Every set of conditions on three fields, in both orders: no rule stands before one whose requests it takes.
+#[test]
+fn a_rule_never_hides_one_that_asks_for_more() {
+    const ASKED: [Option<fn() -> Operator>; 5] = [
+        None,
+        Some(|| Operator::Eq("a@b.fr".into())),
+        Some(|| Operator::Eq("c@d.fr".into())),
+        Some(|| Operator::Regex(personal::Kind::Email.pattern().unwrap().into())),
+        Some(|| Operator::Exists),
+    ];
+    let rule = |number: usize| {
+        let mut left = number;
+        let mut all_of = Vec::new();
+        for field in ["a", "b", "c"] {
+            if let Some(operator) = ASKED[left % 5] {
+                all_of.push(Condition {
+                    source: ConditionSource::QueryParam(field.into()),
+                    operator: operator(),
+                });
+            }
+            left /= 5;
+        }
+        SuggestedRule {
+            method: "GET".into(),
+            sub_path: "/".into(),
+            conditions: ConditionGroup {
+                all_of,
+                any_of: Vec::new(),
+            },
+            condition: None,
+            echo: None,
+            repeats: Vec::new(),
+            list: None,
+            script: None,
+            script_texts: Vec::new(),
+            sample_count: 1,
+            response: crate::models::MockResponse {
+                status: 200,
+                headers: Vec::new(),
+                body: Vec::new(),
+                chaos: None,
+                events: None,
+            },
+            redirected_to: Vec::new(),
+        }
+    };
+    let takes = |one: &Operator, other: &Operator| match (one, other) {
+        (Operator::Exists, _) | (Operator::Regex(_), Operator::Eq(_)) => true,
+        _ => one == other,
+    };
+    let hides = |one: &SuggestedRule, other: &SuggestedRule| {
+        one.conditions.all_of.iter().all(|c| {
+            let same = |o: &&Condition| o.source == c.source;
+            let asked = other.conditions.all_of.iter().find(same);
+            asked.is_some_and(|o| takes(&c.operator, &o.operator))
+        })
+    };
+    for backwards in [false, true] {
+        let mut rules: Vec<SuggestedRule> = (0..125).map(rule).collect();
+        if backwards {
+            rules.reverse();
+        }
+        assert_eq!(merge(&mut rules), 0);
+        assert_eq!(rules.len(), 125);
+        for (at, first) in rules.iter().enumerate() {
+            for later in &rules[at + 1..] {
+                assert!(
+                    !hides(first, later),
+                    "{:?} hides {:?}",
+                    first.conditions,
+                    later.conditions
+                );
+            }
+        }
+    }
+}
