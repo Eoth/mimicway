@@ -1,13 +1,15 @@
 //! Who may call each route of the management API with authentication on: every route of `routes()`, read from its
 //! source, is called by each role through the real router with a real token, on a server of its own, and what comes out
 //! is the table of the security reviewer's page, in both languages. A route added tomorrow fails here until the page
-//! says who may call it.
+//! says who may call it. The same calls are then made with each kind of API token, which must be allowed what a person
+//! with the same rights is, but for the calls of the second table of that page.
 //!
 //! A call is refused when it answers 401, 403 or 404 (a service of others is not found, so that its existence is not
 //! told). What this does not see: what an allowed call then shows (lists are filtered per user) or accepts (moving a
 //! service, automatic observation), judged in `authz_tests.rs`; TCP and Kafka routes in a build without them.
 use crate::auth::keycloak::KeycloakClient;
 use crate::auth::test_realm::FakeRealm;
+use crate::auth::tokens::{ApiToken, Scope};
 use crate::models::{Group, MockConfig, Service};
 use crate::server::test_support::{serve, temp_data_dir, test_state};
 use serde_json::{Value, json};
@@ -47,24 +49,28 @@ pub(super) fn every_route() -> BTreeSet<(String, String)> {
 
 /// The roles, each allowed at least what the one before it is, with the name each page gives to "this role and those
 /// after it".
-const ROLES: [(Option<&str>, &str, &str); 5] = [
-    (None, "Anyone, without a token", "N'importe qui, sans jeton"),
+const ROLES: [(Caller, &str, &str); 5] = [
     (
-        Some("dave"),
+        Caller::Nobody,
+        "Anyone, without a token",
+        "N'importe qui, sans jeton",
+    ),
+    (
+        Caller::Person("dave"),
         "Any signed-in user",
         "Tout utilisateur connecté",
     ),
     (
-        Some("bob"),
+        Caller::Person("bob"),
         "Members and admins of the group, super-admins",
         "Membres et admins du groupe, super-admins",
     ),
     (
-        Some("alice"),
+        Caller::Person("alice"),
         "Admins of the group, super-admins",
         "Admins du groupe, super-admins",
     ),
-    (Some("root"), "Super-admins", "Super-admins"),
+    (Caller::Person("root"), "Super-admins", "Super-admins"),
 ];
 
 fn service(name: &str, group: Option<&str>) -> Value {
@@ -118,6 +124,9 @@ fn body_of(method: &str, path: &str) -> Option<Value> {
             json!({"name": "team-a", "code": "tmaaa", "admins": ["alice"], "members": ["bob"]})
         }
         ("PUT", "{name}") if !path.starts_with("/tcp") => name("orders", "billing"),
+        ("POST", "tokens") => {
+            json!({"name": "new", "scope": "read", "groups": ["team-a"], "expires_in_days": 1})
+        }
         ("POST", "services") if path == "/services" => service("stock", None),
         ("POST", "simulate") => json!({"topic": "t", "payload": "p"}),
         ("POST", "{filename}") => return None,
@@ -126,34 +135,63 @@ fn body_of(method: &str, path: &str) -> Option<Value> {
     })
 }
 
-/// Whether `user` may make this call, on a server started for it alone.
-async fn allowed(user: Option<&str>, method: &str, path: &str, body: Option<&Value>) -> bool {
+#[derive(Clone, Copy)]
+enum Caller {
+    Nobody,
+    Person(&'static str),
+    /// A token of this scope, on this group.
+    Token(Scope, &'static str),
+}
+
+/// Whether `caller` may make this call, on a server started for it alone.
+async fn allowed(caller: Caller, method: &str, path: &str, body: Option<&Value>) -> bool {
     let realm = FakeRealm::start().await;
     let auth_config = realm.auth_config(vec!["root".into()]);
     let config = MockConfig {
         services: [("orders", None), ("billing", Some("team-a"))]
             .map(|(name, group)| serde_json::from_value::<Service>(service(name, group)).unwrap())
             .into(),
-        groups: vec![Group {
-            name: "team-a".into(),
-            code: "tmaaa".into(),
-            admins: vec!["alice".into()],
-            members: vec!["bob".into()],
-            tables: Default::default(),
-            situations: Vec::new(),
-        }],
+        groups: vec![
+            Group {
+                name: "team-a".into(),
+                code: "tmaaa".into(),
+                admins: vec!["alice".into()],
+                members: vec!["bob".into()],
+                tables: Default::default(),
+                situations: Vec::new(),
+            },
+            Group {
+                name: "team-z".into(),
+                code: "tmzzz".into(),
+                admins: vec!["zoe".into()],
+                members: Vec::new(),
+                tables: Default::default(),
+                situations: Vec::new(),
+            },
+        ],
     };
     let data_dir = temp_data_dir("access");
     let mut state = test_state(&data_dir, config.clone(), auth_config.clone()).await;
     state.keycloak = Some(KeycloakClient::new(auth_config));
     let store = state.store.clone();
     let observation = state.observation.clone();
+    let tokens = state.api_tokens.clone();
+    let made = |name: &str, scope, group: &str| {
+        let groups = match scope {
+            Scope::Admin => vec![],
+            _ => vec![group.to_string()],
+        };
+        let token = ApiToken::new(name.into(), scope, groups, "root".into(), 1);
+        tokens.create(token).unwrap().unwrap()
+    };
+    made("ci", Scope::Read, "team-a");
     let root = serve(crate::server::build_router(state, &data_dir)).await;
     let client = reqwest::Client::new();
 
     let mut path = path
         .replace("{group}", "team-a")
         .replace("/groups/{name}", "/groups/team-a")
+        .replace("/tokens/{name}", "/tokens/ci")
         .replace("/tcp/services/{name}", "/tcp/services/raw")
         .replace(
             "{name}",
@@ -203,8 +241,11 @@ async fn allowed(user: Option<&str>, method: &str, path: &str, body: Option<&Val
     }
 
     let mut request = client.request(method.parse().unwrap(), format!("{root}/api{path}"));
-    if let Some(user) = user {
-        request = request.bearer_auth(realm.token_for(user));
+    // Made last: what comes before may replace the configuration.
+    match caller {
+        Caller::Nobody => {}
+        Caller::Person(name) => request = request.bearer_auth(realm.token_for(name)),
+        Caller::Token(scope, group) => request = request.bearer_auth(made("caller", scope, group)),
     }
     if path == "/auth/validate" {
         request = request.json(&json!({"token": realm.token_for("root")}));
@@ -215,19 +256,18 @@ async fn allowed(user: Option<&str>, method: &str, path: &str, body: Option<&Val
     ![401, 403, 404].contains(&status)
 }
 
-const SECTION: &str = "access";
 const PAGES: [&str; 2] = [
     include_str!("../../../docs/en/security-review.md"),
     include_str!("../../../docs/fr/security-review.md"),
 ];
 
-/// The rows of a page's table, `| who | calls |`, between its markers.
-fn documented(page: &str) -> Vec<(String, String)> {
+/// The rows of a page's table, `| who | calls |`, between the markers of `section`.
+fn documented(page: &str, section: &str) -> Vec<(String, String)> {
     let (_, rest) = page
-        .split_once(&format!("<!-- {SECTION}:start -->"))
+        .split_once(&format!("<!-- {section}:start -->"))
         .expect("the start marker");
     let (table, _) = rest
-        .split_once(&format!("<!-- {SECTION}:end -->"))
+        .split_once(&format!("<!-- {section}:end -->"))
         .expect("the end marker");
     table
         .lines()
@@ -240,14 +280,15 @@ fn documented(page: &str) -> Vec<(String, String)> {
         .collect()
 }
 
-#[tokio::test]
-async fn the_reviewers_page_says_who_may_call_each_route() {
-    let compiled = |path: &str| {
-        (cfg!(feature = "tcp-mock") || !path.starts_with("/tcp/"))
-            && (cfg!(feature = "messaging-kafka") || !path.starts_with("/messaging/"))
-    };
+fn compiled(path: &str) -> bool {
+    (cfg!(feature = "tcp-mock") || !path.starts_with("/tcp/"))
+        && (cfg!(feature = "messaging-kafka") || !path.starts_with("/messaging/"))
+}
+
+/// Every call to try: its method, its path, its body, and what sets it apart from another of the same route.
+fn calls() -> Vec<(String, String, Option<Value>, &'static str)> {
     // A service of a group is created there with the right to manage the group; one of no group needs a super-admin.
-    let mut calls: Vec<(String, String, Option<Value>, &str)> = every_route()
+    let mut calls: Vec<_> = every_route()
         .into_iter()
         .map(|(method, path)| {
             let body = body_of(&method, &path);
@@ -260,13 +301,18 @@ async fn the_reviewers_page_says_who_may_call_each_route() {
         Some(service("stock", Some("team-a"))),
         " in a group",
     ));
+    calls
+}
+
+#[tokio::test]
+async fn the_reviewers_page_says_who_may_call_each_route() {
     let mut found: BTreeMap<usize, BTreeMap<(String, &str), Vec<String>>> = BTreeMap::new();
     let mut missing = Vec::new();
-    for (method, path, body, note) in calls {
+    for (method, path, body, note) in calls() {
         let least = if compiled(&path) {
             let mut may = Vec::new();
-            for (user, _, _) in ROLES {
-                may.push(allowed(user, &method, &path, body.as_ref()).await);
+            for (caller, _, _) in ROLES {
+                may.push(allowed(caller, &method, &path, body.as_ref()).await);
             }
             assert!(may[4], "{method} {path}: refused to a super-admin too");
             let least = may.iter().position(|allowed| *allowed).unwrap();
@@ -310,9 +356,74 @@ async fn the_reviewers_page_says_who_may_call_each_route() {
             .map(|(who, calls)| format!("| {who} | {calls} |\n"))
             .collect();
         assert!(
-            documented(page) == expected,
+            documented(page, "access") == expected,
             "page {language} of docs/*/security-review.md should have these rows (not judged in this build: \
              {missing:?}):\n{rows}"
+        );
+    }
+}
+
+/// What the page says of each scope of token: read, write, admin.
+const TOKENS: [[&str; 3]; 2] = [
+    [
+        "`read`: What a member of its groups may read, by `GET`, and by ",
+        "`write`: What an admin of its groups may do, but ",
+        "`admin`: What a super-admin may do, but ",
+    ],
+    [
+        "`read` : Ce qu'un membre de ses groupes peut lire, par `GET`, et par ",
+        "`write` : Ce que peut faire un admin de ses groupes, sauf ",
+        "`admin` : Ce que peut faire un super-admin, sauf ",
+    ],
+];
+
+#[tokio::test]
+async fn a_token_may_do_what_a_person_with_its_rights_may_but_for_the_calls_the_page_names() {
+    use Caller::{Nobody, Person, Token};
+    let mut apart: [BTreeSet<String>; 3] = Default::default();
+    for (method, path, body, note) in calls() {
+        if !compiled(&path) {
+            continue;
+        }
+        let may = async |caller| allowed(caller, &method, &path, body.as_ref()).await;
+        let call = format!("`{method} /api{path}`");
+        let open = may(Nobody).await;
+        // In its group a token reads as a member; in another it is anyone who signed in.
+        for (group, reader, writer) in [("team-a", "bob", "alice"), ("team-z", "dave", "dave")] {
+            let read = may(Token(Scope::Read, group)).await;
+            if read && !open && method != "GET" {
+                apart[0].insert(call.clone());
+            }
+            let as_reader = may(Person(reader)).await && (open || method == "GET" || read);
+            assert_eq!(read, as_reader, "{call}{note}: read token on {group}");
+            let write = may(Token(Scope::Write, group)).await;
+            let as_writer = may(Person(writer)).await;
+            assert!(!write || as_writer, "{call}{note}: write token on {group}");
+            if as_writer && !write {
+                apart[1].insert(call.clone());
+            }
+        }
+        let admin = may(Token(Scope::Admin, "")).await;
+        if !admin {
+            apart[2].insert(call);
+        }
+    }
+    for (language, page) in PAGES.into_iter().enumerate() {
+        let rows = TOKENS[language].iter().zip(&apart).map(|(says, calls)| {
+            let (scope, says) = says
+                .split_once(if language == 0 { ": " } else { " : " })
+                .unwrap();
+            let calls: Vec<&str> = calls.iter().map(String::as_str).collect();
+            (scope.to_string(), format!("{says}{}", calls.join(", ")))
+        });
+        let expected: Vec<(String, String)> = rows.collect();
+        let shown = expected
+            .iter()
+            .map(|(scope, says)| format!("| {scope} | {says} |\n"));
+        assert!(
+            documented(page, "tokens") == expected,
+            "page {language} of docs/*/security-review.md should have these rows:\n{}",
+            shown.collect::<String>()
         );
     }
 }

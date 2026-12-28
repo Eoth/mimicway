@@ -11,6 +11,7 @@
     "exportButton": "[data-testid=\"app-export-button\"]",
     "importButton": "[data-testid=\"app-import-button\"]",
     "navBackupsButton": "[data-testid=\"app-nav-backups-button\"]",
+    "navTokensButton": "[data-testid=\"app-nav-tokens-button\"]",
     "resetButton": "[data-testid=\"app-reset-button\"]",
     "themeToggleButton": "[data-testid=\"app-theme-toggle-button\"]",
     "userBadge": "[data-testid=\"app-user-badge\"]",
@@ -258,6 +259,21 @@
     "addMemberButton": "[data-testid=\"group-manager-add-member-button-{groupName}\"]"
   },
 
+  "apiTokenManager": {
+    "backButton": "[data-testid=\"token-manager-back-button\"]",
+    "nameInput": "[data-testid=\"token-manager-name-input\"]",
+    "scopeSelect": "[data-testid=\"token-manager-scope-select\"]",
+    "daysInput": "[data-testid=\"token-manager-days-input\"]",
+    "groupCheckbox": "[data-testid=\"token-manager-group-{groupName}\"]",
+    "createButton": "[data-testid=\"token-manager-create-button\"]",
+    "error": "[data-testid=\"token-manager-error\"]",
+    "created": "[data-testid=\"token-manager-created\"]",
+    "secret": "[data-testid=\"token-manager-secret\"]",
+    "copyButton": "[data-testid=\"token-manager-copy-button\"]",
+    "emptyMessage": "[data-testid=\"token-manager-empty-message\"]",
+    "item": "[data-testid=\"token-manager-item-{name}\"]",
+    "revokeButton": "[data-testid=\"token-manager-revoke-button-{name}\"]"
+  },
   "backupManager": {
     "backButton": "[data-testid=\"backup-manager-back-button\"]",
     "emptyMessage": "[data-testid=\"backup-manager-empty-message\"]",

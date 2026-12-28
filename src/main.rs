@@ -4,6 +4,7 @@
 
 use mimicway::auth::AuthConfig;
 use mimicway::auth::keycloak::KeycloakClient;
+use mimicway::auth::tokens::ApiTokens;
 use mimicway::engine::script::ScriptEngine;
 use mimicway::engine::{AllowedTargets, ProxyClient};
 use mimicway::server::browser_guard::BrowserGuard;
@@ -96,6 +97,9 @@ async fn main() {
         tracing::info!("auth disabled");
         None
     };
+    // Read with authentication off too: the tokens follow the groups that change meanwhile.
+    let config = store.snapshot().await;
+    let api_tokens = ApiTokens::open(&data_dir, &config).unwrap_or_else(|why| exit_with(&why));
 
     #[cfg(feature = "messaging-kafka")]
     let messaging = {
@@ -141,6 +145,7 @@ async fn main() {
         callbacks: Default::default(),
         auth_config,
         keycloak,
+        api_tokens,
         script_engine: ScriptEngine::new(),
         ping_cache: PingCache::new(),
         observation: mimicway::server::observation::ObservationState::new(),

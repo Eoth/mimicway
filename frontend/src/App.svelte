@@ -45,8 +45,9 @@
   let messagingAvailable = $state(false);
   // The same guard, for the "tcp-mock" feature.
   let tcpAvailable = $state(false);
-  // The screens of these two features are loaded when they open: most instances have neither.
+  // These screens are loaded when they open: most instances have none of them.
   const messagingLog = () => import('./lib/components/MessagingLog.svelte');
+  const apiTokenManager = () => import('./lib/components/ApiTokenManager.svelte');
   const tcpServiceManager = () => import('./lib/components/TcpServiceManager.svelte');
   let notification = $state({ message: '', type: 'info', visible: false });
   let selectedService = $state(null);
@@ -542,7 +543,7 @@
 
 {#snippet onDemand(load)}
   {#await load() then { default: Screen }}
-    <Screen onNotify={showNotification} onBack={handleBack} />
+    <Screen {groups} onNotify={showNotification} onBack={handleBack} />
   {:catch e}
     <p class="form-error" role="alert">{t('Error: {0}', e.message)}</p>
   {/await}
@@ -637,6 +638,20 @@
                 {t('Backups')}
               </button>
             {/if}
+            {#if auth.enabled && auth.isSuperAdmin}
+              <button
+                type="button"
+                class="btn btn-sm btn-outline"
+                onclick={() => {
+                  closeConfiguration();
+                  view = 'tokens';
+                }}
+                title={t('Access for scripts and CI jobs')}
+                data-testid="app-nav-tokens-button"
+              >
+                {t('API tokens')}
+              </button>
+            {/if}
             {#if canShowReset}
               <button
                 type="button"
@@ -691,6 +706,7 @@
           {:else if view === 'tcp'}{t('Raw TCP mock')}
           {:else if view === 'groups'}{t('Service groups')}
           {:else if view === 'backups'}{t('Configuration backups')}
+          {:else if view === 'tokens'}{t('API tokens')}
           {:else if view === 'add'}{t('Add a service')}
           {:else if view === 'import'}{t('Import an API')}
           {:else if view === 'detail' && currentService}{t('Details: {0}', currentService.name)}
@@ -747,6 +763,8 @@
       />
     {:else if view === 'backups'}
       <BackupManager onNotify={showNotification} onBack={handleBack} />
+    {:else if view === 'tokens'}
+      {@render onDemand(apiTokenManager)}
     {:else if view === 'add'}
       <ServiceForm
         service={clonedService}

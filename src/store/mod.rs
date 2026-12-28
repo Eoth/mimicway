@@ -208,8 +208,9 @@ pub enum ConfigChange<'a> {
         before: &'a MockConfig,
         after: &'a MockConfig,
     },
-    /// The whole configuration replaced (an import, a restore, a reset): nothing of what was there carries over.
-    Replaced,
+    /// The whole configuration replaced (an import, a restore, a reset): nothing of what was there carries over
+    /// but the names of the groups that are in the new one too, for those who were given a right on them.
+    Replaced(&'a MockConfig),
 }
 
 impl ConfigChange<'_> {
@@ -482,7 +483,7 @@ impl MockStore {
             .prepare_and_backup(&config, BackupWhen::Always, capped)
             .await?;
         *guard = Arc::new(config);
-        self.tell(ConfigChange::Replaced);
+        self.tell(ConfigChange::Replaced(&guard));
         self.writer.send_write(self.path.clone(), yaml).await;
         Ok(())
     }
@@ -511,7 +512,7 @@ impl MockStore {
         }
         self.yaml_len.store(yaml.len(), Ordering::Relaxed);
         *guard = Arc::new(empty);
-        self.tell(ConfigChange::Replaced);
+        self.tell(ConfigChange::Replaced(&guard));
         self.writer.send_write(self.path.clone(), yaml).await;
         Ok(())
     }

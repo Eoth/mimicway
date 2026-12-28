@@ -135,7 +135,7 @@ The top bar keeps Logs and Groups in reach. Open **Configuration** for import, e
 | Availability check | A TCP connection test to the backend, never an HTTP request | [Availability check](docs/en/availability-check.md) |
 | Backups | Automatic rotation before every change, one-click restore | [Backups](docs/en/backups-and-restore.md) |
 | Administration | Import, export, reset, dark mode | [Administration](docs/en/administration.md) |
-| Authentication | Optional Keycloak login, roles per group, super-admins | [Authentication](docs/en/authentication.md) |
+| Authentication | Optional Keycloak login, roles per group, super-admins, API tokens for scripts and CI | [Authentication](docs/en/authentication.md) |
 | Kafka (optional) | The same rules applied to Kafka messages, with a message log and a simulator | [Kafka](docs/en/kafka-messaging.md) |
 | Import of an API description | An OpenAPI 3 or Swagger 2 document, or the WSDL of a SOAP service, becomes a service: one rule per operation and status, with a body made from its example or its schema | [API description](docs/en/api-description.md) |
 | Raw TCP (optional) | Fixed answers to binary protocols matched by prefix or regex | [Raw TCP](docs/en/raw-tcp.md) |
@@ -202,7 +202,7 @@ An invalid value (a malformed `BIND_ADDRESS`, authentication on without its Keyc
 
 ## Management API
 
-All under `/api`, JSON in and out. Error messages follow the request's `Accept-Language` (English by default, French available). With authentication on, every route except `/api/health`, `/api/auth/status`, `/api/auth/login` and `/api/auth/validate` needs a bearer token; see [REVIEWING.md](REVIEWING.md#authorization-matrix) for who may call what.
+All under `/api`, JSON in and out. Error messages follow the request's `Accept-Language` (English by default, French available). With authentication on, every route except `/api/health`, `/api/auth/status`, `/api/auth/login` and `/api/auth/validate` needs a bearer token, of a person or an [API token](docs/en/authentication.md#api-tokens); see [REVIEWING.md](REVIEWING.md#authorization-matrix) for who may call what.
 
 | Method | Path | Purpose |
 |---|---|---|
@@ -249,6 +249,8 @@ All under `/api`, JSON in and out. Error messages follow the request's `Accept-L
 | GET | `/api/situations` | The situation that is on, by group. |
 | POST | `/api/auth/login`, `/api/auth/validate` | Keycloak login, token check. |
 | GET | `/api/auth/me`, `/api/auth/status` | Current user, whether authentication is on. |
+| GET, POST | `/api/tokens` | The [API tokens](docs/en/authentication.md#api-tokens): list, create with `{"name": "ci", "scope": "write", "groups": ["orders"], "expires_in_days": 90}`; the answer holds the `secret`, once (super-admin in person). |
+| DELETE | `/api/tokens/{name}` | Revoke one (super-admin in person). |
 | GET, POST | `/api/messaging/status`, `/api/messaging/logs`, `/api/messaging/simulate` | Kafka (feature `messaging-kafka`; log and simulation: super-admin). |
 | GET, POST, PUT, DELETE | `/api/tcp/status`, `/api/tcp/services[/{name}]` | Raw TCP mocks (feature `tcp-mock`; super-admin). |
 

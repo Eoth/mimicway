@@ -2,8 +2,11 @@ pub mod keycloak;
 pub mod middleware;
 #[cfg(test)]
 pub(crate) mod test_realm;
+pub mod tokens;
 
 use crate::models::{Group, MockConfig};
+use middleware::AuthUser;
+use tokens::Scope;
 
 #[derive(Debug, Clone)]
 pub struct AuthConfig {
@@ -73,41 +76,52 @@ impl AuthConfig {
     }
 }
 
+/// Whether `user` may read a service, and change it: whoever belongs to its group, and an API token that names it.
 pub fn can_access_service(
-    username: &str,
-    is_super_admin: bool,
+    user: &AuthUser,
     service: &crate::models::Service,
     groups: &[Group],
 ) -> bool {
-    if is_super_admin {
+    if user.is_super_admin {
         return true;
     }
     match &service.group_name {
         None => false,
-        Some(gn) => groups.iter().any(|g| {
-            g.name == *gn
-                && (g.admins.contains(&username.to_string())
-                    || g.members.contains(&username.to_string()))
-        }),
+        Some(name) => groups
+            .iter()
+            .any(|g| g.name == *name && belongs_to(user, g)),
     }
 }
 
-pub fn can_manage_group(username: &str, is_super_admin: bool, group: &Group) -> bool {
-    is_super_admin || group.admins.contains(&username.to_string())
+/// Whether `user` sees a group and what it holds.
+pub fn belongs_to(user: &AuthUser, group: &Group) -> bool {
+    user.is_super_admin
+        || match &user.token {
+            // Never its members: a person may have the name a token goes by.
+            Some(token) => token.groups.contains(&group.name),
+            None => group.admins.contains(&user.username) || group.members.contains(&user.username),
+        }
 }
 
-pub fn visible_services(
-    username: &str,
-    is_super_admin: bool,
-    config: &MockConfig,
-) -> Vec<crate::models::Service> {
-    if is_super_admin {
-        return config.services.clone();
-    }
-    config
-        .services
-        .iter()
-        .filter(|s| can_access_service(username, false, s, &config.groups))
+/// Whether `user` may create a service in a group, and change its tables and its situations.
+pub fn can_write_in_group(user: &AuthUser, group: &Group) -> bool {
+    user.is_super_admin
+        || match &user.token {
+            Some(token) => token.scope == Scope::Write && token.groups.contains(&group.name),
+            None => group.admins.contains(&user.username),
+        }
+}
+
+/// Whether `user` may rename a group, delete it and choose its members. Never a token but an admin one: whoever steals
+/// it would make themselves a member, and keep what it opens past its end.
+pub fn can_manage_group(user: &AuthUser, group: &Group) -> bool {
+    user.is_super_admin || (user.token.is_none() && group.admins.contains(&user.username))
+}
+
+pub fn visible_services(user: &AuthUser, config: &MockConfig) -> Vec<crate::models::Service> {
+    let services = config.services.iter();
+    services
+        .filter(|s| can_access_service(user, s, &config.groups))
         .cloned()
         .collect()
 }
@@ -127,6 +141,14 @@ mod tests {
             super_admins: vec!["admin1".into()],
             issuer: String::new(),
             show_reset_button: false,
+        }
+    }
+
+    fn person(username: &str, is_super_admin: bool) -> AuthUser {
+        AuthUser {
+            username: username.into(),
+            is_super_admin,
+            token: None,
         }
     }
 
@@ -170,14 +192,12 @@ mod tests {
     fn super_admin_can_access_any_service() {
         let groups = test_groups();
         assert!(can_access_service(
-            "admin1",
-            true,
+            &person("admin1", true),
             &test_service(Some("team-a")),
             &groups
         ));
         assert!(can_access_service(
-            "admin1",
-            true,
+            &person("admin1", true),
             &test_service(None),
             &groups
         ));
@@ -187,14 +207,12 @@ mod tests {
     fn group_member_can_access_own_service() {
         let groups = test_groups();
         assert!(can_access_service(
-            "dev-a1",
-            false,
+            &person("dev-a1", false),
             &test_service(Some("team-a")),
             &groups
         ));
         assert!(can_access_service(
-            "lead-a",
-            false,
+            &person("lead-a", false),
             &test_service(Some("team-a")),
             &groups
         ));
@@ -204,8 +222,7 @@ mod tests {
     fn outsider_cannot_access_service() {
         let groups = test_groups();
         assert!(!can_access_service(
-            "outsider",
-            false,
+            &person("outsider", false),
             &test_service(Some("team-a")),
             &groups
         ));
@@ -215,8 +232,7 @@ mod tests {
     fn no_group_service_only_super_admin() {
         let groups = test_groups();
         assert!(!can_access_service(
-            "dev-a1",
-            false,
+            &person("dev-a1", false),
             &test_service(None),
             &groups
         ));
@@ -225,9 +241,9 @@ mod tests {
     #[test]
     fn can_manage_group_admin_or_super() {
         let group = &test_groups()[0];
-        assert!(can_manage_group("lead-a", false, group));
-        assert!(can_manage_group("anyone", true, group));
-        assert!(!can_manage_group("dev-a1", false, group));
+        assert!(can_manage_group(&person("lead-a", false), group));
+        assert!(can_manage_group(&person("anyone", true), group));
+        assert!(!can_manage_group(&person("dev-a1", false), group));
     }
 
     #[test]
@@ -243,7 +259,7 @@ mod tests {
             ],
             groups: test_groups(),
         };
-        let visible = visible_services("dev-a1", false, &config);
+        let visible = visible_services(&person("dev-a1", false), &config);
         assert_eq!(visible.len(), 1);
         assert_eq!(visible[0].name, "svc");
     }
@@ -251,20 +267,20 @@ mod tests {
     #[test]
     fn member_cannot_manage_group() {
         let group = &test_groups()[0];
-        assert!(!can_manage_group("dev-a1", false, group));
-        assert!(!can_manage_group("dev-a2", false, group));
+        assert!(!can_manage_group(&person("dev-a1", false), group));
+        assert!(!can_manage_group(&person("dev-a2", false), group));
     }
 
     #[test]
     fn group_admin_can_manage() {
         let group = &test_groups()[0];
-        assert!(can_manage_group("lead-a", false, group));
+        assert!(can_manage_group(&person("lead-a", false), group));
     }
 
     #[test]
     fn super_admin_can_manage_any_group() {
         let group = &test_groups()[0];
-        assert!(can_manage_group("random-user", true, group));
+        assert!(can_manage_group(&person("random-user", true), group));
     }
 
     #[test]
@@ -273,10 +289,13 @@ mod tests {
             services: vec![test_service(Some("team-a"))],
             groups: test_groups(),
         };
-        assert_eq!(visible_services("dev-a1", false, &config).len(), 1);
-        assert_eq!(visible_services("dev-a2", false, &config).len(), 1);
-        assert_eq!(visible_services("outsider", false, &config).len(), 0);
-        assert_eq!(visible_services("admin1", true, &config).len(), 1);
+        assert_eq!(visible_services(&person("dev-a1", false), &config).len(), 1);
+        assert_eq!(visible_services(&person("dev-a2", false), &config).len(), 1);
+        assert_eq!(
+            visible_services(&person("outsider", false), &config).len(),
+            0
+        );
+        assert_eq!(visible_services(&person("admin1", true), &config).len(), 1);
     }
 
     #[test]

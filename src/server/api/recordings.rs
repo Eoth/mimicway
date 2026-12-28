@@ -403,12 +403,7 @@ pub(super) async fn save(
             .position(|s| service_matches(s, group.as_deref(), &name))
             .ok_or(AppError::NotFound)?;
         if state.auth_config.enabled
-            && !can_access_service(
-                &user.username,
-                user.is_super_admin,
-                &cfg.services[index],
-                &cfg.groups,
-            )
+            && !can_access_service(&user, &cfg.services[index], &cfg.groups)
         {
             return Err(AppError::Forbidden);
         }

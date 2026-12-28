@@ -547,6 +547,7 @@ fn router(rt: &tokio::runtime::Runtime, dir: &Path, config: MockConfig) -> axum:
                 show_reset_button: false,
             },
             keycloak: None,
+            api_tokens: Default::default(),
             script_engine: crate::engine::script::ScriptEngine::new(),
             ping_cache: crate::server::ping::PingCache::new(),
             observation: crate::server::observation::ObservationState::new(),

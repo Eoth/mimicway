@@ -47,6 +47,9 @@ With `AUTH_ENABLED=false` every caller is an anonymous super-admin: this mode is
 | `PUT`, `DELETE /api/groups/{name}`, `PUT /api/groups/{name}/members` | Its admins, super-admins |
 | `/api/tcp/...` (feature `tcp-mock`) | Super-admins |
 | `/api/messaging/...` (feature `messaging-kafka`) | Status: any authenticated user; log and simulation: super-admins |
+| `/api/tokens`, `/api/tokens/{name}` | Super-admins in person, never a token |
+
+An API token (`src/auth/tokens.rs`) has the rights of a member of its groups, for reading alone (`read`), of an admin of its groups (`write`) or of a super-admin (`admin`), less what the second table of [the reviewer's page](docs/en/security-review.md#who-may-call-what) names. A `read` token is held to `GET` in one place, `auth_middleware`, with the list of the `POST` routes that change nothing: a route added is refused to it until it is in that list.
 
 The tests in `src/server/api/authz_tests.rs` exercise this matrix through the real router with real signed tokens.
 

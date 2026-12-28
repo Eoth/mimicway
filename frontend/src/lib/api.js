@@ -74,6 +74,20 @@ export function getMe() {
   return request('GET', '/auth/me');
 }
 
+// API tokens (src/auth/tokens.rs)
+export function getTokens() {
+  return request('GET', '/tokens');
+}
+
+/** The answer holds `secret`, which the server never says again. */
+export function createToken(token) {
+  return request('POST', '/tokens', token);
+}
+
+export function revokeToken(name) {
+  return request('DELETE', `/tokens/${encodeURIComponent(name)}`);
+}
+
 // Services
 //
 // A service is identified by its group and its name together: two groups may each hold a service of the same name.

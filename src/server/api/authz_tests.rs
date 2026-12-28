@@ -32,7 +32,7 @@ fn grouped(name: &str, group: &str) -> Service {
     }
 }
 
-async fn start() -> App {
+pub(super) async fn start() -> App {
     start_with(None).await
 }
 
@@ -68,6 +68,7 @@ pub(super) async fn start_on(config: MockConfig, allowed_targets: Option<&str>) 
 }
 
 impl App {
+    /// `user` is the name of a person, or the secret of an API token.
     async fn call(
         &self,
         user: &str,
@@ -78,7 +79,10 @@ impl App {
         let mut request = self
             .client
             .request(method, format!("{}/api{path}", self.root))
-            .bearer_auth(self.realm.token_for(user));
+            .bearer_auth(match user.starts_with(crate::auth::tokens::PREFIX) {
+                true => user.to_string(),
+                false => self.realm.token_for(user),
+            });
         if let Some(body) = body {
             request = request.json(&body);
         }

@@ -1,5 +1,7 @@
 use crate::auth::middleware::AuthUser;
-use crate::auth::{can_access_service, can_manage_group, visible_services};
+use crate::auth::{
+    belongs_to, can_access_service, can_manage_group, can_write_in_group, visible_services,
+};
 use crate::engine::clock::{CLOCK, Clock};
 use crate::engine::explanation::{Explanation, explain};
 use crate::engine::matcher::{
@@ -32,6 +34,7 @@ use std::sync::Arc;
 mod comparison;
 mod files;
 mod recordings;
+mod tokens;
 
 pub fn routes() -> Router<AppState> {
     let router = Router::new()
@@ -41,6 +44,8 @@ pub fn routes() -> Router<AppState> {
         .route("/auth/login", post(login))
         .route("/auth/validate", post(validate_token))
         .route("/auth/me", get(get_me))
+        .route("/tokens", get(tokens::list).post(tokens::create))
+        .route("/tokens/{name}", delete_route(tokens::revoke))
         .route("/config", get(get_config).put(put_config))
         .route("/config/reset", delete_route(reset_config))
         .route("/config/backups", get(list_backups))
@@ -379,12 +384,12 @@ async fn get_me(
     let mut groups = Vec::new();
 
     for g in &config.groups {
-        if user.is_super_admin || g.admins.contains(&user.username) {
+        if can_write_in_group(&user, g) {
             groups.push(UserGroupInfo {
                 name: g.name.clone(),
                 role: "admin".into(),
             });
-        } else if g.members.contains(&user.username) {
+        } else if belongs_to(&user, g) {
             groups.push(UserGroupInfo {
                 name: g.name.clone(),
                 role: "member".into(),
@@ -412,11 +417,11 @@ async fn get_config(
         return Json(config);
     }
     Json(Arc::new(MockConfig {
-        services: visible_services(&user.username, false, &config),
+        services: visible_services(&user, &config),
         groups: config
             .groups
             .iter()
-            .filter(|g| g.admins.contains(&user.username) || g.members.contains(&user.username))
+            .filter(|g| belongs_to(&user, g))
             .cloned()
             .collect(),
     }))
@@ -456,16 +461,10 @@ async fn compare_config(
     // Its own scope: what it borrows does not cross the lookups below.
     let mut answer = {
         let rights = comparison::Rights {
-            username: &user.username,
+            creates_groups_as: may_create_group(&user).then_some(user.username.as_str()),
             create: &|cfg, group| check_service_scope(&state, &user, cfg, group),
             access: &|service| {
-                !state.auth_config.enabled
-                    || can_access_service(
-                        &user.username,
-                        user.is_super_admin,
-                        service,
-                        &current.groups,
-                    )
+                !state.auth_config.enabled || can_access_service(&user, service, &current.groups)
             },
         };
         comparison::compare(&current, file.clone(), &rights)
@@ -612,7 +611,7 @@ fn accessible_services<'a>(
 ) -> std::collections::HashSet<(Option<&'a str>, &'a str)> {
     let services = config.services.iter();
     services
-        .filter(|s| can_access_service(&user.username, false, s, &config.groups))
+        .filter(|s| can_access_service(user, s, &config.groups))
         .map(|s| (s.group_name.as_deref(), s.name.as_str()))
         .collect()
 }
@@ -923,9 +922,7 @@ async fn get_observation_status(
                 .services
                 .iter()
                 .find(|s| service_matches(s, group.as_deref(), &name))?;
-            if state.auth_config.enabled
-                && !can_access_service(&user.username, user.is_super_admin, svc, &config.groups)
-            {
+            if state.auth_config.enabled && !can_access_service(&user, svc, &config.groups) {
                 return None;
             }
             let automatic =
@@ -959,9 +956,7 @@ async fn observe_service_impl(
         .find(|s| service_matches(s, group.as_deref(), &name))
         .ok_or(AppError::NotFound)?;
 
-    if state.auth_config.enabled
-        && !can_access_service(&user.username, user.is_super_admin, svc, &config.groups)
-    {
+    if state.auth_config.enabled && !can_access_service(&user, svc, &config.groups) {
         return Err(AppError::Forbidden);
     }
 
@@ -973,6 +968,13 @@ async fn observe_service_impl(
     }
     if mode == Some(crate::server::observation::ObservationMode::Automatic) {
         check_service_scope(&state, &user, &config, svc.group_name.as_deref())?;
+        // It goes on by itself, and would outlive the token.
+        if user.token.is_some() && !user.is_super_admin {
+            return Err(AppError::Validation(tr(
+                "Automatic mode outlasts an API token: only a person turns it on, or an admin token.",
+                &[],
+            )));
+        }
         if state
             .observation
             .recording
@@ -1095,7 +1097,7 @@ async fn undo_automatic_impl(
         .iter()
         .find(|s| service_matches(s, group.as_deref(), &name))
         && state.auth_config.enabled
-        && !can_access_service(&user.username, user.is_super_admin, svc, &config.groups)
+        && !can_access_service(&user, svc, &config.groups)
     {
         return Err(AppError::Forbidden);
     }
@@ -1169,9 +1171,7 @@ async fn readable_service_config(
         .find(|s| service_matches(s, group, name))
         .ok_or(AppError::NotFound)?;
 
-    if state.auth_config.enabled
-        && !can_access_service(&user.username, user.is_super_admin, svc, &config.groups)
-    {
+    if state.auth_config.enabled && !can_access_service(user, svc, &config.groups) {
         return Err(AppError::Forbidden);
     }
     Ok(config)
@@ -1551,11 +1551,7 @@ async fn list_services(
     Extension(user): Extension<AuthUser>,
 ) -> Json<Vec<Service>> {
     let config = state.store.snapshot().await;
-    Json(visible_services(
-        &user.username,
-        user.is_super_admin,
-        &config,
-    ))
+    Json(visible_services(&user, &config))
 }
 
 // A service is identified by its group and its name: two groups may each hold a service of the same name, and the
@@ -1577,9 +1573,7 @@ async fn get_service_impl(
         .find(|s| service_matches(s, group.as_deref(), &name))
         .ok_or(AppError::NotFound)?;
 
-    if state.auth_config.enabled
-        && !can_access_service(&user.username, user.is_super_admin, service, &config.groups)
-    {
+    if state.auth_config.enabled && !can_access_service(&user, service, &config.groups) {
         return Err(AppError::Forbidden);
     }
 
@@ -1617,7 +1611,7 @@ fn check_service_scope(
         return Err(AppError::Forbidden);
     };
     match cfg.groups.iter().find(|g| g.name == group) {
-        Some(g) if can_manage_group(&user.username, false, g) => Ok(()),
+        Some(g) if can_write_in_group(user, g) => Ok(()),
         Some(_) => Err(AppError::Forbidden),
         None => Err(unknown_group(group)),
     }
@@ -1762,9 +1756,7 @@ async fn update_service_impl(
             .iter()
             .find(|s| service_matches(s, group.as_deref(), &name))
             .ok_or(AppError::NotFound)?;
-        if state.auth_config.enabled
-            && !can_access_service(&user.username, user.is_super_admin, stored, &current.groups)
-        {
+        if state.auth_config.enabled && !can_access_service(&user, stored, &current.groups) {
             return Err(AppError::Forbidden);
         }
         if service.group_name != stored.group_name {
@@ -1782,12 +1774,7 @@ async fn update_service_impl(
                 .position(|s| service_matches(s, group.as_deref(), &name))
                 .ok_or(AppError::NotFound)?;
             if state.auth_config.enabled
-                && !can_access_service(
-                    &user.username,
-                    user.is_super_admin,
-                    &cfg.services[index],
-                    &cfg.groups,
-                )
+                && !can_access_service(&user, &cfg.services[index], &cfg.groups)
             {
                 return Err(AppError::Forbidden);
             }
@@ -1899,9 +1886,7 @@ async fn toggle_service_impl(
             .find(|s| service_matches(s, group.as_deref(), &name))
             .ok_or(AppError::NotFound)?;
 
-        if state.auth_config.enabled
-            && !can_access_service(&user.username, user.is_super_admin, svc, &config.groups)
-        {
+        if state.auth_config.enabled && !can_access_service(&user, svc, &config.groups) {
             return Err(AppError::Forbidden);
         }
     }
@@ -1961,9 +1946,7 @@ async fn ping_service_impl(
             .find(|s| service_matches(s, group.as_deref(), &name))
             .ok_or(AppError::NotFound)?;
 
-        if state.auth_config.enabled
-            && !can_access_service(&user.username, user.is_super_admin, svc, &config.groups)
-        {
+        if state.auth_config.enabled && !can_access_service(&user, svc, &config.groups) {
             return Err(AppError::Forbidden);
         }
 
@@ -2027,9 +2010,7 @@ async fn reorder_rules_impl(
             .find(|s| service_matches(s, group.as_deref(), &name))
             .ok_or(AppError::NotFound)?;
 
-        if state.auth_config.enabled
-            && !can_access_service(&user.username, user.is_super_admin, svc, &config.groups)
-        {
+        if state.auth_config.enabled && !can_access_service(&user, svc, &config.groups) {
             return Err(AppError::Forbidden);
         }
     }
@@ -2095,7 +2076,7 @@ async fn list_groups(
     let visible: Vec<Group> = config
         .groups
         .iter()
-        .filter(|g| g.admins.contains(&user.username) || g.members.contains(&user.username))
+        .filter(|g| belongs_to(&user, g))
         .cloned()
         .collect();
     Json(visible)
@@ -2121,10 +2102,7 @@ async fn get_group(
 }
 
 fn can_read_group(state: &AppState, user: &AuthUser, group: &Group) -> bool {
-    !state.auth_config.enabled
-        || user.is_super_admin
-        || group.admins.contains(&user.username)
-        || group.members.contains(&user.username)
+    !state.auth_config.enabled || belongs_to(user, group)
 }
 
 /// Normalizes `group` (trimmed name, lowercase code, a generated code when none is given) and checks that it fits
@@ -2204,12 +2182,21 @@ fn check_group_identity(
     Ok(group)
 }
 
+/// Anyone who signed in, and an admin token: another one works in the groups it names.
+fn may_create_group(user: &AuthUser) -> bool {
+    user.token.is_none() || user.is_super_admin
+}
+
 async fn create_group(
     State(state): State<AppState>,
     Extension(user): Extension<AuthUser>,
     JsonBody(mut group): JsonBody<Group>,
 ) -> Result<(StatusCode, Json<Group>), AppError> {
-    if !group.admins.contains(&user.username) {
+    if !may_create_group(&user) {
+        return Err(AppError::Forbidden);
+    }
+    // A token is nobody: a group made by one has the admins it was given.
+    if user.token.is_none() && !group.admins.contains(&user.username) {
         group.admins.push(user.username.clone());
     }
 
@@ -2260,9 +2247,7 @@ async fn update_group(
                 .iter()
                 .position(|g| g.name == name)
                 .ok_or(AppError::NotFound)?;
-            if state.auth_config.enabled
-                && !can_manage_group(&user.username, user.is_super_admin, &cfg.groups[index])
-            {
+            if state.auth_config.enabled && !can_manage_group(&user, &cfg.groups[index]) {
                 return Err(AppError::Forbidden);
             }
             let kept = &cfg.groups[index];
@@ -2311,7 +2296,7 @@ async fn delete_group(
                 .find(|g| g.name == name)
                 .ok_or(AppError::NotFound)?;
             if state.auth_config.enabled
-                && !can_manage_group(&user.username, user.is_super_admin, existing)
+                && !can_manage_group(&user, existing)
             {
                 return Err(AppError::Forbidden);
             }
@@ -2370,9 +2355,7 @@ async fn update_group_members(
             .find(|g| g.name == name)
             .ok_or(AppError::NotFound)?;
 
-        if state.auth_config.enabled
-            && !can_manage_group(&user.username, user.is_super_admin, group)
-        {
+        if state.auth_config.enabled && !can_manage_group(&user, group) {
             return Err(AppError::Forbidden);
         }
     }
@@ -2440,9 +2423,7 @@ async fn update_part_of_group(
         .try_update(|cfg| {
             let mut groups = cfg.groups.iter_mut();
             let group = groups.find(|g| g.name == name).ok_or(AppError::NotFound)?;
-            if state.auth_config.enabled
-                && !can_manage_group(&user.username, user.is_super_admin, group)
-            {
+            if state.auth_config.enabled && !can_write_in_group(&user, group) {
                 return Err(AppError::Forbidden);
             }
             update(group);
@@ -3063,6 +3044,7 @@ mod tests {
         let user = AuthUser {
             username: "bob".into(),
             is_super_admin: false,
+            token: None,
         };
         assert!(matches!(
             require_super_admin(&user),
@@ -3075,6 +3057,7 @@ mod tests {
         let user = AuthUser {
             username: "alice".into(),
             is_super_admin: true,
+            token: None,
         };
         assert!(require_super_admin(&user).is_ok());
     }
@@ -3164,6 +3147,7 @@ mod tests {
                 show_reset_button: false,
             },
             keycloak: None,
+            api_tokens: Default::default(),
             script_engine: crate::engine::script::ScriptEngine::new(),
             ping_cache: crate::server::ping::PingCache::new(),
             observation: crate::server::observation::ObservationState::new(),
@@ -3362,6 +3346,7 @@ mod tests {
                 show_reset_button: false,
             },
             keycloak: None,
+            api_tokens: Default::default(),
             script_engine: crate::engine::script::ScriptEngine::new(),
             ping_cache: crate::server::ping::PingCache::new(),
             observation: crate::server::observation::ObservationState::new(),

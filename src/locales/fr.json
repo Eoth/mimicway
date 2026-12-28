@@ -216,5 +216,16 @@
   "Calls that cannot be checked: {0}. The log cuts long bodies (REQUEST_LOG_MAX_BODY_SIZE), hides credentials, and keeps only the method and the path of a relayed call.": "Appels impossibles à vérifier : {0}. Le journal coupe les longs corps (REQUEST_LOG_MAX_BODY_SIZE), masque les identifiants, et ne garde que la méthode et le chemin d'un appel relayé.",
   "Calls the log no longer holds: {0}. Clear it before the test (DELETE /api/logs), or let it hold more (REQUEST_LOG_MAX_ENTRIES).": "Appels que le journal n'a plus : {0}. Effacez-le avant le test (DELETE /api/logs), ou laissez-le en garder plus (REQUEST_LOG_MAX_ENTRIES).",
   "Nearest calls: {0}.": "Appels les plus proches : {0}.",
-  "There is no service \"{0}\" here; one that belongs to a group is named with its \"group\".": "Il n'y a pas de service « {0} » ici ; celui d'un groupe se nomme avec son « group »."
+  "There is no service \"{0}\" here; one that belongs to a group is named with its \"group\".": "Il n'y a pas de service « {0} » ici ; celui d'un groupe se nomme avec son « group ».",
+  "This API token only reads.": "Ce jeton d'API ne permet que de lire.",
+  "This API token does not exist, or was revoked.": "Ce jeton d'API n'existe pas, ou a été révoqué.",
+  "This API token has expired.": "Ce jeton d'API a expiré.",
+  "API tokens need authentication, which is not enabled on this server.": "Les jetons d'API demandent l'authentification, qui n'est pas activée sur ce serveur.",
+  "An API token named \"{0}\" already exists.": "Un jeton d'API nommé « {0} » existe déjà.",
+  "There are already {0} API tokens: revoke those that no longer serve.": "Il y a déjà {0} jetons d'API : révoquez ceux qui ne servent plus.",
+  "The name of an API token is made of 1 to {0} letters without accents, digits, hyphens and underscores.": "Le nom d'un jeton d'API se compose de 1 à {0} lettres sans accent, chiffres, tirets et tirets bas.",
+  "An API token lasts from 1 to {0} days.": "Un jeton d'API dure de 1 à {0} jours.",
+  "An admin token opens every group: it names none.": "Un jeton qui peut tout ouvre tous les groupes : il n'en nomme aucun.",
+  "Choose at least one group: this API token would open nothing.": "Choisissez au moins un groupe : ce jeton d'API n'ouvrirait rien.",
+  "Automatic mode outlasts an API token: only a person turns it on, or an admin token.": "Le mode automatique survit à un jeton d'API : seule une personne l'active, ou un jeton qui peut tout."
 }

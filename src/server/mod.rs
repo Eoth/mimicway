@@ -70,6 +70,7 @@ pub struct AppState {
     pub callbacks: callbacks::Waiting,
     pub auth_config: AuthConfig,
     pub keycloak: Option<KeycloakClient>,
+    pub api_tokens: crate::auth::tokens::ApiTokens,
     pub script_engine: ScriptEngine,
     pub ping_cache: PingCache,
     pub observation: observation::ObservationState,
@@ -145,12 +146,14 @@ pub fn build_router_with(
     let collections = state.collections.clone();
     let situations = state.situations.clone();
     let call_limits = state.call_limits.clone();
+    let api_tokens = state.api_tokens.clone();
     state.store.on_change(move |change| {
         request_log.follow(&change);
         states.follow(&change);
         collections.follow(&change);
         situations.follow(&change);
         call_limits.follow(&change);
+        api_tokens.follow(&change);
         observation.follow(change);
     });
     let cors = guard.cors_layer();
@@ -167,6 +170,7 @@ pub fn build_router_with(
 
     let auth_config = state.auth_config.clone();
     let keycloak = state.keycloak.clone();
+    let api_tokens = state.api_tokens.clone();
 
     let router = Router::new()
         .route(
@@ -195,6 +199,7 @@ pub fn build_router_with(
             crate::auth::middleware::auth_middleware(
                 auth_config.clone(),
                 keycloak.clone(),
+                api_tokens.clone(),
                 req,
                 next,
             )
@@ -272,6 +277,7 @@ mod tests {
             callbacks: Default::default(),
             auth_config,
             keycloak: None,
+            api_tokens: Default::default(),
             script_engine: crate::engine::script::ScriptEngine::new(),
             ping_cache: PingCache::new(),
             observation: observation::ObservationState::new(),

@@ -98,6 +98,7 @@ pub(crate) async fn test_state(
         callbacks: Default::default(),
         auth_config,
         keycloak: None,
+        api_tokens: Default::default(),
         script_engine: crate::engine::script::ScriptEngine::new(),
         ping_cache: crate::server::ping::PingCache::new(),
         observation: crate::server::observation::ObservationState::new(),

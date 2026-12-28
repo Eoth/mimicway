@@ -21,6 +21,28 @@ Les droits exacts de chaque point d'accès sont listés dans le [guide du relect
 
 Après la connexion, la barre de navigation affiche votre nom. Les super-administrateurs peuvent ouvrir **Configuration** pour accéder à **Réinitialiser**. Sur petit écran, **Menu** regroupe le nom et les actions disponibles pour ce compte.
 
+## Jetons d'API
+
+Une tâche de CI ou une suite de tests ne se connecte pas : elle appelle Mimicway avec un **jeton d'API**. Un super-admin le crée dans **Configuration**, puis **Jetons d'API** :
+
+![La création d'un jeton, et son secret, affiché une seule fois](screenshots/api-tokens.png)
+
+- **Ce qu'il peut faire** : lire, lire et modifier, ou tout. Les deux premiers agissent dans les groupes que vous choisissez, et nulle part ailleurs. Pour un test qui [vérifie seulement ce que l'application a appelé](verify-calls.md), lire suffit.
+- **Jusqu'à quand** : 366 jours au plus. Un jeton expiré est refusé, et la réponse le dit.
+
+Mimicway n'affiche le jeton qu'une fois : copiez-le dans les secrets de votre CI. Le script l'envoie avec chaque appel :
+
+```sh
+curl -H "Authorization: Bearer $MIMICWAY_TOKEN" https://mimicway.example.com/api/services
+```
+
+Un jeton divulgué ou devenu inutile se **révoque** sur le même écran, dès l'appel suivant. Le [tableau de la page de l'auditeur](security-review.md#qui-peut-appeler-quoi) dit ce que chaque sorte peut appeler. Quatre choses à savoir :
+
+- Un jeton autre que « tout » ne modifie jamais un groupe lui-même : son nom, ses membres, son existence. Aucun jeton ne crée ni ne révoque de jeton.
+- Quand un groupe est renommé, ses jetons suivent. Quand il est supprimé, ils le perdent, et un nouveau groupe du même nom ne le leur rend pas. Une réinitialisation complète supprime les groupes : les jetons qui lisent ou modifient n'ouvrent alors plus rien.
+- Un jeton ne prend pas fin quand la personne qui l'a créé s'en va : l'écran dit qui a créé chacun.
+- Les exports et les sauvegardes ne contiennent jamais les jetons. Ils sont dans `api-tokens.json`, dans le répertoire de données : copiez aussi ce fichier quand vous déplacez Mimicway sur une autre machine.
+
 ## Prérequis et limites
 
 - **Désactivée par défaut.** L'activer est une décision de qui exploite Mimicway (variables d'environnement au démarrage, voir le README), pas une option de l'interface. Si vous ne savez pas si elle est active sur votre instance, regardez si un écran de connexion apparaît à l'ouverture.

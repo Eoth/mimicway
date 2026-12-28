@@ -288,7 +288,7 @@ impl RequestLog {
     /// second one is created would show.
     pub fn follow(&self, change: &ConfigChange<'_>) {
         let (before, after) = match change {
-            ConfigChange::Replaced => return self.clear(|_, _| true),
+            ConfigChange::Replaced(_) => return self.clear(|_, _| true),
             ConfigChange::Edited { before, after } => (before, after),
         };
         let known: HashSet<(&Option<String>, &str)> = before
@@ -651,7 +651,7 @@ mod tests {
         follow(vec![orders.clone()]);
         assert_eq!(counted(&log, &orders).1, 0);
         log.count(&orders, None);
-        log.follow(&ConfigChange::Replaced);
+        log.follow(&ConfigChange::Replaced(&MockConfig::empty()));
         assert_eq!(counted(&log, &orders).1, 0);
     }
 
@@ -684,7 +684,7 @@ mod tests {
         assert_eq!(left.len(), 1);
         assert_eq!(left[0].group_name, None);
         assert_eq!(counted(&log, &orders).1, 0);
-        log.follow(&ConfigChange::Replaced);
+        log.follow(&ConfigChange::Replaced(&MockConfig::empty()));
         assert!(log.recent(9).is_empty());
     }
 

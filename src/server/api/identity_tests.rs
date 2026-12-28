@@ -77,6 +77,14 @@ fn table() -> Vec<Case> {
             J(json!({"token": "t"})),
             Other,
         ),
+        case(
+            "POST",
+            "/tokens",
+            "/tokens",
+            J(json!({"name": "ci", "scope": "admin", "expires_in_days": 1})),
+            Other,
+        ),
+        case("DELETE", "/tokens/{name}", "/tokens/ci", N, Other),
         case("PUT", "/config", "/config", ConfigWithOneMore, Replaces),
         case("DELETE", "/config/reset", "/config/reset", N, Replaces),
         case(

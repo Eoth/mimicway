@@ -676,9 +676,8 @@ impl Owner {
     pub fn may_create_in(&self, config: &crate::models::MockConfig, group: Option<&str>) -> bool {
         self.super_admin
             || group.is_some_and(|group| {
-                config.groups.iter().any(|g| {
-                    g.name == group && crate::auth::can_manage_group(&self.username, false, g)
-                })
+                let mut groups = config.groups.iter();
+                groups.any(|g| g.name == group && g.admins.contains(&self.username))
             })
     }
 }
@@ -1011,7 +1010,7 @@ impl ObservationState {
     /// that was forgotten starts out unobserved, with nothing of the traffic of the one before.
     pub fn follow(&self, change: crate::store::ConfigChange<'_>) {
         match change {
-            crate::store::ConfigChange::Replaced => self.stop_all(),
+            crate::store::ConfigChange::Replaced(_) => self.stop_all(),
             crate::store::ConfigChange::Edited { after, .. } => {
                 let exists = |group: Option<&str>, name: &str| {
                     after

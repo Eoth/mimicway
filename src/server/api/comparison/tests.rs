@@ -88,13 +88,41 @@ async fn what_the_comparison_says_is_what_the_api_does() {
             0..7,
         ),
     );
-    let users = prop::sample::select(&["root", "root", "alice", "bob"][..]);
+    let users = prop::sample::select(
+        &[
+            "root",
+            "root",
+            "alice",
+            "bob",
+            "a write token",
+            "an admin token",
+        ][..],
+    );
     let drawn = (here, file, users, any::<bool>());
     let mut seen = std::collections::BTreeMap::new();
     for _ in 0..80 {
         let ((groups, services), (file_groups, mut file_services), user, exported) =
             drawn.new_tree(&mut runner).unwrap().current();
-        let app = start_on(stored(groups, services), None).await;
+        let config = stored(groups, services);
+        let mut names: Vec<String> = config.groups.iter().map(|g| g.name.clone()).collect();
+        let app = start_on(config, None).await;
+        let scope = match user {
+            "a write token" if !names.is_empty() => Some("write"),
+            "an admin token" => {
+                names.clear();
+                Some("admin")
+            }
+            _ => None,
+        };
+        let mut caller = user.to_string();
+        if let Some(scope) = scope {
+            let asked =
+                json!({"name": "ci", "scope": scope, "groups": names, "expires_in_days": 1});
+            let (status, made) = app.post("root", "/tokens", asked).await;
+            assert_eq!(status, 201, "{made}");
+            caller = made["secret"].as_str().unwrap().to_string();
+        }
+        let caller = caller.as_str();
         if exported {
             // A file made here, before other changes.
             file_services.splice(
@@ -111,7 +139,7 @@ async fn what_the_comparison_says_is_what_the_api_does() {
         }
         let file = json!({"groups": file_groups, "services": file_services});
         let before = app.get("root", "/config").await.1;
-        let (status, said) = app.post(user, "/config/compare", file.clone()).await;
+        let (status, said) = app.post(caller, "/config/compare", file.clone()).await;
         assert_eq!(status, 200, "{said}");
         assert_eq!(app.get("root", "/config").await.1, before);
         let context =
@@ -121,7 +149,7 @@ async fn what_the_comparison_says_is_what_the_api_does() {
             let state = verdict["state"].as_str().unwrap();
             *seen.entry(format!("group {state}")).or_insert(0) += 1;
             let wanted = json!({"name": group["name"], "code": verdict["code"]});
-            let (status, answer) = app.post(user, "/groups", wanted).await;
+            let (status, answer) = app.post(caller, "/groups", wanted).await;
             match state {
                 "new" => {
                     assert_eq!(status, 201, "{answer} {}", context(verdict));
@@ -134,7 +162,7 @@ async fn what_the_comparison_says_is_what_the_api_does() {
         for (verdict, service) in verdicts.iter().zip(&file_services) {
             let state = verdict["state"].as_str().unwrap();
             *seen.entry(format!("service {state}")).or_insert(0) += 1;
-            let (created, answer) = app.post(user, "/services", service.clone()).await;
+            let (created, answer) = app.post(caller, "/services", service.clone()).await;
             assert_eq!(
                 created == 201,
                 state == "new",
@@ -142,13 +170,13 @@ async fn what_the_comparison_says_is_what_the_api_does() {
                 context(verdict)
             );
             if state == "different" {
-                let (status, answer) = app.put(user, &path_of(verdict), service.clone()).await;
+                let (status, answer) = app.put(caller, &path_of(verdict), service.clone()).await;
                 assert_eq!(status, 200, "{answer} {}", context(verdict));
             }
             assert_eq!(verdict["reason"].is_string(), state == "refused");
         }
 
-        let (_, again) = app.post(user, "/config/compare", file.clone()).await;
+        let (_, again) = app.post(caller, "/config/compare", file.clone()).await;
         for (kind, now) in [
             ("groups", &again["groups"]),
             ("services", &again["services"]),

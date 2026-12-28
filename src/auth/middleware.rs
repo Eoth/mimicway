@@ -1,9 +1,10 @@
 use crate::auth::AuthConfig;
 use crate::auth::keycloak::KeycloakClient;
+use crate::auth::tokens::{self, ApiToken, ApiTokens, Scope};
 use crate::i18n::tr;
 use axum::body::Body;
 use axum::extract::Request;
-use axum::http::StatusCode;
+use axum::http::{Method, StatusCode};
 use axum::middleware::Next;
 use axum::response::{IntoResponse, Response};
 
@@ -13,6 +14,8 @@ const ANONYMOUS: &str = "anonymous";
 pub struct AuthUser {
     pub username: String,
     pub is_super_admin: bool,
+    /// The API token this is, rather than a person (`auth::tokens`): it alone says which groups are open.
+    pub token: Option<ApiToken>,
 }
 
 impl AuthUser {
@@ -20,6 +23,16 @@ impl AuthUser {
         Self {
             username: ANONYMOUS.into(),
             is_super_admin: true,
+            token: None,
+        }
+    }
+
+    /// The name is for the logs and the counts of calls: no right is ever read from it.
+    fn of_token(token: ApiToken) -> Self {
+        Self {
+            username: format!("token:{}", token.name),
+            is_super_admin: token.scope == Scope::Admin,
+            token: Some(token),
         }
     }
 
@@ -30,9 +43,38 @@ impl AuthUser {
     }
 }
 
+/// The routes that read although they are asked by POST, because the question is in a body. A route left out is refused
+/// to a token that only reads.
+const READ_BY_POST: [&str; 8] = [
+    "/api/verify",
+    "/api/rule-test",
+    "/api/rule-explanation",
+    "/api/rule-conflicts",
+    "/api/config/compare",
+    "/api/import/openapi",
+    "/api/import/wsdl",
+    "/api/script/validate",
+];
+
+fn only_reads(method: &Method, path: &str) -> bool {
+    method.is_safe() || (method == Method::POST && READ_BY_POST.contains(&path))
+}
+
+/// Unlike the token of a person, it says that it expired: whoever holds the secret is not told anything of use to
+/// another, and the log of a CI job names what to do.
+fn refused_token(why: tokens::Refused) -> Response {
+    let said = match why {
+        tokens::Refused::Unknown => tr("This API token does not exist, or was revoked.", &[]),
+        tokens::Refused::Expired => tr("This API token has expired.", &[]),
+    };
+    let said = axum::Json(serde_json::json!({ "error": said }));
+    (StatusCode::UNAUTHORIZED, said).into_response()
+}
+
 pub async fn auth_middleware(
     auth_config: AuthConfig,
     keycloak: Option<KeycloakClient>,
+    api_tokens: ApiTokens,
     mut req: Request<Body>,
     next: Next,
 ) -> Response {
@@ -80,12 +122,27 @@ pub async fn auth_middleware(
             .into_response();
     };
 
+    if token.starts_with(tokens::PREFIX) {
+        let token = match api_tokens.check(&token) {
+            Ok(token) => token,
+            Err(why) => return refused_token(why),
+        };
+        if token.scope == Scope::Read && !only_reads(req.method(), &path) {
+            let said = tr("This API token only reads.", &[]);
+            let said = axum::Json(serde_json::json!({ "error": said }));
+            return (StatusCode::FORBIDDEN, said).into_response();
+        }
+        req.extensions_mut().insert(AuthUser::of_token(token));
+        return next.run(req).await;
+    }
+
     match kc.validate_token(&token).await {
         Ok(username) => {
             let is_super_admin = auth_config.is_super_admin(&username);
             req.extensions_mut().insert(AuthUser {
                 username,
                 is_super_admin,
+                token: None,
             });
             next.run(req).await
         }
@@ -182,6 +239,7 @@ mod tests {
             callbacks: Default::default(),
             auth_config,
             keycloak,
+            api_tokens: Default::default(),
             script_engine: crate::engine::script::ScriptEngine::new(),
             ping_cache: crate::server::ping::PingCache::new(),
             observation: crate::server::observation::ObservationState::new(),

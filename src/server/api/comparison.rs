@@ -73,7 +73,8 @@ type MayCreate<'a> = dyn Fn(&MockConfig, Option<&str>) -> Result<(), AppError> +
 
 /// What the user who compares may do.
 pub(super) struct Rights<'a> {
-    pub username: &'a str,
+    /// Under what name they become an admin of the groups they create, or `None` when they create none.
+    pub creates_groups_as: Option<&'a str>,
     /// Whether they may create a service in a group of this configuration, or outside any group.
     pub create: &'a MayCreate<'a>,
     /// Whether they may read and change a service that is here.
@@ -111,8 +112,15 @@ fn compare_group(merged: &mut MockConfig, mut group: Group, rights: &Rights) -> 
         };
     }
     let name = group.name.clone();
-    // Whoever creates a group is one of its admins.
-    group.admins = vec![rights.username.to_string()];
+    let Some(creator) = rights.creates_groups_as else {
+        return GroupVerdict {
+            name,
+            state: State::Refused,
+            code: String::new(),
+            reason: Some(reason_of(AppError::Forbidden)),
+        };
+    };
+    group.admins = vec![creator.to_string()];
     let under_its_code = check_group_identity(merged, group.clone(), None);
     let created = under_its_code.or_else(|_| {
         group.code.clear();

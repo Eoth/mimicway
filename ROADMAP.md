@@ -124,20 +124,10 @@ Every item of this release is done: see the [changelog](CHANGELOG.md).
 
 | Theme | Items, in order | Taken together because |
 |---|---|---|
-| Assert and automate | T2, U26 | the management API as tests call it, and the helpers that wrap it |
+| Assert and automate | U26 | the helpers that wrap the management API |
 | The saved file | T9, G3 | the configuration file: its form on disk, its version, its size |
 | Shipped | T8, U27 | what the release workflow publishes besides the archives |
 | See what happened | U14, U22 | both read the request log after the fact |
-
-### T2. API tokens for automation
-
-Size M
-
-**Why.** CI pipelines and test suites need to change mocks without a person's credentials.
-
-**What.** Named tokens with a scope (read, write on given groups, admin) and an expiry, created by admins, stored hashed, shown once, revocable from the UI.
-
-**Done when.** A token can drive the management API within its scope and nowhere else, which the authorization tests check for each endpoint.
 
 ### U26. Helpers for test frameworks
 
@@ -457,7 +447,7 @@ Size M. **Decision needed** (whether to offer it at all; never installed by Mimi
 
 **Why.** Teams that work with a coding assistant want it to write and read mocks; assistants speak the Model Context Protocol, not a management API.
 
-**What.** An endpoint, off by default, that offers the management API over that protocol, with the tokens and scopes of T2. The user declares it in their own tool; Mimicway writes nothing outside its data directory to make itself known.
+**What.** An endpoint, off by default, that offers the management API over that protocol, with the API tokens and their scopes. The user declares it in their own tool; Mimicway writes nothing outside its data directory to make itself known.
 
 **Done when.** With the endpoint on, a client of the protocol lists and creates a mock within the scope of its token; with it off, its path answers 404.
 
