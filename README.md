@@ -121,6 +121,7 @@ The top bar keeps Logs and Groups in reach. Open **Configuration** for import, e
 | A service that keeps what is created in it | Create, then read: orders or customers kept in memory, changed and deleted by the calls, with no rule | [Collections](docs/en/collections.md) |
 | Answers from a table of test data | Twenty customers in a spreadsheet, one rule: it answers with the row the request asks for | [Data tables](docs/en/data-tables.md) |
 | Scenarios chosen by the request | One rule, several named answers: a test asks for "refused" or "timeout" by a header, a parameter or a cookie, without disturbing the others | [Scenarios](docs/en/scenarios.md) |
+| Situations | "The bank is down": one click switches the rules of several services, and each run of tests may name its own | [Situations](docs/en/situations.md) |
 | Responses | Templates in bodies and headers, visual JSON/XML builder, fake data, chaos mode (latency, error rate), server-sent events (delays, end marker, cut stream) | [Responses and templates](docs/en/responses-and-templates.md) |
 | Scripts | A sandboxed Rhai script per rule, keyboard completion, deterministic values per seed, dates, JSON/XML helpers | [Rhai scripts](docs/en/rhai-scripts.md) |
 | Rule tester and conflicts | Replay a draft rule against a captured request with a per-condition verdict; warning when a new rule overlaps another | [Rule tester](docs/en/rule-tester-and-conflicts.md) |
@@ -232,9 +233,12 @@ All under `/api`, JSON in and out. Error messages follow the request's `Accept-L
 | GET | `/api/logs` | Request log (`?limit=`, filtered to what the caller may see). |
 | DELETE | `/api/logs` | Clears the log and the counts of `…/hits`, for the services the caller may see. |
 | GET, POST | `/api/groups` | List, create groups. |
-| GET, PUT, DELETE | `/api/groups/{name}` | Read, update, delete a group. |
+| GET, PUT, DELETE | `/api/groups/{name}` | Read, update, delete a group. An update keeps what it does not say: admins, members, tables, situations. |
 | PUT | `/api/groups/{name}/members` | Set a group's admins and members. |
 | PUT | `/api/groups/{name}/tables` | Set the [data tables](docs/en/data-tables.md) of a group: `{"tables": [...]}`. |
+| PUT | `/api/groups/{name}/situations` | Set the [situations](docs/en/situations.md) of a group: `{"situations": [...]}`. |
+| PUT | `/api/groups/{name}/situation` | Turn one on, or none: `{"situation": "bank-down"}`, `{"situation": null}`. |
+| GET | `/api/situations` | The situation that is on, by group. |
 | POST | `/api/auth/login`, `/api/auth/validate` | Keycloak login, token check. |
 | GET | `/api/auth/me`, `/api/auth/status` | Current user, whether authentication is on. |
 | GET, POST | `/api/messaging/status`, `/api/messaging/logs`, `/api/messaging/simulate` | Kafka (feature `messaging-kafka`; log and simulation: super-admin). |

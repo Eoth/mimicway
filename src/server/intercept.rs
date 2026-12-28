@@ -5,7 +5,7 @@ use crate::models::{Group, MockConfig, RuleAction, START, Service, TablesInReach
 use crate::server::AppState;
 use crate::server::collections::{Call, Done, starts_alike};
 use crate::server::request_log::CapturedRequest;
-use crate::server::scenarios::Answering;
+use crate::server::scenarios::{Answering, Asked};
 use crate::server::states;
 use crate::server::validation::is_internal_route;
 use axum::body::Body;
@@ -783,7 +783,12 @@ async fn handle_service(
         row: MatchEngine::row_of(&rule.conditions, &request_data, &merged_params),
     };
 
-    let answering = Answering::new(rule, &request_data.headers, &request_data.query_params);
+    let asked = Asked {
+        headers: &parts.headers,
+        query: &request_data.query_params,
+    };
+    let situation = state.situations.of(group, asked);
+    let answering = Answering::new(rule, &service.name, asked, situation);
     let answer = answering.response();
     if let Some(events) = &answer.events {
         return crate::server::event_stream::respond(
@@ -1209,6 +1214,7 @@ mod tests {
             request_log: crate::server::request_log::RequestLog::new(),
             states: Default::default(),
             collections: Default::default(),
+            situations: Default::default(),
             auth_config: disabled_auth_config(),
             keycloak: None,
             script_engine: ScriptEngine::new(),
@@ -1333,6 +1339,7 @@ mod tests {
             request_log: crate::server::request_log::RequestLog::new(),
             states: Default::default(),
             collections: Default::default(),
+            situations: Default::default(),
             auth_config: disabled_auth_config(),
             keycloak: None,
             script_engine: ScriptEngine::new(),
@@ -1461,6 +1468,7 @@ mod tests {
             request_log: crate::server::request_log::RequestLog::new(),
             states: Default::default(),
             collections: Default::default(),
+            situations: Default::default(),
             auth_config: disabled_auth_config(),
             keycloak: None,
             script_engine: ScriptEngine::new(),
@@ -1534,6 +1542,7 @@ mod tests {
             request_log: crate::server::request_log::RequestLog::new(),
             states: Default::default(),
             collections: Default::default(),
+            situations: Default::default(),
             auth_config: disabled_auth_config(),
             keycloak: None,
             script_engine: ScriptEngine::new(),

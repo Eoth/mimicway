@@ -6,7 +6,7 @@ Pour tester une erreur, il faut que le mock réponde une erreur : un paiement re
 
 ## Écrire les scénarios
 
-Dans le [formulaire d'une règle](matching-rules.md), ouvrez **« Scénarios (facultatif) »**, sous la réponse, et cliquez sur **« + Scénario »**. La nouvelle fiche part d'une copie de la réponse habituelle, montrée à côté : donnez-lui un nom, puis changez le code, le délai, les en-têtes ou le corps.
+Dans le [formulaire d'une règle](matching-rules.md), ouvrez **« Scénarios (facultatif) »**, sous la réponse, et cliquez sur **« + Scénario »**. La nouvelle fiche part d'une copie de la réponse habituelle, montrée à côté, sans son délai ni son [mode chaos](responses-and-templates.md) : donnez-lui un nom, puis changez le code, le délai, les en-têtes ou le corps.
 
 ![Les scénarios d'une règle, côte à côte : la réponse habituelle, le scénario « refused » qui répond 402, et le scénario « timeout » qui répond 504 après 300 ms](screenshots/scenarios-form.png)
 
@@ -18,16 +18,16 @@ Une requête nomme son scénario à l'un de ces endroits, lus dans cet ordre :
 
 | Où | Exemple | Quand c'est utile |
 |---|---|---|
-| Un en-tête | `X-Mimicway-Scenario: refused` | Le test appelle lui-même l'API, ou l'application transmet ses en-têtes. |
+| Un en-tête | `X-Mimicway-Scenario: refused` | Le test appelle lui-même l'API, ou pilote un navigateur avec un outil qui ajoute un en-tête à chaque appel de la page. |
 | L'adresse | `?mimicway-scenario=refused` | L'adresse de l'API est un réglage du test. |
-| Un cookie | `mimicway-scenario=refused` | Le test pilote un navigateur : le cookie part avec chaque appel de la page vers l'adresse de Mimicway. |
+| Un cookie | `mimicway-scenario=refused` | La page et l'API qu'elle appelle ont la même adresse, derrière un même reverse proxy par exemple. Une page d'une autre adresse n'envoie pas ses cookies à Mimicway : utilisez l'en-tête. |
 
 ```bash
 curl http://localhost:7342/bank/payments/7                                       # 200, la réponse habituelle
 curl -H 'X-Mimicway-Scenario: refused' http://localhost:7342/bank/payments/7     # 402
 ```
 
-Rien ne change sur le serveur : deux séries de tests reçoivent des scénarios différents au même moment.
+Rien ne change sur le serveur : deux séries de tests reçoivent des scénarios différents au même moment. Pour basculer ensemble les règles de plusieurs services, réunissez leurs scénarios dans une [situation](situations.md).
 
 Une requête qui ne nomme aucun scénario reçoit la réponse habituelle, et celle qui en nomme un que la règle n'a pas aussi. Le même nom peut donc partir avec tous les appels d'un test : seules les règles qui l'ont répondent autrement.
 

@@ -75,6 +75,9 @@ pub struct LogEntry {
     /// The scenario of the rule that the request asked for (`server::scenarios`).
     #[serde(skip_serializing_if = "Option::is_none")]
     pub scenario: Option<String>,
+    /// The situation of the group that chose this scenario (`server::situations`).
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub situation: Option<String>,
     /// For a response sent as server-sent events: what the stream has sent so far, updated as it goes.
     #[serde(skip_serializing_if = "Option::is_none")]
     pub stream: Option<StreamRecord>,
@@ -324,6 +327,7 @@ impl RequestLog {
             status,
             captured,
             scenario: answering.scenario_name().map(String::from),
+            situation: answering.situation.map(String::from),
             stream: None,
             collection: None,
         });
@@ -351,6 +355,7 @@ impl RequestLog {
             status,
             captured,
             scenario: None,
+            situation: None,
             stream: None,
             collection: Some(done),
         });
@@ -382,6 +387,7 @@ impl RequestLog {
             status,
             captured,
             scenario: answering.scenario_name().map(String::from),
+            situation: answering.situation.map(String::from),
             stream: Some(record.clone()),
         });
         record
@@ -408,6 +414,7 @@ impl RequestLog {
             status,
             captured,
             scenario: None,
+            situation: None,
             stream: None,
             collection: None,
         });
@@ -432,6 +439,7 @@ impl RequestLog {
             status: 404,
             captured,
             scenario: None,
+            situation: None,
             stream: None,
             collection: None,
         });
@@ -632,6 +640,7 @@ mod tests {
             Answering {
                 rule: &rule,
                 scenario: None,
+                situation: None,
             },
             200,
             Some(captured),

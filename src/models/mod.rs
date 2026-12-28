@@ -25,6 +25,24 @@ pub struct Group {
     /// Read by the rules of all its services.
     #[serde(default, skip_serializing_if = "<[Table]>::is_empty")]
     pub tables: Tables,
+    /// Scenarios of its rules that go together (`server::situations`).
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub situations: Vec<Situation>,
+}
+
+/// Several rules answer with a scenario of theirs at the same time: "the bank is down".
+#[derive(Debug, Clone, Serialize, Deserialize, PartialEq)]
+pub struct Situation {
+    pub name: String,
+    #[serde(default)]
+    pub answers: Vec<SituationAnswer>,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize, PartialEq)]
+pub struct SituationAnswer {
+    pub service: String,
+    pub rule: String,
+    pub scenario: String,
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize, PartialEq, Default)]
@@ -1053,6 +1071,7 @@ groups:
                 admins: vec!["admin1".into()],
                 members: vec!["user1".into(), "user2".into()],
                 tables: Default::default(),
+                situations: Vec::new(),
             }],
         };
         let yaml = yaml_serde::to_string(&config).expect("serialize");

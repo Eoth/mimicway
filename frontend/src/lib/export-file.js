@@ -5,9 +5,14 @@ import { save } from './save-file.js';
 
 /**
  * Some services and the group that holds them, if any, for another instance: neither the marks of automatic mode,
- * which name an observation of this one, nor the names of the users of the group.
+ * which name an observation of this one, nor the names of the users of the group. Its situations keep the rules of
+ * these services.
  */
 export function partOf(services, group = null) {
+  const names = new Set(services.map(({ name }) => name));
+  const situations = (group?.situations ?? [])
+    .map((one) => ({ ...one, answers: one.answers.filter(({ service }) => names.has(service)) }))
+    .filter(({ answers }) => answers.length);
   return {
     services: services.map((service) => withoutMarks(service)),
     groups: group
@@ -18,6 +23,7 @@ export function partOf(services, group = null) {
             admins: [],
             members: [],
             ...(group.tables?.length && { tables: group.tables }),
+            ...(situations.length && { situations }),
           },
         ]
       : [],

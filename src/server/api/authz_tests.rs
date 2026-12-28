@@ -21,6 +21,7 @@ fn group(name: &str, code: &str, admins: &[&str], members: &[&str]) -> Group {
         admins: admins.iter().map(|s| s.to_string()).collect(),
         members: members.iter().map(|s| s.to_string()).collect(),
         tables: Default::default(),
+        situations: Vec::new(),
     }
 }
 

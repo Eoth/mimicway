@@ -6,6 +6,7 @@ use super::*;
 use crate::models::{MockConfig, Service};
 use crate::server::test_support::{auth_disabled, mock_service, serve, temp_data_dir, test_state};
 use crate::server::validation::validate_service;
+use axum::http::HeaderValue;
 use serde_json::{Value, json};
 
 fn answer(status: u16, body: &str, delay_ms: u64) -> Value {
@@ -54,24 +55,34 @@ fn a_request_names_its_scenario_in_a_header_else_in_the_address_else_in_a_cookie
     for in_header in said {
         for in_address in said {
             for in_cookie in said {
-                let mut headers = HashMap::new();
+                let mut headers = HeaderMap::new();
                 let mut query = HashMap::new();
                 if let Some(name) = in_header {
-                    headers.insert("x-mimicway-scenario".to_string(), format!(" {name} "));
+                    headers.insert("x-mimicway-scenario", format!(" {name} ").parse().unwrap());
                 }
                 if let Some(name) = in_address {
                     query.insert("mimicway-scenario".to_string(), name.to_string());
                 }
                 if let Some(name) = in_cookie {
+                    // On the second line, after a value that is no text.
+                    headers.append("cookie", HeaderValue::from_bytes(b"c=\xe9; d").unwrap());
                     let cookie = format!("a=refused; mimicway-scenario={name}; b=slow");
-                    headers.insert("cookie".to_string(), cookie);
+                    headers.append("cookie", cookie.parse().unwrap());
                 }
                 let first = [in_header, in_address, in_cookie]
                     .into_iter()
                     .flatten()
                     .find(|name| !name.is_empty());
                 let expected = first.filter(|name| *name != "unknown");
-                let answering = Answering::new(&service.rules[0], &headers, &query);
+                let answering = Answering::new(
+                    &service.rules[0],
+                    &service.name,
+                    Asked {
+                        headers: &headers,
+                        query: &query,
+                    },
+                    None,
+                );
                 assert_eq!(answering.scenario_name(), expected, "{headers:?} {query:?}");
                 let status = match expected {
                     Some("refused") => 402,

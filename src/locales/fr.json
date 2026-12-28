@@ -180,5 +180,10 @@
   "Two tables have the name \"{0}\".": "Deux tables ont le nom « {0} ».",
   "Rule \"{0}\": at most {1} scenarios.": "Règle « {0} » : au plus {1} scénarios.",
   "Rule \"{0}\": the name of a scenario has from 1 to 64 letters, digits, dots, hyphens or underscores: \"{1}\" does not.": "Règle « {0} » : le nom d'un scénario a de 1 à 64 lettres sans accent, chiffres, points, tirets ou tirets bas, ce qui n'est pas le cas de « {1} ».",
-  "Rule \"{0}\": two scenarios have the name \"{1}\".": "Règle « {0} » : deux scénarios portent le nom « {1} »."
+  "Rule \"{0}\": two scenarios have the name \"{1}\".": "Règle « {0} » : deux scénarios portent le nom « {1} ».",
+  "A group has at most {0} situations, and {1} rules in all of them.": "Un groupe a au plus {0} situations, et {1} règles dans l'ensemble.",
+  "The name of a situation has from 1 to 64 letters, digits, dots, hyphens or underscores: \"{0}\" does not.": "Le nom d'une situation a de 1 à 64 lettres sans accent, chiffres, points, tirets ou tirets bas, ce qui n'est pas le cas de « {0} ».",
+  "Two situations have the name \"{0}\".": "Deux situations portent le nom « {0} ».",
+  "The situation \"{0}\" gives two scenarios to the rule \"{1}\" of \"{2}\".": "La situation « {0} » donne deux scénarios à la règle « {1} » de « {2} ».",
+  "The group \"{0}\" has no situation \"{1}\".": "Le groupe « {0} » n'a pas de situation « {1} »."
 }

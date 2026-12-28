@@ -8,12 +8,14 @@ use crate::engine::matcher::{
 use crate::engine::script::ScriptContext;
 use crate::i18n::tr;
 use crate::models::START;
-use crate::models::{ConditionGroup, Group, MockConfig, Rule, RuleAction, Service, TablesInReach};
+use crate::models::{
+    ConditionGroup, Group, MockConfig, Rule, RuleAction, Service, Situation, TablesInReach,
+};
 use crate::server::AppState;
 use crate::server::json_body::JsonBody;
 use crate::server::request_log::{Hits, LogEntry};
 use crate::server::validation::{
-    check_state_name, check_tables, validate_backup_filename, validate_service,
+    check_situations, check_state_name, check_tables, validate_backup_filename, validate_service,
 };
 use axum::Extension;
 use axum::extract::{Path, Query, State};
@@ -161,7 +163,10 @@ pub fn routes() -> Router<AppState> {
             get(get_group).put(update_group).delete(delete_group),
         )
         .route("/groups/{name}/members", put(update_group_members))
-        .route("/groups/{name}/tables", put(update_group_tables));
+        .route("/groups/{name}/tables", put(update_group_tables))
+        .route("/groups/{name}/situations", put(update_group_situations))
+        .route("/groups/{name}/situation", put(turn_situation_on))
+        .route("/situations", get(situations_on));
 
     #[cfg(feature = "messaging-kafka")]
     let router = router
@@ -1731,7 +1736,8 @@ async fn update_service_impl(
             check_service_slot(cfg, &service, Some((group.as_deref(), &name)))?;
             let mut kept = service.clone();
             crate::server::automatic::keep_written_marks(&mut kept, Some(&cfg.services[index]));
-            cfg.services[index] = kept;
+            let before = std::mem::replace(&mut cfg.services[index], kept);
+            crate::server::situations::follow_renames(cfg, &before, &service);
             Ok(())
         })
         .await
@@ -2044,15 +2050,18 @@ async fn get_group(
         .find(|g| g.name == name)
         .ok_or(AppError::NotFound)?;
 
-    if state.auth_config.enabled
-        && !user.is_super_admin
-        && !group.admins.contains(&user.username)
-        && !group.members.contains(&user.username)
-    {
+    if !can_read_group(&state, &user, group) {
         return Err(AppError::Forbidden);
     }
 
     Ok(Json(group.clone()))
+}
+
+fn can_read_group(state: &AppState, user: &AuthUser, group: &Group) -> bool {
+    !state.auth_config.enabled
+        || user.is_super_admin
+        || group.admins.contains(&user.username)
+        || group.members.contains(&user.username)
 }
 
 /// Normalizes `group` (trimmed name, lowercase code, a generated code when none is given) and checks that it fits
@@ -2091,6 +2100,7 @@ fn check_group_identity(
         )));
     }
     check_tables(&group.tables).map_err(|e| AppError::Validation(e.message))?;
+    check_situations(&group.situations).map_err(|e| AppError::Validation(e.message))?;
     group.code = if group.code.trim().is_empty() {
         let existing: Vec<String> = cfg.groups.iter().map(|g| g.code.clone()).collect();
         crate::server::codegen::generate_code(&group.name, &existing)
@@ -2161,16 +2171,15 @@ async fn create_group(
         .ok_or(AppError::NotFound)
 }
 
-/// A group as `PUT /groups/{name}` takes it: without `tables`, it keeps those it has.
+/// A group as `PUT /groups/{name}` takes it: it keeps what this does not say.
 #[derive(serde::Deserialize)]
 struct GroupUpdate {
     name: String,
     code: String,
-    #[serde(default)]
-    admins: Vec<String>,
-    #[serde(default)]
-    members: Vec<String>,
+    admins: Option<Vec<String>>,
+    members: Option<Vec<String>>,
     tables: Option<crate::models::Tables>,
+    situations: Option<Vec<Situation>>,
 }
 
 async fn update_group(
@@ -2193,13 +2202,14 @@ async fn update_group(
             {
                 return Err(AppError::Forbidden);
             }
-            let kept = || cfg.groups[index].tables.clone();
+            let kept = &cfg.groups[index];
             let group = Group {
                 name: update.name,
                 code: update.code,
-                admins: update.admins,
-                members: update.members,
-                tables: update.tables.unwrap_or_else(kept),
+                admins: update.admins.unwrap_or_else(|| kept.admins.clone()),
+                members: update.members.unwrap_or_else(|| kept.members.clone()),
+                tables: update.tables.unwrap_or_else(|| kept.tables.clone()),
+                situations: (update.situations).unwrap_or_else(|| kept.situations.clone()),
             };
             let group = check_group_identity(cfg, group, Some(&name))?;
             // Services point to their group by name: a rename left them in a group that no longer existed.
@@ -2329,12 +2339,37 @@ struct UpdateTablesPayload {
     tables: crate::models::Tables,
 }
 
-/// The tables alone: what somebody else changes in the group meanwhile, its members among others, stays.
 async fn update_group_tables(
     State(state): State<AppState>,
     Extension(user): Extension<AuthUser>,
     Path(name): Path<String>,
-    JsonBody(payload): JsonBody<UpdateTablesPayload>,
+    JsonBody(UpdateTablesPayload { tables }): JsonBody<UpdateTablesPayload>,
+) -> Result<Json<Group>, AppError> {
+    check_tables(&tables).map_err(|e| AppError::Validation(e.message))?;
+    update_part_of_group(state, user, name, |group| group.tables = tables).await
+}
+
+#[derive(serde::Deserialize)]
+struct UpdateSituationsPayload {
+    situations: Vec<Situation>,
+}
+
+async fn update_group_situations(
+    State(state): State<AppState>,
+    Extension(user): Extension<AuthUser>,
+    Path(name): Path<String>,
+    JsonBody(UpdateSituationsPayload { situations }): JsonBody<UpdateSituationsPayload>,
+) -> Result<Json<Group>, AppError> {
+    check_situations(&situations).map_err(|e| AppError::Validation(e.message))?;
+    update_part_of_group(state, user, name, |group| group.situations = situations).await
+}
+
+/// One part of a group alone: what somebody else changes in it meanwhile, its members among others, stays.
+async fn update_part_of_group(
+    state: AppState,
+    user: AuthUser,
+    name: String,
+    update: impl FnOnce(&mut Group),
 ) -> Result<Json<Group>, AppError> {
     let mut changed = None;
     state
@@ -2347,14 +2382,60 @@ async fn update_group_tables(
             {
                 return Err(AppError::Forbidden);
             }
-            check_tables(&payload.tables).map_err(|e| AppError::Validation(e.message))?;
-            group.tables = payload.tables;
+            update(group);
             changed = Some(group.clone());
             Ok(())
         })
         .await
         .map_err(AppError::Store)??;
     changed.map(Json).ok_or(AppError::NotFound)
+}
+
+// --------------- Situations ---------------
+// Which situation of each group is on (`server::situations`). Nothing of the configuration changes: whoever reads the
+// group may turn one on, as they set the state of its services.
+
+/// The situation that is on, by group; a group that has none on is left out.
+async fn situations_on(
+    State(state): State<AppState>,
+    Extension(user): Extension<AuthUser>,
+) -> Json<std::collections::BTreeMap<String, String>> {
+    let config = state.store.snapshot().await;
+    let groups = config.groups.iter();
+    let seen = groups.filter(|group| can_read_group(&state, &user, group));
+    let on = seen.filter_map(|group| Some((group.name.clone(), state.situations.on(group)?)));
+    Json(on.collect())
+}
+
+#[derive(serde::Deserialize, serde::Serialize)]
+struct SituationOn {
+    /// None: every rule gives its usual response again.
+    situation: Option<String>,
+}
+
+async fn turn_situation_on(
+    State(state): State<AppState>,
+    Extension(user): Extension<AuthUser>,
+    Path(name): Path<String>,
+    JsonBody(to): JsonBody<SituationOn>,
+) -> Result<Json<SituationOn>, AppError> {
+    // No change of the group happens within this step.
+    let turn = |config: &MockConfig| {
+        let group = config.groups.iter().find(|g| g.name == name);
+        let group = group.ok_or(AppError::NotFound)?;
+        if !can_read_group(&state, &user, group) {
+            return Err(AppError::Forbidden);
+        }
+        match state.situations.turn_on(group, to.situation.as_deref()) {
+            true => Ok(()),
+            false => Err(AppError::Validation(tr(
+                "The group \"{0}\" has no situation \"{1}\".",
+                &[&name, &to.situation.as_deref().unwrap_or_default()],
+            ))),
+        }
+    };
+    state.store.with_current(turn).await?;
+    Ok(Json(to))
 }
 
 // --------------- Helpers & Errors ---------------
@@ -2973,6 +3054,7 @@ mod tests {
             request_log: crate::server::request_log::RequestLog::new(),
             states: Default::default(),
             collections: Default::default(),
+            situations: Default::default(),
             auth_config: crate::auth::AuthConfig {
                 enabled: false,
                 keycloak_url: String::new(),
@@ -3010,6 +3092,7 @@ mod tests {
                 admins: vec![],
                 members: vec![],
                 tables: Default::default(),
+                situations: Vec::new(),
             })
             .collect()
     }
@@ -3167,6 +3250,7 @@ mod tests {
             request_log: crate::server::request_log::RequestLog::new(),
             states: Default::default(),
             collections: Default::default(),
+            situations: Default::default(),
             auth_config: crate::auth::AuthConfig {
                 enabled: false,
                 keycloak_url: String::new(),
@@ -4176,6 +4260,7 @@ mod tests {
             admins: vec![],
             members: vec![],
             tables: Default::default(),
+            situations: Vec::new(),
         };
         let base = spawn_test_app(MockConfig {
             services: vec![svc],

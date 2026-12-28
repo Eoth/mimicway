@@ -15,7 +15,8 @@
     if (open) cards ??= import('./ScenarioCards.svelte');
   });
 
-  export const getPayload = () => (editor ? editor.getPayload() : init);
+  /** Of a rule that relays, the cards are out of sight: one that is not finished is left as it was. */
+  export const getPayload = () => (editor && (visible || editor.isWhole()) ? editor.getPayload() : init);
   /** Why the scenarios cannot be saved, or null. */
   export const validate = () => editor?.validate() ?? null;
 </script>

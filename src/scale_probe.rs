@@ -534,6 +534,7 @@ fn router(rt: &tokio::runtime::Runtime, dir: &Path, config: MockConfig) -> axum:
             request_log: crate::server::request_log::RequestLog::new(),
             states: Default::default(),
             collections: Default::default(),
+            situations: Default::default(),
             auth_config: crate::auth::AuthConfig {
                 enabled: false,
                 keycloak_url: String::new(),

@@ -280,6 +280,54 @@ pub fn validate_service(service: &Service) -> Result<(), ValidationError> {
 const MAX_SCENARIOS: usize = 20;
 
 /// A name that a header, an address and a cookie carry as it is written.
+fn is_plain_name(name: &str) -> bool {
+    let is_plain = |c: char| c.is_ascii_alphanumeric() || "-_.".contains(c);
+    (1..=64).contains(&name.len()) && name.chars().all(is_plain)
+}
+
+const MAX_SITUATIONS: usize = 50;
+const MAX_SITUATION_ANSWERS: usize = 500;
+
+/// Of a group. An answer may name a rule that is not there any more: the interface says so, and it changes nothing.
+pub fn check_situations(situations: &[crate::models::Situation]) -> Result<(), ValidationError> {
+    let error = |message| {
+        Err(ValidationError {
+            field: "situations",
+            message,
+        })
+    };
+    let answers: usize = situations.iter().map(|one| one.answers.len()).sum();
+    if situations.len() > MAX_SITUATIONS || answers > MAX_SITUATION_ANSWERS {
+        return error(tr(
+            "A group has at most {0} situations, and {1} rules in all of them.",
+            &[&MAX_SITUATIONS, &MAX_SITUATION_ANSWERS],
+        ));
+    }
+    let mut names = std::collections::HashSet::new();
+    for situation in situations {
+        let name = &situation.name;
+        if !is_plain_name(name) {
+            return error(tr(
+                "The name of a situation has from 1 to 64 letters, digits, dots, hyphens or underscores: \"{0}\" does not.",
+                &[name],
+            ));
+        }
+        if !names.insert(name) {
+            return error(tr("Two situations have the name \"{0}\".", &[name]));
+        }
+        let mut rules = std::collections::HashSet::new();
+        for answer in &situation.answers {
+            if !rules.insert((&answer.service, &answer.rule)) {
+                return error(tr(
+                    "The situation \"{0}\" gives two scenarios to the rule \"{1}\" of \"{2}\".",
+                    &[name, &answer.rule, &answer.service],
+                ));
+            }
+        }
+    }
+    Ok(())
+}
+
 fn check_scenarios(
     rule: &str,
     scenarios: &[crate::models::Scenario],
@@ -298,8 +346,7 @@ fn check_scenarios(
     }
     let mut names = std::collections::HashSet::new();
     for name in scenarios.iter().map(|one| one.name.as_str()) {
-        let is_plain = |c: char| c.is_ascii_alphanumeric() || "-_.".contains(c);
-        if name.is_empty() || name.len() > 64 || !name.chars().all(is_plain) {
+        if !is_plain_name(name) {
             return error(tr(
                 "Rule \"{0}\": the name of a scenario has from 1 to 64 letters, digits, dots, hyphens or underscores: \"{1}\" does not.",
                 &[&rule, &name],

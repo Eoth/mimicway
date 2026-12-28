@@ -4,6 +4,7 @@
 import { explainAnswer, getGroups, getService, getVersion } from './api.js';
 import { requestOf, writeReport } from './problem-report.js';
 import { rulePath, ruleSentence } from './rule-sentence.js';
+import { t } from './i18n.svelte.js';
 import { inReach, tablesRead } from './tables.js';
 
 /**
@@ -38,7 +39,9 @@ export async function copyReport(log, { request, explanation, path, version }) {
     about: {
       version,
       service: log.group_name ? `${log.group_name}/${log.service_name}` : log.service_name,
-      answer: `${log.status} (${log.mode})`,
+      answer: [`${log.status} (${log.mode})`, log.scenario && t('scenario {0}', log.scenario)]
+        .filter(Boolean)
+        .join(', '),
       sentence: explanation ? ruleSentence(explanation.rule, path) : '',
     },
   });

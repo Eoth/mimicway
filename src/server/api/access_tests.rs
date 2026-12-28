@@ -109,6 +109,8 @@ fn body_of(method: &str, path: &str) -> Option<Value> {
         ("PUT", "reorder") => json!({"order": []}),
         ("PUT", "members") => json!({"admins": ["alice"], "members": []}),
         ("PUT", "tables") => json!({"tables": []}),
+        ("PUT", "situations") => json!({"situations": []}),
+        ("PUT", "situation") => json!({"situation": null}),
         ("POST", "groups") => {
             json!({"name": "team-b", "code": "tmbbb", "admins": [], "members": []})
         }
@@ -138,6 +140,7 @@ async fn allowed(user: Option<&str>, method: &str, path: &str, body: Option<&Val
             admins: vec!["alice".into()],
             members: vec!["bob".into()],
             tables: Default::default(),
+            situations: Vec::new(),
         }],
     };
     let data_dir = temp_data_dir("access");

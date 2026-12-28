@@ -12,6 +12,7 @@ A group gathers several [services](services.md) under:
 - A **shared URL prefix**: the services of a group are reached under `/{group-code}/{service-name}/...` rather than `/{service-name}/...`.
 - **Their own access rights** (group admins and members) when [authentication](authentication.md) is on.
 - **[Data tables](data-tables.md)** that the rules of all its services read.
+- **[Situations](situations.md)** that switch the rules of several of its services at once.
 
 ![The service list with groups collapsed and expanded](screenshots/groups-collapsed-expanded.png)
 

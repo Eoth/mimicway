@@ -359,6 +359,20 @@ fn table() -> Vec<Case> {
             Other,
         ),
         case(
+            "PUT",
+            "/groups/{name}/situations",
+            "/groups/team-a/situations",
+            J(json!({"situations": []})),
+            Other,
+        ),
+        case(
+            "PUT",
+            "/groups/{name}/situation",
+            "/groups/team-a/situation",
+            J(json!({"situation": null})),
+            Other,
+        ),
+        case(
             "POST",
             "/messaging/simulate",
             "/messaging/simulate",
@@ -433,6 +447,7 @@ async fn no_call_outlives_the_identity_of_its_service_whatever_the_route() {
                 admins: vec![],
                 members: vec![],
                 tables: Default::default(),
+                situations: Vec::new(),
             }],
         };
         let data_dir = temp_data_dir("identity");

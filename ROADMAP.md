@@ -120,18 +120,8 @@ Every item of this release is done: see the [changelog](CHANGELOG.md).
 
 | Theme | Items, in order | Taken together because |
 |---|---|---|
-| Situations and time | U20, U6 | both choose an answer from the context of the request |
+| Time | U6 | it chooses an answer from the context of the request |
 | Real failures and payloads | U11, U12, U7, U25 | the response path: how a body is sent, from where, and what follows it |
-
-### U20. Situations: one click changes several services
-
-Size M
-
-**Why.** A business case ("the bank is down", "unknown customer") spans several services. With U4 each rule has its variants, but someone has to know which rules of which services go together.
-
-**What.** A named situation gathers variants of rules across the services of a group. It is switched from the home screen in one click, shown on every screen while it is on, and left in one click. A request can ask for one with a header of its own (`X-Mimicway-Situation`), so that parallel tests do not disturb each other; a variant asked by the header of U4 wins for its rule.
-
-**Done when.** A tester switches a situation that changes two services without opening a rule, and two test runs use two situations on the same instance at the same time.
 
 ### U6. Frozen and shifted time
 

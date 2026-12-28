@@ -137,6 +137,7 @@ mod tests {
             admins: vec!["lead-a".into()],
             members: vec!["dev-a1".into(), "dev-a2".into()],
             tables: Default::default(),
+            situations: Vec::new(),
         }]
     }
 

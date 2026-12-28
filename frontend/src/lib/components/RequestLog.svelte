@@ -358,7 +358,11 @@
         {#if detailLog.scenario}
           <div class="detail-row">
             <dt>{t('Scenario')}</dt>
-            <dd class="dd-mono" data-testid="request-log-scenario">{detailLog.scenario}</dd>
+            <dd class="dd-mono" data-testid="request-log-scenario">
+              {detailLog.situation
+                ? t('{0}, of the situation {1}', detailLog.scenario, detailLog.situation)
+                : detailLog.scenario}
+            </dd>
           </div>
         {/if}
         {#if detailLog.collection}

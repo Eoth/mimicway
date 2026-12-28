@@ -25,7 +25,8 @@ pub(crate) mod rate_limits;
 pub mod recording;
 pub mod redaction;
 pub mod request_log;
-mod scenarios;
+pub mod scenarios;
+pub mod situations;
 pub mod states;
 pub mod suggestion;
 pub mod ui_files;
@@ -58,6 +59,7 @@ pub struct AppState {
     pub request_log: RequestLog,
     pub states: states::ServiceStates,
     pub collections: collections::Collections,
+    pub situations: situations::Situations,
     pub auth_config: AuthConfig,
     pub keycloak: Option<KeycloakClient>,
     pub script_engine: ScriptEngine,
@@ -133,10 +135,12 @@ pub fn build_router_with(
     let request_log = state.request_log.clone();
     let states = state.states.clone();
     let collections = state.collections.clone();
+    let situations = state.situations.clone();
     state.store.on_change(move |change| {
         request_log.follow(&change);
         states.follow(&change);
         collections.follow(&change);
+        situations.follow(&change);
         observation.follow(change);
     });
     let cors = guard.cors_layer();
@@ -253,6 +257,7 @@ mod tests {
             request_log: RequestLog::new(),
             states: Default::default(),
             collections: Default::default(),
+            situations: Default::default(),
             auth_config,
             keycloak: None,
             script_engine: crate::engine::script::ScriptEngine::new(),

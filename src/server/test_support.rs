@@ -93,6 +93,7 @@ pub(crate) async fn test_state(
         request_log: crate::server::request_log::RequestLog::new(),
         states: Default::default(),
         collections: Default::default(),
+        situations: Default::default(),
         auth_config,
         keycloak: None,
         script_engine: crate::engine::script::ScriptEngine::new(),

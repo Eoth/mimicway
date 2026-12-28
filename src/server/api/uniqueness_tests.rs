@@ -13,6 +13,7 @@ fn group(name: &str, code: &str) -> Group {
         admins: vec![],
         members: vec![],
         tables: Default::default(),
+        situations: Vec::new(),
     }
 }
 

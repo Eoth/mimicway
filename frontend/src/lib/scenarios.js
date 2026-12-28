@@ -1,6 +1,6 @@
 // A scenario of a rule and its card in the form (components/ScenarioCards.svelte). A card shows the status, the delay,
 // the headers as lines of text and the body as one text; whatever else the response holds is kept as it is.
-import { say } from './i18n.svelte.js';
+import { say, t } from './i18n.svelte.js';
 
 /** The text of a body that is one text, or null: a body in several parts, or a stream of events. */
 export function textOfBody(response) {
@@ -11,6 +11,26 @@ export function textOfBody(response) {
 }
 
 export const linesOfHeaders = (headers = []) => headers.map(({ name, value }) => `${name}: ${value}`).join('\n');
+
+/** The failures and the varying delay of a response, which a card shows and does not edit; '' when it has none. */
+export function chaosText(chaos) {
+  const { error_rate, error_status, delay_min_ms: least, delay_max_ms: most } = chaos ?? {};
+  return [
+    error_rate > 0 && t('fails {0} % of the time with {1}', Math.round(error_rate * 1000) / 10, error_status),
+    least != null && most != null && t('waits from {0} to {1} ms', least, most),
+  ]
+    .filter(Boolean)
+    .join(', ');
+}
+
+/** Whether a card may be saved: the browser says why not, on a field that is seen. */
+const isWhole = ({ name, status, headers }) =>
+  /^[\w.-]{1,64}$/.test(name.trim()) &&
+  Number.isInteger(status) &&
+  status >= 100 &&
+  status <= 599 &&
+  headersOf(headers).every((header) => header.name);
+export const areWhole = (cards) => cards.every(isWhole) && !refusalOf(cards);
 
 export function toCard({ name = '', response }) {
   return {
@@ -33,6 +53,7 @@ function headersOf(text) {
     });
 }
 
+/** The delay of the card, and the rest as it was: a delay that varies goes once another one is written. */
 function chaosOf(kept, delay) {
   if (delay === (kept?.delay_ms ?? 0)) return kept ?? null;
   const base = kept ?? { error_rate: 0, error_status: 500 };

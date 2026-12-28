@@ -18,6 +18,7 @@
   } from './lib/api.js';
   import { auth, isLoggedIn, setAuth, logout } from './lib/auth.svelte.js';
   import ServiceList from './lib/components/ServiceList.svelte';
+  import SituationBar from './lib/components/SituationBar.svelte';
   import ServiceDetail from './lib/components/ServiceDetail.svelte';
   import ApiImporter from './lib/components/ApiImporter.svelte';
   import ServiceForm from './lib/components/ServiceForm.svelte';
@@ -735,6 +736,7 @@
 
   <main id="main-content" class="app-main" data-view={view}>
     <Notification message={notification.message} type={notification.type} visible={notification.visible} />
+    <SituationBar {groups} screen={view} onNotify={showNotification} />
 
     {#if view === 'logs'}
       <RequestLog onCreateRule={handleCreateRule} onNotify={showNotification} />

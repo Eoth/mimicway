@@ -175,7 +175,7 @@ describe('GroupManager - a group whose code is a route of Mimicway', () => {
     await fireEvent.click(await findByTestId('group-manager-new-code-button-legacy'));
 
     await waitFor(() => expect(queryByTestId('group-manager-unreachable-legacy')).toBeNull());
-    expect(updateGroup).toHaveBeenCalledWith('legacy', { name: 'legacy', code: '', admins: ['alice'], members: [] });
+    expect(updateGroup).toHaveBeenCalledWith('legacy', { name: 'legacy', code: '' });
     expect(getByText('/k2m81')).toBeInTheDocument();
     expect(onNotify.texts).toHaveBeenCalledWith('The group "legacy" is now reached at /k2m81', 'success');
     expect(onGroupsChange).toHaveBeenLastCalledWith([

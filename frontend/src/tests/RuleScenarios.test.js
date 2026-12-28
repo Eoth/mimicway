@@ -100,6 +100,36 @@ describe('The scenarios of a rule', () => {
     ]);
   });
 
+  it('show the failures they hold, and start without those of the usual response', async () => {
+    const onSave = vi.fn();
+    const often = { ...usual, chaos };
+    const props = { rule: { ...rule, response: often, scenarios: [{ name: 'a', response: often }] }, onSave };
+    const { container, findByTestId, getByTestId, queryByTestId } = render(RuleForm, { props });
+    const card = await findByTestId('rule-form-scenario-0');
+    expect(card).toHaveTextContent('fails 50 % of the time with 503, waits from 1 to 9 ms');
+    expect(getByTestId('rule-form-scenario-usual')).toHaveTextContent('fails 50 % of the time with 503');
+    await fireEvent.click(getByTestId('rule-form-scenario-chaos-0'));
+    expect(queryByTestId('rule-form-scenario-chaos-0')).toBeNull();
+    await fireEvent.click(getByTestId('rule-form-scenario-add-button'));
+    await waitFor(() => expect(getByTestId('rule-form-scenario-name-1')).toHaveFocus());
+    await type(getByTestId('rule-form-scenario-name-1'), 'b');
+    const saved = await save(container, onSave);
+    expect(saved.response.chaos).toEqual(chaos);
+    // The delay is a field of the card: what it shows is what is kept.
+    const delayed = { ...chaos, delay_min_ms: null, delay_max_ms: null, error_rate: 0, error_status: 500 };
+    expect(saved.scenarios.map(({ response }) => response.chaos)).toEqual([delayed, null]);
+  });
+
+  it('never keep a rule that relays from being saved', async () => {
+    const onSave = vi.fn();
+    const scenarios = [{ name: 'a', response: usual }];
+    const { container, findByTestId } = render(RuleForm, { props: { rule: { ...rule, scenarios }, onSave } });
+    await type(await findByTestId('rule-form-scenario-name-0'), '');
+    await fireEvent.click(await findByTestId('rule-form-action-proxy-radio'));
+    const saved = await save(container, onSave);
+    expect([saved.action, saved.scenarios]).toEqual(['proxy', scenarios]);
+  });
+
   it('are refused under one name, or with a header that has none', async () => {
     const onSave = vi.fn();
     const scenarios = ['a', 'b'].map((name) => ({ name, response: usual }));

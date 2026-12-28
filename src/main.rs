@@ -136,6 +136,7 @@ async fn main() {
         request_log: RequestLog::new(),
         states: Default::default(),
         collections: Default::default(),
+        situations: Default::default(),
         auth_config,
         keycloak,
         script_engine: ScriptEngine::new(),

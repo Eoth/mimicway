@@ -121,6 +121,7 @@ La barre du haut garde les boutons Logs et Groupes à portée de main. Ouvrez **
 | Un service qui garde ce qu'on y crée | Créer, puis relire : des commandes ou des clients gardés en mémoire, modifiés et supprimés par les appels, sans règle | [Collections](docs/fr/collections.md) |
 | Réponses tirées d'une table de données de test | Vingt clients dans un tableur, une seule règle : elle répond avec la ligne que la requête demande | [Tables de données](docs/fr/data-tables.md) |
 | Scénarios choisis par la requête | Une règle, plusieurs réponses nommées : un test demande « refused » ou « timeout » par un en-tête, un paramètre ou un cookie, sans gêner les autres | [Scénarios](docs/fr/scenarios.md) |
+| Situations | « La banque est en panne » : un clic bascule les règles de plusieurs services, et chaque série de tests peut nommer la sienne | [Situations](docs/fr/situations.md) |
 | Réponses | Templates dans les corps et les en-têtes, constructeur visuel JSON/XML, données factices, mode Chaos (latence, taux d'erreur), server-sent events (délais, marque de fin, flux coupé) | [Réponses et templates](docs/fr/responses-and-templates.md) |
 | Scripts | Un script Rhai en bac à sable par règle, autocomplétion au clavier, valeurs déterministes par graine, dates, aides JSON/XML | [Scripts Rhai](docs/fr/rhai-scripts.md) |
 | Testeur de règle et conflits | Rejouer un brouillon de règle contre une requête capturée avec un verdict par condition ; avertissement quand une nouvelle règle en chevauche une autre | [Testeur de règle](docs/fr/rule-tester-and-conflicts.md) |
@@ -232,9 +233,12 @@ Tout est sous `/api`, en JSON à l'entrée comme à la sortie. Les messages d'er
 | GET | `/api/logs` | Journal des requêtes (`?limit=`, filtré selon ce que l'appelant peut voir). |
 | DELETE | `/api/logs` | Vide le journal et les compteurs de `…/hits`, pour les services que l'appelant peut voir. |
 | GET, POST | `/api/groups` | Lister, créer des groupes. |
-| GET, PUT, DELETE | `/api/groups/{name}` | Lire, modifier, supprimer un groupe. |
+| GET, PUT, DELETE | `/api/groups/{name}` | Lire, modifier, supprimer un groupe. Une mise à jour garde ce qu'elle ne dit pas : admins, membres, tables, situations. |
 | PUT | `/api/groups/{name}/members` | Fixer les administrateurs et les membres d'un groupe. |
 | PUT | `/api/groups/{name}/tables` | Définir les [tables de données](docs/fr/data-tables.md) d'un groupe : `{"tables": [...]}`. |
+| PUT | `/api/groups/{name}/situations` | Définir les [situations](docs/fr/situations.md) d'un groupe : `{"situations": [...]}`. |
+| PUT | `/api/groups/{name}/situation` | En activer une, ou aucune : `{"situation": "bank-down"}`, `{"situation": null}`. |
+| GET | `/api/situations` | La situation active de chaque groupe. |
 | POST | `/api/auth/login`, `/api/auth/validate` | Connexion Keycloak, vérification de jeton. |
 | GET | `/api/auth/me`, `/api/auth/status` | Utilisateur courant, authentification activée ou non. |
 | GET, POST | `/api/messaging/status`, `/api/messaging/logs`, `/api/messaging/simulate` | Kafka (fonctionnalité `messaging-kafka` ; journal et simulation : super-admin). |

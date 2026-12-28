@@ -2,7 +2,7 @@
   // The scenarios of a rule, once their section is open: a card for each, beside the card of the usual response.
   import { tick, untrack } from 'svelte';
   import { t } from '../i18n.svelte.js';
-  import { fromCard, linesOfHeaders, refusalOf, textOfBody, toCard } from '../scenarios.js';
+  import { areWhole, chaosText, fromCard, linesOfHeaders, refusalOf, textOfBody, toCard } from '../scenarios.js';
 
   let { init = [], usual, disabled = false } = $props();
 
@@ -12,10 +12,12 @@
 
   export const getPayload = () => $state.snapshot(cards).map(fromCard);
   export const validate = () => refusalOf(cards);
+  export const isWhole = () => areWhole(cards);
 
   async function add() {
-    // A copy: what is written in a card never changes the usual response.
-    cards.push({ ...toCard({ response: $state.snapshot(response) }), key: {} });
+    // A copy: what is written in a card never changes the usual response. Without its failures and its delay: a test
+    // that asks for a scenario gets it each time.
+    cards.push({ ...toCard({ response: { ...$state.snapshot(response), chaos: null } }), key: {} });
     await tick();
     block?.querySelector(`#scenario-name-${cards.length - 1}`)?.focus();
   }
@@ -41,6 +43,10 @@
         <dd>{response.status}</dd>
         <dt>{t('Delay (ms)')}</dt>
         <dd>{response.chaos?.delay_ms ?? 0}</dd>
+        {#if chaosText(response.chaos)}
+          <dt>{t('Chaos mode')}</dt>
+          <dd>{chaosText(response.chaos)}</dd>
+        {/if}
         <dt>{t('Headers')}</dt>
         <dd class="text">{linesOfHeaders(response.headers) || '-'}</dd>
         <dt>{t('Body')}</dt>
@@ -88,6 +94,17 @@
             />
           </div>
         </div>
+        {#if chaosText(card.kept.chaos)}
+          <p>{t('Chaos mode: {0}', chaosText(card.kept.chaos))}</p>
+          <button
+            type="button"
+            class="btn btn-outline btn-sm"
+            onclick={() => (card.kept.chaos = null)}
+            data-testid="rule-form-scenario-chaos-{at}"
+          >
+            {t('Remove the chaos of the scenario {0}', at + 1)}
+          </button>
+        {/if}
         <div class="form-field">
           <label for="scenario-headers-{at}">{t('Headers, one per line')}</label>
           <textarea

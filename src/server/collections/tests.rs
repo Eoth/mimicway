@@ -663,9 +663,10 @@ fn a_table_starts_no_more_than_a_collection_holds() {
         let listed = held.answer(&service, &tables, call, true);
         assert_eq!(listed.status, 200);
         let counts = held.counts(&service, &tables);
-        if collections == 1 {
-            assert_eq!(counts, before);
-        }
+        assert_eq!(
+            counts, before,
+            "what the page of the service said before the first call"
+        );
         let bytes = held.lock().bytes;
         assert!(bytes <= MAX_ALL_BYTES, "{bytes}");
         (counts, listed.body.unwrap().len(), bytes)
@@ -678,13 +679,13 @@ fn a_table_starts_no_more_than_a_collection_holds() {
     assert!((500..530).contains(&counts[0].items), "{counts:?}");
     assert!(listed <= MAX_BYTES + MAX_ITEMS + 1, "{listed}");
 
-    // The rows, then the items written by hand, up to the most a collection holds.
+    // The items written by hand have their place, whatever the rows take.
     let (counts, ..) = start(&["id"], numbered(9_999), 3, 1);
-    let full = |left_out| Count {
+    let full = Count {
         items: MAX_ITEMS,
-        left_out,
+        left_out: 2,
     };
-    assert_eq!(counts, [full(2)]);
+    assert_eq!(counts, [full]);
 
     // An identifier taken, and one that no call could name.
     let rows = ["1", "1", "a/b", "", "2"].map(|id| vec![id.to_string()]);
@@ -695,8 +696,14 @@ fn a_table_starts_no_more_than_a_collection_holds() {
     };
     assert_eq!(counts, [expected]);
 
-    // Several collections share what the instance holds, and leave out what does not fit.
-    let (counts, _, bytes) = start(&["id", &long], numbered(10_000), 0, 20);
-    assert!(bytes > MAX_ALL_BYTES - MAX_BYTES, "{bytes}");
-    assert!(counts[0].items > 500 && counts[19].items == 0, "{counts:?}");
+    // Several collections share what the rows of one service may take, and keep the items written by hand.
+    let (counts, _, bytes) = start(&["id", &long], numbered(10_000), 1, 20);
+    let most = MAX_START_BYTES + 20 * (ITEM_OVERHEAD + 100);
+    assert!((MAX_START_BYTES / 2..=most).contains(&bytes), "{bytes}");
+    assert!(counts[0].items > 500, "{counts:?}");
+    let last = Count {
+        items: 1,
+        left_out: 10_000,
+    };
+    assert_eq!(counts[19], last);
 }

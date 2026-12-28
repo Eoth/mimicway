@@ -307,6 +307,20 @@ export function updateGroupTables(name, tables) {
   return request('PUT', `/groups/${encodeURIComponent(name)}/tables`, { tables });
 }
 
+export function updateGroupSituations(name, situations) {
+  return request('PUT', `/groups/${encodeURIComponent(name)}/situations`, { situations });
+}
+
+/** The situation that is on, by group (src/server/situations.rs). */
+export function getSituationsOn() {
+  return request('GET', '/situations');
+}
+
+/** `situation`: null for the usual responses. */
+export function turnSituationOn(name, situation) {
+  return request('PUT', `/groups/${encodeURIComponent(name)}/situation`, { situation });
+}
+
 export function updateGroupMembers(name, members) {
   return request('PUT', `/groups/${encodeURIComponent(name)}/members`, members);
 }

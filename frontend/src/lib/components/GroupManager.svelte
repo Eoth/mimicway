@@ -5,6 +5,7 @@
     updateGroup,
     deleteGroup,
     updateGroupMembers,
+    updateGroupSituations,
     updateGroupTables,
     updateService,
   } from '../api.js';
@@ -38,8 +39,16 @@
   // The tables of the group being edited, and why they were refused.
   let tableFields = $state([]);
   let tablesError = $state('');
-  // Those of the groups closed since: what was written there and not saved is found again.
+  // What was written in the groups closed since and not saved, found again when they open.
   const closed = new Map();
+  // The tables and the situations as they were when the group was opened, or saved last.
+  let saved = {};
+  const written = () => ({
+    tables: JSON.stringify(fromFields(tableFields)),
+    situations: situationFields && JSON.stringify(situationFields),
+  });
+  let situationFields = $state(null);
+  let situationsOpen = $state(false);
 
   let servicesOfGroup = $derived((groupName) => services.filter((s) => s.group_name === groupName));
   let ungroupedServices = $derived(services.filter((s) => !s.group_name));
@@ -85,6 +94,7 @@
     try {
       await deleteGroup(name);
       setGroups(groups.filter((g) => g.name !== name));
+      closed.delete(name);
       if (editingGroup === name) editingGroup = null;
       for (const svc of services.filter((s) => s.group_name === name)) {
         onServiceUpdate({ ...svc, group_name: null }, svc.group_name);
@@ -99,7 +109,7 @@
   // reaches its services. An empty code makes the server draw a new one, which never starts so.
   async function drawNewCode(group) {
     try {
-      const updated = await updateGroup(group.name, { ...group, code: '' });
+      const updated = await updateGroup(group.name, { name: group.name, code: '' });
       setGroups(groups.map((g) => (g.name === group.name ? updated : g)));
       onNotify(say('The group "{0}" is now reached at /{1}', updated.name, updated.code), 'success');
     } catch (e) {
@@ -108,12 +118,34 @@
   }
 
   function startEdit(name) {
-    if (editingGroup) closed.set(editingGroup, tableFields);
+    if (editingGroup) {
+      const now = written();
+      const changed = (part) => now[part] !== saved[part];
+      closed.set(editingGroup, {
+        tableFields: changed('tables') ? tableFields : null,
+        situationFields: changed('situations') ? situationFields : null,
+      });
+    }
     editingGroup = editingGroup === name ? null : name;
     newMember = '';
     newAdmin = '';
-    tableFields = closed.get(name) ?? toFields(groups.find((g) => g.name === name)?.tables);
+    const group = groups.find((g) => g.name === name);
+    tableFields = closed.get(name)?.tableFields ?? toFields(group?.tables);
+    situationFields = closed.get(name)?.situationFields ?? null;
+    situationsOpen = !!(situationFields ?? group?.situations)?.length;
+    saved = {
+      tables: JSON.stringify(fromFields(toFields(group?.tables))),
+      // Read with their form, or what was not saved.
+      situations: null,
+    };
     tablesError = '';
+  }
+
+  async function saveSituations(name, situations) {
+    const updated = await updateGroupSituations(name, situations);
+    saved.situations = written().situations;
+    setGroups(groups.map((g) => (g.name === name ? updated : g)));
+    onNotify(say('The situations of the group "{0}" are saved', name), 'success');
   }
 
   async function saveTables(e, group) {
@@ -126,6 +158,7 @@
     tablesError = '';
     try {
       const updated = await updateGroupTables(group.name, tables);
+      saved.tables = JSON.stringify({ tables });
       setGroups(groups.map((g) => (g.name === group.name ? updated : g)));
       onNotify(say('The tables of the group "{0}" are saved', group.name), 'success');
     } catch (error) {
@@ -385,6 +418,25 @@
                   {t('Save the tables')}
                 </button>
               </form>
+              <details class="section" bind:open={situationsOpen} data-testid="group-manager-situations">
+                <summary>{t('Situations (optional)')}</summary>
+                <p class="section-help">
+                  {t(
+                    'A situation, such as "the bank is down", gathers scenarios of the rules of several services. It is turned on from the home screen.',
+                  )}
+                </p>
+                {#if situationsOpen || situationFields}
+                  {#await import('./SituationFields.svelte') then { default: SituationFields }}
+                    <SituationFields
+                      {group}
+                      services={groupServices}
+                      bind:fields={situationFields}
+                      onRead={() => (saved.situations = written().situations)}
+                      onSave={(situations) => saveSituations(group.name, situations)}
+                    />
+                  {/await}
+                {/if}
+              </details>
               <div class="edit-section">
                 <h4>{t('Add a service')}</h4>
                 {#if ungroupedServices.length === 0}
@@ -476,6 +528,10 @@
 </div>
 
 <style>
+  summary {
+    cursor: pointer;
+    font-weight: var(--weight-strong);
+  }
   .group-manager {
     max-width: 60rem;
   }
