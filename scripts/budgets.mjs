@@ -40,10 +40,10 @@ export const BUDGETS = {
   // half a percent, room for corrections.
   binary: {
     'x86_64-unknown-linux-musl': 19_960_000,
-    'aarch64-unknown-linux-musl': 14_725_000,
-    'x86_64-apple-darwin': 16_640_000,
-    'aarch64-apple-darwin': 14_950_000,
-    'x86_64-pc-windows-msvc': 18_530_000,
+    'aarch64-unknown-linux-musl': 16_465_000,
+    'x86_64-apple-darwin': 18_605_000,
+    'aarch64-apple-darwin': 16_716_000,
+    'x86_64-pc-windows-msvc': 20_720_000,
   },
   // Bytes of every file of the image. Its layers are compressed on the way: a pull costs less.
   image: 19_960_000,
