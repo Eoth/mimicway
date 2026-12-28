@@ -5,6 +5,7 @@
 //! (`RequestLog::dropped`), cuts the long bodies, hides the credentials, and keeps nothing but the method and the path
 //! of a request that is relayed, or whose body has not come. A call whose match depends on one of these is counted as `undecided`, and a verdict that they could
 //! change is not a success: a test must never pass on what nobody checked.
+use crate::engine::json_pointer;
 use crate::engine::matcher::{MatchEngine, RequestData, pattern_segments, patterns_meet};
 use crate::i18n::tr;
 use crate::models::{Condition, ConditionGroup, ConditionSource, Operator};
@@ -13,6 +14,7 @@ use crate::server::request_log::{CapturedRequest, LogEntry};
 use crate::server::validation::{VALID_METHODS, has_dot_segment};
 use serde::de::Error;
 use serde::{Deserialize, Deserializer, Serialize};
+use serde_json::value::RawValue;
 use serde_json::{Value, json};
 use std::collections::HashMap;
 use std::sync::Arc;
@@ -30,6 +32,31 @@ const MAX_TEXT: usize = 8 * 1024;
 const MAX_SEARCHED: usize = 64 * 1024;
 const CALLS_SHOWN: usize = 20;
 const NEAREST_SHOWN: usize = 5;
+
+/// The body of a check: an object. A list would be read as the fields in their order, and an empty one as "any call".
+pub struct Asked(pub Expectation);
+
+impl<'de> Deserialize<'de> for Asked {
+    fn deserialize<D: Deserializer<'de>>(read: D) -> Result<Self, D::Error> {
+        object(read).map(Asked)
+    }
+}
+
+fn object<'de, D: Deserializer<'de>, T: Deserialize<'de>>(read: D) -> Result<T, D::Error> {
+    struct Object<T>(std::marker::PhantomData<T>);
+    impl<'de, T: Deserialize<'de>> serde::de::Visitor<'de> for Object<T> {
+        type Value = T;
+
+        fn expecting(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+            f.write_str("an object")
+        }
+
+        fn visit_map<A: serde::de::MapAccess<'de>>(self, map: A) -> Result<T, A::Error> {
+            T::deserialize(serde::de::value::MapAccessDeserializer::new(map))
+        }
+    }
+    read.deserialize_map(Object(std::marker::PhantomData))
+}
 
 // A field misspelled would silently widen the pattern, or turn the expected number into its default, and so would `null`,
 // what a variable of a test that was never set becomes.
@@ -55,6 +82,9 @@ pub struct Expectation {
     pub at_least: Option<u64>,
     #[serde(default, deserialize_with = "present")]
     pub at_most: Option<u64>,
+    /// What `POST /api/runtime/reset` answered: refused when somebody else has started again since.
+    #[serde(default, deserialize_with = "present")]
+    pub reset: Option<u64>,
 }
 
 fn present<'de, D: Deserializer<'de>, T: Deserialize<'de>>(read: D) -> Result<Option<T>, D::Error> {
@@ -98,7 +128,7 @@ fn every_field_known<'de, D: Deserializer<'de>>(read: D) -> Result<ConditionGrou
         });
         each.collect::<Result<_, _>>().map_err(D::Error::custom)
     };
-    let group = Group::deserialize(read)?;
+    let group: Group = object(read)?;
     Ok(ConditionGroup {
         all_of: as_in_a_rule(group.all_of)?,
         any_of: as_in_a_rule(group.any_of)?,
@@ -283,15 +313,19 @@ impl Expectation {
                 "A check reads the calls, not the tables of a service.",
                 &[],
             )),
+            _ => None,
+        })
+    }
+
+    /// A regular expression that is not one, and why. Compiles them all: to be called on a thread for blocking work.
+    pub fn wrong_expression(&self) -> Option<(String, String)> {
+        let mut conditions = self.conditions.all_of.iter().chain(&self.conditions.any_of);
+        conditions.find_map(|condition| match &condition.operator {
             Operator::Regex(pattern) => {
-                crate::engine::regex_cache::check_text(pattern)
+                let checked = crate::engine::regex_cache::check_text(pattern);
+                checked
                     .err()
-                    .map(|reason| {
-                        tr(
-                            "Invalid regular expression \"{0}\": {1}",
-                            &[pattern, &reason],
-                        )
-                    })
+                    .map(|reason| (pattern.clone(), reason.to_string()))
             }
             _ => None,
         })
@@ -378,6 +412,25 @@ impl Expectation {
     }
 }
 
+fn is_multipart(captured: &CapturedRequest) -> bool {
+    let mut headers = captured.headers.iter();
+    headers.any(|(name, value)| {
+        let start = value.trim_start().get(..10);
+        name.eq_ignore_ascii_case("content-type")
+            && start.is_some_and(|start| start.eq_ignore_ascii_case("multipart/"))
+    })
+}
+
+/// The number a JSON body holds there, as it was written: 42.50 is no other amount than 42.5, and a rule reads a number
+/// too long for a machine as another one.
+fn number_at(body: &[u8], pointer: &str) -> Option<Box<RawValue>> {
+    let value: Box<RawValue> = json_pointer::read_at(body, pointer)?;
+    let is_number = value
+        .get()
+        .starts_with(|c: char| c == '-' || c.is_ascii_digit());
+    is_number.then_some(value)
+}
+
 /// A logged call, as a rule would read it.
 struct Logged<'a> {
     captured: Option<&'a CapturedRequest>,
@@ -421,6 +474,8 @@ impl<'a> Logged<'a> {
                 };
                 condition.operator == Operator::Exists || !captured.headers.iter().any(is_hidden)
             }
+            // Nothing here reads a form sent in parts.
+            (ConditionSource::FormField(_), Some(captured)) if is_multipart(captured) => false,
             // A body that is not UTF-8 is logged with U+FFFD in place of what it had.
             (
                 ConditionSource::JsonPointer(_)
@@ -430,6 +485,14 @@ impl<'a> Logged<'a> {
                 Some(captured),
             ) => !captured.body_truncated && !captured.body.contains('\u{FFFD}'),
         };
+        if kept
+            && let (ConditionSource::JsonPointer(pointer), Operator::Eq(expected)) =
+                (&condition.source, &condition.operator)
+            && let Some(sent) = number_at(&self.request.body, pointer)
+            && let Some(expected) = Decimal::parse(expected)
+        {
+            return Decimal::parse(sent.get()).map(|sent| sent == expected);
+        }
         let params = Some(&self.params);
         if let Operator::Regex(_) = condition.operator
             && MatchEngine::extract(&condition.source, &self.request, params)
@@ -575,6 +638,9 @@ impl Verdict {
         self
     }
 }
+
+mod decimal;
+use decimal::Decimal;
 
 #[cfg(test)]
 mod tests;

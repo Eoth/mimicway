@@ -1,9 +1,17 @@
 package io.github.eoth.mimicway;
 
+import java.time.temporal.TemporalAccessor;
 import java.util.ArrayList;
 import java.util.List;
+import java.util.Objects;
+import java.util.UUID;
 
-/** The calls a test expects, and how many: at least one, unless a number is given. */
+/**
+ * The calls a test expects, and how many: at least one, unless a number is given.
+ *
+ * <p>A value is a text, a number, a boolean, an enum, a UUID or a date. Any other is refused, {@code null} first: it is
+ * what a variable of the test holds before it is set, and looking for it would make "never called" true.
+ */
 public final class Calls {
     private final String method;
     private final String path;
@@ -22,10 +30,15 @@ public final class Calls {
      * {@code {id}} standing for one segment and {@code *} for all the rest.
      */
     public static Calls to(String method, String path) {
+        Objects.requireNonNull(method, "A method is expected, not null.");
+        Objects.requireNonNull(path, "A path is expected, not null.");
         return new Calls(method, path, List.of(), "");
     }
 
-    /** The value at a JSON pointer of the body, such as {@code /order/id}. */
+    /**
+     * The value at a JSON pointer of the body, such as {@code /order/id}; a number is compared by its value, not its
+     * writing.
+     */
     public Calls withJson(String pointer, Object value) {
         return where("JsonPointer", pointer, value);
     }
@@ -75,6 +88,14 @@ public final class Calls {
     }
 
     private Calls where(String source, String key, Object value) {
+        Objects.requireNonNull(key, "The name of what is read is expected, not null.");
+        boolean written = value instanceof CharSequence || value instanceof Number || value instanceof Boolean
+                || value instanceof Character || value instanceof Enum || value instanceof UUID
+                || value instanceof TemporalAccessor;
+        if (!written) {
+            throw new IllegalArgumentException("The value of " + key + " is a text, a number or a boolean, not "
+                    + (value == null ? "null" : "a " + value.getClass().getName()) + ".");
+        }
         List<String> all = new ArrayList<>(conditions);
         all.add("{\"source\":{\"type\":\"" + source + "\",\"key\":" + quoted(key)
                 + "},\"operator\":{\"type\":\"Eq\",\"value\":" + quoted(String.valueOf(value)) + "}}");

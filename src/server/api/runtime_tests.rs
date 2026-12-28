@@ -79,7 +79,7 @@ async fn after_a_reset_the_calls_are_answered_as_the_first_ones() {
     };
     assert_eq!(calls().await, 18);
     let reset = client.post(format!("{root}/api/runtime/reset")).send();
-    assert_eq!(reset.await.unwrap().status().as_u16(), 204);
+    assert_eq!(reset.await.unwrap().status().as_u16(), 200);
     assert_eq!(calls().await, 0);
     assert_eq!(run(&client, &at).await, first);
 }
@@ -112,13 +112,14 @@ async fn a_reset_is_that_of_the_services_the_caller_can_access() {
     );
     let first = run(&client, &a).await;
     assert_eq!(run(&client, &b).await, first);
+    let (_, before) = app.post("carol", "/runtime/reset", json!({})).await;
+    assert_eq!(run(&client, &b).await, first);
     for (who, of) in [("bob", "team-a"), ("carol", "team-b")] {
         let on = json!({"situation": "down"});
         let (status, _) = app.put(who, &format!("/groups/{of}/situation"), on).await;
         assert!(status.is_success());
     }
-    let (status, _) = app.post("bob", "/runtime/reset", json!({})).await;
-    assert_eq!(status.as_u16(), 204);
+    let (_, mine) = app.post("bob", "/runtime/reset", json!({})).await;
     let (_, situations) = app.get("root", "/situations").await;
     assert_eq!(situations, json!({"team-b": "down"}));
     assert_eq!(app.get("bob", "/logs").await.1, json!([]));
@@ -128,4 +129,17 @@ async fn a_reset_is_that_of_the_services_the_caller_can_access() {
     );
     assert_eq!(run(&client, &a).await, first);
     assert_ne!(run(&client, &b).await, first);
+    // A check tells who started again: the same team, or everybody, not another team.
+    let check = async |who: &str, reset: &Value| {
+        let expected = json!({"at_least": 0, "reset": reset["reset"]});
+        app.post(who, "/verify", expected).await.0.as_u16()
+    };
+    assert_eq!(check("carol", &before).await, 200);
+    assert_eq!(check("bob", &mine).await, 200);
+    let (_, later) = app.post("bob", "/runtime/reset", json!({})).await;
+    assert_eq!(check("bob", &mine).await, 409);
+    assert_eq!(check("bob", &later).await, 200);
+    app.post("root", "/runtime/reset", json!({})).await;
+    assert_eq!(check("bob", &later).await, 409);
+    assert_eq!(check("carol", &before).await, 409);
 }

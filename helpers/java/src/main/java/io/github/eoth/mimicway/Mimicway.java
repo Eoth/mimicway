@@ -11,6 +11,8 @@ import java.net.http.HttpResponse;
 import java.net.http.HttpResponse.BodyHandlers;
 import java.nio.file.Files;
 import java.nio.file.Path;
+import java.security.MessageDigest;
+import java.security.NoSuchAlgorithmException;
 import java.time.Duration;
 import java.util.Base64;
 import java.util.regex.Matcher;
@@ -29,16 +31,18 @@ import java.util.regex.Pattern;
  * }</pre>
  */
 public final class Mimicway {
-    // An exported file of a rule, by its digest: a quote of a text inside the JSON is escaped, and never matches.
-    private static final Pattern EXPORTED_FILE =
-            Pattern.compile("\"[0-9a-f]{64}\"\\s*+:\\s*+\"([A-Za-z0-9+/=]*+)\"");
+    // What an exported file of a rule looks like, by its digest: a quote of a text inside the JSON is escaped, and never matches.
+    private static final Pattern EXPORTED_FILE = Pattern.compile(
+            "\"([0-9a-f]{64})\"\\s*+:\\s*+\"([A-Za-z0-9+/]*+={0,2})\"");
     private static final Pattern MESSAGE = Pattern.compile("\"message\":\"((?:[^\"\\\\]|\\\\.)*+)\"");
     private static final Pattern ESCAPED = Pattern.compile("\\\\(?:u([0-9a-fA-F]{4})|(.))");
+    private static final Pattern RESET = Pattern.compile("\"reset\":([0-9]+)");
     private static final Duration TIMEOUT = Duration.ofSeconds(30);
 
     private final HttpClient http = HttpClient.newBuilder().connectTimeout(TIMEOUT).build();
     private final String url;
     private final String token;
+    private volatile String reset;
 
     private Mimicway(String url, String token) {
         this.url = url.replaceAll("/+$", "");
@@ -52,7 +56,12 @@ public final class Mimicway {
 
     /** The same instance, called with an API token: for one with authentication. */
     public Mimicway withToken(String apiToken) {
-        return new Mimicway(url, apiToken);
+        String stripped = apiToken.strip();
+        // Said here: the error of the HTTP client would show the token.
+        if (!stripped.matches("[\\x21-\\x7e]+")) {
+            throw new IllegalArgumentException("This is not an API token.");
+        }
+        return new Mimicway(url, stripped);
     }
 
     public String url() {
@@ -67,23 +76,38 @@ public final class Mimicway {
         } catch (IOException e) {
             throw new UncheckedIOException("Cannot read " + file, e);
         }
-        Matcher files = EXPORTED_FILE.matcher(exported);
-        while (files.find()) {
-            byte[] bytes = Base64.getDecoder().decode(files.group(1));
+        // Sent as it is written, without the bytes of its files, each of which goes alone.
+        String config = EXPORTED_FILE.matcher(exported).replaceAll(found -> {
+            byte[] bytes = bytesOf(found.group(1), found.group(2));
+            if (bytes == null) {
+                return Matcher.quoteReplacement(found.group());
+            }
             call("POST", "/api/files", "application/octet-stream", BodyPublishers.ofByteArray(bytes));
-        }
-        json("PUT", "/api/config", exported);
+            return "\"" + found.group(1) + "\":\"\"";
+        });
+        json("PUT", "/api/config", config);
         reset();
     }
 
     /** Puts the services back as before their first call: the calls received, the states, the collections... */
     public void reset() {
-        call("POST", "/api/runtime/reset", null, BodyPublishers.noBody());
+        Matcher answer = RESET.matcher(call("POST", "/api/runtime/reset", null, BodyPublishers.noBody()));
+        if (!answer.find()) {
+            throw new IllegalStateException("This Mimicway is older than this client: it does not count its resets.");
+        }
+        reset = answer.group(1);
     }
 
-    /** Fails with what was called instead, unless the calls received are those expected. */
+    /**
+     * Fails with what was called instead, unless the calls received are those expected.
+     *
+     * @throws IllegalStateException when the check means nothing, for example because another test has started Mimicway
+     *         again since this one did
+     */
     public void verify(Calls expected) {
-        verify(expected.toString());
+        String check = expected.toString();
+        String since = reset == null ? "" : "\"reset\":" + reset + ",";
+        verify("{" + since + check.substring(1));
     }
 
     /** The same, with the JSON of {@code POST /api/verify}. */
@@ -92,6 +116,22 @@ public final class Mimicway {
         if (!verdict.contains("\"verified\":true")) {
             Matcher message = MESSAGE.matcher(verdict);
             throw new AssertionError(message.find() ? unescape(message.group(1)) : verdict);
+        }
+    }
+
+    /** The bytes, or null when they are not those of this digest: a text of the mocks that looks like a file. */
+    private static byte[] bytesOf(String digest, String base64) {
+        try {
+            byte[] bytes = Base64.getDecoder().decode(base64);
+            StringBuilder found = new StringBuilder();
+            for (byte one : MessageDigest.getInstance("SHA-256").digest(bytes)) {
+                found.append(String.format("%02x", one));
+            }
+            return found.toString().equals(digest) ? bytes : null;
+        } catch (IllegalArgumentException e) {
+            return null;
+        } catch (NoSuchAlgorithmException e) {
+            throw new IllegalStateException(e);
         }
     }
 

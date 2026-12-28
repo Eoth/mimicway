@@ -345,7 +345,7 @@ async fn a_rule_that_calls_itself_back_stops() {
             .iter()
             .filter(|one| one["callback"]["failure"] == "chain");
         assert_eq!(stopped.count(), 16, "{marks} marks");
-        state.request_log.clear(|_, _| true);
+        state.request_log.clear(None);
     }
 }
 
@@ -459,7 +459,7 @@ async fn the_callbacks_that_wait_are_bounded_together() {
         let entry = logged(&state, 1).await.remove(0);
         assert_eq!(entry["callback"]["failure"], json!(failure), "{size}");
         assert_eq!(entry["callback"]["body_truncated"], size > max_body_size());
-        state.request_log.clear(|_, _| true);
+        state.request_log.clear(None);
         let deadline = Instant::now() + Duration::from_secs(10);
         while room.available_permits() < LEAST_KIB {
             assert!(Instant::now() < deadline, "the room is not given back");

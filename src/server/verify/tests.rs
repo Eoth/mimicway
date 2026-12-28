@@ -255,7 +255,7 @@ fn what_the_log_does_not_hold_is_a_doubt_and_never_a_success() {
         "{}",
         exact.message
     );
-    full.clear(|_, _| true);
+    full.clear(None);
     assert!(verdict(json!({ "count": 0 })).verified);
 }
 
@@ -350,7 +350,9 @@ fn a_check_that_would_pass_by_mistake_is_refused() {
         reads(json!({ "type": "Header", "key": "" })),
         reads(json!({ "type": "PathParam", "key": " " })),
     ] {
-        assert!(read(wrong.clone()).refusal().is_some(), "{wrong}");
+        let check = read(wrong.clone());
+        let refused = check.refusal().is_some() || check.wrong_expression().is_some();
+        assert!(refused, "{wrong}");
     }
     for right in [
         json!({}),

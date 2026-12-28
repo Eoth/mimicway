@@ -15,7 +15,8 @@ import org.junit.jupiter.api.extension.ExtensionContext;
  *         MimicwayExtension.at("http://localhost:7342").loading(Path.of("mocks.json"));
  * }</pre>
  *
- * Starting again is for everyone who uses the instance: test classes that run at the same time need one each.
+ * Starting again is for everyone who uses the instance: test classes that run at the same time need one each, or a
+ * check is refused.
  */
 public final class MimicwayExtension implements BeforeAllCallback, BeforeEachCallback {
     private final Supplier<Mimicway> starting;

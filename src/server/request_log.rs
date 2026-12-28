@@ -209,6 +209,50 @@ struct Entries {
     in_progress: BTreeMap<u64, Arc<LogEntry>>,
     arrivals: u64,
     dropped: HashMap<Option<String>, HashMap<String, u64>>,
+    forgotten: Forgotten,
+}
+
+/// When the calls of each service were last forgotten, counted in times that some were: a test that started again
+/// learns from it that somebody else did since, and that the calls it is about to check may be gone.
+#[derive(Default)]
+struct Forgotten {
+    times: u64,
+    /// The last time those of every service were.
+    all: u64,
+    of: HashMap<Option<String>, HashMap<String, u64>>,
+}
+
+/// Services whose time is kept. Past it, all of them are said to have been forgotten: a check is refused, not wrong.
+const MAX_FORGOTTEN: usize = 10_000;
+
+impl Forgotten {
+    fn all(&mut self) {
+        self.times += 1;
+        self.all = self.times;
+        self.of.clear();
+    }
+
+    fn these<'a>(&mut self, services: impl Iterator<Item = (Option<&'a str>, &'a str)>) {
+        self.times += 1;
+        for (group, name) in services {
+            let of_group = self.of.entry(group.map(str::to_string)).or_default();
+            of_group.insert(name.to_string(), self.times);
+        }
+        if self.of.values().map(HashMap::len).sum::<usize>() > MAX_FORGOTTEN {
+            self.all();
+        }
+    }
+
+    /// Whether some calls of these services were forgotten after that time.
+    fn since(&self, time: u64, chosen: impl Fn(Option<&str>, &str) -> bool) -> bool {
+        // A time to come is one of the server before it was started again.
+        time > self.times
+            || self.all > time
+            || self.of.iter().any(|(group, of_group)| {
+                let mut of_group = of_group.iter();
+                of_group.any(|(name, last)| *last > time && chosen(group.as_deref(), name))
+            })
+    }
 }
 
 impl Entries {
@@ -362,7 +406,7 @@ impl RequestLog {
     pub fn follow(&self, change: &ConfigChange<'_>) {
         let (before, after) = match change {
             ConfigChange::Replaced(_) => {
-                return self.clear(|_, _| true);
+                return self.clear(None);
             }
             ConfigChange::Edited { before, after } => (before, after),
         };
@@ -380,6 +424,17 @@ impl RequestLog {
         let mut entries = self.entries.write().unwrap();
         let stays = |group: &Option<String>, name: &str| services.contains_key(&(group, name));
         entries.retain(stays);
+        let gone = known.iter().filter(|(group, name)| !stays(group, name));
+        let mut gone: Vec<_> = gone
+            .map(|(group, name)| (group.as_deref(), *name))
+            .collect();
+        if !gone.is_empty() {
+            // A service renamed, or whose group is: who asks about the new name is told as well.
+            let there = after.services.iter();
+            let there = there.filter(|service| !stays(&service.group_name, &service.name));
+            gone.extend(there.map(|one| (one.group_name.as_deref(), one.name.as_str())));
+            entries.forgotten.these(gone.into_iter());
+        }
         drop(entries);
         let mut hits = self.hits.lock().unwrap_or_else(|e| e.into_inner());
         hits.retain(|group, of_group| {
@@ -397,9 +452,16 @@ impl RequestLog {
         });
     }
 
-    /// Forgets the entries, the calls in progress and the counts of the services `chosen` says (their group, their name).
-    pub fn clear(&self, chosen: impl Fn(Option<&str>, &str) -> bool) {
+    /// Forgets the entries, the calls in progress and the counts of these services (their group, their name), or of all.
+    pub fn clear(&self, services: Option<&HashSet<(Option<&str>, &str)>>) {
+        let chosen = |group: Option<&str>, name: &str| {
+            services.is_none_or(|services| services.contains(&(group, name)))
+        };
         let mut entries = self.entries.write().unwrap();
+        match services {
+            None => entries.forgotten.all(),
+            Some(services) => entries.forgotten.these(services.iter().copied()),
+        }
         entries.retain(|group, name| !chosen(group.as_deref(), name));
         let mut hits = self.hits.lock().unwrap_or_else(|e| e.into_inner());
         hits.retain(|group, of_group| {
@@ -459,6 +521,17 @@ impl RequestLog {
     pub fn recent(&self, limit: usize) -> Vec<Arc<LogEntry>> {
         let entries = self.entries.read().unwrap();
         entries.kept.iter().rev().take(limit).cloned().collect()
+    }
+
+    /// The time to give to `forgotten_since` for what is forgotten from now on.
+    pub fn time(&self) -> u64 {
+        self.entries.read().unwrap().forgotten.times
+    }
+
+    /// Whether calls of the services `chosen` says were forgotten after that `time`.
+    pub fn forgotten_since(&self, time: u64, chosen: impl Fn(Option<&str>, &str) -> bool) -> bool {
+        let entries = self.entries.read().unwrap();
+        entries.forgotten.since(time, chosen)
     }
 
     /// The entries of the services `chosen` says (their group, their name), the latest first, the calls still in
@@ -719,7 +792,7 @@ mod tests {
             (vec![("a".into(), 2), ("b".into(), 0)], 1)
         );
         assert_eq!(counted(&log, &same_name), (vec![("a".into(), 1)], 0));
-        log.clear(|group, name| (group, name) == (None, "orders"));
+        log.clear(Some(&HashSet::from([(None, "orders")])));
         assert_eq!(
             counted(&log, &orders),
             (vec![("a".into(), 0), ("b".into(), 0)], 0)

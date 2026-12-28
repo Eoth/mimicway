@@ -3,9 +3,13 @@ package io.github.eoth.mimicway;
 import static org.junit.jupiter.api.Assertions.assertArrayEquals;
 import static org.junit.jupiter.api.Assertions.assertDoesNotThrow;
 import static org.junit.jupiter.api.Assertions.assertEquals;
+import static org.junit.jupiter.api.Assertions.assertFalse;
 import static org.junit.jupiter.api.Assertions.assertThrows;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
+import com.sun.net.httpserver.HttpServer;
+import java.math.BigDecimal;
+import java.net.InetSocketAddress;
 import java.net.URI;
 import java.net.URLEncoder;
 import java.net.http.HttpClient;
@@ -15,6 +19,13 @@ import java.net.http.HttpResponse.BodyHandlers;
 import java.nio.charset.StandardCharsets;
 import java.nio.file.Files;
 import java.nio.file.Path;
+import java.security.MessageDigest;
+import java.util.Base64;
+import java.util.List;
+import java.util.Map;
+import java.util.Optional;
+import java.util.Random;
+import java.util.concurrent.CopyOnWriteArrayList;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.extension.RegisterExtension;
@@ -101,6 +112,91 @@ class MimicwayTest {
                 failure(Calls.to("POST", "/shop/items/{id}").times(2)));
         assertEquals("Calls expected: exactly 0; found: 1.",
                 failure(Calls.to("GET", "/shop/items/{id}").never()));
+    }
+
+    @Test
+    void whatATestNeverSetIsRefusedNotLookedFor() {
+        Calls pay = Calls.to("POST", "/shop/json");
+        Object[] wrong = {null, List.of(1, 2), Map.of("a", 1), new int[] {1}, Optional.of(1), new Object()};
+        for (Object value : wrong) {
+            assertThrows(IllegalArgumentException.class, () -> pay.withJson("/id", value));
+            assertThrows(IllegalArgumentException.class, () -> pay.withHeader("X-Id", value));
+        }
+        assertThrows(NullPointerException.class, () -> pay.withJson(null, 1));
+        assertThrows(NullPointerException.class, () -> Calls.to(null, "/shop/json"));
+        assertThrows(NullPointerException.class, () -> Calls.to("POST", null));
+        assertThrows(IllegalStateException.class, () -> mimicway.verify(pay.times(-1)));
+    }
+
+    @Test
+    void aNumberIsComparedByItsValue() throws Exception {
+        call("POST", "/shop/json", "{\"a\": 42.50, \"b\": 100, \"c\": 10000000}");
+        Calls pay = Calls.to("POST", "/shop/json");
+        mimicway.verify(pay.withJson("/a", new BigDecimal("42.5")).withJson("/b", 100.0).withJson("/c", 1e7).times(1));
+        assertEquals("Calls expected: exactly 0; found: 1.",
+                failure(pay.withJson("/a", new BigDecimal("42.500")).never()));
+        mimicway.verify(pay.withJson("/a", 42.51).never());
+    }
+
+    @Test
+    void aCheckAfterSomebodyElseStartedAgainIsRefused() throws Exception {
+        call("DELETE", "/shop/items/1", "");
+        Mimicway.at(mimicway.url()).reset();
+        var deleted = Calls.to("DELETE", "/shop/items/1").never();
+        String said = assertThrows(IllegalStateException.class, () -> mimicway.verify(deleted)).getMessage();
+        assertTrue(said.contains("answered 409") && said.contains("started again"), said);
+    }
+
+    @Test
+    void filesLargerThanARequestOfTheManagementApiAreLoaded(@TempDir Path dir) throws Exception {
+        byte[] bytes = new byte[3_000_000];
+        new Random(7).nextBytes(bytes);
+        StringBuilder digest = new StringBuilder();
+        for (byte one : MessageDigest.getInstance("SHA-256").digest(bytes)) {
+            digest.append(String.format("%02x", one));
+        }
+        String notAFile = "a".repeat(64);
+        String mocks = "{\"groups\": [], \"services\": [{\"name\": \"large\", \"listen_path\": \"\", \"real_target_url\": \"\","
+                + "\"is_mocked\": true, \"wsdl_mode\": \"auto\", \"collections\": [{\"path\": \"/keys/{id}\", \"items\":"
+                + "[{\"id\": \"1\", \"" + notAFile + "\": \"a\"}]}], \"rules\": [{\"name\": \"file\", \"method\": \"GET\","
+                + "\"sub_path\": \"/file\", \"action\": \"mock\", \"conditions\": {}, \"response\": {\"status\": 200, \"body\": [],"
+                + "\"file\": {\"sha256\": \"" + digest + "\", \"name\": \"file\"}}}]}], \"files\": {\"" + digest + "\": \""
+                + Base64.getEncoder().encodeToString(bytes) + "\"}}";
+        try {
+            mimicway.client().load(Files.writeString(dir.resolve("mocks.json"), mocks));
+            assertArrayEquals(bytes, call("GET", "/large/file", ""));
+            String kept = new String(call("GET", "/large/keys/1", ""), StandardCharsets.UTF_8);
+            assertTrue(kept.contains(notAFile + "\":\"a\""), kept);
+        } finally {
+            mimicway.client().load(SHOP);
+        }
+    }
+
+    @Test
+    void theTokenGoesWithEveryCallAndInNoMessage() throws Exception {
+        List<String> seen = new CopyOnWriteArrayList<>();
+        var server = HttpServer.create(new InetSocketAddress("127.0.0.1", 0), 0);
+        server.createContext("/", exchange -> {
+            seen.add(exchange.getRequestURI() + " " + exchange.getRequestHeaders().getFirst("Authorization"));
+            byte[] answer = "{\"reset\":7,\"verified\":true}".getBytes(StandardCharsets.UTF_8);
+            exchange.sendResponseHeaders(200, answer.length);
+            exchange.getResponseBody().write(answer);
+            exchange.close();
+        });
+        server.start();
+        try {
+            var known = Mimicway.at("http://127.0.0.1:" + server.getAddress().getPort()).withToken("mw_secret\n");
+            known.reset();
+            known.verify(Calls.to("GET", "/"));
+        } finally {
+            server.stop(0);
+        }
+        assertEquals(List.of("/api/runtime/reset Bearer mw_secret", "/api/verify Bearer mw_secret"), seen);
+        for (String token : List.of("mw_se\ncret", "", "mw_s\u00e9cret")) {
+            String said = assertThrows(IllegalArgumentException.class, () -> Mimicway.at("http://a").withToken(token))
+                    .getMessage();
+            assertFalse(said.contains("cret"), said);
+        }
     }
 
     @Test

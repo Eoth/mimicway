@@ -31,7 +31,8 @@ serde = { version = "1", features = ["derive", "rc"] }
 # The YAML organization's fork of serde_yaml, which is no longer maintained: same code, same bytes written
 # (src/models/golden/).
 yaml_serde = "0.10.7"
-serde_json = "1"
+# `raw_value`: a number of a logged body as it was written, for a check of the calls (src/server/verify.rs).
+serde_json = { version = "1", features = ["raw_value"] }
 # The members of an API description in the order of the document, and a text for the `pattern` of a schema
 # (src/server/openapi). Both are in the dependency graph already, through yaml_serde and regex.
 indexmap = "2"

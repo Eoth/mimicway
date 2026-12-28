@@ -236,3 +236,113 @@ async fn a_call_begun_before_starting_again_is_not_one_of_what_follows() {
         assert!(cleared.unwrap().status().is_success());
     }
 }
+
+/// Sends `body` to a service that answers at once, then says how many calls each check finds, and leaves undecided.
+async fn checked(kind: &str, body: &str, checks: &[(&str, &str, &str, (u64, u64))]) {
+    let app = App::start().await;
+    let call = app.client.post(format!("{}/quick/x", app.root));
+    let sent = call.header("Content-Type", kind).body(body.to_string());
+    sent.send().await.unwrap();
+    for (source, key, value, (found, undecided)) in checks {
+        let condition = json!({
+            "source": {"type": source, "key": key}, "operator": {"type": "Eq", "value": value}
+        });
+        let expected =
+            json!({"path": "/quick/x", "conditions": {"all_of": [condition]}, "count": 0});
+        let (status, verdict) = app.verify(expected).await;
+        assert_eq!(status, 200, "{verdict}");
+        let said = (&verdict["found"], &verdict["undecided"]);
+        assert_eq!(said, (&json!(found), &json!(undecided)), "{key} = {value}");
+        assert_eq!(verdict["verified"], found + undecided == 0);
+    }
+}
+
+#[tokio::test]
+async fn a_number_of_a_body_is_compared_by_its_value() {
+    let json = r#"{"a": 42.50, "b": 100.0, "c": 1e3, "d": 12345678901234567890123, "e": "42.50", "f": 1e99999999999999999999}"#;
+    let (yes, no, unknown) = ((1, 0), (0, 0), (0, 1));
+    let checks = [
+        ("/a", "42.5", yes),
+        ("/a", "42.50", yes),
+        ("/a", "42.51", no),
+        ("/b", "100", yes),
+        ("/c", "1000", yes),
+        ("/d", "12345678901234567890123", yes),
+        ("/d", "12345678901234567890124", no),
+        ("/e", "42.5", no),
+        ("/e", "42.50", yes),
+        ("/f", "1", unknown),
+    ];
+    let checks = checks.map(|(key, value, said)| ("JsonPointer", key, value, said));
+    checked("application/json", json, &checks).await;
+}
+
+#[tokio::test]
+async fn a_form_sent_in_parts_is_not_said_to_lack_a_field() {
+    let parts = "--b\r\nContent-Disposition: form-data; name=\"amount\"\r\n\r\n42\r\n--b--\r\n";
+    let undecided = [("FormField", "amount", "42", (0, 1))];
+    checked("Multipart/form-data; boundary=b", parts, &undecided).await;
+}
+
+#[tokio::test]
+async fn a_check_is_an_object_and_so_are_its_conditions() {
+    let app = App::start().await;
+    for wrong in [
+        json!([]),
+        json!({"conditions": []}),
+        json!([null, "/quick/x"]),
+    ] {
+        let (status, refusal) = app.verify(wrong.clone()).await;
+        assert_eq!(status, 422, "{wrong}: {refusal}");
+    }
+}
+
+#[tokio::test]
+async fn a_check_of_calls_that_somebody_else_made_the_server_forget_is_refused() {
+    let app = App::start().await;
+    let api = |path: &str| format!("{}/api/{path}", app.root);
+    let reset = async || {
+        let answer = app.client.post(api("runtime/reset")).send().await.unwrap();
+        answer.json::<Value>().await.unwrap()["reset"].clone()
+    };
+    let config = app.client.get(api("config")).send().await.unwrap();
+    let config: Value = config.json().await.unwrap();
+    let mut renamed = config["services"][2].clone();
+    renamed["name"] = json!("other");
+    for (what, refused) in [
+        ("nothing", false),
+        ("a call", false),
+        ("a new service", false),
+        ("the log cleared", true),
+        ("another reset", true),
+        ("an import", true),
+        ("a service renamed", true),
+    ] {
+        let mine = reset().await;
+        match what {
+            "a call" => drop(app.client.get(format!("{}/quick/x", app.root)).send().await),
+            "a new service" => {
+                let mut new = renamed.clone();
+                new["name"] = json!("new");
+                let created = app.client.post(api("services")).json(&new).send().await;
+                assert!(created.unwrap().status().is_success());
+            }
+            "the log cleared" => drop(app.client.delete(api("logs")).send().await),
+            "another reset" => drop(reset().await),
+            "an import" => {
+                let imported = app.client.put(api("config")).json(&config).send().await;
+                assert!(imported.unwrap().status().is_success());
+            }
+            "a service renamed" => {
+                let put = app.client.put(api("services/quick")).json(&renamed).send();
+                assert!(put.await.unwrap().status().is_success());
+            }
+            _ => {}
+        }
+        let (status, said) = app.verify(json!({"at_least": 0, "reset": mine})).await;
+        assert_eq!(status, if refused { 409 } else { 200 }, "{what}: {said}");
+    }
+    // The number of a server that was stopped since.
+    let (status, _) = app.verify(json!({"at_least": 0, "reset": 1_000})).await;
+    assert_eq!(status, 409);
+}

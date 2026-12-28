@@ -22,7 +22,7 @@ use crate::server::request_log::{Hits, LogEntry};
 use crate::server::validation::{
     check_situations, check_state_name, check_tables, validate_backup_filename, validate_service,
 };
-use crate::server::verify::{self, Expectation, Verdict};
+use crate::server::verify::{self, Verdict};
 use crate::store::ConfigChange;
 use axum::Extension;
 use axum::extract::{Path, Query, State};
@@ -629,23 +629,22 @@ async fn clear_logs(
     Extension(user): Extension<AuthUser>,
 ) -> StatusCode {
     if !state.auth_config.enabled || user.is_super_admin {
-        state.request_log.clear(|_, _| true);
+        state.request_log.clear(None);
         return StatusCode::NO_CONTENT;
     }
     let config = state.store.snapshot().await;
     let accessible = accessible_services(&config, &user);
-    state
-        .request_log
-        .clear(|group, name| accessible.contains(&(group, name)));
+    state.request_log.clear(Some(&accessible));
     StatusCode::NO_CONTENT
 }
 
 /// Between two tests: what the calls to the services the user can access left, their log and its counts, their states,
 /// their collections, their call limits and `{{seq}}`, and the situations of their groups, is as before the first one.
+/// The answer is what a check gives back to learn that nobody else has started again since.
 async fn reset_runtime(
     State(state): State<AppState>,
     Extension(user): Extension<AuthUser>,
-) -> StatusCode {
+) -> Json<StartedAgain> {
     let all = !state.auth_config.enabled || user.is_super_admin;
     let runtime = state.runtime();
     let reset = |config: &MockConfig| {
@@ -671,7 +670,15 @@ async fn reset_runtime(
     };
     // No change of the configuration comes in between.
     state.store.with_current(reset).await;
-    StatusCode::NO_CONTENT
+    // Read once the calls are forgotten: whoever forgets them later gets a later one.
+    Json(StartedAgain {
+        reset: state.request_log.time(),
+    })
+}
+
+#[derive(serde::Serialize)]
+struct StartedAgain {
+    reset: u64,
 }
 
 /// Compares the logged calls with an expectation (`server::verify`). An expectation that is not met is an answer, with
@@ -679,13 +686,26 @@ async fn reset_runtime(
 async fn verify_calls(
     State(state): State<AppState>,
     Extension(user): Extension<AuthUser>,
-    JsonBody(expectation): JsonBody<Expectation>,
+    JsonBody(expectation): JsonBody<verify::Asked>,
 ) -> Result<Json<Verdict>, AppError> {
+    let expectation = expectation.0;
     if let Some(refusal) = expectation.refusal() {
         return Err(AppError::Validation(refusal));
     }
     let judge = verify::JUDGES.acquire().await;
     let judge = judge.map_err(|_| AppError::Unavailable)?;
+    // The judge goes with it, and comes back only if the client is still there.
+    let compiled = tokio::task::spawn_blocking(move || {
+        let wrong = expectation.wrong_expression();
+        (judge, expectation, wrong)
+    });
+    let (judge, expectation, wrong) = compiled.await.map_err(|_| AppError::Unavailable)?;
+    if let Some((pattern, reason)) = wrong {
+        return Err(AppError::Validation(tr(
+            "Invalid regular expression \"{0}\": {1}",
+            &[&pattern, &reason],
+        )));
+    }
     // What may be read, and the log, are those of now: the check may have waited behind others.
     let user = user
         .still(&state.api_tokens)
@@ -725,9 +745,21 @@ async fn verify_calls(
     let read = in_reach.iter();
     let read = read.map(|service| (service.group_name.as_deref(), service.name.as_str()));
     let read: std::collections::HashSet<(Option<&str>, &str)> = read.collect();
-    let (entries, dropped) = state
-        .request_log
-        .of_services(|group, name| read.contains(&(group, name)));
+    let chosen = |group: Option<&str>, name: &str| read.contains(&(group, name));
+    let (entries, dropped) = state.request_log.of_services(chosen);
+    // Asked after the entries are read: none of them is of a later start.
+    // A service that is gone is in reach of nobody, but whoever sees them all.
+    let all = unrestricted && expectation.service.is_none();
+    if let Some(reset) = expectation.reset
+        && state
+            .request_log
+            .forgotten_since(reset, |group, name| all || chosen(group, name))
+    {
+        return Err(AppError::Conflict(tr(
+            "Mimicway was started again since this test did it, by another test, an import or a cleared log: the calls made before are gone, and this check would mean nothing. Run the test files that share an instance one at a time.",
+            &[],
+        )));
+    }
     let verdict = tokio::task::spawn_blocking(move || {
         // Kept until the end, even when the client goes away.
         let _judge = judge;

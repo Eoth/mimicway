@@ -239,5 +239,6 @@
   "An API token lasts from 1 to {0} days.": "Un jeton d'API dure de 1 à {0} jours.",
   "An admin token opens every group: it names none.": "Un jeton qui peut tout ouvre tous les groupes : il n'en nomme aucun.",
   "Choose at least one group: this API token would open nothing.": "Choisissez au moins un groupe : ce jeton d'API n'ouvrirait rien.",
-  "Automatic mode outlasts an API token: only a person turns it on, or an admin token.": "Le mode automatique survit à un jeton d'API : seule une personne l'active, ou un jeton qui peut tout."
+  "Automatic mode outlasts an API token: only a person turns it on, or an admin token.": "Le mode automatique survit à un jeton d'API : seule une personne l'active, ou un jeton qui peut tout.",
+  "Mimicway was started again since this test did it, by another test, an import or a cleared log: the calls made before are gone, and this check would mean nothing. Run the test files that share an instance one at a time.": "Mimicway a été remis à zéro depuis que ce test l'a fait, par un autre test, un import ou un journal effacé : les appels faits avant ont disparu, et cette vérification ne voudrait rien dire. Lancez un par un les fichiers de tests qui partagent une instance."
 }
