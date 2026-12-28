@@ -10,6 +10,7 @@
 use crate::auth::AuthConfig;
 use crate::engine::{AllowedTargets, ProxyClient};
 use crate::models::MockConfig;
+use crate::server::callbacks::written_origins;
 use crate::server::{limits::Limits, observation, request_log, suggestion};
 use crate::store::MockStore;
 use std::collections::BTreeSet;
@@ -33,7 +34,7 @@ pub fn report(bind_ip: IpAddr) -> Result<String, String> {
     let allowed = AllowedTargets::from_setting(|name| std::env::var(name))?;
     let limits = Limits::from_env()?;
     let data_dir = MockStore::data_path();
-    let targets = targets(&data_dir)?;
+    let config = stored(&data_dir)?;
     let shown_dir = std::path::absolute(&data_dir).unwrap_or_else(|_| data_dir.clone());
 
     let mut out = String::new();
@@ -72,7 +73,7 @@ pub fn report(bind_ip: IpAddr) -> Result<String, String> {
     ));
     line(String::new());
     line("Outbound flows, no other one:".into());
-    for flow in flows(&auth, allowed.as_ref(), &targets) {
+    for flow in flows(&auth, allowed.as_ref(), config.as_ref()) {
         line(format!("- {}: {}", flow.name, flow.leads_to));
     }
     line(String::new());
@@ -98,25 +99,31 @@ fn features() -> String {
     }
 }
 
-/// Where the services of the stored configuration lead: scheme, host and port, without the credentials or the path a
-/// target may hold. A file that cannot be read stops the server at start: the report says so, and where in the file,
-/// but not the words of the parser, which quote what the file holds.
-fn targets(data_dir: &Path) -> Result<String, String> {
+/// The stored configuration, or none. A file that cannot be read stops the server at start: the report says so, and
+/// where in the file, but not the words of the parser, which quote what the file holds.
+fn stored(data_dir: &Path) -> Result<Option<MockConfig>, String> {
     let file = MockStore::config_file(data_dir);
     let content = match std::fs::read_to_string(&file) {
         Ok(content) => content,
         Err(e) if e.kind() == std::io::ErrorKind::NotFound => {
-            return Ok("none yet, no configuration is stored".into());
+            return Ok(None);
         }
         Err(e) => return Err(format!("{} cannot be read: {e}", file.display())),
     };
-    let config: MockConfig = yaml_serde::from_str(&content).map_err(|e| {
+    yaml_serde::from_str(&content).map(Some).map_err(|e| {
         let place = e
             .location()
             .map(|at| format!(" (line {}, column {})", at.line(), at.column()))
             .unwrap_or_default();
         format!("{} is not a configuration{place}", file.display())
-    })?;
+    })
+}
+
+/// Where the services lead: scheme, host and port, without the credentials or the path a target may hold.
+fn targets(config: Option<&MockConfig>) -> String {
+    let Some(config) = config else {
+        return "none yet, no configuration is stored".into();
+    };
     let origins: BTreeSet<String> = config
         .services
         .iter()
@@ -131,13 +138,28 @@ fn targets(data_dir: &Path) -> Result<String, String> {
                 )
         })
         .collect();
-    if origins.is_empty() {
-        return Ok("none now".into());
-    }
-    Ok(origins.into_iter().collect::<Vec<_>>().join(", "))
+    listed(origins)
 }
 
-fn flows(auth: &AuthConfig, allowed: Option<&AllowedTargets>, targets: &str) -> Vec<Flow> {
+/// The addresses that rules call back whatever the request.
+fn called_back(config: Option<&MockConfig>) -> String {
+    let services = config.into_iter().flat_map(|config| &config.services);
+    listed(services.flat_map(written_origins).collect())
+}
+
+fn listed(origins: BTreeSet<String>) -> String {
+    if origins.is_empty() {
+        return "none now".into();
+    }
+    origins.into_iter().collect::<Vec<_>>().join(", ")
+}
+
+fn flows(
+    auth: &AuthConfig,
+    allowed: Option<&AllowedTargets>,
+    config: Option<&MockConfig>,
+) -> Vec<Flow> {
+    let targets = targets(config);
     let within = match allowed {
         Some(list) => format!("within PROXY_ALLOWED_TARGETS ({})", list.describe()),
         None => "wherever an editor points a service, PROXY_ALLOWED_TARGETS being unset".into(),
@@ -159,6 +181,19 @@ fn flows(auth: &AuthConfig, allowed: Option<&AllowedTargets>, targets: &str) -> 
         Flow {
             name: "Proxy",
             leads_to: format!("the targets of its services, {within}{through}; now: {targets}"),
+        },
+        Flow {
+            name: "Callbacks",
+            leads_to: format!(
+                "the addresses its rules call once they have answered, or that the requests give them, {}; now: {}",
+                match allowed {
+                    Some(list) => format!("within PROXY_ALLOWED_TARGETS ({})", list.describe()),
+                    None => "wherever they lead but link-local and cloud metadata addresses, PROXY_ALLOWED_TARGETS \
+                             being unset"
+                        .into(),
+                },
+                called_back(config)
+            ),
         },
         Flow {
             name: "Target lookup",

@@ -13,6 +13,7 @@ use crate::models::{
     ConditionGroup, Group, MockConfig, Rule, RuleAction, Service, Situation, TablesInReach,
 };
 use crate::server::AppState;
+use crate::server::callbacks::written_origins;
 use crate::server::json_body::JsonBody;
 use crate::server::request_log::{Hits, LogEntry};
 use crate::server::validation::{
@@ -1628,8 +1629,8 @@ pub(super) fn check_service_slot(
     Ok(())
 }
 
-/// With `PROXY_ALLOWED_TARGETS` set, a target that enters the configuration (a new service, a changed target) is judged
-/// as a connection to it would be (decision 3). A target already stored for this service is not judged again: it is at
+/// With `PROXY_ALLOWED_TARGETS` set, a target that enters the configuration (a new service, a changed target, an
+/// address that a rule calls back whatever the request) is judged as a connection to it would be (decision 3). A target already stored for this service is not judged again: it is at
 /// each connection anyway, and an edit of a rule is not refused for a target saved before the list.
 pub(super) async fn check_target(
     state: &AppState,
@@ -1639,15 +1640,23 @@ pub(super) async fn check_target(
     let Some(targets) = state.proxy.allowed_targets() else {
         return Ok(());
     };
+    let known = stored.map(written_origins).unwrap_or_default();
+    let mut entering: Vec<String> = written_origins(service)
+        .difference(&known)
+        .cloned()
+        .collect();
     let target = &service.real_target_url;
-    if target.trim().is_empty() || stored.is_some_and(|s| s.real_target_url == *target) {
-        return Ok(());
+    if !target.trim().is_empty() && stored.is_none_or(|s| s.real_target_url != *target) {
+        entering.push(target.clone());
     }
-    targets.check(target).await.map_err(|objection| {
-        let message = objection.message();
-        tracing::warn!(service = %service.name, reason = %message, "service rejected: target outside PROXY_ALLOWED_TARGETS");
-        AppError::Validation(message)
-    })
+    for target in entering {
+        targets.check(&target).await.map_err(|objection| {
+            let message = objection.message();
+            tracing::warn!(service = %service.name, reason = %message, "service rejected: target outside PROXY_ALLOWED_TARGETS");
+            AppError::Validation(message)
+        })?;
+    }
+    Ok(())
 }
 
 async fn create_service(
@@ -3099,6 +3108,7 @@ mod tests {
             collections: Default::default(),
             situations: Default::default(),
             call_limits: Default::default(),
+            callbacks: Default::default(),
             auth_config: crate::auth::AuthConfig {
                 enabled: false,
                 keycloak_url: String::new(),
@@ -3296,6 +3306,7 @@ mod tests {
             collections: Default::default(),
             situations: Default::default(),
             call_limits: Default::default(),
+            callbacks: Default::default(),
             auth_config: crate::auth::AuthConfig {
                 enabled: false,
                 keycloak_url: String::new(),

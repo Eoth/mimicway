@@ -532,6 +532,7 @@ fn a_rule_never_hides_one_that_asks_for_more() {
                 chaos: None,
                 events: None,
                 file: None,
+                callbacks: Vec::new(),
             },
             redirected_to: Vec::new(),
         }

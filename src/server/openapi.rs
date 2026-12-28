@@ -497,6 +497,7 @@ impl<'a> Reader<'a> {
             chaos: None,
             events: None,
             file: None,
+            callbacks: Vec::new(),
         })
     }
 }

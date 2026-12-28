@@ -119,6 +119,8 @@ impl std::fmt::Display for Entry {
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct AllowedTargets {
     entries: Vec<Entry>,
+    /// Whether the machine's own addresses are refused, whatever the entries say (`everywhere`).
+    but_loopback: bool,
 }
 
 /// Why a target was not saved: the sentence shown to the editor.
@@ -220,7 +222,23 @@ impl AllowedTargets {
             .filter(|text| !text.is_empty())
             .map(|text| entry(text).map_err(|why| format!("{SETTING}: \"{text}\" {why}")))
             .collect::<Result<Vec<_>, _>>()?;
-        Ok(Self { entries })
+        Ok(Self {
+            entries,
+            but_loopback: false,
+        })
+    }
+
+    /// Every address but the special ones, and but the loopback ones unless `loopback`: for an address that nobody
+    /// chose in the configuration, where no list is set.
+    pub(crate) fn everywhere(loopback: bool) -> Self {
+        let all = |network: IpAddr| Entry::Range(Range { network, prefix: 0 });
+        Self {
+            entries: vec![
+                all(Ipv4Addr::UNSPECIFIED.into()),
+                all(Ipv6Addr::UNSPECIFIED.into()),
+            ],
+            but_loopback: !loopback,
+        }
     }
 
     /// The entries as they are matched, for the server's log.
@@ -246,6 +264,9 @@ impl AllowedTargets {
     /// host that no name entry matches, or that is written as an address.
     pub(crate) fn admits(&self, address: IpAddr, name_matched: bool) -> bool {
         let address = address.to_canonical();
+        if self.but_loopback && address.is_loopback() {
+            return false;
+        }
         let special = SPECIAL.iter().find(|special| special.holds(address));
         if special.is_none() && name_matched {
             return true;

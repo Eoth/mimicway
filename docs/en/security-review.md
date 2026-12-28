@@ -39,6 +39,7 @@ What bounds each of them (time, redirects, refusals) is in [the security model](
 |---|---|---|
 | Availability ping | A user clicks "test the target" | `real_target_url` of that service, within `PROXY_ALLOWED_TARGETS` when set |
 | Proxy | A request matches a service in proxy mode, or a rule with `action: proxy` | `real_target_url` of that service, never another host, within `PROXY_ALLOWED_TARGETS` when set; with that list unset, through the HTTP proxy that `HTTP_PROXY`, `HTTPS_PROXY` or `ALL_PROXY` names, if the operator sets one |
+| Callbacks | A mocked rule that has [callbacks](callbacks.md) has answered | The address written in the rule, or given by the request it answered, within `PROXY_ALLOWED_TARGETS` when set; with that list unset, anywhere but link-local and cloud metadata addresses, and, for an address the request gives, but loopback ones while Mimicway listens beyond its machine; never through an HTTP proxy |
 | Target lookup | Saving a new or changed proxy target while `PROXY_ALLOWED_TARGETS` is set; in automatic observation, a response that names an address no service reaches, before a service is created in front of it | The system's DNS resolver, for the target's name |
 | Keycloak | `AUTH_ENABLED=true` only | `KEYCLOAK_URL`, never another host; through the HTTP proxy that `HTTP_PROXY`, `HTTPS_PROXY` or `ALL_PROXY` names, if the operator sets one |
 | Kafka | Built with `--features messaging-kafka` **and** `KAFKA_ENABLED=true` | `KAFKA_BROKERS`, and the brokers their cluster names |

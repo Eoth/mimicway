@@ -319,6 +319,29 @@ pub struct MockResponse {
     /// When set, the response is this file instead of `body`.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub file: Option<BodyFile>,
+    /// Calls sent once this response is, one after the other (`server::callbacks`).
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub callbacks: Vec<Callback>,
+}
+
+/// A call that a rule makes once it has answered, as the server it stands for would: a webhook. Its address, the values
+/// of its headers and its body are templates, rendered with the request that was answered.
+#[derive(Debug, Clone, Serialize, Deserialize, PartialEq)]
+pub struct Callback {
+    pub url: String,
+    #[serde(default = "default_callback_method")]
+    pub method: String,
+    /// Milliseconds to wait before it, counted from the end of the response, or of the callback before it.
+    #[serde(default)]
+    pub delay_ms: u64,
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub headers: Vec<HeaderEntry>,
+    #[serde(default, skip_serializing_if = "String::is_empty")]
+    pub body: String,
+}
+
+fn default_callback_method() -> String {
+    "POST".into()
 }
 
 /// A file kept by `store::files`, sent byte for byte. Its content type is the header of the response.
@@ -609,6 +632,7 @@ mod tests {
                         }),
                         events: None,
                         file: None,
+                        callbacks: Vec::new(),
                     },
                     automatic: None,
                     scenarios: Vec::new(),

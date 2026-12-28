@@ -6,12 +6,13 @@ use crate::models::{
     Fault, Group, MockConfig, Rule, RuleAction, START, Service, TablesInReach, WsdlMode,
 };
 use crate::server::AppState;
+use crate::server::callbacks::{self, Scheduled};
 use crate::server::collections::{Call, Done, starts_alike};
 use crate::server::faults;
 use crate::server::request_log::CapturedRequest;
 use crate::server::scenarios::{Answering, Asked, TIME};
 use crate::server::states;
-use crate::server::validation::is_internal_route;
+use crate::server::validation::{is_internal_route, is_management_api_route};
 use crate::store::Digest;
 use axum::body::Body;
 use axum::extract::{Request, State};
@@ -50,6 +51,10 @@ pub async fn intercept_layer(
 ) -> Response {
     let path = req.uri().path().to_string();
 
+    if is_management_api_route(&path) && callbacks::is_callback(req.headers()) {
+        let why = "A callback never changes nor reads a configuration of Mimicway.";
+        return (StatusCode::FORBIDDEN, why).into_response();
+    }
     if is_internal_route(&path) {
         tracing::trace!(path = %path, "internal route protected, skipping intercept");
         return next.run(req).await;
@@ -858,8 +863,19 @@ async fn handle_service(
             row: MatchEngine::row_of(&rule.conditions, &request_data, &merged_params),
         };
 
+        // A response that a fault cuts is one the rule failed to give.
+        let callbacks = || match answering.fault {
+            None => callbacks::render(state, (service, rule), answer, &parts.headers, &ctx),
+            Some(_) => None,
+        };
+        let followed = |response, next: Option<Scheduled>| match next {
+            Some(next) => next.after(response),
+            None => response,
+        };
+
         if let Some(events) = &answer.events {
-            return crate::server::event_stream::respond(
+            let next = callbacks();
+            let sent = crate::server::event_stream::respond(
                 state,
                 service,
                 answering,
@@ -872,6 +888,7 @@ async fn handle_service(
                 caller,
             )
             .await;
+            return sent.map_or_else(|refusal| *refusal, |response| followed(response, next));
         }
 
         let (status, resp_headers, body) = render_response(answer, &path_segments, &ctx);
@@ -942,13 +959,15 @@ async fn handle_service(
                 ),
             }
         }
+        let next = callbacks();
         let has_length = |(name, _): &(String, String)| name.eq_ignore_ascii_case("content-length");
         if let Some(length) = length.filter(|_| !resp_headers.iter().any(has_length)) {
             response = response.header(axum::http::header::CONTENT_LENGTH, length);
         }
-        response
-            .body(body)
-            .unwrap_or_else(|_| StatusCode::INTERNAL_SERVER_ERROR.into_response())
+        response.body(body).map_or_else(
+            |_| StatusCode::INTERNAL_SERVER_ERROR.into_response(),
+            |response| followed(response, next),
+        )
     };
     CLOCK.scope(clock, respond).await
 }
@@ -1315,6 +1334,7 @@ mod tests {
             collections: Default::default(),
             situations: Default::default(),
             call_limits: Default::default(),
+            callbacks: Default::default(),
             auth_config: disabled_auth_config(),
             keycloak: None,
             script_engine: ScriptEngine::new(),
@@ -1413,6 +1433,7 @@ mod tests {
                             chaos: None,
                             events: None,
                             file: None,
+                            callbacks: Vec::new(),
                         },
                         automatic: None,
                         scenarios: Vec::new(),
@@ -1443,6 +1464,7 @@ mod tests {
             collections: Default::default(),
             situations: Default::default(),
             call_limits: Default::default(),
+            callbacks: Default::default(),
             auth_config: disabled_auth_config(),
             keycloak: None,
             script_engine: ScriptEngine::new(),
@@ -1545,6 +1567,7 @@ mod tests {
                             chaos: None,
                             events: None,
                             file: None,
+                            callbacks: Vec::new(),
                         },
                         automatic: None,
                         scenarios: Vec::new(),
@@ -1575,6 +1598,7 @@ mod tests {
             collections: Default::default(),
             situations: Default::default(),
             call_limits: Default::default(),
+            callbacks: Default::default(),
             auth_config: disabled_auth_config(),
             keycloak: None,
             script_engine: ScriptEngine::new(),
@@ -1650,6 +1674,7 @@ mod tests {
             collections: Default::default(),
             situations: Default::default(),
             call_limits: Default::default(),
+            callbacks: Default::default(),
             auth_config: disabled_auth_config(),
             keycloak: None,
             script_engine: ScriptEngine::new(),
@@ -1707,6 +1732,7 @@ mod tests {
                 chaos: None,
                 events: None,
                 file: None,
+                callbacks: Vec::new(),
             },
             automatic: None,
             scenarios: Vec::new(),
@@ -1764,6 +1790,7 @@ mod tests {
                 chaos: None,
                 events: None,
                 file: None,
+                callbacks: Vec::new(),
             },
             automatic: None,
             scenarios: Vec::new(),
@@ -1815,6 +1842,7 @@ mod tests {
                 chaos: None,
                 events: None,
                 file: None,
+                callbacks: Vec::new(),
             },
             automatic: None,
             scenarios: Vec::new(),
@@ -1891,6 +1919,7 @@ mod tests {
                 chaos: None,
                 events: None,
                 file: None,
+                callbacks: Vec::new(),
             },
             automatic: None,
             scenarios: Vec::new(),
@@ -1956,6 +1985,7 @@ mod tests {
                 chaos: None,
                 events: None,
                 file: None,
+                callbacks: Vec::new(),
             },
             automatic: None,
             scenarios: Vec::new(),
@@ -2066,6 +2096,7 @@ state: None,
                 chaos: None,
                 events: None,
                 file: None,
+                callbacks: Vec::new(),
             },
             automatic: None, scenarios: Vec::new(),
         }
@@ -2183,6 +2214,7 @@ state: None,
                 chaos: None,
                 events: None,
                 file: None,
+                callbacks: Vec::new(),
             },
             automatic: None, scenarios: Vec::new(),
         }
@@ -2265,6 +2297,7 @@ state: None,
                     chaos: None,
                     events: None,
                     file: None,
+                    callbacks: Vec::new(),
                 },
                 automatic: None, scenarios: Vec::new(),
             },
@@ -2292,6 +2325,7 @@ state: None,
                     chaos: None,
                     events: None,
                     file: None,
+                    callbacks: Vec::new(),
                 },
                 automatic: None, scenarios: Vec::new(),
             },

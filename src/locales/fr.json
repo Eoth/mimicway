@@ -194,5 +194,10 @@
   "Rule \"{0}\": a file has a name, of at most {1} bytes.": "Règle « {0} » : un fichier a un nom, de {1} octets au plus.",
   "Rule \"{0}\": a response is a file or an event stream, not both.": "Règle « {0} » : une réponse est un fichier ou un flux d'événements, pas les deux.",
   "Rule \"{0}\": a response with the status {1} has no body, and so no file.": "Règle « {0} » : une réponse au statut {1} n'a pas de corps, donc pas de fichier.",
-  "With this file, the files of the rules would take {0} bytes, over the limit of {1} (MAX_FILES_BYTES). A file that was replaced goes an hour after it was sent, once no backup names it.": "Avec ce fichier, les fichiers des règles prendraient {0} octets, au-delà de la limite de {1} (MAX_FILES_BYTES). Un fichier remplacé part une heure après son envoi, quand plus aucune sauvegarde ne le nomme."
+  "With this file, the files of the rules would take {0} bytes, over the limit of {1} (MAX_FILES_BYTES). A file that was replaced goes an hour after it was sent, once no backup names it.": "Avec ce fichier, les fichiers des règles prendraient {0} octets, au-delà de la limite de {1} (MAX_FILES_BYTES). Un fichier remplacé part une heure après son envoi, quand plus aucune sauvegarde ne le nomme.",
+  "Rule \"{0}\": {1} callbacks, more than the {2} a response may have.": "Règle « {0} » : {1} rappels, plus que les {2} qu'une réponse peut avoir.",
+  "Rule \"{0}\": the address of callback {1} starts with http:// or https://, or is a template such as {2}.": "Règle « {0} » : l'adresse du rappel {1} commence par http:// ou https://, ou c'est un modèle comme {2}.",
+  "Rule \"{0}\": callback {1} has the method \"{2}\". Choose one of: {3}.": "Règle « {0} » : le rappel {1} a la méthode « {2} ». Choisissez parmi : {3}.",
+  "Rule \"{0}\": callback {1} waits {2} ms, more than the {3} ms it may wait.": "Règle « {0} » : le rappel {1} attend {2} ms, plus que les {3} ms permis.",
+  "Rule \"{0}\": callback {1} cannot send the header \"{2}\".": "Règle « {0} » : le rappel {1} ne peut pas envoyer l'en-tête « {2} »."
 }

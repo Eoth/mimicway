@@ -121,6 +121,7 @@ The top bar keeps Logs and Groups in reach. Open **Configuration** for import, e
 | A service that keeps what is created in it | Create, then read: orders or customers kept in memory, changed and deleted by the calls, with no rule | [Collections](docs/en/collections.md) |
 | Answers from a table of test data | Twenty customers in a spreadsheet, one rule: it answers with the row the request asks for | [Data tables](docs/en/data-tables.md) |
 | Scenarios chosen by the request | One rule, several named answers: a test asks for "refused" or "timeout" by a header, a parameter or a cookie, without disturbing the others | [Scenarios](docs/en/scenarios.md) |
+| Callbacks (webhooks) | A rule answers "accepted", then calls back the address the request gave, after a delay, with the values of the request | [Callbacks](docs/en/callbacks.md) |
 | Frozen or shifted time | A request says `X-Mimicway-Time: 2026-12-31`, or a service has its own time: the dates of the responses follow | [Frozen time](docs/en/frozen-time.md) |
 | Situations | "The bank is down": one click switches the rules of several services, and each run of tests may name its own | [Situations](docs/en/situations.md) |
 | Responses | Templates in bodies and headers, visual JSON/XML builder, fake data, chaos mode (latency, error rate), server-sent events (delays, end marker, cut stream) | [Responses and templates](docs/en/responses-and-templates.md) |

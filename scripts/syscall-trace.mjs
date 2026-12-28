@@ -78,10 +78,12 @@ function hostAndPort(address) {
 }
 
 // The hosts and ports of the targets in a configuration file, as Mimicway writes it: one `real_target_url` per service,
-// two spaces in. A line further in belongs to a text, a response body for instance.
+// two spaces in, and the address of each callback, in a response or in that of a scenario. A line further in belongs to a
+// text, a response body for instance. A callback whose address the request gives is no target: the suite sends such a
+// request the address that another callback has.
 export function targetsOf(yaml) {
   const targets = [];
-  for (const [, scalar] of yaml.matchAll(/^ {2}real_target_url: (.+)$/gm)) {
+  for (const [, scalar] of yaml.matchAll(/^(?: {2}real_target_url| {6}(?: {2})?- url): (.+)$/gm)) {
     const text = scalar.startsWith("'") ? scalar.slice(1, -1).replaceAll("''", "'") : scalar.replace(/^"|"$/g, '');
     if (!URL.canParse(text)) continue;
     targets.push(hostAndPort(text));

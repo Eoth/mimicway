@@ -716,6 +716,7 @@ fn explain(
                 chaos: None,
                 events: None,
                 file: None,
+                callbacks: Vec::new(),
             },
         );
         echo.echo = match repetition.fields.as_slice() {
@@ -801,6 +802,7 @@ fn build_response(exchange: &ObservedExchange) -> MockResponse {
         chaos: None,
         events: None,
         file: None,
+        callbacks: Vec::new(),
     }
 }
 

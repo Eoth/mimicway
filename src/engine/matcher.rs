@@ -735,6 +735,7 @@ mod tests {
                 chaos: None,
                 events: None,
                 file: None,
+                callbacks: Vec::new(),
             },
             automatic: None,
             scenarios: Vec::new(),

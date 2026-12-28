@@ -5,7 +5,7 @@
   //   - RuleConditionsEditor.svelte: the AND and OR condition fieldsets;
   //   - RuleResponseSection.svelte: the "Mocked response" fieldset (format, headers, body, the script,
   //     chaos), read through getPayload() and validate();
-  //   - RuleScenarios.svelte: the other answers of the rule, read the same way;
+  //   - RuleCards.svelte: the callbacks of the response and the other answers of the rule, read the same way;
   //   - RuleWarnings.svelte: the non-blocking warnings (stale proxy rule, conflicting rules);
   //   - RuleTester.svelte: replays the draft rule against a captured request.
   import { HTTP_METHODS } from '../http-methods.js';
@@ -14,7 +14,7 @@
   import RuleConditionsEditor from './RuleConditionsEditor.svelte';
   import RuleStateFields from './RuleStateFields.svelte';
   import RuleResponseSection from './RuleResponseSection.svelte';
-  import RuleScenarios from './RuleScenarios.svelte';
+  import RuleCards from './RuleCards.svelte';
   import RuleWarnings from './RuleWarnings.svelte';
   import RuleTester from './RuleTester.svelte';
   import { ruleState, statesOf } from '../rule-state.js';
@@ -103,6 +103,12 @@
   // rule only.
   let responseSectionRef = $state(null);
   let scenariosRef = $state(null);
+  let callbacksRef = $state(null);
+  const wholeResponse = () => {
+    const { response } = responseSectionRef.getPayload();
+    const callbacks = callbacksRef?.getPayload() ?? [];
+    return { ...response, ...(callbacks.length && { callbacks }) };
+  };
 
   // Conflict check, on save only: when the draft overlaps another rule of the service, a non-blocking warning offers
   // "Save anyway" (saves at once) or "Edit the rule" (closes the warning, the form stays open).
@@ -118,7 +124,7 @@
 
   function buildRulePayload() {
     // Built whatever `ruleAction` is: a proxy rule keeps its response and scripts, ready if it becomes a mock again.
-    const { response, script, response_mode } = responseSectionRef.getPayload();
+    const { script, response_mode } = responseSectionRef.getPayload();
     const scenarios = scenariosRef.getPayload();
     return keepMark(
       {
@@ -129,7 +135,7 @@
         script,
         response_mode,
         conditions: { all_of: allOf, any_of: anyOf },
-        response,
+        response: wholeResponse(),
         ...(scenarios.length && { scenarios }),
         ...(ruleStateSaid && { state: ruleStateSaid }),
       },
@@ -156,7 +162,7 @@
     }
 
     if (ruleAction === 'mock') {
-      const validationErr = responseSectionRef.validate() ?? scenariosRef.validate();
+      const validationErr = responseSectionRef.validate() ?? callbacksRef.validate() ?? scenariosRef.validate();
       if (validationErr) {
         formError = validationErr;
         return;
@@ -328,11 +334,26 @@
   <RuleResponseSection bind:this={responseSectionRef} visible={ruleAction === 'mock'} initRule={init} />
 
   {#if responseSectionRef}
-    <RuleScenarios
+    <RuleCards
+      bind:this={callbacksRef}
+      visible={ruleAction === 'mock'}
+      init={init?.response?.callbacks}
+      load={() => import('./CallbackCards.svelte')}
+      title={t('Callbacks (optional)')}
+      help={t('Calls that Mimicway makes once it has answered, as an API that says "accepted", then calls back.')}
+      testid="rule-form-callbacks"
+    />
+    <RuleCards
       bind:this={scenariosRef}
       visible={ruleAction === 'mock'}
       init={init?.scenarios}
-      usual={() => responseSectionRef.getPayload().response}
+      load={() => import('./ScenarioCards.svelte')}
+      title={t('Scenarios (optional)')}
+      help={t(
+        'Other answers of this rule, for the requests that ask for one by its name. Tests can each have their own.',
+      )}
+      usual={wholeResponse}
+      testid="rule-form-scenarios"
     />
   {/if}
 

@@ -121,6 +121,7 @@ La barre du haut garde les boutons Logs et Groupes à portée de main. Ouvrez **
 | Un service qui garde ce qu'on y crée | Créer, puis relire : des commandes ou des clients gardés en mémoire, modifiés et supprimés par les appels, sans règle | [Collections](docs/fr/collections.md) |
 | Réponses tirées d'une table de données de test | Vingt clients dans un tableur, une seule règle : elle répond avec la ligne que la requête demande | [Tables de données](docs/fr/data-tables.md) |
 | Scénarios choisis par la requête | Une règle, plusieurs réponses nommées : un test demande « refused » ou « timeout » par un en-tête, un paramètre ou un cookie, sans gêner les autres | [Scénarios](docs/fr/scenarios.md) |
+| Rappels (webhooks) | Une règle répond « accepté », puis rappelle l'adresse donnée par la requête, après un délai, avec les valeurs de la requête | [Rappels](docs/fr/callbacks.md) |
 | Heure figée ou décalée | Une requête dit `X-Mimicway-Time: 2026-12-31`, ou un service a sa propre heure : les dates des réponses suivent | [Heure figée](docs/fr/frozen-time.md) |
 | Situations | « La banque est en panne » : un clic bascule les règles de plusieurs services, et chaque série de tests peut nommer la sienne | [Situations](docs/fr/situations.md) |
 | Réponses | Templates dans les corps et les en-têtes, constructeur visuel JSON/XML, données factices, mode Chaos (latence, taux d'erreur), server-sent events (délais, marque de fin, flux coupé) | [Réponses et templates](docs/fr/responses-and-templates.md) |

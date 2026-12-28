@@ -27,6 +27,9 @@ export function chaosText(chaos) {
     .join(', ');
 }
 
+/** The calls a response is followed by, one per line, or '' when it has none. */
+export const callsBack = ({ callbacks = [] }) => callbacks.map(({ method, url }) => `${method} ${url}`).join('\n');
+
 /** Whether a card may be saved: the browser says why not, on a field that is seen. */
 const isWhole = ({ name, status, headers }) =>
   /^[\w.-]{1,64}$/.test(name.trim()) &&
@@ -47,7 +50,8 @@ export function toCard({ name = '', response }) {
   };
 }
 
-function headersOf(text) {
+/** The headers that lines of text write; one without a name has no colon. */
+export function headersOf(text) {
   return text
     .split('\n')
     .filter((line) => line.trim())

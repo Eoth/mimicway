@@ -1012,6 +1012,7 @@ impl Attempt<'_, '_> {
             chaos: None,
             events: None,
             file: None,
+            callbacks: Vec::new(),
         }
     }
 

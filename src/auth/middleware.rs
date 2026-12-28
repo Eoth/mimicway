@@ -179,6 +179,7 @@ mod tests {
             collections: Default::default(),
             situations: Default::default(),
             call_limits: Default::default(),
+            callbacks: Default::default(),
             auth_config,
             keycloak,
             script_engine: crate::engine::script::ScriptEngine::new(),

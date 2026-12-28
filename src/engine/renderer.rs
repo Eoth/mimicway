@@ -965,6 +965,7 @@ mod tests {
             chaos: None,
             events: None,
             file: None,
+            callbacks: Vec::new(),
         };
         let (status, headers, body) = render_response(&response, &[], &default_ctx());
         assert_eq!(status, StatusCode::CREATED);

@@ -58,7 +58,7 @@ fn the_flows_are_those_of_the_security_model_and_no_other() {
         .into_iter()
         .map(|(flow, _)| flow)
         .collect();
-    assert_eq!(documented.len(), 5, "{documented:?}");
+    assert_eq!(documented.len(), 6, "{documented:?}");
     let data = empty_dir();
     let (text, code) = report(&[("DATA_PATH", data.to_str().unwrap())]);
     assert_eq!(code, Some(0), "{text}");
@@ -66,7 +66,7 @@ fn the_flows_are_those_of_the_security_model_and_no_other() {
         .into_iter()
         .map(|(flow, _)| flow)
         .collect();
-    assert_eq!(flows.len(), 5, "{text}");
+    assert_eq!(flows.len(), 6, "{text}");
     flows.sort();
     let mut documented = documented;
     documented.sort();
@@ -101,7 +101,7 @@ fn the_settings_and_the_stored_targets_show_without_their_credentials() {
     let data = empty_dir();
     std::fs::write(
         data.join("mock-config.yaml"),
-        "services:\n- name: orders\n  listen_path: ''\n  real_target_url: https://user:secret@orders.test:8443/base?key=secret\n  is_mocked: false\n  rewrite_directory_urls: false\n  group_name: null\n  wsdl_mode: auto\n  rules: []\ngroups: []\n",
+        "services:\n- name: orders\n  listen_path: ''\n  real_target_url: https://user:secret@orders.test:8443/base?key=secret\n  is_mocked: false\n  rewrite_directory_urls: false\n  group_name: null\n  wsdl_mode: auto\n  rules:\n  - name: r\n    method: POST\n    action: mock\n    script: null\n    sub_path: null\n    conditions: {all_of: [], any_of: []}\n    response:\n      body: []\n      callbacks:\n      - url: https://user:secret@hooks.test/{{body.id}}?key=secret\n      - url: '{{body.url}}'\ngroups: []\n",
     )
     .unwrap();
     let (text, code) = report(&[
@@ -124,6 +124,7 @@ fn the_settings_and_the_stored_targets_show_without_their_credentials() {
         &format!("Writes under: {}\n", data.display()),
         "Authentication: on\n",
         "within PROXY_ALLOWED_TARGETS (*.test, 10.0.0.0/8); now: https://orders.test:8443\n",
+        "or that the requests give them, within PROXY_ALLOWED_TARGETS (*.test, 10.0.0.0/8); now: https://hooks.test\n",
         "- Target lookup: the system's DNS resolver, when a target is saved and for the addresses that a service observed in automatic mode names\n",
         "- Keycloak: https://login.test, through the HTTP proxy the environment names\n",
         "- API_WRITES_PER_MINUTE: unlimited\n",

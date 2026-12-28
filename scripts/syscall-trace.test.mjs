@@ -189,6 +189,9 @@ test('targets, names and strings are read as they were written', () => {
       { host: '::1', port: 81 },
     ],
   );
+  const callback = "- url: 'http://c.test:90/{{body.id}}'\n        method: POST\n";
+  const calling = `services:\n  rules:\n  - response:\n      callbacks:\n      ${callback}      - url: '{{body.url}}'\n`;
+  assert.deepEqual(targetsOf(calling), [{ host: 'c.test', port: 90 }]);
   assert.deepEqual(targetsOf('services:\n  rules:\n  - response_body: |\n      real_target_url: https://b.test\n'), []);
   assert.equal(unescape('a\\n\\"\\\\\\303\\251\\0é').toString(), 'a\n"\\é\0é');
   assert.equal(dnsNames(Buffer.from('GET / HTTP/1.1\r\nhost: x\r\n\r\n')), null);

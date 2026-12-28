@@ -11,6 +11,7 @@
 - The date and time of the request, its method and path.
 - The service, and the mode it was handled in: mocked, proxied, or no matching rule.
 - The rule that answered, when one did, and the status sent back.
+- A [callback](callbacks.md) that a rule made has a line of its own: the address called, the status of its answer, and in the details the body sent, or why nothing answered.
 
 Each entry is one line, which wraps on a narrow screen, down to a phone held upright: a long path or target is cut on its line and shown whole in the details, and the details button stays in view.
 

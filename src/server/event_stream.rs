@@ -38,7 +38,8 @@ struct RenderedEvent {
     delay: Duration,
 }
 
-/// Answers a mocked request whose rule sends `stream`, once the rule's script has run and `ctx` is ready.
+/// Answers a mocked request whose rule sends `stream`, once the rule's script has run and `ctx` is ready: the stream,
+/// or the refusal sent instead.
 #[allow(clippy::too_many_arguments)]
 pub(crate) async fn respond(
     state: &AppState,
@@ -51,7 +52,7 @@ pub(crate) async fn respond(
     captured: Option<CapturedRequest>,
     budget: Option<&StreamBudget>,
     caller: Caller,
-) -> Response {
+) -> Result<Response, Box<Response>> {
     let (rule, answer) = (answering.rule, answering.response());
     let status = StatusCode::from_u16(answer.status).unwrap_or(StatusCode::OK);
     let headers = TemplateRenderer::render_headers(&answer.headers, ctx);
@@ -64,7 +65,7 @@ pub(crate) async fn respond(
     };
     if cut_by_fault.is_some() && !caller.sees_a_cut(status, &headers, 0, None) {
         log_without_stream(0, Some(Fault::NoResponse), captured);
-        return faults::dropped();
+        return Err(faults::dropped().into());
     }
     let cut_at = cut_by_fault.or(stream.cut_at);
     let log_refusal =
@@ -72,7 +73,7 @@ pub(crate) async fn respond(
     let permit = match budget.map(|budget| budget.open(1)) {
         Some(None) => {
             log_refusal(StatusCode::SERVICE_UNAVAILABLE, captured);
-            return crate::server::limits::busy();
+            return Err(crate::server::limits::busy().into());
         }
         Some(place) => place,
         None => None,
@@ -83,11 +84,10 @@ pub(crate) async fn respond(
             "event stream not sent: its events render to more than {MAX_RENDERED_BYTES} bytes"
         );
         log_refusal(StatusCode::INTERNAL_SERVER_ERROR, captured);
-        return (
-            StatusCode::INTERNAL_SERVER_ERROR,
-            "The events of this rule render to more than 1 MiB.",
-        )
-            .into_response();
+        let why = "The events of this rule render to more than 1 MiB.";
+        return Err((StatusCode::INTERNAL_SERVER_ERROR, why)
+            .into_response()
+            .into());
     };
 
     let record = state.request_log.log_stream(
@@ -124,7 +124,7 @@ pub(crate) async fn respond(
     }
     response
         .body(body(events, cut, record, permit))
-        .unwrap_or_else(|_| StatusCode::INTERNAL_SERVER_ERROR.into_response())
+        .map_err(|_| StatusCode::INTERNAL_SERVER_ERROR.into_response().into())
 }
 
 /// The events sent before the cut, rendered, and the delay before the cut; `None` past `MAX_RENDERED_BYTES`.

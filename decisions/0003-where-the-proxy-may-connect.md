@@ -49,6 +49,18 @@ A refused relay answers 502 with a sentence that names `PROXY_ALLOWED_TARGETS` a
 
 **Around the check.** With the list set, the relay ignores the system's proxy variables: it connects directly, so the addresses judged are the ones connected. Redirects stay unfollowed, so a backend cannot send the relay elsewhere.
 
+### Callbacks (2026-12-28)
+
+A rule may call an address once it has answered ([callbacks](../docs/en/callbacks.md)). These calls obey the list as the relay does, and saving judges an address whose host is written in the rule. An address may also come from the request (`{{body.callback_url}}`), hence from anyone who calls the service, whom nobody chose. So without a list, and unlike the relay:
+
+- special addresses are refused, whoever wrote them;
+- loopback addresses are refused to an address that the request gives, while Mimicway listens beyond its machine, as automatic observation does ([decision 4](0004-automatic-observation-rewrites-the-relayed-addresses.md));
+- the system's proxy variables are ignored: the proxy would resolve the name, out of reach of these two rules.
+
+The marks that stop a relay loop go with a callback, which adds its own, `callback`: the management API answers 403 to a request that bears it, at whatever address, and a request that bears three makes no callback.
+
+Refusing every private address was considered, and left: the applications under test have such addresses, and calling them back is what the feature is for. An operator who serves callers they do not trust sets the list.
+
 ## Consequences
 
 - With the list set, saving a new target makes one DNS lookup of its name (5 s at most), a flow the [security model](../docs/en/security.md) lists.

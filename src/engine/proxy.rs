@@ -14,6 +14,8 @@ pub(crate) use targets::Objection;
 pub(crate) use targets::Range as AddressRange;
 pub(crate) use targets::is_special;
 
+/// How long the server a callback is sent to has to answer, the connection included.
+const CALLBACK_TIMEOUT: Duration = Duration::from_secs(10);
 const PING_TIMEOUT: Duration = Duration::from_secs(3);
 
 /// Whether a service's real target can be reached over the network, judged on a TCP connection only: reachable
@@ -41,6 +43,9 @@ pub fn now_ms() -> u64 {
         .as_millis() as u64
 }
 
+/// A client, and the targets it connects within.
+type Guarded = (Client, Arc<AllowedTargets>);
+
 #[derive(Clone)]
 pub struct ProxyClient {
     client: Client,
@@ -49,6 +54,9 @@ pub struct ProxyClient {
     /// The keys of the hop marks this client puts on what it sends (`hop_mark`), drawn when it is built: another
     /// instance, or another client, never computes the same marks.
     hops: std::hash::RandomState,
+    /// What sends the callbacks when no list is set (`call_back`), each built at its first one: where loopback addresses
+    /// are refused, then where they are not.
+    callbacks: Arc<[std::sync::OnceLock<Guarded>; 2]>,
 }
 
 /// The header in which each relay marks the request it sends on (`ProxyClient::hop_mark`), after the marks of the
@@ -89,7 +97,7 @@ targets of these services at the real backends.";
 
 /// The hop marks a request carries, from every `mimicway-hop` line and from values an intermediary folded into one
 /// with commas.
-fn hop_marks(headers: &axum::http::HeaderMap) -> impl Iterator<Item = &str> {
+pub(crate) fn hop_marks(headers: &axum::http::HeaderMap) -> impl Iterator<Item = &str> {
     headers
         .get_all(HOP_HEADER)
         .iter()
@@ -137,6 +145,23 @@ pub enum FailureCause {
     Other,
 }
 
+impl FailureCause {
+    /// Of an error of the HTTP client, sending a request or reading the body of a response (`reading`).
+    fn of(e: &reqwest::Error, reading: bool) -> Self {
+        if targets::refused_in(e) {
+            FailureCause::RefusedTarget
+        } else if e.is_timeout() {
+            FailureCause::Timeout
+        } else if reading {
+            FailureCause::Interrupted
+        } else if e.is_connect() {
+            FailureCause::Unreachable
+        } else {
+            FailureCause::Other
+        }
+    }
+}
+
 /// Marks, among its extensions, a response that came from the backend: an answer Mimicway wrote itself (a relay that
 /// failed or was refused) carries none, and a recording leaves it out (`server::recording`).
 #[derive(Debug, Clone, Copy)]
@@ -174,17 +199,7 @@ impl RelayFailure {
         reading: bool,
         request: CapturedRequestRaw,
     ) -> Self {
-        let cause = if targets::refused_in(&e) {
-            FailureCause::RefusedTarget
-        } else if e.is_timeout() {
-            FailureCause::Timeout
-        } else if reading {
-            FailureCause::Interrupted
-        } else if e.is_connect() {
-            FailureCause::Unreachable
-        } else {
-            FailureCause::Other
-        };
+        let cause = FailureCause::of(&e, reading);
         let detail = innermost_error(&e);
         Self {
             error: ProxyClient::send_error(e, url, what),
@@ -195,9 +210,20 @@ impl RelayFailure {
     }
 }
 
+/// Whether `targets` admits the host of `url` when it is written as an address, as the HTTP client reads it. A name is
+/// judged when it resolves (`targets::Gate`).
+fn admits_as_written(targets: &AllowedTargets, url: &str) -> bool {
+    let address = match reqwest::Url::parse(url).map(|u| u.host().map(|h| h.to_owned())) {
+        Ok(Some(url::Host::Ipv4(address))) => std::net::IpAddr::V4(address),
+        Ok(Some(url::Host::Ipv6(address))) => std::net::IpAddr::V6(address),
+        _ => return true,
+    };
+    targets.admits(address, false)
+}
+
 /// A relayed URL as the server log may show it: without its `user:password@` and without its query nor its fragment,
 /// where a caller puts credentials too (`?api_key=…`). The path stays, to tell which call failed.
-fn loggable_url(url: &str) -> String {
+pub(crate) fn loggable_url(url: &str) -> String {
     let end = url.find(['?', '#']).unwrap_or(url.len());
     crate::server::redaction::redact_url_credentials(&url[..end])
 }
@@ -272,20 +298,25 @@ impl ProxyClient {
     /// the proxy, out of reach of the list. Redirects are never followed: a redirect to an address would reach a
     /// connection that neither `Gate` (never asked for an address) nor `check_address` (the first URL only) judged.
     fn build(connect: Duration, read: Duration, targets: Option<Arc<AllowedTargets>>) -> Self {
+        Self {
+            client: Self::client(connect, read, targets.as_ref()),
+            targets,
+            hops: std::hash::RandomState::new(),
+            callbacks: Arc::default(),
+        }
+    }
+
+    fn client(connect: Duration, read: Duration, targets: Option<&Arc<AllowedTargets>>) -> Client {
         let mut builder = Client::builder()
             .redirect(reqwest::redirect::Policy::none())
             .connect_timeout(connect)
             .read_timeout(read);
-        if let Some(targets) = &targets {
+        if let Some(targets) = targets {
             builder = builder
                 .no_proxy()
                 .dns_resolver(Arc::new(targets::Gate(Arc::clone(targets))));
         }
-        Self {
-            client: builder.build().expect("reqwest client"),
-            targets,
-            hops: std::hash::RandomState::new(),
-        }
+        builder.build().expect("reqwest client")
     }
 
     /// The mark this client puts on a request that `service` relays with `method` to `url`: a hash of the service, the
@@ -354,20 +385,51 @@ impl ProxyClient {
     /// A target written as an address never reaches the resolver (`targets::Gate`): it is judged here, on the URL as
     /// the HTTP client reads it, before anything is sent.
     fn check_address(&self, url: &str) -> Result<(), ProxyError> {
-        let Some(targets) = &self.targets else {
-            return Ok(());
-        };
-        let address = match reqwest::Url::parse(url).map(|u| u.host().map(|h| h.to_owned())) {
-            Ok(Some(url::Host::Ipv4(address))) => std::net::IpAddr::V4(address),
-            Ok(Some(url::Host::Ipv6(address))) => std::net::IpAddr::V6(address),
-            _ => return Ok(()),
-        };
-        if targets.admits(address, false) {
-            Ok(())
-        } else {
-            tracing::warn!(url = %loggable_url(url), "proxy target refused");
-            Err(ProxyError::Refused)
+        match &self.targets {
+            Some(targets) if !admits_as_written(targets, url) => {
+                tracing::warn!(url = %loggable_url(url), "proxy target refused");
+                Err(ProxyError::Refused)
+            }
+            _ => Ok(()),
         }
+    }
+
+    /// Sends the callback of a rule (`server::callbacks`) and gives the status of the answer, whose body is not read.
+    /// The address may come from the request that the rule answered, so from anyone who calls a service: with no list
+    /// set, the special addresses (link-local, cloud metadata) are refused all the same, the loopback ones as well
+    /// unless `to_loopback`, and the system's proxy variables are ignored, as with a list.
+    pub async fn call_back(
+        &self,
+        method: reqwest::Method,
+        url: url::Url,
+        headers: axum::http::HeaderMap,
+        body: String,
+        to_loopback: bool,
+    ) -> Result<StatusCode, (FailureCause, String)> {
+        let everywhere = || {
+            let targets = Arc::new(AllowedTargets::everywhere(to_loopback));
+            let client = Self::client(CALLBACK_TIMEOUT, CALLBACK_TIMEOUT, Some(&targets));
+            (client, targets)
+        };
+        let (client, targets) = match &self.targets {
+            Some(targets) => (&self.client, targets),
+            None => {
+                let of_its_own = &self.callbacks[usize::from(to_loopback)];
+                let (client, targets) = of_its_own.get_or_init(everywhere);
+                (client, targets)
+            }
+        };
+        if !admits_as_written(targets, url.as_str()) {
+            return Err((FailureCause::RefusedTarget, String::new()));
+        }
+        let request = client
+            .request(method, url)
+            .headers(headers)
+            .timeout(CALLBACK_TIMEOUT);
+        let answer = request.body(body).send().await;
+        answer
+            .map(|answer| answer.status())
+            .map_err(|e| (FailureCause::of(&e, false), innermost_error(&e)))
     }
 
     /// The error of a request the HTTP client could not send: `Refused` when the resolver found no address the list
@@ -837,7 +899,7 @@ fn forwarding_headers<'a>(
         .chain([("x-forwarded-proto", "http"), (HOP_HEADER, mark)])
 }
 
-fn is_hop_by_hop(name: &str) -> bool {
+pub(crate) fn is_hop_by_hop(name: &str) -> bool {
     matches!(
         name,
         "host"

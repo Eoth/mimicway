@@ -48,7 +48,7 @@
     await refresh();
   }
 
-  const isFine = ({ status, fault }) => status < 400 && !fault;
+  const isFine = ({ status, fault, callback }) => status < 400 && !fault && !callback?.failure;
 
   // A service is named by its group and its name: two groups may hold services of the same name. The filter keeps
   // the pair as a key; a service kept in the filter stays offered after its calls left the log, so that the filter can
@@ -100,7 +100,7 @@
 
   function modeBadge(mode) {
     if (mode === 'mock' || mode === 'collection') return 'badge-mock';
-    if (mode === 'proxy') return 'badge-proxy';
+    if (mode === 'proxy' || mode === 'callback') return 'badge-proxy';
     return 'badge-error';
   }
 
@@ -175,6 +175,7 @@
       <option value="mock">{t('Mock')}</option>
       <option value="proxy">{t('Proxy')}</option>
       <option value="collection">{t('Collection')}</option>
+      <option value="callback">{t('Callback')}</option>
       <option value="no-rule">{t('No rule')}</option>
     </select>
 
@@ -271,7 +272,9 @@
               </button>
             </span>
           {:else}
-            {@const did = log.collection ? whatWasDone(log.collection) : log.rule_matched || log.target_url || '-'}
+            {@const did = log.collection
+              ? whatWasDone(log.collection)
+              : (!log.callback && log.rule_matched) || log.target_url || '-'}
             <span class="entry-detail cut" translate={log.collection ? undefined : 'no'} title={did}>
               <span class="sr-only">{t('Rule / target')}</span>
               <span>{did}{log.captured?.state ? ` [${log.captured.state}]` : ''}</span>
@@ -436,6 +439,11 @@
           <p class="field-hint">{t('The next events are counted but not kept: their data would fill the log.')}</p>
         {/if}
       {/if}
+      {#if detailLog.callback}
+        {#await import('./CallbackSent.svelte') then { default: CallbackSent }}
+          <CallbackSent callback={detailLog.callback} />
+        {/await}
+      {/if}
       {#if explaining}
         {#await explaining then { default: AnswerExplanation }}
           <AnswerExplanation log={detailLog} />
@@ -444,7 +452,7 @@
         {/await}
       {/if}
       <div class="modal-footer">
-        {#if !explaining}
+        {#if !explaining && !detailLog.callback}
           <button
             type="button"
             class="btn btn-sm btn-primary"

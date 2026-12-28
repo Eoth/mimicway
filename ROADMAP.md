@@ -120,17 +120,7 @@ Every item of this release is done: see the [changelog](CHANGELOG.md).
 
 | Theme | Items, in order | Taken together because |
 |---|---|---|
-| Real failures and payloads | U7, U25 | the response path: how a body is sent, from where, and what follows it |
-
-### U7. Callbacks and webhooks
-
-Size M
-
-**Why.** Asynchronous APIs answer "accepted", then call back later (payments, document processing). Mocking them today needs another tool.
-
-**What.** A rule can schedule an HTTP call after its response: target, delay, method, templated body and headers. The callback target is an outbound flow: it obeys the proxy allow-list ([decision 3](decisions/0003-where-the-proxy-may-connect.md)) and appears in the security model.
-
-**Done when.** An end-to-end test receives the callback with values taken from the original request.
+| Real failures and payloads | U25 | the response path: how a body is sent, from where, and what follows it |
 
 ### U25. A mock pack for language-model APIs
 

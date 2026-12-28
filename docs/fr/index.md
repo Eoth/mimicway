@@ -36,6 +36,7 @@ Il travaille sur un service de démonstration qu'il crée, jamais sur l'un des v
 | [Un service qui garde ce qu'on y crée](collections.md) | Créer, lire, modifier et supprimer des éléments, gardés en mémoire, sans écrire de règle. |
 | [Répondre à partir d'une table de données de test](data-tables.md) | Coller un tableur : une seule règle répond avec la ligne que la requête demande. |
 | [Une autre réponse pour le test qui la demande](scenarios.md) | Une règle contient plusieurs réponses nommées, et chaque requête dit laquelle elle veut. |
+| [Rappeler après la réponse : les webhooks](callbacks.md) | Une règle répond « accepté », puis Mimicway appelle l'adresse donnée par la requête, avec ses valeurs. |
 | [Basculer plusieurs services d'un coup : les situations](situations.md) | « La banque est en panne » : un clic donne à plusieurs règles, dans plusieurs services, le scénario prévu pour cela. |
 | [Figer ou décaler l'heure des réponses](frozen-time.md) | Une requête, ou un service, dit quelle heure il est : les dates ne font plus échouer un test le lendemain. |
 | [Réponses et templates](responses-and-templates.md) | Construire la réponse (JSON ou XML) dans un éditeur visuel, avec des données factices (noms, adresses…) et des pannes et lenteurs simulées (mode Chaos). |

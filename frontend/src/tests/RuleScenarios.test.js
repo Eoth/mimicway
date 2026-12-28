@@ -69,6 +69,7 @@ describe('The scenarios of a rule', () => {
         chaos: fc.option(fc.constant(chaos)),
         events: fc.option(fc.constant({ events: [{ event: null, data: 'x', delay_ms: 0 }], cut_at: null })),
         file: fc.option(fc.constant({ sha256: 'ab'.repeat(32), name: 'a.pdf' })),
+        callbacks: fc.constant([{ url: '{{body.url}}', method: 'POST', delay_ms: 5, headers: [], body: 'x' }]),
       }),
     });
     fc.assert(

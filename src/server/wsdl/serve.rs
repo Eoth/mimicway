@@ -248,6 +248,7 @@ fn rule(file: &Served, template: String) -> Rule {
             chaos: None,
             events: None,
             file: None,
+            callbacks: Vec::new(),
         },
         automatic: None,
         scenarios: Vec::new(),

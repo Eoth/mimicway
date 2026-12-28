@@ -262,6 +262,7 @@ pub fn validate_service(service: &Service) -> Result<(), ValidationError> {
             if let Some(chaos) = &response.chaos {
                 check_chaos(rn, chaos)?;
             }
+            check_callbacks(rn, &response.callbacks)?;
         }
         if let Some(state) = &rule.state {
             for name in state.only_in.iter().chain(&state.go_to) {
@@ -597,6 +598,64 @@ fn check_chaos(rule: &str, chaos: &crate::models::ChaosConfig) -> Result<(), Val
     Ok(())
 }
 
+/// The bounds of `server::callbacks`. An address with a part that comes from the request is judged once it is whole,
+/// when it is called.
+fn check_callbacks(
+    rule: &str,
+    callbacks: &[crate::models::Callback],
+) -> Result<(), ValidationError> {
+    use crate::server::callbacks::{MAX_CALLBACK_DELAY_MS, MAX_CALLBACKS, may_be_written};
+    let error = |message| {
+        Err(ValidationError {
+            field: "rules",
+            message,
+        })
+    };
+    if callbacks.len() > MAX_CALLBACKS {
+        return error(tr(
+            "Rule \"{0}\": {1} callbacks, more than the {2} a response may have.",
+            &[&rule, &callbacks.len(), &MAX_CALLBACKS],
+        ));
+    }
+    for (i, callback) in callbacks.iter().enumerate() {
+        let number = i + 1;
+        let url = callback.url.trim();
+        let lower = url.to_ascii_lowercase();
+        let starts_well = ["http://", "https://", "{{"]
+            .iter()
+            .any(|one| lower.starts_with(one));
+        let whole = url.contains("{{") || url::Url::parse(url).is_ok();
+        if !starts_well || !whole {
+            return error(tr(
+                "Rule \"{0}\": the address of callback {1} starts with http:// or https://, or is a template such as {2}.",
+                &[&rule, &number, &"{{body.callback_url}}"],
+            ));
+        }
+        if !VALID_METHODS.contains(&callback.method.as_str()) {
+            return error(tr(
+                "Rule \"{0}\": callback {1} has the method \"{2}\". Choose one of: {3}.",
+                &[&rule, &number, &callback.method, &VALID_METHODS.join(", ")],
+            ));
+        }
+        if callback.delay_ms > MAX_CALLBACK_DELAY_MS {
+            return error(tr(
+                "Rule \"{0}\": callback {1} waits {2} ms, more than the {3} ms it may wait.",
+                &[&rule, &number, &callback.delay_ms, &MAX_CALLBACK_DELAY_MS],
+            ));
+        }
+        for header in &callback.headers {
+            let name = axum::http::HeaderName::from_bytes(header.name.trim().as_bytes());
+            if !name.is_ok_and(|name| may_be_written(&name)) {
+                return error(tr(
+                    "Rule \"{0}\": callback {1} cannot send the header \"{2}\".",
+                    &[&rule, &number, &header.name],
+                ));
+            }
+        }
+    }
+    Ok(())
+}
+
 /// The longest name of a file that systems let one have.
 const MAX_FILE_NAME: usize = 255;
 
@@ -774,6 +833,7 @@ mod tests {
                     chaos: None,
                     events: None,
                     file: None,
+                    callbacks: Vec::new(),
                 },
                 automatic: None,
                 scenarios: Vec::new(),

@@ -2,6 +2,7 @@
 //   api.rs           management API handlers (/api/...), with the authorization of each endpoint
 //   intercept.rs     service traffic: matching, mock rendering, proxying
 //   event_stream.rs  mocked responses sent as server-sent events
+//   callbacks.rs     the calls a rule makes once it has answered
 //   browser_guard.rs what a web page may do with the management API (CORS, cross-site writes, DNS rebinding)
 //   validation.rs    names, reserved routes and paths, before anything is stored or forwarded
 //   limits.rs        how long a client may take and how much it may hold (connections, requests, bodies)
@@ -12,6 +13,7 @@ pub mod automatic;
 #[cfg(any(fuzzing, test))]
 pub(crate) use api::accepted_import;
 pub mod browser_guard;
+pub mod callbacks;
 pub(crate) mod codegen;
 pub mod collections;
 pub(crate) mod event_stream;
@@ -63,6 +65,7 @@ pub struct AppState {
     pub collections: collections::Collections,
     pub situations: situations::Situations,
     pub call_limits: faults::CallLimits,
+    pub callbacks: callbacks::Waiting,
     pub auth_config: AuthConfig,
     pub keycloak: Option<KeycloakClient>,
     pub script_engine: ScriptEngine,
@@ -264,6 +267,7 @@ mod tests {
             collections: Default::default(),
             situations: Default::default(),
             call_limits: Default::default(),
+            callbacks: Default::default(),
             auth_config,
             keycloak: None,
             script_engine: crate::engine::script::ScriptEngine::new(),

@@ -43,6 +43,20 @@ describe('a rule read as a sentence', () => {
       'When GET /s/u is called, answer 200 with the file "a.pdf".',
     ],
     [
+      'callbacks',
+      {
+        response: {
+          status: 202,
+          body: [],
+          callbacks: [
+            { method: 'POST', url: '{{body.url}}' },
+            { method: 'PUT', url: 'http://api.test/b' },
+          ],
+        },
+      },
+      'When GET /s/u is called, answer 202 without a body. Mimicway then calls POST {{body.url}} and PUT http://api.test/b.',
+    ],
+    [
       'events',
       { response: { status: 200, body: [], events: { events: [{}, {}] } } },
       'When GET /s/u is called, answer 200 with 2 events.',

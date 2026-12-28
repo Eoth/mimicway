@@ -22,6 +22,7 @@ pub use proxy::{
     AllowedTargets, CapturedRequestRaw, FailureCause, HOP_HEADER, PingStatus, ProxyClient,
     ProxyError, REFUSED_TARGET, RelayingService,
 };
+pub(crate) use proxy::{MAX_HOPS, hop_marks, is_hop_by_hop, loggable_url};
 pub(crate) use proxy::{TargetRefusal, target_refusal, target_url};
 pub use renderer::{ChaosMode, TemplateRenderer, render_response};
 pub use template::TemplateContext;

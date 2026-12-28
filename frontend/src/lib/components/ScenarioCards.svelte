@@ -2,7 +2,16 @@
   // The scenarios of a rule, once their section is open: a card for each, beside the card of the usual response.
   import { tick, untrack } from 'svelte';
   import { t } from '../i18n.svelte.js';
-  import { areWhole, chaosText, fromCard, linesOfHeaders, refusalOf, textOfBody, toCard } from '../scenarios.js';
+  import {
+    areWhole,
+    callsBack,
+    chaosText,
+    fromCard,
+    linesOfHeaders,
+    refusalOf,
+    textOfBody,
+    toCard,
+  } from '../scenarios.js';
 
   let { init = [], usual, disabled = false } = $props();
 
@@ -46,6 +55,10 @@
         {#if chaosText(response.chaos)}
           <dt>{t('Chaos mode')}</dt>
           <dd>{chaosText(response.chaos)}</dd>
+        {/if}
+        {#if callsBack(response)}
+          <dt>{t('Callbacks')}</dt>
+          <dd class="text">{callsBack(response)}</dd>
         {/if}
         <dt>{t('Headers')}</dt>
         <dd class="text">{linesOfHeaders(response.headers) || '-'}</dd>
@@ -103,6 +116,17 @@
             data-testid="rule-form-scenario-chaos-{at}"
           >
             {t('Remove the chaos of the scenario {0}', at + 1)}
+          </button>
+        {/if}
+        {#if callsBack(card.kept)}
+          <p class="text">{t('Then calls: {0}', callsBack(card.kept))}</p>
+          <button
+            type="button"
+            class="btn btn-outline btn-sm"
+            onclick={() => (card.kept.callbacks = undefined)}
+            data-testid="rule-form-scenario-callbacks-{at}"
+          >
+            {t('Remove the callbacks of the scenario {0}', at + 1)}
           </button>
         {/if}
         <div class="form-field">

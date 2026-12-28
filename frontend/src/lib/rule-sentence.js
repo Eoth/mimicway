@@ -43,6 +43,12 @@ function stateSentences(state) {
   return said;
 }
 
+function callbackSentence({ action, response }) {
+  if (action === 'proxy' || !response.callbacks?.length) return [];
+  const calls = response.callbacks.map(({ method, url }) => `${method} ${cut(url, 60)}`);
+  return [t('Mimicway then calls {0}.', list('conjunction', calls))];
+}
+
 export function ruleSentence(rule, path) {
   const address = `${rule.method} ${path}`;
   const { all_of = [], any_of = [] } = rule.conditions ?? {};
@@ -51,5 +57,5 @@ export function ruleSentence(rule, path) {
   const sentence = asked.length
     ? t('When {0} is called with {1}, {2}.', address, list('conjunction', asked), answer(rule))
     : t('When {0} is called, {1}.', address, answer(rule));
-  return [sentence, ...stateSentences(rule.state)].join(' ');
+  return [sentence, ...callbackSentence(rule), ...stateSentences(rule.state)].join(' ');
 }

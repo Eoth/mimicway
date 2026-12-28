@@ -123,6 +123,7 @@ fn literal(text: &str) -> MockResponse {
         chaos: None,
         events: None,
         file: None,
+        callbacks: Vec::new(),
     }
 }
 

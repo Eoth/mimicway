@@ -87,6 +87,10 @@ pub struct LogEntry {
     /// What the call did to a collection of the service, when no rule took it.
     #[serde(skip_serializing_if = "Option::is_none")]
     pub collection: Option<crate::server::collections::Done>,
+    /// For a callback, which this entry then is: what was sent, and why nothing answered it. The method, the path and
+    /// the target are its own; without an answer, the status is 0.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub callback: Option<crate::server::callbacks::Sent>,
 }
 
 /// The part of a log entry that a stream of events fills while it runs: the entry is written once, when the stream
@@ -334,6 +338,7 @@ impl RequestLog {
             situation: answering.situation.map(String::from),
             stream: None,
             collection: None,
+            callback: None,
         });
     }
 
@@ -363,6 +368,37 @@ impl RequestLog {
             situation: None,
             stream: None,
             collection: Some(done),
+            callback: None,
+        });
+    }
+
+    /// Logs a callback that a rule made (its group, its service, its name), once it is answered or has failed.
+    pub fn log_callback(
+        &self,
+        (group, service, rule): (Option<&str>, &str, &str),
+        method: &str,
+        target: &str,
+        status: u16,
+        sent: crate::server::callbacks::Sent,
+    ) {
+        let path = url::Url::parse(target).map(|url| url.path().to_string());
+        self.push(LogEntry {
+            timestamp: Self::now_ms(),
+            service_name: service.into(),
+            group_name: group.map(String::from),
+            method: method.into(),
+            path: path.unwrap_or_default(),
+            mode: "callback".into(),
+            rule_matched: Some(rule.into()),
+            target_url: Some(target.into()),
+            status,
+            captured: None,
+            scenario: None,
+            fault: None,
+            situation: None,
+            stream: None,
+            collection: None,
+            callback: Some(sent),
         });
     }
 
@@ -381,6 +417,7 @@ impl RequestLog {
         let record = StreamRecord::new(planned);
         self.push(LogEntry {
             collection: None,
+            callback: None,
             timestamp: Self::now_ms(),
             service_name: service.name.clone(),
             group_name: service.group_name.clone(),
@@ -424,6 +461,7 @@ impl RequestLog {
             situation: None,
             stream: None,
             collection: None,
+            callback: None,
         });
     }
 
@@ -450,6 +488,7 @@ impl RequestLog {
             situation: None,
             stream: None,
             collection: None,
+            callback: None,
         });
     }
 }
