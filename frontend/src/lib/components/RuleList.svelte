@@ -173,6 +173,11 @@
               </span>
             {/if}
             <p class="rule-sentence" data-testid="rule-list-sentence-{rule.name}">{ruleSentence(rule, pathOf(rule))}</p>
+            {#if rule.scenarios?.length}
+              <p class="rule-sentence" data-testid="rule-list-scenarios-{rule.name}">
+                {t('Scenarios: {0}', rule.scenarios.map((scenario) => scenario.name).join(', '))}
+              </p>
+            {/if}
           </div>
 
           <div class="rule-actions">

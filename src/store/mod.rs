@@ -1012,6 +1012,7 @@ mod tests {
                         events: None,
                     },
                     automatic: None,
+                    scenarios: Vec::new(),
                 }],
                 automatic: None,
             }],

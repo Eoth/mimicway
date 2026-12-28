@@ -11,10 +11,11 @@
 //! remain, and each stream holds one of the places of `MAX_OPEN_STREAMS` (`server::limits`) until it ends, is cut or
 //! its client leaves.
 use crate::engine::{ChaosMode, TemplateContext, TemplateRenderer};
-use crate::models::{EventStream, Rule, Service};
+use crate::models::{EventStream, Service};
 use crate::server::AppState;
 use crate::server::limits::StreamBudget;
 use crate::server::request_log::{CapturedRequest, StreamOutcome, StreamRecord};
+use crate::server::scenarios::Answering;
 use axum::body::{Body, Bytes};
 use axum::http::{HeaderValue, StatusCode, header};
 use axum::response::{IntoResponse, Response};
@@ -41,7 +42,7 @@ struct RenderedEvent {
 pub(crate) async fn respond(
     state: &AppState,
     service: &Service,
-    rule: &Rule,
+    answering: Answering<'_>,
     method: &str,
     path: &str,
     stream: &EventStream,
@@ -49,12 +50,13 @@ pub(crate) async fn respond(
     captured: Option<CapturedRequest>,
     budget: Option<&StreamBudget>,
 ) -> Response {
+    let (rule, answer) = (answering.rule, answering.response());
     let log_refusal = |status: StatusCode, captured| {
         state
             .request_log
-            .log_mock(service, method, path, &rule.name, status.as_u16(), captured);
+            .log_mock(service, method, path, answering, status.as_u16(), captured);
     };
-    if let Some(chaos) = &rule.response.chaos {
+    if let Some(chaos) = &answer.chaos {
         ChaosMode::maybe_delay(chaos).await;
         if ChaosMode::should_inject_error(chaos) {
             let status = ChaosMode::error_status(chaos);
@@ -83,12 +85,12 @@ pub(crate) async fn respond(
             .into_response();
     };
 
-    let status = StatusCode::from_u16(rule.response.status).unwrap_or(StatusCode::OK);
+    let status = StatusCode::from_u16(answer.status).unwrap_or(StatusCode::OK);
     let record = state.request_log.log_stream(
         service,
         method,
         path,
-        &rule.name,
+        answering,
         status.as_u16(),
         captured,
         events.len() + usize::from(cut.is_some()),
@@ -99,7 +101,7 @@ pub(crate) async fn respond(
     );
 
     let mut response = Response::builder().status(status);
-    let headers = TemplateRenderer::render_headers(&rule.response.headers, ctx);
+    let headers = TemplateRenderer::render_headers(&answer.headers, ctx);
     let has = |name: &str| headers.iter().any(|(n, _)| n.eq_ignore_ascii_case(name));
     if !has("content-type") {
         response = response.header(header::CONTENT_TYPE, "text/event-stream");

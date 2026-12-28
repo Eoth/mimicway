@@ -11,6 +11,7 @@ A [service](services.md) in mock mode can hold **several rules**. Each rule says
 - **Sub-path** (optional): added to the service's listen path, to tell apart rules on neighboring URLs. Left empty, the rule applies to any path under the service; `/` alone is the root of the service and nothing below it. In a segment, `{name}` or `:name` takes any value and a final `*` any rest; to match these characters themselves, write them encoded: `%7B` and `%7D` for the braces, `%3A` for the colon, `%2A` for the star.
 - **Conditions** (optional): extra criteria that narrow down when the rule applies (see below). Without conditions, the rule matches as soon as the method and sub-path do.
 - **Action**: `mock` (answer with the configured content, see [Responses and templates](responses-and-templates.md)) or `proxy` (relay the requests it matches to the real backend, for a partial mock; see [Services and routing](services.md)). On a [purely mocked service](services.md#purely-mocked-service-no-target) (no real target), `proxy` is not offered.
+- **[Scenarios](scenarios.md)** (optional): other answers, for the requests that ask for one by its name.
 
 ![Form to create a rule (method, sub-path, action)](screenshots/rule-create-form.png)
 

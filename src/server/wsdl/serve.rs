@@ -249,6 +249,7 @@ fn rule(file: &Served, template: String) -> Rule {
             events: None,
         },
         automatic: None,
+        scenarios: Vec::new(),
     }
 }
 

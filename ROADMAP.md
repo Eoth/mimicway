@@ -120,18 +120,8 @@ Every item of this release is done: see the [changelog](CHANGELOG.md).
 
 | Theme | Items, in order | Taken together because |
 |---|---|---|
-| Situations and time | U4, U20, U6 | all three choose an answer from the context of the request |
+| Situations and time | U20, U6 | both choose an answer from the context of the request |
 | Real failures and payloads | U11, U12, U7, U25 | the response path: how a body is sent, from where, and what follows it |
-
-### U4. Scenarios selected per request
-
-Size M
-
-**Why.** Testing an error case means editing the mock and editing it back, which breaks parallel tests sharing an instance.
-
-**What.** Named variants of a rule's response, picked by a request header (`X-Mimicway-Scenario: timeout`), a cookie or a query parameter, with a default; the UI shows the variants side by side.
-
-**Done when.** Two test runs against the same instance get different scenarios at the same time.
 
 ### U20. Situations: one click changes several services
 

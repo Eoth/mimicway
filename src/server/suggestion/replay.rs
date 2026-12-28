@@ -20,6 +20,7 @@ pub(crate) fn as_rule(i: usize, suggested: &SuggestedRule) -> Rule {
         conditions: suggested.conditions.clone(),
         response: suggested.response.clone(),
         automatic: None,
+        scenarios: Vec::new(),
     }
 }
 

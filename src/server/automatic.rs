@@ -871,6 +871,7 @@ pub(crate) fn to_rule(rule: &SuggestedRule) -> Rule {
         conditions: rule.conditions.clone(),
         response: rule.response.clone(),
         automatic: None,
+        scenarios: Vec::new(),
     }
 }
 

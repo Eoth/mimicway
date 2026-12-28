@@ -5,6 +5,7 @@
   //   - RuleConditionsEditor.svelte: the AND and OR condition fieldsets;
   //   - RuleResponseSection.svelte: the "Mocked response" fieldset (format, headers, body, the script,
   //     chaos), read through getPayload() and validate();
+  //   - RuleScenarios.svelte: the other answers of the rule, read the same way;
   //   - RuleWarnings.svelte: the non-blocking warnings (stale proxy rule, conflicting rules);
   //   - RuleTester.svelte: replays the draft rule against a captured request.
   import { HTTP_METHODS } from '../http-methods.js';
@@ -13,6 +14,7 @@
   import RuleConditionsEditor from './RuleConditionsEditor.svelte';
   import RuleStateFields from './RuleStateFields.svelte';
   import RuleResponseSection from './RuleResponseSection.svelte';
+  import RuleScenarios from './RuleScenarios.svelte';
   import RuleWarnings from './RuleWarnings.svelte';
   import RuleTester from './RuleTester.svelte';
   import { ruleState, statesOf } from '../rule-state.js';
@@ -98,6 +100,7 @@
   // what it holds (see RuleResponseSection.svelte): getPayload() can always be called; validate() is called for a mock
   // rule only.
   let responseSectionRef = $state(null);
+  let scenariosRef = $state(null);
 
   // Conflict check, on save only: when the draft overlaps another rule of the service, a non-blocking warning offers
   // "Save anyway" (saves at once) or "Edit the rule" (closes the warning, the form stays open).
@@ -114,6 +117,7 @@
   function buildRulePayload() {
     // Built whatever `ruleAction` is: a proxy rule keeps its response and scripts, ready if it becomes a mock again.
     const { response, script, response_mode } = responseSectionRef.getPayload();
+    const scenarios = scenariosRef.getPayload();
     return keepMark(
       {
         name: name.trim(),
@@ -124,6 +128,7 @@
         response_mode,
         conditions: { all_of: allOf, any_of: anyOf },
         response,
+        ...(scenarios.length && { scenarios }),
         ...(ruleStateSaid && { state: ruleStateSaid }),
       },
       init,
@@ -149,7 +154,7 @@
     }
 
     if (ruleAction === 'mock') {
-      const validationErr = responseSectionRef.validate();
+      const validationErr = responseSectionRef.validate() ?? scenariosRef.validate();
       if (validationErr) {
         formError = validationErr;
         return;
@@ -318,6 +323,15 @@
   <RuleStateFields bind:onlyIn bind:goTo bind:after known={statesOf(existingRules)} />
 
   <RuleResponseSection bind:this={responseSectionRef} visible={ruleAction === 'mock'} initRule={init} />
+
+  {#if responseSectionRef}
+    <RuleScenarios
+      bind:this={scenariosRef}
+      visible={ruleAction === 'mock'}
+      init={init?.scenarios}
+      usual={() => responseSectionRef.getPayload().response}
+    />
+  {/if}
 
   <RuleWarnings
     {pendingStaleProxyWarning}

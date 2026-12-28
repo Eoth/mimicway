@@ -11,6 +11,7 @@ Un [service](services.md) en mode mock peut avoir **plusieurs règles**. Chaque 
 - **Sous-chemin** (optionnel) : s'ajoute au chemin d'écoute du service, pour distinguer des règles sur des URL voisines. Laissé vide, la règle s'applique à tout chemin sous le service ; `/` seul est la racine du service, et rien de ce qui est dessous. Dans un segment, `{nom}` ou `:nom` prend toute valeur et une `*` finale tout le reste ; pour viser ces caractères eux-mêmes, écrivez-les encodés : `%7B` et `%7D` pour les accolades, `%3A` pour les deux-points, `%2A` pour l'étoile.
 - **Conditions** (optionnelles) : des critères supplémentaires qui restreignent les cas où la règle s'applique (voir plus bas). Sans condition, la règle matche dès que la méthode et le sous-chemin correspondent.
 - **Action** : `mock` (répondre avec le contenu configuré, voir [Réponses et templates](responses-and-templates.md)) ou `proxy` (relayer au vrai backend les requêtes qu'elle matche, pour un mock partiel ; voir [Services et routage](services.md)). Sur un [service purement mocké](services.md#service-purement-mocké-aucune-cible) (sans cible réelle), `proxy` n'est pas proposé.
+- **[Scénarios](scenarios.md)** (facultatif) : d'autres réponses, pour les requêtes qui en demandent une par son nom.
 
 ![Formulaire de création d'une règle (méthode, sous-chemin, action)](screenshots/rule-create-form.png)
 

@@ -5,6 +5,7 @@ use crate::models::{Group, MockConfig, RuleAction, START, Service, TablesInReach
 use crate::server::AppState;
 use crate::server::collections::{Call, Done};
 use crate::server::request_log::CapturedRequest;
+use crate::server::scenarios::Answering;
 use crate::server::states;
 use crate::server::validation::is_internal_route;
 use axum::body::Body;
@@ -782,11 +783,13 @@ async fn handle_service(
         row: MatchEngine::row_of(&rule.conditions, &request_data, &merged_params),
     };
 
-    if let Some(events) = &rule.response.events {
+    let answering = Answering::new(rule, &request_data.headers, &request_data.query_params);
+    let answer = answering.response();
+    if let Some(events) = &answer.events {
         return crate::server::event_stream::respond(
             state,
             service,
-            rule,
+            answering,
             &method_str,
             path,
             events,
@@ -797,7 +800,7 @@ async fn handle_service(
         .await;
     }
 
-    match apply_chaos_and_render(&rule.response, &path_segments, &ctx).await {
+    match apply_chaos_and_render(answer, &path_segments, &ctx).await {
         Ok((status, resp_headers, body)) => {
             tracing::info!(
                 service_key = %service.name,
@@ -805,6 +808,7 @@ async fn handle_service(
                 path = %path,
                 mode = "mock",
                 rule = %rule.name,
+                scenario = answering.scenario_name(),
                 status = %status.as_u16(),
                 "request handled"
             );
@@ -812,7 +816,7 @@ async fn handle_service(
                 service,
                 &method_str,
                 path,
-                &rule.name,
+                answering,
                 status.as_u16(),
                 captured,
             );
@@ -837,7 +841,7 @@ async fn handle_service(
                 service,
                 &method_str,
                 path,
-                &rule.name,
+                answering,
                 status.as_u16(),
                 captured,
             );
@@ -1303,6 +1307,7 @@ mod tests {
                             events: None,
                         },
                         automatic: None,
+                        scenarios: Vec::new(),
                     }],
                     automatic: None,
                 }],
@@ -1430,6 +1435,7 @@ mod tests {
                             events: None,
                         },
                         automatic: None,
+                        scenarios: Vec::new(),
                     }],
                     automatic: None,
                 }],
@@ -1585,6 +1591,7 @@ mod tests {
                 events: None,
             },
             automatic: None,
+            scenarios: Vec::new(),
         };
         let (port, request_log_handle, data_dir) = spawn_test_server(MockConfig {
             services: vec![purely_mocked_service(vec![rule])],
@@ -1640,6 +1647,7 @@ mod tests {
                 events: None,
             },
             automatic: None,
+            scenarios: Vec::new(),
         };
         let (port, _log, data_dir) = spawn_test_server(MockConfig {
             services: vec![purely_mocked_service(vec![rule])],
@@ -1689,6 +1697,7 @@ mod tests {
                 events: None,
             },
             automatic: None,
+            scenarios: Vec::new(),
         };
         let mut service = purely_mocked_service(vec![rule]);
         service.name = "avecible".into();
@@ -1763,6 +1772,7 @@ mod tests {
                 events: None,
             },
             automatic: None,
+            scenarios: Vec::new(),
         };
         let (port, _log, data_dir) = spawn_test_server(MockConfig {
             services: vec![purely_mocked_service(vec![rule])],
@@ -1826,6 +1836,7 @@ mod tests {
                 events: None,
             },
             automatic: None,
+            scenarios: Vec::new(),
         }
     }
 
@@ -1933,7 +1944,7 @@ state: None,
                 chaos: None,
                 events: None,
             },
-            automatic: None,
+            automatic: None, scenarios: Vec::new(),
         }
     }
 
@@ -2049,7 +2060,7 @@ state: None,
                 chaos: None,
                 events: None,
             },
-            automatic: None,
+            automatic: None, scenarios: Vec::new(),
         }
     }
 
@@ -2130,7 +2141,7 @@ state: None,
                     chaos: None,
                     events: None,
                 },
-                automatic: None,
+                automatic: None, scenarios: Vec::new(),
             },
             Rule {
 state: None,
@@ -2156,7 +2167,7 @@ state: None,
                     chaos: None,
                     events: None,
                 },
-                automatic: None,
+                automatic: None, scenarios: Vec::new(),
             },
         ]
     }

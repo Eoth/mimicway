@@ -239,8 +239,12 @@ pub fn validate_service(service: &Service) -> Result<(), ValidationError> {
                 );
             }
         }
-        if let Some(stream) = &rule.response.events {
-            check_event_stream(rn, stream)?;
+        check_scenarios(rn, &rule.scenarios)?;
+        let others = rule.scenarios.iter().map(|one| &one.response);
+        for response in others.chain([&rule.response]) {
+            if let Some(stream) = &response.events {
+                check_event_stream(rn, stream)?;
+            }
         }
         if let Some(state) = &rule.state {
             for name in state.only_in.iter().chain(&state.go_to) {
@@ -270,6 +274,44 @@ pub fn validate_service(service: &Service) -> Result<(), ValidationError> {
         }
     }
 
+    Ok(())
+}
+
+const MAX_SCENARIOS: usize = 20;
+
+/// A name that a header, an address and a cookie carry as it is written.
+fn check_scenarios(
+    rule: &str,
+    scenarios: &[crate::models::Scenario],
+) -> Result<(), ValidationError> {
+    let error = |message| {
+        Err(ValidationError {
+            field: "rules",
+            message,
+        })
+    };
+    if scenarios.len() > MAX_SCENARIOS {
+        return error(tr(
+            "Rule \"{0}\": at most {1} scenarios.",
+            &[&rule, &MAX_SCENARIOS],
+        ));
+    }
+    let mut names = std::collections::HashSet::new();
+    for name in scenarios.iter().map(|one| one.name.as_str()) {
+        let is_plain = |c: char| c.is_ascii_alphanumeric() || "-_.".contains(c);
+        if name.is_empty() || name.len() > 64 || !name.chars().all(is_plain) {
+            return error(tr(
+                "Rule \"{0}\": the name of a scenario has from 1 to 64 letters, digits, dots, hyphens or underscores: \"{1}\" does not.",
+                &[&rule, &name],
+            ));
+        }
+        if !names.insert(name) {
+            return error(tr(
+                "Rule \"{0}\": two scenarios have the name \"{1}\".",
+                &[&rule, &name],
+            ));
+        }
+    }
     Ok(())
 }
 
@@ -596,6 +638,7 @@ mod tests {
                     events: None,
                 },
                 automatic: None,
+                scenarios: Vec::new(),
             })
             .collect();
         s

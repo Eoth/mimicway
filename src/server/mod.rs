@@ -25,6 +25,7 @@ pub(crate) mod rate_limits;
 pub mod recording;
 pub mod redaction;
 pub mod request_log;
+mod scenarios;
 pub mod states;
 pub mod suggestion;
 pub mod ui_files;

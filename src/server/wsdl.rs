@@ -1214,6 +1214,7 @@ fn rule(
             events: None,
         },
         automatic: None,
+        scenarios: Vec::new(),
     }
 }
 

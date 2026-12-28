@@ -35,6 +35,7 @@ It works on a demo service it creates, never on one of yours, and offers to dele
 | [Answers that change from one call to the next](service-state.md) | A service moves from one state to another as it answers: a task in progress for two calls, then finished. |
 | [A service that keeps what is created in it](collections.md) | Create, read, change and delete items, kept in memory, with no rule written. |
 | [Answer from a table of test data](data-tables.md) | Paste a spreadsheet: one rule answers with the row the request asks for. |
+| [Another answer for the test that asks for it](scenarios.md) | A rule holds several named answers, and each request says which one it wants. |
 | [Responses and templates](responses-and-templates.md) | Build the response (JSON or XML) in a visual editor, with fake data (names, addresses…) and simulated failures and slowness (chaos mode). |
 | [Rhai scripts](rhai-scripts.md) | For advanced cases: a short script computes values (dates, random or stable numbers, UUIDs…) that the response reuses. |
 | [Rule tester and conflict detection](rule-tester-and-conflicts.md) | Check that a rule works against a real request already received, and get a warning when a new rule may conflict with an existing one. |

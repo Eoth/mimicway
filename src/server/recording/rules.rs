@@ -1002,6 +1002,7 @@ pub fn plan(
                         conditions: draft.group(),
                         response,
                         automatic: None,
+                        scenarios: Vec::new(),
                     },
                     calls: 0,
                     size: draft.latest.answer.len(),

@@ -227,9 +227,12 @@ fn without_credentials(rule: &Rule) -> Rule {
             *condition = condition_without_credentials(condition);
         }
     }
-    for header in &mut rule.response.headers {
-        if is_sensitive_header(&header.name) {
-            header.value = REDACTED.to_string();
+    let others = rule.scenarios.iter_mut().map(|one| &mut one.response);
+    for response in others.chain([&mut rule.response]) {
+        for header in &mut response.headers {
+            if is_sensitive_header(&header.name) {
+                header.value = REDACTED.to_string();
+            }
         }
     }
     rule

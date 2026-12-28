@@ -154,6 +154,7 @@ fn arb_rule(name: &'static str, sources: [ConditionSource; 3]) -> impl Strategy<
                 events: None,
             },
             automatic: None,
+            scenarios: Vec::new(),
         })
 }
 
@@ -326,6 +327,7 @@ fn rule(
             events: None,
         },
         automatic: None,
+        scenarios: Vec::new(),
     }
 }
 

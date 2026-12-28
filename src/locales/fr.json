@@ -177,5 +177,8 @@
   "The table {0} has from 1 to {1} columns.": "La table {0} a de 1 à {1} colonnes.",
   "The table {0} is too large: at most {1} rows, and 1 MiB for all the tables of a service or of a group.": "La table {0} est trop grande : au plus {1} lignes, et 1 Mio pour toutes les tables d'un service ou d'un groupe.",
   "Two columns of the table {0} have the name \"{1}\".": "Deux colonnes de la table {0} ont le nom « {1} ».",
-  "Two tables have the name \"{0}\".": "Deux tables ont le nom « {0} »."
+  "Two tables have the name \"{0}\".": "Deux tables ont le nom « {0} ».",
+  "Rule \"{0}\": at most {1} scenarios.": "Règle « {0} » : au plus {1} scénarios.",
+  "Rule \"{0}\": the name of a scenario has from 1 to 64 letters, digits, dots, hyphens or underscores: \"{1}\" does not.": "Règle « {0} » : le nom d'un scénario a de 1 à 64 lettres sans accent, chiffres, points, tirets ou tirets bas, ce qui n'est pas le cas de « {1} ».",
+  "Rule \"{0}\": two scenarios have the name \"{1}\".": "Règle « {0} » : deux scénarios portent le nom « {1} »."
 }

@@ -120,6 +120,7 @@ The top bar keeps Logs and Groups in reach. Open **Configuration** for import, e
 | Answers that change from one call to the next | A service in a named state, moved by its rules: "in progress" for two calls, then "finished" | [State of a service](docs/en/service-state.md) |
 | A service that keeps what is created in it | Create, then read: orders or customers kept in memory, changed and deleted by the calls, with no rule | [Collections](docs/en/collections.md) |
 | Answers from a table of test data | Twenty customers in a spreadsheet, one rule: it answers with the row the request asks for | [Data tables](docs/en/data-tables.md) |
+| Scenarios chosen by the request | One rule, several named answers: a test asks for "refused" or "timeout" by a header, a parameter or a cookie, without disturbing the others | [Scenarios](docs/en/scenarios.md) |
 | Responses | Templates in bodies and headers, visual JSON/XML builder, fake data, chaos mode (latency, error rate), server-sent events (delays, end marker, cut stream) | [Responses and templates](docs/en/responses-and-templates.md) |
 | Scripts | A sandboxed Rhai script per rule, keyboard completion, deterministic values per seed, dates, JSON/XML helpers | [Rhai scripts](docs/en/rhai-scripts.md) |
 | Rule tester and conflicts | Replay a draft rule against a captured request with a per-condition verdict; warning when a new rule overlaps another | [Rule tester](docs/en/rule-tester-and-conflicts.md) |

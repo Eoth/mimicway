@@ -1,4 +1,5 @@
 use crate::models::Service;
+use crate::server::scenarios::Answering;
 use crate::store::ConfigChange;
 use serde::Serialize;
 use std::collections::{HashMap, HashSet, VecDeque};
@@ -71,6 +72,9 @@ pub struct LogEntry {
     pub target_url: Option<String>,
     pub status: u16,
     pub captured: Option<CapturedRequest>,
+    /// The scenario of the rule that the request asked for (`server::scenarios`).
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub scenario: Option<String>,
     /// For a response sent as server-sent events: what the stream has sent so far, updated as it goes.
     #[serde(skip_serializing_if = "Option::is_none")]
     pub stream: Option<StreamRecord>,
@@ -304,7 +308,7 @@ impl RequestLog {
         service: &crate::models::Service,
         method: &str,
         path: &str,
-        rule: &str,
+        answering: Answering<'_>,
         status: u16,
         captured: Option<CapturedRequest>,
     ) {
@@ -315,10 +319,11 @@ impl RequestLog {
             method: method.into(),
             path: path.into(),
             mode: "mock".into(),
-            rule_matched: Some(rule.into()),
+            rule_matched: Some(answering.rule.name.clone()),
             target_url: None,
             status,
             captured,
+            scenario: answering.scenario_name().map(String::from),
             stream: None,
             collection: None,
         });
@@ -345,6 +350,7 @@ impl RequestLog {
             target_url: None,
             status,
             captured,
+            scenario: None,
             stream: None,
             collection: Some(done),
         });
@@ -357,7 +363,7 @@ impl RequestLog {
         service: &crate::models::Service,
         method: &str,
         path: &str,
-        rule: &str,
+        answering: Answering<'_>,
         status: u16,
         captured: Option<CapturedRequest>,
         planned: usize,
@@ -371,10 +377,11 @@ impl RequestLog {
             method: method.into(),
             path: path.into(),
             mode: "mock".into(),
-            rule_matched: Some(rule.into()),
+            rule_matched: Some(answering.rule.name.clone()),
             target_url: None,
             status,
             captured,
+            scenario: answering.scenario_name().map(String::from),
             stream: Some(record.clone()),
         });
         record
@@ -400,6 +407,7 @@ impl RequestLog {
             target_url: Some(crate::server::redaction::redact_url_credentials(target)),
             status,
             captured,
+            scenario: None,
             stream: None,
             collection: None,
         });
@@ -423,6 +431,7 @@ impl RequestLog {
             target_url: None,
             status: 404,
             captured,
+            scenario: None,
             stream: None,
             collection: None,
         });
@@ -610,11 +619,20 @@ mod tests {
     fn log_mock_stores_captured_detail() {
         let log = RequestLog::new();
         let captured = CapturedRequest::from_request_data(&req_data(b"body"));
+        let rule = serde_json::from_value(serde_json::json!({
+            "name": "rule-1", "method": "GET", "sub_path": null, "action": "mock", "script": null,
+            "conditions": {"all_of": [], "any_of": []},
+            "response": {"status": 200, "headers": [], "body": []}
+        }))
+        .unwrap();
         log.log_mock(
             &svc(),
             "GET",
             "/svc/orders/1",
-            "rule-1",
+            Answering {
+                rule: &rule,
+                scenario: None,
+            },
             200,
             Some(captured),
         );

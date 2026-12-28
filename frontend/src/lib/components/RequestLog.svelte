@@ -355,6 +355,12 @@
             <dd class="dd-mono">{detailLog.rule_matched}</dd>
           </div>
         {/if}
+        {#if detailLog.scenario}
+          <div class="detail-row">
+            <dt>{t('Scenario')}</dt>
+            <dd class="dd-mono" data-testid="request-log-scenario">{detailLog.scenario}</dd>
+          </div>
+        {/if}
         {#if detailLog.collection}
           <div class="detail-row">
             <dt>{t('Collection')}</dt>

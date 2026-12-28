@@ -110,12 +110,22 @@ pub struct Rule {
     pub response_mode: Option<ResponseEditorMode>,
     pub conditions: ConditionGroup,
     pub response: MockResponse,
+    /// The other answers of the rule, for the requests that name one (`server::scenarios`).
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub scenarios: Vec<Scenario>,
     /// The state the service must be in, and the one it goes to; absent from a rule that says neither.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub state: Option<RuleState>,
     /// Set when automatic observation saved this rule (decision 4); absent otherwise.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub automatic: Option<AutomaticMark>,
+}
+
+/// An answer of a rule under a name: a refusal, a slow answer.
+#[derive(Debug, Clone, Serialize, Deserialize, PartialEq)]
+pub struct Scenario {
+    pub name: String,
+    pub response: MockResponse,
 }
 
 /// The state of every service until a rule moves it (`server::states`).
@@ -169,6 +179,8 @@ struct RuleInput {
     conditions: ConditionGroup,
     response: MockResponse,
     #[serde(default)]
+    scenarios: Vec<Scenario>,
+    #[serde(default)]
     state: Option<RuleState>,
     #[serde(default)]
     automatic: Option<AutomaticMark>,
@@ -195,6 +207,7 @@ impl TryFrom<RuleInput> for Rule {
             response_mode: input.response_mode,
             conditions: input.conditions,
             response: input.response,
+            scenarios: input.scenarios,
             state: input.state.filter(|state| *state != RuleState::default()),
             automatic: input.automatic,
         })
@@ -537,6 +550,7 @@ mod tests {
                         events: None,
                     },
                     automatic: None,
+                    scenarios: Vec::new(),
                 }],
                 automatic: None,
             }],

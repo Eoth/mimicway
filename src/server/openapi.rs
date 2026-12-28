@@ -376,6 +376,7 @@ impl<'a> Reader<'a> {
                 },
                 response,
                 automatic: None,
+                scenarios: Vec::new(),
             });
         }
         Ok(())
