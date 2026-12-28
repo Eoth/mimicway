@@ -1,6 +1,7 @@
 <script>
   // The state a service is in, for one whose rules ask for one or change it (src/server/states.rs): shown, read again on
   // request, and set by hand, which is also how it goes back to its start.
+  import { untrack } from 'svelte';
   import { getState, setState } from '../api.js';
   import { START } from '../rule-state.js';
   import { say, reasonOf, t, textOf } from '../i18n.svelte.js';
@@ -11,26 +12,33 @@
   let current = $state(null);
   let error = $state('');
 
-  // The last question asked: the answer to an earlier one is no longer the state.
-  let asked = 0;
   let shown = '';
+  // The questions are asked one after the other: a state read while a change is on its way may be the one before it.
+  let last = Promise.resolve();
 
-  async function ask(call) {
+  function ask(call) {
     const { name, group_name } = service;
-    const turn = ++asked;
-    try {
-      const read = await call(name, group_name);
-      if (turn === asked) [current, error] = [read, ''];
-    } catch (e) {
-      if (turn === asked) error = say('Error: {0}', reasonOf(e));
-    }
+    const identity = shown;
+    // An error said since this question was asked is that of another one, and stays.
+    const before = error;
+    last = last.then(async () => {
+      try {
+        const read = await call(name, group_name);
+        if (identity !== shown) return;
+        current = read;
+        if (error === before) error = '';
+      } catch (e) {
+        if (identity === shown) error = say('Error: {0}', reasonOf(e));
+      }
+    });
+    return last;
   }
   $effect(() => {
     if (!service) return;
     // Never the state of the service before.
     const identity = JSON.stringify([service.group_name, service.name]);
-    if (identity !== shown) [shown, current, error] = [identity, null, ''];
-    ask(getState);
+    if (identity !== shown) [shown, current, error, last] = [identity, null, '', Promise.resolve()];
+    untrack(() => ask(getState));
   });
   const go = (to) => ask((name, group) => setState(name, group, to));
 

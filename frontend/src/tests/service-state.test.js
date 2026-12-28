@@ -35,19 +35,36 @@ describe('the state a service is in', () => {
     await waitFor(() => expect(select.value).toBe('start'));
   });
 
-  it('is the last one asked for, whatever comes back after', async () => {
-    const { select, getByTestId } = await shown();
-    const [slow, settle] = later();
-    getState.mockReturnValue(slow);
-    await fireEvent.click(getByTestId('service-state-refresh-button'));
-    setState.mockResolvedValue({ state: 'b', known });
+  /** A server whose changes wait for `arrive`, which says whether they are refused. */
+  function slowServer() {
+    let state = 'start';
+    let arrive;
+    getState.mockImplementation(async () => ({ state, known }));
+    setState.mockImplementation(async (_name, _group, to) => {
+      const [refused, settle] = later();
+      arrive = settle;
+      if (await refused) throw new Error('refused');
+      state = to;
+      return { state, known };
+    });
+    return (refused) => waitFor(() => arrive(refused));
+  }
+
+  it.each([
+    ['done', false, 'b'],
+    ['refused', true, 'start'],
+  ])('is the real one when it is read before a change is %s', async (_, refused, state) => {
+    const arrive = slowServer();
+    const { select, getByTestId, queryByRole } = await shown();
     select.value = 'b';
     await fireEvent.change(select);
-    await waitFor(() => expect(getByTestId('service-state-reset-button').disabled).toBe(false));
-    settle({ state: 'start', known });
-    await slow;
-    await waitFor(() => expect(select.value).toBe('b'));
-    expect(getByTestId('service-state-reset-button').disabled).toBe(false);
+    await fireEvent.click(getByTestId('service-state-refresh-button'));
+    await new Promise((resolve) => setTimeout(resolve, 20));
+    await arrive(refused);
+    await waitFor(() => expect(getState).toHaveBeenCalledTimes(2));
+    await waitFor(() => expect(select.value).toBe(state));
+    expect(getByTestId('service-state-reset-button').disabled).toBe(refused);
+    expect(queryByRole('alert') !== null).toBe(refused);
   });
 
   it('is never that of the service shown before', async () => {
