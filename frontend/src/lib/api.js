@@ -303,6 +303,10 @@ export function deleteGroup(name) {
   return request('DELETE', `/groups/${encodeURIComponent(name)}`);
 }
 
+export function updateGroupTables(name, tables) {
+  return request('PUT', `/groups/${encodeURIComponent(name)}/tables`, { tables });
+}
+
 export function updateGroupMembers(name, members) {
   return request('PUT', `/groups/${encodeURIComponent(name)}/members`, members);
 }

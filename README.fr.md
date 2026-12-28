@@ -234,6 +234,7 @@ Tout est sous `/api`, en JSON à l'entrée comme à la sortie. Les messages d'er
 | GET, POST | `/api/groups` | Lister, créer des groupes. |
 | GET, PUT, DELETE | `/api/groups/{name}` | Lire, modifier, supprimer un groupe. |
 | PUT | `/api/groups/{name}/members` | Fixer les administrateurs et les membres d'un groupe. |
+| PUT | `/api/groups/{name}/tables` | Définir les [tables de données](docs/fr/data-tables.md) d'un groupe : `{"tables": [...]}`. |
 | POST | `/api/auth/login`, `/api/auth/validate` | Connexion Keycloak, vérification de jeton. |
 | GET | `/api/auth/me`, `/api/auth/status` | Utilisateur courant, authentification activée ou non. |
 | GET, POST | `/api/messaging/status`, `/api/messaging/logs`, `/api/messaging/simulate` | Kafka (fonctionnalité `messaging-kafka` ; journal et simulation : super-admin). |

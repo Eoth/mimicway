@@ -6,6 +6,8 @@ export class TableField {
   text = $state('');
   columns = $state.raw([]);
   rows = $state.raw([]);
+  /** How many times rows took the place of the others: a search made in those is over. */
+  taken = $state(0);
 
   constructor({ name = '', columns = [], rows } = {}) {
     this.name = name;
@@ -19,6 +21,7 @@ export class TableField {
     this.rows = rows;
     this.widen(rows);
     this.text = '';
+    this.taken += 1;
   }
 
   /** A column for each cell of these rows: one that nothing names is seen, and asks for its name. */

@@ -8,7 +8,7 @@
 
   // `fields`: a TableField for each table (lib/table-field.svelte.js).
   // `readers`: `{ rules, reach }` for each service that may read a table renamed or removed here; `reach(tables)` gives
-  // the tables that its rules would read.
+  // the tables that they would read. `starts`: the names of those its collections start from.
   let { fields = $bindable([]), readers = [] } = $props();
 
   // svelte-ignore state_referenced_locally
@@ -18,6 +18,11 @@
   const missing = $derived.by(() => {
     const { tables } = fromFields(fields);
     return tables ? readers.flatMap(({ rules, reach }) => readInVain(reach(tables), rules)) : [];
+  });
+  const startless = $derived.by(() => {
+    const { tables } = fromFields(fields);
+    const names = ({ reach, starts }) => (starts ?? []).filter((name) => !reach(tables).some((t) => t.name === name));
+    return tables ? new Set(readers.flatMap(names)) : [];
   });
   $effect(() => {
     if (open) editor ??= import('./TableEditor.svelte');
@@ -49,6 +54,11 @@
           column,
           table,
         )}
+      </p>
+    {/each}
+    {#each startless as table}
+      <p class="callout callout-warning">
+        {t('A collection starts from the table "{0}", which is not there: it starts without its rows.', table)}
       </p>
     {/each}
   </div>

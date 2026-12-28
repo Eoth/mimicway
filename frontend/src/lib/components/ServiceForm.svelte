@@ -329,7 +329,13 @@
 
   <TableFields
     bind:fields={tableFields}
-    readers={[{ rules: service?.rules, reach: (own) => tableTexts.inReach(own, tablesOfGroup) }]}
+    readers={[
+      {
+        rules: service?.rules,
+        starts: collectionFields.map((c) => c.table).filter(Boolean),
+        reach: (own) => tableTexts.inReach(own, tablesOfGroup),
+      },
+    ]}
   />
 
   {#if name.trim()}

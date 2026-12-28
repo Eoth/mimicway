@@ -18,10 +18,17 @@
   <dd class="collections">
     {#if counts}
       <!-- By place: a file written by hand may hold one path twice. -->
-      {#each counts as { path, count }, at (at)}
+      {#each counts as { path, count, left_out }, at (at)}
         <span data-testid="service-collection-{path}">
           <code>{path}</code>
           {tCount(count, '{0} item', '{0} items')}
+          {#if left_out}
+            {tCount(
+              left_out,
+              '({0} left out of the start: its identifier is taken or not valid, or there is no more room)',
+              '({0} left out of the start: their identifier is taken or not valid, or there is no more room)',
+            )}
+          {/if}
         </span>
       {/each}
       <button

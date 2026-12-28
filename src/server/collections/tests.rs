@@ -21,6 +21,10 @@ fn no_tables() -> TablesInReach {
     TablesInReach::default()
 }
 
+fn held(items: usize) -> Count {
+    Count { items, left_out: 0 }
+}
+
 fn ask(collections: &Collections, service: &Service, call: (&str, &str, &str)) -> Answer {
     let (method, path, body) = call;
     let call = Call::of(service, method, path, body.as_bytes()).unwrap();
@@ -231,7 +235,7 @@ proptest! {
             if let Some(said) = said {
                 prop_assert_eq!(json_of(&answer), said);
             }
-            prop_assert_eq!(collections.counts(&service, &no_tables()), [model.items.len()]);
+            prop_assert_eq!(collections.counts(&service, &no_tables()), [held(model.items.len())]);
         }
     }
 }
@@ -276,7 +280,7 @@ fn a_collection_past_its_bounds_keeps_what_it_has() {
         ask(&collections, &service, ("PUT", "/orders/1", &larger)).status,
         200
     );
-    assert_eq!(collections.counts(&service, &no_tables()), [10]);
+    assert_eq!(collections.counts(&service, &no_tables()), [held(10)]);
     assert_eq!(
         ask(&collections, &service, ("DELETE", "/orders/1", "")).status,
         204
@@ -632,4 +636,67 @@ async fn a_collection_that_could_not_answer_is_refused() {
     assert!(app.call("POST", "/api/services", Some(service)).await.0 < 300);
     let (_, _, all) = app.call("GET", "/new/orders", None).await;
     assert_eq!(all, json!([{"id": 4}, {"id": 5, "name": "x"}, {"id": 6}]));
+}
+
+/// A table is small and what it starts is not: each item says the names of the columns again.
+#[test]
+fn a_table_starts_no_more_than_a_collection_holds() {
+    use crate::models::Table;
+    let start = |columns: &[&str], rows: Vec<Vec<String>>, own: usize, collections: usize| {
+        let columns = columns.iter().map(|c| c.to_string()).collect();
+        let items = vec![json!({"own": true}); own];
+        let one = json!({"path": "/c/{id}", "table": "t", "items": items});
+        let all = (0..collections).map(|at| {
+            let mut one = one.clone();
+            one["path"] = json!(format!("/c{at}/{{id}}"));
+            one
+        });
+        let service = Service {
+            tables: vec![Table::new("t", columns, rows)].into(),
+            collections: serde_json::from_value(all.collect()).unwrap(),
+            ..mock_service("shop", "")
+        };
+        let tables = TablesInReach::new(&service, None);
+        let held = Collections::default();
+        let before = held.counts(&service, &tables);
+        let call = Call::of(&service, "GET", "/c0", b"").unwrap();
+        let listed = held.answer(&service, &tables, call, true);
+        assert_eq!(listed.status, 200);
+        let counts = held.counts(&service, &tables);
+        if collections == 1 {
+            assert_eq!(counts, before);
+        }
+        let bytes = held.lock().bytes;
+        assert!(bytes <= MAX_ALL_BYTES, "{bytes}");
+        (counts, listed.body.unwrap().len(), bytes)
+    };
+    let numbered = |rows: usize| (1..=rows).map(|i| vec![i.to_string()]).collect::<Vec<_>>();
+    let long = "x".repeat(20_000);
+
+    let (counts, listed, _) = start(&["id", &long], numbered(10_000), 1, 1);
+    assert_eq!(counts[0].items + counts[0].left_out, 10_001);
+    assert!((500..530).contains(&counts[0].items), "{counts:?}");
+    assert!(listed <= MAX_BYTES + MAX_ITEMS + 1, "{listed}");
+
+    // The rows, then the items written by hand, up to the most a collection holds.
+    let (counts, ..) = start(&["id"], numbered(9_999), 3, 1);
+    let full = |left_out| Count {
+        items: MAX_ITEMS,
+        left_out,
+    };
+    assert_eq!(counts, [full(2)]);
+
+    // An identifier taken, and one that no call could name.
+    let rows = ["1", "1", "a/b", "", "2"].map(|id| vec![id.to_string()]);
+    let (counts, ..) = start(&["id"], rows.to_vec(), 0, 1);
+    let expected = Count {
+        items: 3,
+        left_out: 2,
+    };
+    assert_eq!(counts, [expected]);
+
+    // Several collections share what the instance holds, and leave out what does not fit.
+    let (counts, _, bytes) = start(&["id", &long], numbered(10_000), 0, 20);
+    assert!(bytes > MAX_ALL_BYTES - MAX_BYTES, "{bytes}");
+    assert!(counts[0].items > 500 && counts[19].items == 0, "{counts:?}");
 }

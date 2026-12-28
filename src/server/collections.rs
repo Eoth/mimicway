@@ -251,39 +251,65 @@ struct Items {
     highest: u64,
     /// An item had a text for identifier: the next ones are given one.
     texts: bool,
+    /// Items of the start that are not there: their identifier is not valid or taken, or they do not fit.
+    left_out: usize,
     /// The list of them all, while an answer holds it.
     listed: Weak<Sent>,
 }
 
 impl Items {
-    fn from_examples(collection: &Collection, field: &str, tables: &TablesInReach) -> Self {
+    /// The rows of the table it starts from, then its own items, for as long as they fit in the bounds of a collection
+    /// and in `room`: a row says the names of its columns again, so that a small table may start a large collection.
+    fn from_examples(
+        collection: &Collection,
+        field: &str,
+        tables: &TablesInReach,
+        room: usize,
+    ) -> Self {
         let mut items = Self::default();
         let named = collection.table.as_deref();
         let table = named.and_then(|name| tables.named(name));
-        let rows = table.into_iter().flat_map(|table| table.objects(field));
-        let rows: Vec<_> = rows.take(MAX_ITEMS).collect();
-        let examples = || rows.iter().chain(&collection.items);
+        let own = &collection.items;
         // Before any of them is given one.
-        for id in examples().filter_map(|example| example.get(field)) {
+        for id in own.iter().filter_map(|example| example.get(field)) {
             items.has_seen(id);
         }
-        for example in examples() {
-            let mut example = example.clone();
-            let id = match example.get(field) {
-                None | Some(Value::Null) => items.new_id(),
-                Some(id) => id.clone(),
-            };
-            match id_text(&id).filter(|text| !items.places.contains_key(text)) {
-                Some(text) => {
-                    example.insert(field.to_string(), id.clone());
-                    items.insert(&id, Item::new(text, json_of(Value::Object(example))));
-                }
-                // `validate_service` refuses it; a file edited by hand may hold it.
-                None => tracing::warn!(
-                    collection = %collection.path,
-                    "an item of the start is left out: its identifier is not valid, or another one has it"
-                ),
+        let mut said = table.into_iter().flat_map(|table| table.rows_from(field));
+        items.texts |= said.any(|(id, _)| id.is_some());
+        let mut left = table.map_or(0, |table| table.rows.len()) + own.len();
+        // Whether there may be room for more. The item is made once its identifier is known to be free.
+        let mut add = |id: Option<Value>, item: &dyn Fn() -> Map<String, Value>| {
+            let id = id.filter(|id| !id.is_null());
+            let id = id.unwrap_or_else(|| items.new_id());
+            let free = id_text(&id).filter(|text| !items.places.contains_key(text));
+            let Some(text) = free else { return true };
+            let mut item = item();
+            item.insert(field.to_string(), id.clone());
+            let json = json_of(Value::Object(item));
+            let fits = json.len() <= MAX_ITEM_BYTES
+                && items.by_place.len() < MAX_ITEMS
+                && items.bytes + json.len() <= MAX_BYTES
+                && items.weight() + json.len() + ITEM_OVERHEAD <= room;
+            if fits {
+                items.insert(&id, Item::new(text, json));
+                left -= 1;
             }
+            fits
+        };
+        let rows = table.into_iter().flat_map(|table| table.rows_from(field));
+        let mut rows = rows.map(|(id, row)| add(id.map(Value::from), &|| row.object()));
+        if rows.all(|more| more) {
+            drop(rows);
+            let _ = own
+                .iter()
+                .all(|item| add(item.get(field).cloned(), &|| item.clone()));
+        }
+        items.left_out = left;
+        if left > 0 {
+            tracing::warn!(
+                collection = %collection.path, left_out = left,
+                "items of the start are left out: past the bounds, or their identifier is not valid or taken"
+            );
         }
         items
     }
@@ -572,12 +598,28 @@ struct OfService {
     sending: Sending,
 }
 
-fn examples_of(service: &Service, tables: &TablesInReach) -> Vec<Items> {
-    let of = |collection: &Collection| match parts_of(&collection.path) {
-        Some((_, field)) => Items::from_examples(collection, &field, tables),
+/// What a collection of a service starts from; `room`: what it may weigh at most.
+fn examples_of(collection: &Collection, tables: &TablesInReach, room: usize) -> Items {
+    match parts_of(&collection.path) {
+        Some((_, field)) => Items::from_examples(collection, &field, tables, room),
         None => Items::default(),
-    };
-    service.collections.iter().map(of).collect()
+    }
+}
+
+/// How many items a collection holds, and how many of its start it left out.
+#[derive(Debug, Clone, Copy, PartialEq)]
+pub struct Count {
+    pub items: usize,
+    pub left_out: usize,
+}
+
+impl From<&Items> for Count {
+    fn from(items: &Items) -> Self {
+        Self {
+            items: items.by_place.len(),
+            left_out: items.left_out,
+        }
+    }
 }
 
 type Bounds = HashMap<(Option<String>, String), Weak<Semaphore>>;
@@ -635,9 +677,8 @@ impl Collections {
         if !kept {
             let sending = sending_of(service, &mut held.bounds, &self.all);
             drop(held);
-            let mut examples = examples_of(service, tables);
-            let items = &mut examples[asked.at];
-            return answer(items, asked, MAX_ALL_BYTES, &sending).unwrap_or_else(|no| no);
+            let mut items = examples_of(asked.collection, tables, MAX_ALL_BYTES);
+            return answer(&mut items, asked, MAX_ALL_BYTES, &sending).unwrap_or_else(|no| no);
         }
         let Held {
             services,
@@ -646,10 +687,14 @@ impl Collections {
         } = &mut *held;
         let of_group = services.entry(service.group_name.clone()).or_default();
         let of_service = of_group.entry(service.name.clone()).or_insert_with(|| {
-            let examples = examples_of(service, tables);
-            *bytes += examples.iter().map(Items::weight).sum::<usize>();
+            let started = service.collections.iter().map(|collection| {
+                let room = MAX_ALL_BYTES.saturating_sub(*bytes);
+                let items = examples_of(collection, tables, room);
+                *bytes += items.weight();
+                items
+            });
             OfService {
-                collections: examples,
+                collections: started.collect(),
                 sending: sending_of(service, bounds, &self.all),
             }
         });
@@ -661,18 +706,16 @@ impl Collections {
         answered.unwrap_or_else(|refused| refused)
     }
 
-    /// How many items each collection of a service holds, in their order.
-    pub fn counts(&self, service: &Service, tables: &TablesInReach) -> Vec<usize> {
+    /// What each collection of a service holds, in their order.
+    pub fn counts(&self, service: &Service, tables: &TablesInReach) -> Vec<Count> {
         let held = self.lock();
         let of_group = held.services.get(&service.group_name);
         match of_group.and_then(|of_group| of_group.get(&service.name)) {
-            Some(held) => (held.collections.iter())
-                .map(|i| i.by_place.len())
-                .collect(),
+            Some(held) => held.collections.iter().map(Count::from).collect(),
             None => {
                 drop(held);
-                let examples = examples_of(service, tables);
-                examples.iter().map(|i| i.by_place.len()).collect()
+                let start = |c| Count::from(&examples_of(c, tables, MAX_ALL_BYTES));
+                service.collections.iter().map(start).collect()
             }
         }
     }
@@ -697,14 +740,22 @@ impl Collections {
     }
 }
 
-/// Forgets the services with a collection that starts from a table of their group, once a table of the group changed.
+/// Whether every collection of the service would start from the same rows in another configuration.
+pub fn starts_alike(service: &Service, was: &TablesInReach, config: &MockConfig) -> bool {
+    let mut names = service
+        .collections
+        .iter()
+        .filter_map(|c| c.table.as_deref());
+    names.all(|name| was.is_still(name, service, config))
+}
+
+/// Forgets the services with a collection whose table changed in their group.
 fn forget_changed_tables(held: &mut ByService, before: &MockConfig, after: &MockConfig) {
     for service in after.services.iter() {
         let Some(of_group) = held.get_mut(&service.group_name) else {
             continue;
         };
-        let starts_from_a_table = service.collections.iter().any(|c| c.table.is_some());
-        if starts_from_a_table && !TablesInReach::of(service, before).are_still(service, after) {
+        if !starts_alike(service, &TablesInReach::of(service, before), after) {
             of_group.remove(&service.name);
         }
     }

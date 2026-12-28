@@ -352,6 +352,13 @@ fn table() -> Vec<Case> {
             Other,
         ),
         case(
+            "PUT",
+            "/groups/{name}/tables",
+            "/groups/team-a/tables",
+            J(json!({"tables": []})),
+            Other,
+        ),
+        case(
             "POST",
             "/messaging/simulate",
             "/messaging/simulate",

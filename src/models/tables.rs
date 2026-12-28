@@ -47,6 +47,14 @@ impl<'a> Row<'a> {
         let at = self.table.columns.iter().position(|name| name == column);
         at.map_or("", |at| self.table.cell(self.at, at))
     }
+
+    /// An object of texts, one for each column.
+    pub fn object(&self) -> serde_json::Map<String, serde_json::Value> {
+        let cells = self.table.columns.iter().enumerate();
+        cells
+            .map(|(at, column)| (column.clone(), self.table.cell(self.at, at).into()))
+            .collect()
+    }
 }
 
 impl Table {
@@ -63,17 +71,15 @@ impl Table {
         self.rows[row].get(column).map_or("", String::as_str)
     }
 
-    /// Each row as an object of texts. An empty cell under `id` says nothing: the item it starts is given one.
-    pub fn objects(
-        &self,
-        id: &str,
-    ) -> impl Iterator<Item = serde_json::Map<String, serde_json::Value>> {
-        (0..self.rows.len()).map(move |row| {
-            let cells = self.columns.iter().enumerate();
-            let said = cells.map(|(at, column)| (column.clone(), self.cell(row, at)));
-            said.filter(|(column, cell)| column != id || !cell.is_empty())
-                .map(|(column, cell)| (column, cell.into()))
-                .collect()
+    /// Each row, and what it says under `column`: an empty cell says nothing.
+    pub fn rows_from(&self, column: &str) -> impl Iterator<Item = (Option<&str>, Row<'_>)> {
+        let column = self.columns.iter().position(|name| name == column);
+        (0..self.rows.len()).map(move |at| {
+            let said = column.map(|column| self.cell(at, column));
+            (
+                said.filter(|cell| !cell.is_empty()),
+                Row { table: self, at },
+            )
         })
     }
 
@@ -150,12 +156,13 @@ impl TablesInReach {
         Self::new(service, groups.find(is_its_own))
     }
 
-    /// Whether they are the ones of the service in another configuration: shared by both, as every change of others
-    /// leaves them.
-    pub fn are_still(&self, service: &Service, config: &MockConfig) -> bool {
-        let Self(now) = Self::of(service, config);
-        let mut both = self.0.iter().zip(&now);
-        both.all(|(Tables(was), Tables(is))| Arc::ptr_eq(was, is) || was == is)
+    /// Whether the table of that name is the one the service reads in another configuration: shared by both, as every
+    /// change of something else leaves it.
+    pub fn is_still(&self, name: &str, service: &Service, config: &MockConfig) -> bool {
+        match (self.named(name), Self::of(service, config).named(name)) {
+            (Some(was), Some(is)) => std::ptr::eq(was, is) || was == is,
+            (was, is) => was.is_none() && is.is_none(),
+        }
     }
 
     pub fn named(&self, name: &str) -> Option<&Table> {

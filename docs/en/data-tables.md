@@ -17,7 +17,7 @@ The rows are then shown in a grid, 50 at a time, where every cell can be correct
 - Cells copied from a spreadsheet are **pasted** from the cell where you are, with the rows and the columns that they need.
 - **Save as a CSV file** gives the table back to a spreadsheet. A cell that starts with `=`, `+`, `-` or `@` is written there after an apostrophe, so that the spreadsheet does not run it; opened here again, the file gives the cell as it was.
 
-The files are read and written in the browser. Nothing changes in the service until it is saved. A table or a column that a rule reads and that is no longer there is said under the tables: the condition of this rule would never be true.
+The files are read and written in the browser. Nothing changes in the service until it is saved. A table or a column that the condition of a rule reads and that is no longer there is said under the tables: this condition would never be true. A `{{row.name}}` whose column is gone is not said: it gives an empty text.
 
 ## Share it within a group
 

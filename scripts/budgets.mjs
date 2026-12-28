@@ -34,7 +34,7 @@ export const BUDGETS = {
   interface: 162_000,
   // The parts loaded when they open: the tutorial, the example, the import of a file, the explanation of an answer
   // and its report, the grid of the data tables, the scenarios of a rule, the Kafka and TCP screens.
-  onDemand: 31_700,
+  onDemand: 31_800,
   // Bytes of the release binary, by target: those .github/workflows/release.yml builds. Each is the measure and
   // half a percent, room for corrections.
   binary: {

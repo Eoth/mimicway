@@ -289,7 +289,7 @@ async fn the_services_of_a_group_share_its_tables() {
     let made = send(&base, "POST", "/shops/a/clients", Some(json!({}))).await;
     assert_eq!(made.0, 201);
     let counts = async || get("/api/groups/Shops/services/a/collections").await.1;
-    assert!(counts().await.contains(r#""count":4"#));
+    assert!(counts().await.contains(r#""count":4,"left_out":1"#));
 
     // Neither the members of the group nor another table are a change of the rows.
     let put =
@@ -308,7 +308,82 @@ async fn the_services_of_a_group_share_its_tables() {
     assert!(counts().await.contains(r#""count":2"#));
     assert_eq!(clients().await[0], json!({"number": "7", "city": "Nice"}));
 
+    // Another table of the group leaves the items, and a group saved without a word of its tables keeps them.
+    let made = send(&base, "POST", "/shops/a/clients", Some(json!({}))).await;
+    assert_eq!(made.0, 201);
+    let mut more = table(json!([["7", "Nice"]]));
+    let other = json!({"name": "other", "columns": ["a"], "rows": [["1"]]});
+    more.as_array_mut().unwrap().push(other);
+    let tables = json!({ "tables": more });
+    let saved = send(&base, "PUT", "/api/groups/Shops/tables", Some(tables)).await;
+    assert_eq!(saved.0, 200);
+    let kept: Value = serde_json::from_str(&saved.1).unwrap();
+    assert_eq!(kept["tables"], more);
+    let silent = json!({"name": "Shops", "code": "shops", "members": ["eve"]});
+    let (status, group) = send(&base, "PUT", "/api/groups/Shops", Some(silent)).await;
+    let group: Value = serde_json::from_str(&group).unwrap();
+    assert_eq!((status, &group["tables"]), (200, &more));
+    assert!(counts().await.contains(r#""count":3"#));
+    let saved = json!({"tables": []});
+    let saved = send(&base, "PUT", "/api/groups/Shops/tables", Some(saved)).await;
+    assert_eq!(saved.0, 200);
+    let group: Value = serde_json::from_str(&get("/api/groups/Shops").await.1).unwrap();
+    assert_eq!(
+        (&group["members"], group.get("tables")),
+        (&json!(["eve"]), None)
+    );
+    assert!(counts().await.contains(r#""count":1"#));
+    assert_eq!(put(&table(json!([["7", "Nice"]]))).await.0, 200);
+
     let (status, why) = put(&json!([{"name": "t", "columns": [], "rows": []}])).await;
     assert_eq!(status, 400, "{why}");
     assert_eq!(get("/shops/a/customers/7").await, (200, "Nice".into()));
+}
+
+/// What a call read before a change may still keep: its collections start from the same rows, whatever else changed.
+#[test]
+fn only_the_table_a_collection_starts_from_puts_it_back() {
+    use crate::server::collections::starts_alike;
+    let tables = |names: &[(&str, &str)]| -> Tables {
+        let one = |(name, cell): &(&str, &str)| {
+            Table::new(name, vec!["id".into()], vec![vec![cell.to_string()]])
+        };
+        names.iter().map(one).collect::<Vec<_>>().into()
+    };
+    let config = |of_group: Tables| MockConfig {
+        services: vec![],
+        groups: vec![Group {
+            tables: of_group,
+            ..serde_json::from_value(json!({"name": "g", "code": "ggggg"})).unwrap()
+        }],
+    };
+    let service = |table: Option<&str>, own: Tables| Service {
+        group_name: Some("g".into()),
+        tables: own,
+        collections: serde_json::from_value(
+            json!([{"path": "/c/{id}", "table": table, "items": []}]),
+        )
+        .unwrap(),
+        ..mock_service("shop", "")
+    };
+    let before = config(tables(&[("t", "1"), ("u", "1")]));
+    let none = || tables(&[]);
+    let cases = [
+        (None, none(), tables(&[]), true),
+        (Some("t"), none(), tables(&[("t", "1")]), true),
+        (Some("t"), none(), tables(&[("t", "1"), ("u", "2")]), true),
+        (Some("t"), none(), tables(&[("t", "2"), ("u", "1")]), false),
+        (Some("t"), none(), tables(&[("u", "1")]), false),
+        (Some("t"), tables(&[("t", "9")]), tables(&[]), true),
+        (Some("v"), none(), tables(&[("v", "1")]), false),
+    ];
+    for (at, (table, own, after, alike)) in cases.into_iter().enumerate() {
+        let service = service(table, own);
+        let was = TablesInReach::of(&service, &before);
+        assert_eq!(
+            starts_alike(&service, &was, &config(after)),
+            alike,
+            "case {at}"
+        );
+    }
 }

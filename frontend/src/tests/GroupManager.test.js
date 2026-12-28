@@ -1,7 +1,7 @@
 import { render, fireEvent, waitFor } from '@testing-library/svelte';
 import { describe, it, expect, vi, beforeEach } from 'vitest';
 import GroupManager from '../lib/components/GroupManager.svelte';
-import { getGroups, createGroup, updateGroup, updateService } from '../lib/api.js';
+import { getGroups, createGroup, updateGroup, updateGroupTables, updateService } from '../lib/api.js';
 import { notifySpy } from './helpers/notify-spy.js';
 
 vi.mock('../lib/api.js', () => ({
@@ -10,6 +10,7 @@ vi.mock('../lib/api.js', () => ({
   updateGroup: vi.fn(),
   deleteGroup: vi.fn(),
   updateGroupMembers: vi.fn(),
+  updateGroupTables: vi.fn(),
   updateService: vi.fn(),
 }));
 
@@ -185,17 +186,23 @@ describe('GroupManager - a group whose code is a route of Mimicway', () => {
 });
 
 describe('GroupManager - tables', () => {
-  it('saves the tables of a group with the rest of it, and names the rules that would miss one', async () => {
+  it('saves the tables of a group alone, and names the rules that would miss one', async () => {
     const tables = [{ name: 'customers', columns: ['id'], rows: [['1']] }];
     const group = { name: 'Shops', code: 'shops', admins: ['ada'], members: ['bob'], tables };
     getGroups.mockResolvedValue([group]);
-    updateGroup.mockImplementation(async (_, saved) => saved);
+    updateGroupTables.mockImplementation(async (_, tables) => ({ ...group, tables }));
     const on = (table) => ({
       name: `on ${table}`,
       conditions: { all_of: [{ operator: { type: 'InTable', value: { table, column: 'id' } } }] },
     });
     const services = [
-      { name: 'a', group_name: 'Shops', rules: [on('customers'), on('own')], tables: [{ ...tables[0], name: 'own' }] },
+      {
+        name: 'a',
+        group_name: 'Shops',
+        rules: [on('customers'), on('own')],
+        collections: [{ path: '/c/{id}', table: 'customers' }],
+        tables: [{ ...tables[0], name: 'own' }],
+      },
     ];
     const view = render(GroupManager, { props: { services } });
     await fireEvent.click(await view.findByTestId('group-manager-manage-button-Shops'));
@@ -205,9 +212,11 @@ describe('GroupManager - tables', () => {
     await fireEvent.input(name, { target: { value: 'clients' } });
     expect(missing.textContent).toContain('"on customers"');
     expect(missing.textContent).not.toContain('"on own"');
+    expect(missing.textContent).toContain('A collection starts from the table "customers"');
+    // Closed before it is saved, then opened again.
+    for (let i = 0; i < 2; i += 1) await fireEvent.click(view.getByTestId('group-manager-manage-button-Shops'));
+    expect(await view.findByTestId('service-form-table-name-0')).toHaveValue('clients');
     await fireEvent.submit(view.getByTestId('group-manager-tables-form'));
-    await waitFor(() =>
-      expect(updateGroup).toHaveBeenCalledWith('Shops', { ...group, tables: [{ ...tables[0], name: 'clients' }] }),
-    );
+    await waitFor(() => expect(updateGroupTables).toHaveBeenCalledWith('Shops', [{ ...tables[0], name: 'clients' }]));
   });
 });

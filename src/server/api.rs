@@ -160,7 +160,8 @@ pub fn routes() -> Router<AppState> {
             "/groups/{name}",
             get(get_group).put(update_group).delete(delete_group),
         )
-        .route("/groups/{name}/members", put(update_group_members));
+        .route("/groups/{name}/members", put(update_group_members))
+        .route("/groups/{name}/tables", put(update_group_tables));
 
     #[cfg(feature = "messaging-kafka")]
     let router = router
@@ -733,6 +734,12 @@ async fn set_state_grouped(
 struct CollectionCount {
     path: String,
     count: usize,
+    #[serde(skip_serializing_if = "is_zero")]
+    left_out: usize,
+}
+
+fn is_zero(count: &usize) -> bool {
+    *count == 0
 }
 
 async fn collections_impl(
@@ -755,8 +762,12 @@ async fn collections_impl(
     let paths = service.collections.iter().map(|c| c.path.clone());
     let all = paths.zip(counts);
     Ok(Json(
-        all.map(|(path, count)| CollectionCount { path, count })
-            .collect(),
+        all.map(|(path, held)| CollectionCount {
+            path,
+            count: held.items,
+            left_out: held.left_out,
+        })
+        .collect(),
     ))
 }
 
@@ -2150,11 +2161,23 @@ async fn create_group(
         .ok_or(AppError::NotFound)
 }
 
+/// A group as `PUT /groups/{name}` takes it: without `tables`, it keeps those it has.
+#[derive(serde::Deserialize)]
+struct GroupUpdate {
+    name: String,
+    code: String,
+    #[serde(default)]
+    admins: Vec<String>,
+    #[serde(default)]
+    members: Vec<String>,
+    tables: Option<crate::models::Tables>,
+}
+
 async fn update_group(
     State(state): State<AppState>,
     Extension(user): Extension<AuthUser>,
     Path(name): Path<String>,
-    JsonBody(group): JsonBody<Group>,
+    JsonBody(update): JsonBody<GroupUpdate>,
 ) -> Result<Json<Group>, AppError> {
     let mut new_name = String::new();
     let updated = state
@@ -2170,6 +2193,14 @@ async fn update_group(
             {
                 return Err(AppError::Forbidden);
             }
+            let kept = || cfg.groups[index].tables.clone();
+            let group = Group {
+                name: update.name,
+                code: update.code,
+                admins: update.admins,
+                members: update.members,
+                tables: update.tables.unwrap_or_else(kept),
+            };
             let group = check_group_identity(cfg, group, Some(&name))?;
             // Services point to their group by name: a rename left them in a group that no longer existed.
             for service in cfg.services.iter_mut() {
@@ -2291,6 +2322,39 @@ async fn update_group_members(
         .cloned()
         .map(Json)
         .ok_or(AppError::NotFound)
+}
+
+#[derive(serde::Deserialize)]
+struct UpdateTablesPayload {
+    tables: crate::models::Tables,
+}
+
+/// The tables alone: what somebody else changes in the group meanwhile, its members among others, stays.
+async fn update_group_tables(
+    State(state): State<AppState>,
+    Extension(user): Extension<AuthUser>,
+    Path(name): Path<String>,
+    JsonBody(payload): JsonBody<UpdateTablesPayload>,
+) -> Result<Json<Group>, AppError> {
+    let mut changed = None;
+    state
+        .store
+        .try_update(|cfg| {
+            let mut groups = cfg.groups.iter_mut();
+            let group = groups.find(|g| g.name == name).ok_or(AppError::NotFound)?;
+            if state.auth_config.enabled
+                && !can_manage_group(&user.username, user.is_super_admin, group)
+            {
+                return Err(AppError::Forbidden);
+            }
+            check_tables(&payload.tables).map_err(|e| AppError::Validation(e.message))?;
+            group.tables = payload.tables;
+            changed = Some(group.clone());
+            Ok(())
+        })
+        .await
+        .map_err(AppError::Store)??;
+    changed.map(Json).ok_or(AppError::NotFound)
 }
 
 // --------------- Helpers & Errors ---------------

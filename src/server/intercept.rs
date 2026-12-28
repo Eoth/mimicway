@@ -3,7 +3,7 @@ use crate::engine::script::{ScriptContext, ScriptEngine, ScriptResult};
 use crate::engine::{MatchEngine, RequestData, TemplateContext, apply_chaos_and_render};
 use crate::models::{Group, MockConfig, RuleAction, START, Service, TablesInReach, WsdlMode};
 use crate::server::AppState;
-use crate::server::collections::{Call, Done};
+use crate::server::collections::{Call, Done, starts_alike};
 use crate::server::request_log::CapturedRequest;
 use crate::server::scenarios::Answering;
 use crate::server::states;
@@ -492,7 +492,7 @@ async fn answer_from_collection(
     // Its service may have changed while its body came, as above: what it does is then kept nowhere.
     let answer = |now: &MockConfig| {
         let collection = call.collection().to_string();
-        let kept = is_still(service, now) && tables.are_still(service, now);
+        let kept = is_still(service, now) && starts_alike(service, tables, now);
         let answered = state.collections.answer(service, tables, call, kept);
         (collection, answered)
     };

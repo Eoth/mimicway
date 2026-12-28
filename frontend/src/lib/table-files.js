@@ -15,6 +15,7 @@ const MAX_FILE_BYTES = 4 * 1024 * 1024;
 /** The text of a file: UTF-8, UTF-16 with its mark, or else what older spreadsheets write in Western Europe. */
 export function decode(bytes) {
   if (bytes[0] === 0xff && bytes[1] === 0xfe) return new TextDecoder('utf-16le').decode(bytes);
+  if (bytes[0] === 0xfe && bytes[1] === 0xff) return new TextDecoder('utf-16be').decode(bytes);
   try {
     return new TextDecoder('utf-8', { fatal: true }).decode(bytes);
   } catch {
@@ -25,7 +26,10 @@ export function decode(bytes) {
 /** Reads a file in place of the rows of a table; says why not, or null. */
 export async function openInto(field, file) {
   if (file.size > MAX_FILE_BYTES) return t('This file is too large: the tables of a service hold 1 MiB in all.');
-  const read = parseCsv(decode(new Uint8Array(await file.arrayBuffer())));
+  const text = decode(new Uint8Array(await file.arrayBuffer()));
+  // A first line `sep=;` tells a spreadsheet what is between two cells.
+  const said = /^\ufeff?sep=([^\r\n])\r?\n/i.exec(text);
+  const read = said ? parseCsv(text.slice(said[0].length), said[1]) : parseCsv(text);
   if (!read?.length) {
     return t('This file is no table: its first line names the columns, and its quotes are closed.');
   }

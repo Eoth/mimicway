@@ -37,7 +37,7 @@ The operators:
 - **Contains** a substring.
 - **Regular expression**: matches a pattern.
 - **Exists (any value)**: only checks that the field is there.
-- **Is in a table of the service**: the value is in a column of a [data table](data-tables.md); offered once the service has one.
+- **Is in a table of the service**: the value is in a column of a [data table](data-tables.md); offered once the service or its group has one.
 
 Conditions combine in two ways:
 

@@ -1,5 +1,13 @@
 <script>
-  import { getGroups, createGroup, updateGroup, deleteGroup, updateGroupMembers, updateService } from '../api.js';
+  import {
+    getGroups,
+    createGroup,
+    updateGroup,
+    deleteGroup,
+    updateGroupMembers,
+    updateGroupTables,
+    updateService,
+  } from '../api.js';
   import { download, partOf } from '../export-file.js';
   import { internalRoutePrefix } from '../service-name.js';
   import ConfirmDialog from './ConfirmDialog.svelte';
@@ -30,6 +38,8 @@
   // The tables of the group being edited, and why they were refused.
   let tableFields = $state([]);
   let tablesError = $state('');
+  // Those of the groups closed since: what was written there and not saved is found again.
+  const closed = new Map();
 
   let servicesOfGroup = $derived((groupName) => services.filter((s) => s.group_name === groupName));
   let ungroupedServices = $derived(services.filter((s) => !s.group_name));
@@ -98,10 +108,11 @@
   }
 
   function startEdit(name) {
+    if (editingGroup) closed.set(editingGroup, tableFields);
     editingGroup = editingGroup === name ? null : name;
     newMember = '';
     newAdmin = '';
-    tableFields = toFields(groups.find((g) => g.name === name)?.tables);
+    tableFields = closed.get(name) ?? toFields(groups.find((g) => g.name === name)?.tables);
     tablesError = '';
   }
 
@@ -114,7 +125,7 @@
     }
     tablesError = '';
     try {
-      const updated = await updateGroup(group.name, { ...group, tables });
+      const updated = await updateGroupTables(group.name, tables);
       setGroups(groups.map((g) => (g.name === group.name ? updated : g)));
       onNotify(say('The tables of the group "{0}" are saved', group.name), 'success');
     } catch (error) {
@@ -359,7 +370,11 @@
                 {/if}
                 <TableFields
                   bind:fields={tableFields}
-                  readers={groupServices.map((s) => ({ rules: s.rules, reach: (tables) => inReach(s.tables, tables) }))}
+                  readers={groupServices.map((s) => ({
+                    rules: s.rules,
+                    starts: (s.collections ?? []).map((c) => c.table).filter(Boolean),
+                    reach: (tables) => inReach(s.tables, tables),
+                  }))}
                 />
                 <p class="section-help">
                   {t(

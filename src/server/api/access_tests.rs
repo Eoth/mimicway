@@ -108,6 +108,7 @@ fn body_of(method: &str, path: &str) -> Option<Value> {
         ("PUT", "state") => json!({"state": "start"}),
         ("PUT", "reorder") => json!({"order": []}),
         ("PUT", "members") => json!({"admins": ["alice"], "members": []}),
+        ("PUT", "tables") => json!({"tables": []}),
         ("POST", "groups") => {
             json!({"name": "team-b", "code": "tmbbb", "admins": [], "members": []})
         }

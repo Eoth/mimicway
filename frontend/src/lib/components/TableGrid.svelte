@@ -51,11 +51,20 @@
   }
 
   function paste(e, place, column) {
-    const cells = parseCsv(e.clipboardData.getData('text/plain'), '\t', true);
-    // One cell, or a text that is no block of cells: the browser pastes it at the caret.
-    if (!cells?.length || (cells.length === 1 && cells[0].length === 1)) return;
+    const text = e.clipboardData.getData('text/plain');
+    const cells = parseCsv(text, '\t', true);
+    if (!cells?.length) return;
+    if (cells.length === 1 && cells[0].length === 1) {
+      // One cell goes to the caret, without the end of line that a spreadsheet puts after it. Its quotes are those of
+      // the spreadsheet around a cell of several lines, and part of the text otherwise.
+      const [[cell]] = cells;
+      const one = /[\n"]/.test(cell) ? cell : text.replace(/\r?\n$/, '');
+      if (one === text) return;
+      const box = e.currentTarget;
+      box.setRangeText(one, box.selectionStart, box.selectionEnd, 'end');
+      write([[box.value]], place, column);
+    } else write(cells, place, column);
     e.preventDefault();
-    write(cells, place, column);
   }
 
   function keydown(e, place, column) {
@@ -100,6 +109,8 @@
   function removeColumn(column) {
     field.removeColumn(column);
     focus(`#table-${at}-add-column`);
+    // Without a column the grid is gone, and the text of the table asked for again (TableEditor.svelte).
+    if (!field.columns.length) tick().then(() => document.getElementById(`table-text-${at}`)?.focus());
   }
 </script>
 

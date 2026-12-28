@@ -234,6 +234,7 @@ All under `/api`, JSON in and out. Error messages follow the request's `Accept-L
 | GET, POST | `/api/groups` | List, create groups. |
 | GET, PUT, DELETE | `/api/groups/{name}` | Read, update, delete a group. |
 | PUT | `/api/groups/{name}/members` | Set a group's admins and members. |
+| PUT | `/api/groups/{name}/tables` | Set the [data tables](docs/en/data-tables.md) of a group: `{"tables": [...]}`. |
 | POST | `/api/auth/login`, `/api/auth/validate` | Keycloak login, token check. |
 | GET | `/api/auth/me`, `/api/auth/status` | Current user, whether authentication is on. |
 | GET, POST | `/api/messaging/status`, `/api/messaging/logs`, `/api/messaging/simulate` | Kafka (feature `messaging-kafka`; log and simulation: super-admin). |

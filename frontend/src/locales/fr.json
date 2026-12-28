@@ -1240,5 +1240,8 @@
   "Two scenarios have the name \"{0}\".": "Deux scénarios portent le nom « {0} ».",
   "Scenario \"{0}\": write each header as \"Name: value\".": "Scénario « {0} » : écrivez chaque en-tête sous la forme « Nom: valeur ».",
   "Scenario": "Scénario",
-  "Scenarios: {0}": "Scénarios : {0}"
+  "Scenarios: {0}": "Scénarios : {0}",
+  "A collection starts from the table \"{0}\", which is not there: it starts without its rows.": "Une collection part de la table « {0} », qui n'est pas là : elle part sans ses lignes.",
+  "({0} left out of the start: its identifier is taken or not valid, or there is no more room)": "({0} écarté du départ : son identifiant est déjà pris ou n'est pas valide, ou il n'y a plus de place)",
+  "({0} left out of the start: their identifier is taken or not valid, or there is no more room)": "({0} écartés du départ : leur identifiant est déjà pris ou n'est pas valide, ou il n'y a plus de place)"
 }

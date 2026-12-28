@@ -4,6 +4,7 @@ import fc from 'fast-check';
 import { tick } from 'svelte';
 import ConditionForm from '../lib/components/ConditionForm.svelte';
 import ServiceForm from '../lib/components/ServiceForm.svelte';
+import TableEditor from '../lib/components/TableEditor.svelte';
 import TableGrid from '../lib/components/TableGrid.svelte';
 import { conditionLabel } from '../lib/condition-labels.js';
 import { parseCsv } from '../lib/csv.js';
@@ -53,6 +54,7 @@ describe('the text of a table', () => {
     expect(decode(new TextEncoder().encode('\ufeffé'))).toBe('é');
     expect(decode(new Uint8Array([0xff, 0xfe, 0xe9, 0]))).toBe('é');
     expect(decode(new Uint8Array([0xe9, 0x3b, 0x80]))).toBe('é;€');
+    expect(decode(new Uint8Array([0xfe, 0xff, 0, 0xe9]))).toBe('é');
   });
 
   it('is refused by its file when it is none, and keeps the rows there were', async () => {
@@ -171,6 +173,42 @@ describe('the grid of a table', () => {
     await paste(cell(0, 0), '10\n20');
     expect(field.rows.map(([id]) => id)).toEqual(['10', '2', '', '', '20']);
     expect(getByTestId('table-grid-status-0').textContent.trim()).toBe('Rows 1 to 2 of 2');
+  });
+
+  it('takes one cell at the caret, without the end of line and the quotes that a spreadsheet adds', async () => {
+    for (const [copied, pasted] of [
+      ['12\r\n', '12'],
+      ['"a\nb"\r\n', 'a\nb'],
+      ['"a ""b"""\n', 'a "b"'],
+      ['"quoted"\n', '"quoted"'],
+    ]) {
+      const field = new TableField({ name: 't', columns: ['id'], rows: [['<>']] });
+      const { cell, paste, unmount } = grid(field);
+      cell(0, 0).setSelectionRange(1, 1);
+      await paste(cell(0, 0), copied);
+      expect(field.rows, copied).toEqual([[`<${pasted}>`]]);
+      unmount();
+    }
+  });
+
+  it('starts again on the rows of another file, and gives the focus back once empty', async () => {
+    const field = numbers(120);
+    const { container, getByTestId, getByLabelText } = render(TableEditor, {
+      props: { fields: [field], blank: () => new TableField() },
+    });
+    await fireEvent.input(getByTestId('table-grid-search-0'), { target: { value: '117' } });
+    const file = new File(['sep=|\r\nid|b\nA|1\nB|2\n'], 'other.csv');
+    await fireEvent.change(getByTestId('service-form-table-file-0'), { target: { files: [file] } });
+    await waitFor(() => expect(getByTestId('table-grid-status-0').textContent.trim()).toBe('Rows 1 to 2 of 2'));
+    expect(getByTestId('table-grid-search-0')).toHaveValue('');
+    await fireEvent.input(container.querySelector('#table-0-cell-0-0'), { target: { value: 'x' } });
+    expect(field.rows).toEqual([
+      ['x', '1'],
+      ['B', '2'],
+    ]);
+    await fireEvent.click(getByLabelText('Remove the column id'));
+    await fireEvent.click(getByLabelText('Remove the column b'));
+    await waitFor(() => expect(getByTestId('service-form-table-text-0')).toHaveFocus());
   });
 
   it('adds and removes rows and columns, and never loses the focus', async () => {

@@ -87,7 +87,7 @@
         <div class="form-error" role="alert" data-testid="service-form-table-refused">{refused.why}</div>
       {/if}
       {#if field.columns.length}
-        <TableGrid {field} {at} />
+        {#key field.taken}<TableGrid {field} {at} />{/key}
       {:else}
         <div class="form-field">
           <label for="table-text-{at}">{t('Or its rows, pasted from a spreadsheet or typed as CSV')}</label>

@@ -17,7 +17,7 @@ Les lignes s'affichent alors dans une grille, 50 à la fois, où chaque cellule 
 - Des cellules copiées depuis un tableur se **collent** à partir de la cellule où vous êtes, avec les lignes et les colonnes qu'il leur faut.
 - **Enregistrer en fichier CSV** rend la table à un tableur. Une cellule qui commence par `=`, `+`, `-` ou `@` y est écrite après une apostrophe, pour que le tableur ne l'exécute pas ; rouvert ici, le fichier rend la cellule telle qu'elle était.
 
-Les fichiers sont lus et écrits dans le navigateur. Rien ne change dans le service tant qu'il n'est pas enregistré. Une table ou une colonne qu'une règle lit et qui n'est plus là est signalée sous les tables : la condition de cette règle ne serait jamais vraie.
+Les fichiers sont lus et écrits dans le navigateur. Rien ne change dans le service tant qu'il n'est pas enregistré. Une table ou une colonne que lit la condition d'une règle et qui n'est plus là est signalée sous les tables : cette condition ne serait jamais vraie. Un `{{row.name}}` dont la colonne a disparu n'est pas signalé : il donne un texte vide.
 
 ## La partager dans un groupe
 
