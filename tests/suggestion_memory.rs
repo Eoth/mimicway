@@ -182,7 +182,8 @@ async fn the_xml_bodies_that_cost_the_most_to_describe_add_at_most_their_own_siz
 /// A client that fails a request the server takes too long to answer, rather than wait for it.
 fn client() -> reqwest::Client {
     reqwest::Client::builder()
-        .timeout(Duration::from_secs(60))
+        // Memory is what is judged here: a busy machine may take minutes over the largest body.
+        .timeout(Duration::from_secs(300))
         .build()
         .unwrap()
 }
