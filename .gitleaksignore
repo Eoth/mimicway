@@ -1,3 +1,9 @@
 # A finding that is no secret: one line each, the fingerprint gitleaks prints.
 # The XPath of a test (Envelope/Body/Ping), read as a generic API key.
 fb2d6cf218f0edd082a5c2627173c35eaac7c42b:frontend/src/tests/ObservationSuggestions.test.js:generic-api-key:536
+# Made up for the tests of what a recording replaces: a token of a sign-in, the example of RFC 6749, a JWT of
+# {"sub":"1234567890"}, and a private key of eight letters.
+06f5ec10ed8a2ea678eeb2e877b7b04336d6dfe1:src/server/recording/tests.rs:generic-api-key:1427
+be6ee865ffa6747f52a216249cf6bebcb227e12b:src/server/recording/personal/tests.rs:generic-api-key:873
+22bcdf680eae2966c873acb78ccaec341f4a9398:src/server/recording/personal/tests.rs:jwt:139
+22bcdf680eae2966c873acb78ccaec341f4a9398:src/server/recording/personal/tests.rs:private-key:579
