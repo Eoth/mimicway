@@ -15,7 +15,7 @@
 //!   refused, so that an orchestrator does not restart a server that is only busy.
 //! - **48 MiB of request bodies held in memory at once** (`MAX_BUFFERED_BODY_SIZE`, in bytes), counted where a
 //!   handler reads a whole body: mocked services, up to 10 MiB each to evaluate their conditions, and the management
-//!   API, up to 2 MiB. Past it, 503 at once, before reading the body when it announces its length. A mocked request
+//!   API, up to 2 MiB (10 MiB for a file that rules answer with). Past it, 503 at once, before reading the body when it announces its length. A mocked request
 //!   holds its body more than once (matching, then a copy for its scripts): ten 10 MiB requests at once to a rule with
 //!   a JSON condition, a script and a `{{body.…}}` variable peak at 130 MB with four of them admitted, within the
 //!   256 MiB the Kubernetes manifests give the pod. A request streamed to its backend (a proxied service) holds no
@@ -342,10 +342,15 @@ pub async fn admit(State(limits): State<Limits>, mut req: Request, next: Next) -
 pub async fn buffer_api_body(req: Request, next: Next) -> Response {
     let (parts, body) = req.into_parts();
     let budget = parts.extensions.get::<BodyBudget>().cloned();
+    // The path is the one within the management API, which this layer is put on.
+    let limit = match parts.uri.path() {
+        "/files" => crate::store::MAX_FILE_BYTES,
+        _ => MAX_API_BODY,
+    };
     match read_body(
         body,
         parts.headers.get(header::CONTENT_LENGTH),
-        MAX_API_BODY,
+        limit,
         budget.as_ref(),
     )
     .await

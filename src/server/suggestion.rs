@@ -715,6 +715,7 @@ fn explain(
                 body: repetition.body,
                 chaos: None,
                 events: None,
+                file: None,
             },
         );
         echo.echo = match repetition.fields.as_slice() {
@@ -799,6 +800,7 @@ fn build_response(exchange: &ObservedExchange) -> MockResponse {
         }],
         chaos: None,
         events: None,
+        file: None,
     }
 }
 

@@ -196,6 +196,7 @@ fn table() -> Vec<Case> {
             J(json!({ "files": [{ "name": "a.wsdl", "text": SMALLEST_WSDL }] })),
             Other,
         ),
+        case("POST", "/files", "/files", J(json!("a file")), Other),
         case(
             "POST",
             "/rule-conflicts",

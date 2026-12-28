@@ -11,7 +11,7 @@
 use crate::models::{CallLimit, Fault, MockConfig, Service};
 use crate::server::limits::StreamBudget;
 use crate::server::scenarios::Answering;
-use crate::store::ConfigChange;
+use crate::store::{ConfigChange, PIECE, StoredFile};
 use axum::body::{Body, Bytes};
 use axum::http::StatusCode;
 use axum::response::{IntoResponse, Response};
@@ -36,42 +36,80 @@ pub(crate) fn dropped() -> Response {
     response
 }
 
-/// A body on its way: cut at some byte, or sent at some rate, or both.
+/// What a response sends.
+pub(crate) enum Content {
+    Text(Bytes),
+    File(StoredFile),
+}
+
+impl Content {
+    fn length(&self) -> usize {
+        match self {
+            Self::Text(text) => text.len(),
+            Self::File(file) => file.length(),
+        }
+    }
+
+    /// The places of `MAX_OPEN_STREAMS` it takes when it is sent slowly: one for each MiB held meanwhile, at least one.
+    fn places(&self) -> u32 {
+        match self {
+            Self::Text(text) => 1 + (text.len() >> 20) as u32,
+            Self::File(_) => 1,
+        }
+    }
+
+    async fn part(&self, from: usize, to: usize) -> std::io::Result<Bytes> {
+        match self {
+            Self::Text(text) => Ok(text.slice(from..to)),
+            Self::File(file) => file.read(from, to).await,
+        }
+    }
+}
+
+/// A body on its way: read from a file, cut at some byte, sent at some rate, or several of these.
 struct Sending {
-    whole: Bytes,
+    content: Content,
+    length: usize,
     sent: usize,
     cut_at: Option<usize>,
     /// In bytes per second.
     rate: Option<usize>,
     started: Instant,
-    /// A slow body holds a place of `MAX_OPEN_STREAMS` for each MiB of it, and at least one.
     _place: Option<OwnedSemaphorePermit>,
 }
 
 /// The body of a response, and its length when it must be said since the body no longer says it. `None` when there is no
 /// place for one more slow body.
 pub(crate) fn body(
-    text: String,
+    content: Content,
     fault: Option<Fault>,
     bytes_per_second: Option<u32>,
     budget: Option<&StreamBudget>,
 ) -> Option<(Body, Option<usize>)> {
+    let length = content.length();
+    let content = match length {
+        0 => Content::Text(Bytes::new()),
+        _ => content,
+    };
     let cut_at = match fault {
         Some(Fault::AfterHeaders) => Some(0),
-        Some(Fault::MidBody) => Some(text.len() / 2),
+        Some(Fault::MidBody) => Some(length / 2),
         Some(Fault::NoResponse) | None => None,
     };
-    let rate = bytes_per_second.filter(|_| !text.is_empty());
-    if cut_at.is_none() && rate.is_none() {
-        return Some((Body::from(text), None));
+    let rate = bytes_per_second.filter(|_| length > 0);
+    if let Content::Text(text) = &content
+        && cut_at.is_none()
+        && rate.is_none()
+    {
+        return Some((Body::from(text.clone()), None));
     }
-    let length = text.len();
     let place = match budget.filter(|_| rate.is_some()) {
-        Some(budget) => Some(budget.open(1 + (length >> 20) as u32)?),
+        Some(budget) => Some(budget.open(content.places())?),
         None => None,
     };
     let sending = Sending {
-        whole: text.into(),
+        content,
+        length,
         sent: 0,
         cut_at,
         rate: rate.map(|rate| rate_of(rate, length)),
@@ -79,7 +117,7 @@ pub(crate) fn body(
         _place: place,
     };
     let stream = futures_util::stream::unfold(sending, |mut sending| async move {
-        let end = sending.cut_at.unwrap_or(sending.whole.len());
+        let end = sending.cut_at.unwrap_or(sending.length);
         if sending.sent >= end {
             sending.cut_at?;
             tokio::time::sleep(FLUSH).await;
@@ -89,16 +127,20 @@ pub(crate) fn body(
                 sending,
             ));
         }
-        let mut next = end;
+        let mut next = match sending.content {
+            Content::Text(_) => end,
+            Content::File(_) => end.min(sending.sent + PIECE),
+        };
         if let Some(rate) = sending.rate {
             // Ten times a second, or a byte at a time.
-            next = end.min(sending.sent + (rate / 10).max(1));
+            next = next.min(sending.sent + (rate / 10).max(1));
             let due = Duration::from_secs_f64(next as f64 / rate as f64);
             tokio::time::sleep_until(sending.started + due).await;
         }
-        let part = sending.whole.slice(sending.sent..next);
+        // A file that cannot be read to its end closes the connection, as a cut does.
+        let part = sending.content.part(sending.sent, next).await;
         sending.sent = next;
-        Some((Ok(part), sending))
+        Some((part, sending))
     });
     Some((Body::from_stream(stream), (length > 0).then_some(length)))
 }

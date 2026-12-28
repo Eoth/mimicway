@@ -1,5 +1,5 @@
 <script>
-  // The "Mocked response" fieldset of a rule: format selector (JSON, XML, text, advanced template, empty), headers and
+  // The "Mocked response" fieldset of a rule: format selector (JSON, XML, text, advanced template, events, file, empty), headers and
   // body, and also the script and the chaos settings. Those are fields of the rule rather than of its response, but the
   // form shows them in this fieldset.
   //
@@ -42,6 +42,8 @@
   // back loses nothing; only the format shown at save time goes into the payload.
   let streamEvents = $state(init?.response?.events?.events ?? [{ event: null, data: '', delay_ms: 0 }]);
   let cutAt = $state(init?.response?.events?.cut_at ?? null);
+  // The file it answers with ({ sha256, name }), kept apart in the same way.
+  let file = $state.raw(init?.response?.file ?? null);
   let chaosEnabled = $state(!!init?.response?.chaos);
   let chaos = $state(
     init?.response?.chaos ?? { delay_ms: 0, delay_min_ms: null, delay_max_ms: null, error_rate: 0, error_status: 500 },
@@ -79,10 +81,11 @@
       return 'advanced';
     }
 
-    // A rule with events opens on them whatever its recorded view; a recorded "events" view without events (a
+    // A rule with events, or a file, opens on them whatever its recorded view; such a recorded view without them (a
     // configuration edited by hand) opens on the body instead.
-    let mode = init?.response?.events ? 'events' : (init?.response_mode ?? fallbackMode());
-    if (mode === 'events' && !init?.response?.events) mode = fallbackMode();
+    const apart = ['events', 'file'];
+    let mode = apart.find((one) => init?.response?.[one]) ?? init?.response_mode ?? fallbackMode();
+    if (apart.includes(mode) && !init?.response?.[mode]) mode = fallbackMode();
     const structured = {};
 
     if (STRUCTURED_MODES.includes(mode)) {
@@ -187,7 +190,7 @@
   }
 
   function buildFragmentsFromMode() {
-    if (responseMode === 'empty' || responseMode === 'events') return [];
+    if (['empty', 'events', 'file'].includes(responseMode)) return [];
     if (STRUCTURED_MODES.includes(responseMode)) {
       return [{ type: 'Template', template: structuredTemplate(responseMode) }];
     }
@@ -244,6 +247,7 @@
     ['text', t('Text')],
     ['advanced', t('Advanced template')],
     ['events', t('Event stream')],
+    ['file', t('File')],
     ['empty', t('Empty (204)')],
   ]);
   const selectedFormat = $derived(formatOfMode(responseMode));
@@ -364,6 +368,7 @@
     if (responseMode === 'xml-paste') return xmlPasteFields.length > 0;
     if (responseMode === 'text') return textContent.trim().length > 0;
     if (responseMode === 'events') return streamEvents.some((e) => e.data?.trim() || e.event);
+    if (responseMode === 'file') return !!file;
     if (responseMode === 'advanced')
       return fragments.some((f) => {
         if (f.type === 'Template') return f.template?.trim();
@@ -600,7 +605,14 @@
     respHeaders = respHeaders.filter((_, i) => i !== idx);
   }
 
+  function chooseFile(chosen, type) {
+    file = chosen;
+    const others = respHeaders.filter((h) => h.name.toLowerCase() !== 'content-type');
+    respHeaders = [{ name: 'Content-Type', value: type }, ...others];
+  }
+
   export function validate() {
+    if (responseMode === 'file' && !file) return say('Choose the file the rule answers with.');
     if (responseMode === 'events' && streamEvents.length === 0) {
       return say('An event stream needs at least one event.');
     }
@@ -654,6 +666,7 @@
         body: finalBody,
         chaos: chaosEnabled ? { ...chaos, limit: limitSaid() ?? undefined } : null,
         events: responseMode === 'events' ? { events: streamEvents, cut_at: cutAt } : null,
+        file: responseMode === 'file' ? file : null,
       },
       script: scriptEnabled && scriptCode.trim() ? scriptCode.trim() : null,
       // Records the view, to reopen it next time. The values of `responseMode` are the kebab-case variants of
@@ -1106,6 +1119,10 @@
             onCutChange={(v) => (cutAt = v)}
           />
         </div>
+      {:else if responseMode === 'file'}
+        {#await import('./RuleFileField.svelte') then { default: RuleFileField }}
+          <RuleFileField {file} onChoose={chooseFile} />
+        {/await}
       {:else if responseMode === 'empty'}
         <p class="section-help" style="margin-top: var(--space-2)">
           {t('The response will be 204 No Content, without a body.')}

@@ -116,7 +116,7 @@
             data-testid="rule-form-scenario-headers-{at}"></textarea>
         </div>
         {#if card.body === null}
-          <p>{t('Body: in several parts, or a stream of events, kept as it is.')}</p>
+          <p>{t('Body: in several parts, a stream of events or a file, kept as it is.')}</p>
           <button type="button" class="btn btn-outline btn-sm" onclick={() => (card.body = '')}>
             {t('Replace with a text')}
           </button>

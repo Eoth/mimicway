@@ -734,6 +734,7 @@ mod tests {
                 body: vec![BodyFragment::Literal { value: name.into() }],
                 chaos: None,
                 events: None,
+                file: None,
             },
             automatic: None,
             scenarios: Vec::new(),

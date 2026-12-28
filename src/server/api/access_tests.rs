@@ -171,6 +171,10 @@ async fn allowed(user: Option<&str>, method: &str, path: &str, body: Option<&Val
         let backup = store.list_backups().await.unwrap()[0].filename.clone();
         path = path.replace("{filename}", &backup);
     }
+    if path.contains("{sha256}") {
+        let digest = store.keep_file("a file".into()).await.unwrap();
+        path = path.replace("{sha256}", &digest.to_string());
+    }
     if path.contains("{id}") {
         let (group, name, call) = if path.starts_with("/groups/") {
             (Some("team-a"), "billing", "/tmaaa/billing/x")

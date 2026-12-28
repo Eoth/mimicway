@@ -253,6 +253,7 @@ pub enum ResponseEditorMode {
     Advanced,
     Empty,
     Events,
+    File,
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize, PartialEq, Default)]
@@ -315,6 +316,18 @@ pub struct MockResponse {
     /// When set, the response is this sequence of server-sent events instead of `body`.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub events: Option<EventStream>,
+    /// When set, the response is this file instead of `body`.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub file: Option<BodyFile>,
+}
+
+/// A file kept by `store::files`, sent byte for byte. Its content type is the header of the response.
+#[derive(Debug, Clone, Serialize, Deserialize, PartialEq)]
+pub struct BodyFile {
+    /// What the file is found by: the SHA-256 of its bytes, in lower-case hexadecimal.
+    pub sha256: String,
+    /// The name it had when it was chosen, for the form and the messages.
+    pub name: String,
 }
 
 /// A response sent as server-sent events (`text/event-stream`): each event after its delay, then the end of the
@@ -595,6 +608,7 @@ mod tests {
                             limit: None,
                         }),
                         events: None,
+                        file: None,
                     },
                     automatic: None,
                     scenarios: Vec::new(),

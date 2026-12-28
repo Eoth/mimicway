@@ -148,7 +148,7 @@ Everything is set through environment variables; none is required.
 | `PORT` | `7342` | HTTP port. |
 | `BIND_ADDRESS` | `127.0.0.1` | Interface to listen on. `0.0.0.0` (or `::`) accepts remote connections; the container image sets it. |
 | `ALLOWED_HOSTS` | *(empty)* | Comma-separated host names the management API answers to, besides `localhost` and IP addresses, which it always answers; `*` for any name. Empty, it answers no other name, except when listening beyond loopback with authentication on, where it answers any. This is what stops a web page from reaching the API through a name of its own (DNS rebinding). The host of `API_BASE_URL` is always answered. |
-| `DATA_PATH` | `./data` | Directory of `mock-config.yaml` and its `backups/`. |
+| `DATA_PATH` | `./data` | Directory of `mock-config.yaml`, its `backups/` and the `files/` that rules answer with. |
 | `DISPOSABLE_DATA` | `false` | `true` reports in `/api/health` that the data of this server may be wiped: the end-to-end suite refuses any server that does not, so that it never resets a configuration someone keeps. Never set it on an instance whose data matters. |
 | `STATIC_DIR` | *(the UI embedded in the binary)* | A directory to serve the UI from instead, for UI development or a customized UI. A binary built without the UI reads `./frontend/dist`. |
 | `RUST_LOG` | `mimicway=info` | Log filter, for example `mimicway=debug`. |
@@ -159,6 +159,7 @@ Everything is set through environment variables; none is required.
 | `MAX_RULES_PER_GROUP` | `1000` | Rules of all the services of a group together (about 400 KB of YAML, a fifth of `MAX_CONFIG_BYTES`). |
 | `MAX_GROUPS_PER_USER` | `20` | Groups one user may administer; whoever creates a group is its first admin. |
 | `PROTECTED_BACKUP_MAX_COUNT` | `10` | Copies kept in `{DATA_PATH}/backups/protected/` by full resets, the oldest removed first. |
+| `MAX_FILES_BYTES` | `20971520` | Bytes of the files that rules answer with (20 MiB), each of 10 MiB at most; one that neither a rule nor a backup names any more goes when the room is needed. |
 | `API_BASE_URL` | *(empty)* | Where the UI calls the API when they are served from different origins; see [Split UI and API](#split-ui-and-api). |
 | `CORS_ALLOWED_ORIGINS` | *(empty)* | Comma-separated origins allowed to call the management API from a browser, besides the UI's own origin. Needed only with `API_BASE_URL`. Mocked services always answer any origin. |
 | `MAX_REQUESTS_IN_FLIGHT` | `1024` | Requests handled at once; the next one gets 503 with `Retry-After: 1` at once instead of waiting. `/api/health` is never refused. |
@@ -229,6 +230,7 @@ All under `/api`, JSON in and out. Error messages follow the request's `Accept-L
 | POST | `/api/rule-test` | Test a draft rule against a captured request. |
 | POST | `/api/import/openapi` | Read an OpenAPI or Swagger document into a draft service; nothing is created. |
 | POST | `/api/import/wsdl` | Read a WSDL 1.1, with the files it imports, into a draft service; nothing is created. |
+| POST | `/api/files` | Keep a file for a rule to answer with: its bytes are the body, and the answer names it, `{"sha256": "…"}`. `GET /api/files/{sha256}` gives it back. |
 | POST | `/api/rule-conflicts` | Overlaps between a draft rule and the service's other rules. |
 | POST | `/api/script/validate` | Compile a Rhai script. |
 | GET | `/api/logs` | Request log (`?limit=`, filtered to what the caller may see). |

@@ -22,6 +22,7 @@ function answer({ action, response }) {
   if (action === 'proxy') return t('send the call to the real service');
   const events = response.events?.events?.length;
   if (events) return tCount(events, 'answer {1} with {0} event', 'answer {1} with {0} events', response.status);
+  if (response.file) return t('answer {0} with the file "{1}"', response.status, response.file.name);
   const body = cut(bodyText(response.body), 60);
   return body ? t('answer {0} with {1}', response.status, body) : t('answer {0} without a body', response.status);
 }

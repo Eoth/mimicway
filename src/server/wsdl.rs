@@ -1213,6 +1213,7 @@ fn rule(
                 .collect(),
             chaos: None,
             events: None,
+            file: None,
         },
         automatic: None,
         scenarios: Vec::new(),

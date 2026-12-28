@@ -48,7 +48,7 @@ test.describe('Rule form: the action is chosen with the keyboard', () => {
     await page.getByTestId('rule-form-response-toggle-button').focus();
     await page.keyboard.press('Tab');
     await expect(button('json')).toBeFocused();
-    for (const format of ['xml', 'text', 'advanced', 'events', 'empty', 'json', 'xml', 'text']) {
+    for (const format of ['xml', 'text', 'advanced', 'events', 'file', 'empty', 'json', 'xml', 'text']) {
       await page.keyboard.press('ArrowRight');
       await expect(button(format)).toBeFocused();
       await expect(button(format)).toBeChecked();

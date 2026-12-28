@@ -22,8 +22,10 @@
 //
 // Caps on what a change may grow (quotas.rs) are checked under the write lock, before anything is backed up or
 // queued: a refused change leaves no trace.
+mod files;
 mod quotas;
 
+pub use files::{Digest, MAX_FILE_BYTES, PIECE, StoredFile};
 pub use quotas::Quotas;
 
 use crate::models::{MockConfig, Service};
@@ -262,6 +264,7 @@ pub struct MockStore {
     /// Told of every change applied, whatever the route that made it: the one place where state kept beside the
     /// configuration (traffic observation) follows it, rather than a call each handler would have to remember.
     listener: Arc<std::sync::RwLock<Option<ChangeListener>>>,
+    writing: files::Writing,
 }
 
 impl MockStore {
@@ -279,6 +282,7 @@ impl MockStore {
             quotas: Quotas::from_lookup(crate::settings::env),
             yaml_len: Arc::default(),
             listener: Arc::default(),
+            writing: Default::default(),
         })
     }
 
@@ -412,6 +416,7 @@ impl MockStore {
             quotas: Quotas::from_lookup(crate::settings::env),
             yaml_len: Arc::new(AtomicUsize::new(yaml_len)),
             listener: Arc::default(),
+            writing: Default::default(),
         })
     }
 
@@ -1017,6 +1022,7 @@ mod tests {
                         body: vec![BodyFragment::Literal { value: "ok".into() }],
                         chaos: None,
                         events: None,
+                        file: None,
                     },
                     automatic: None,
                     scenarios: Vec::new(),

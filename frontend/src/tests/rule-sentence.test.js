@@ -38,6 +38,11 @@ describe('a rule read as a sentence', () => {
       'When GET /s/u is called, answer 200 with {"a": 1}. The service then goes to the state "finished".',
     ],
     [
+      'a file',
+      { response: { status: 200, body: [], file: { sha256: 'ab'.repeat(32), name: 'a.pdf' } } },
+      'When GET /s/u is called, answer 200 with the file "a.pdf".',
+    ],
+    [
       'events',
       { response: { status: 200, body: [], events: { events: [{}, {}] } } },
       'When GET /s/u is called, answer 200 with 2 events.',

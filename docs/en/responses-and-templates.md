@@ -6,7 +6,7 @@ Once a [rule](matching-rules.md) matches, Mimicway produces a response: an HTTP 
 
 ## Pick a format, then a level of detail
 
-Press **Tab** to focus the selected format. The arrow keys move between JSON, XML, Text, Advanced template, Event stream and Empty (204). If a change could lose your work, **Cancel** gets focus first. Press **Enter** to keep your draft, or **Tab** then **Enter** to confirm the switch.
+Press **Tab** to focus the selected format. The arrow keys move between JSON, XML, Text, Advanced template, Event stream, File and Empty (204). If a change could lose your work, **Cancel** gets focus first. Press **Enter** to keep your draft, or **Tab** then **Enter** to confirm the switch.
 
 JSON and XML start with an example. Paste a sample and analyse it. Choose **Edit in detail** to change the structure of the same fields. Folding the response keeps a sample you have yet to analyse.
 
@@ -254,6 +254,25 @@ In a configuration file or through the API, the events sit in the `events` of th
 - Chaos mode applies before the first event: its latency delays the whole stream, and an injected error answers instead of it. A network failure closes the connection before the first event, or after half of them. The speed of the body does not apply.
 - The [request log](request-log.md#a-response-sent-as-server-sent-events) records the stream once, and shows the events it has sent and how it ended.
 
+## A response that is a file: PDF, image, archive
+
+A template cannot hold a PDF, an image or an archive. The **File** format answers with a file you choose, byte for byte. Choose it in the form: it is sent to Mimicway at once, and its content type goes in the headers of the response, where you can change it. The status, the other headers, the script and the [chaos mode](#chaos-mode-failures-and-slowness-on-demand) of the rule apply as to any response: a file may be sent slowly, or cut halfway.
+
+Mimicway keeps the files in the `files/` directory of its data directory, each under the SHA-256 of its bytes, and the rule names the file by it:
+
+```json
+"response": {
+  "status": 200,
+  "headers": [{ "name": "Content-Type", "value": "application/pdf" }],
+  "body": [],
+  "file": { "sha256": "0b0f…64 digits", "name": "invoice.pdf" }
+}
+```
+
+- Through the API, send the bytes first: `curl --data-binary @invoice.pdf http://localhost:7342/api/files` answers `{"sha256": "…"}`. `GET /api/files/{sha256}` gives the file back.
+- **Export** puts the files of the rules in the file it downloads, and **Import** brings them with the services. A configuration copied by hand (`mock-config.yaml`) needs the `files/` directory next to it.
+- A rule whose file is not on the server answers `500` and names the file; its form says so too.
+
 ## Requirements and limits
 
 - No requirement: available in every installation.
@@ -261,5 +280,6 @@ In a configuration file or through the API, the events sit in the `events` of th
 - In XML, a namespace (`xmlns:...`) is kept as it is in the tag or attribute, without resolution (see "By example" above).
 - In XML still, a node that mixes direct text and child elements ("mixed content") is not represented faithfully: the child elements are kept, the direct text is dropped.
 - An event stream holds at most 1,000 events, each waits at most 60 seconds and all of them at most 10 minutes; these bounds are checked when the rule is saved. Its rendered events hold at most 1 MiB, or the request gets a 500. At most `MAX_OPEN_STREAMS` streams are open at once (256 by default); the next one gets a 503.
-- A Kafka message never gets the answer of a rule that sends events: such a rule has no single body to send back, and the next matching rule answers instead.
+- A file holds at most 10 MiB, and those of all the rules 20 MiB (`MAX_FILES_BYTES`). When the room is needed, Mimicway removes the files that neither a rule nor a backup names any more, an hour after they were sent. A response with the status 204 or 304 has no file.
+- A Kafka message never gets the answer of a rule that sends events or a file: such a rule has no text to send back, and the next matching rule answers instead.
 - A JSON body whose root is an array (only possible by example) cannot be restored in a structured view when the rule is reopened (see "Reopening a rule restores its view" above).

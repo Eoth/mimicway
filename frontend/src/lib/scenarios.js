@@ -3,10 +3,10 @@
 import { faultText } from './faults.js';
 import { say, t } from './i18n.svelte.js';
 
-/** The text of a body that is one text, or null: a body in several parts, or a stream of events. */
+/** The text of a body that is one text, or null: a body in several parts, a stream of events or a file. */
 export function textOfBody(response) {
   const body = response.body ?? [];
-  if (response.events || body.length > 1) return null;
+  if (response.events || response.file || body.length > 1) return null;
   if (!body.length) return '';
   return { Template: body[0].template, Literal: body[0].value }[body[0].type] ?? null;
 }

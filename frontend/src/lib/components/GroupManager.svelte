@@ -9,7 +9,7 @@
     updateGroupTables,
     updateService,
   } from '../api.js';
-  import { download, partOf } from '../export-file.js';
+  import { exportAs, partOf } from '../export-file.js';
   import { internalRoutePrefix } from '../service-name.js';
   import ConfirmDialog from './ConfirmDialog.svelte';
   import RemovableList from './RemovableList.svelte';
@@ -337,7 +337,7 @@
               <button
                 type="button"
                 class="btn btn-outline btn-sm"
-                onclick={() => download(partOf(groupServices, group), group.name)}
+                onclick={() => exportAs(partOf(groupServices, group), group.name, onNotify)}
                 title={t('Download the services of this group and their rules, to import them into another instance')}
                 data-testid="group-manager-export-button-{group.name}"
               >

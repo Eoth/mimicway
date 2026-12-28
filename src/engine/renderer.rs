@@ -956,6 +956,7 @@ mod tests {
             body: vec![BodyFragment::Literal { value: "ok".into() }],
             chaos: None,
             events: None,
+            file: None,
         };
         let (status, headers, body) = render_response(&response, &[], &default_ctx());
         assert_eq!(status, StatusCode::CREATED);

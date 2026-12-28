@@ -29,7 +29,7 @@
   import BackupManager from './lib/components/BackupManager.svelte';
   import ConfirmDialog from './lib/components/ConfirmDialog.svelte';
   import { t, getLocale, setLocale, LOCALES, say, reasonOf, SaidError } from './lib/i18n.svelte.js';
-  import { download } from './lib/export-file.js';
+  import { exportAs } from './lib/export-file.js';
   import { applyTheme, initialTheme, saveTheme } from './lib/theme.js';
   import { requestLogFilters, clearFilters } from './lib/log-filters.svelte.js';
   import { ruleFromRequest } from './lib/rule-from-request.js';
@@ -334,15 +334,6 @@
     view = 'logs';
   }
 
-  async function exportConfig() {
-    try {
-      download({ services, groups }, 'config');
-      showNotification(say('Configuration exported'), 'success');
-    } catch (e) {
-      showNotification(say('Export error: {0}', reasonOf(e)), 'error');
-    }
-  }
-
   const narrow = new MediaQuery('(max-width: 48rem)');
   let configuration = $state(null);
   let configurationOpen = $state(false);
@@ -372,7 +363,7 @@
     if (!file) return;
     try {
       const text = await file.text();
-      const config = parseExact(text);
+      const { files, ...config } = parseExact(text);
       if (!config.services || !Array.isArray(config.services)) {
         throw new SaidError(say('Invalid format: "services" expected'));
       }
@@ -392,7 +383,7 @@
         compareConfig(config),
         import('./lib/components/ConfigImport.svelte'),
       ]);
-      importPending = { config, comparison, ConfigImport };
+      importPending = { config, files, comparison, ConfigImport };
     } catch (e) {
       showNotification(say('Import error: {0}', reasonOf(e)), 'error');
     }
@@ -613,7 +604,7 @@
               class="btn btn-sm btn-outline"
               onclick={() => {
                 closeConfiguration();
-                exportConfig();
+                exportAs({ services, groups }, 'config', showNotification);
               }}
               title={t('Download the configuration')}
               data-testid="app-export-button"
@@ -710,9 +701,10 @@
   {/if}
 
   {#if importPending}
-    {@const { config, comparison, ConfigImport } = importPending}
+    {@const { config, files, comparison, ConfigImport } = importPending}
     <ConfigImport
       file={config}
+      {files}
       {comparison}
       canReplaceAll={!auth.enabled || auth.isSuperAdmin}
       onReplaceAll={() => doImportReplace(config)}

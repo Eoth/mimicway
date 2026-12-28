@@ -262,6 +262,7 @@ mod tests {
                         }],
                         chaos: None,
                         events: None,
+                        file: None,
                     },
                     automatic: None,
                     scenarios: Vec::new(),

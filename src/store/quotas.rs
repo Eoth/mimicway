@@ -19,6 +19,8 @@
 // - PROTECTED_BACKUP_MAX_COUNT, 10: the copies kept by full resets, the oldest removed first, on top of their 30-day
 //   expiry; ten resets back is more than anyone undoes, and a test suite that resets before each test no longer
 //   leaves thousands of files.
+// - MAX_FILES_BYTES, 20 MiB: the files the rules answer with (files.rs), in what the copies of the configuration leave
+//   of the volume.
 use crate::i18n::tr;
 use crate::models::MockConfig;
 use std::collections::BTreeMap;
@@ -28,6 +30,7 @@ const DEFAULT_SERVICES_PER_GROUP: usize = 100;
 const DEFAULT_RULES_PER_GROUP: usize = 1_000;
 const DEFAULT_GROUPS_PER_USER: usize = 20;
 const DEFAULT_PROTECTED_BACKUPS: usize = 10;
+const DEFAULT_FILES_BYTES: usize = 20 * 1024 * 1024;
 
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub struct Quotas {
@@ -36,6 +39,7 @@ pub struct Quotas {
     pub rules_per_group: usize,
     pub groups_per_user: usize,
     pub protected_backups: usize,
+    pub files_bytes: usize,
 }
 
 impl Quotas {
@@ -47,16 +51,18 @@ impl Quotas {
             rules_per_group: number("MAX_RULES_PER_GROUP", DEFAULT_RULES_PER_GROUP),
             groups_per_user: number("MAX_GROUPS_PER_USER", DEFAULT_GROUPS_PER_USER),
             protected_backups: number("PROTECTED_BACKUP_MAX_COUNT", DEFAULT_PROTECTED_BACKUPS),
+            files_bytes: number("MAX_FILES_BYTES", DEFAULT_FILES_BYTES),
         }
     }
 
-    pub(super) fn in_force(&self) -> [(&'static str, usize); 5] {
+    pub(super) fn in_force(&self) -> [(&'static str, usize); 6] {
         [
             ("MAX_CONFIG_BYTES", self.config_bytes),
             ("MAX_SERVICES_PER_GROUP", self.services_per_group),
             ("MAX_RULES_PER_GROUP", self.rules_per_group),
             ("MAX_GROUPS_PER_USER", self.groups_per_user),
             ("PROTECTED_BACKUP_MAX_COUNT", self.protected_backups),
+            ("MAX_FILES_BYTES", self.files_bytes),
         ]
     }
 

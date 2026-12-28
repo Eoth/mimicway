@@ -28,6 +28,7 @@ use std::collections::HashMap;
 use std::sync::Arc;
 
 mod comparison;
+mod files;
 mod recordings;
 
 pub fn routes() -> Router<AppState> {
@@ -167,7 +168,14 @@ pub fn routes() -> Router<AppState> {
         .route("/groups/{name}/tables", put(update_group_tables))
         .route("/groups/{name}/situations", put(update_group_situations))
         .route("/groups/{name}/situation", put(turn_situation_on))
-        .route("/situations", get(situations_on));
+        .route("/situations", get(situations_on))
+        .route(
+            "/files",
+            post(files::keep).layer(axum::extract::DefaultBodyLimit::max(
+                crate::store::MAX_FILE_BYTES,
+            )),
+        )
+        .route("/files/{sha256}", get(files::read));
 
     #[cfg(feature = "messaging-kafka")]
     let router = router

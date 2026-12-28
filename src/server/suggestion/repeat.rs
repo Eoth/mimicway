@@ -1011,6 +1011,7 @@ impl Attempt<'_, '_> {
             body,
             chaos: None,
             events: None,
+            file: None,
         }
     }
 

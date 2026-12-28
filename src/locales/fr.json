@@ -189,5 +189,10 @@
   "The name of a situation has from 1 to 64 letters, digits, dots, hyphens or underscores: \"{0}\" does not.": "Le nom d'une situation a de 1 à 64 lettres sans accent, chiffres, points, tirets ou tirets bas, ce qui n'est pas le cas de « {0} ».",
   "Two situations have the name \"{0}\".": "Deux situations portent le nom « {0} ».",
   "The situation \"{0}\" gives two scenarios to the rule \"{1}\" of \"{2}\".": "La situation « {0} » donne deux scénarios à la règle « {1} » de « {2} ».",
-  "The group \"{0}\" has no situation \"{1}\".": "Le groupe « {0} » n'a pas de situation « {1} »."
+  "The group \"{0}\" has no situation \"{1}\".": "Le groupe « {0} » n'a pas de situation « {1} ».",
+  "Rule \"{0}\": \"{1}\" is not the SHA-256 of a file, 64 digits and letters from a to f.": "Règle « {0} » : « {1} » n'est pas le SHA-256 d'un fichier, 64 chiffres et lettres de a à f.",
+  "Rule \"{0}\": a file has a name, of at most {1} bytes.": "Règle « {0} » : un fichier a un nom, de {1} octets au plus.",
+  "Rule \"{0}\": a response is a file or an event stream, not both.": "Règle « {0} » : une réponse est un fichier ou un flux d'événements, pas les deux.",
+  "Rule \"{0}\": a response with the status {1} has no body, and so no file.": "Règle « {0} » : une réponse au statut {1} n'a pas de corps, donc pas de fichier.",
+  "With this file, the files of the rules would take {0} bytes, over the limit of {1} (MAX_FILES_BYTES).": "Avec ce fichier, les fichiers des règles prendraient {0} octets, au-delà de la limite de {1} (MAX_FILES_BYTES)."
 }

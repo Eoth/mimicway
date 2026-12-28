@@ -43,6 +43,7 @@ pub fn match_message<'a>(
             // a service follows its requests alone.
             .find(|r| {
                 r.response.events.is_none()
+                    && r.response.file.is_none()
                     && r.state.is_none()
                     && MatchEngine::matches_group(&r.conditions, &req, None)
             })
@@ -88,6 +89,7 @@ mod tests {
                     }],
                     chaos: None,
                     events: None,
+                    file: None,
                 },
                 automatic: None,
                 scenarios: Vec::new(),

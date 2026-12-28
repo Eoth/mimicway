@@ -968,6 +968,7 @@ pub fn plan(
                     }],
                     chaos: None,
                     events: None,
+                    file: None,
                 };
                 let headers = &mut response.headers;
                 headers.retain(|header| !known.is_name_of_somebody(&header.name));

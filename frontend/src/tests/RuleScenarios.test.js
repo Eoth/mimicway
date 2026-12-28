@@ -20,6 +20,7 @@ const usual = {
   body: template('ok'),
   chaos: null,
   events: null,
+  file: null,
 };
 const chaos = { delay_ms: 5, delay_min_ms: 1, delay_max_ms: 9, error_rate: 0.5, error_status: 503 };
 const rule = {
@@ -67,6 +68,7 @@ describe('The scenarios of a rule', () => {
         body: fc.array(fragment, { maxLength: 2 }),
         chaos: fc.option(fc.constant(chaos)),
         events: fc.option(fc.constant({ events: [{ event: null, data: 'x', delay_ms: 0 }], cut_at: null })),
+        file: fc.option(fc.constant({ sha256: 'ab'.repeat(32), name: 'a.pdf' })),
       }),
     });
     fc.assert(
@@ -105,6 +107,7 @@ describe('The scenarios of a rule', () => {
           body: [],
           chaos: { delay_ms: 3000, delay_min_ms: null, delay_max_ms: null, error_rate: 0, error_status: 500 },
           events: null,
+          file: null,
         },
       },
     ]);

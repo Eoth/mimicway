@@ -120,17 +120,7 @@ Every item of this release is done: see the [changelog](CHANGELOG.md).
 
 | Theme | Items, in order | Taken together because |
 |---|---|---|
-| Real failures and payloads | U12, U7, U25 | the response path: how a body is sent, from where, and what follows it |
-
-### U12. Responses from files
-
-Size S
-
-**Why.** Some mocks must return PDFs, images or archives, which templates cannot hold.
-
-**What.** A body fragment that serves a file uploaded through the UI and stored in `DATA_PATH/files`, with its content type; included in exports.
-
-**Done when.** A rule returns an uploaded PDF byte for byte.
+| Real failures and payloads | U7, U25 | the response path: how a body is sent, from where, and what follows it |
 
 ### U7. Callbacks and webhooks
 

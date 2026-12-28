@@ -12,6 +12,7 @@ use crate::server::request_log::CapturedRequest;
 use crate::server::scenarios::{Answering, Asked, TIME};
 use crate::server::states;
 use crate::server::validation::is_internal_route;
+use crate::store::Digest;
 use axum::body::Body;
 use axum::extract::{Request, State};
 use axum::http::{HeaderValue, StatusCode};
@@ -858,7 +859,31 @@ async fn handle_service(
 
         let (status, resp_headers, body) = render_response(answer, &path_segments, &ctx);
         let rate = chaos.and_then(|chaos| chaos.bytes_per_second);
-        let sent = faults::body(body, answering.fault, rate, stream_budget.as_ref());
+        let content = match &answer.file {
+            None => faults::Content::Text(body.into()),
+            Some(file) => {
+                let digest = Digest::parse(&file.sha256);
+                let found = match digest {
+                    Some(digest) => state.store.stored_file(digest).await,
+                    None => None,
+                };
+                let Some(found) = found else {
+                    let status = StatusCode::INTERNAL_SERVER_ERROR;
+                    tracing::error!(
+                        service_key = %service.name, rule = %rule.name, file = %file.name,
+                        "the file of a rule is not in the data directory"
+                    );
+                    log(answering, status.as_u16(), captured);
+                    let message = format!(
+                        "The file \"{}\" of this rule is not on this server: choose it again in the rule.",
+                        file.name
+                    );
+                    return (status, message).into_response();
+                };
+                faults::Content::File(found)
+            }
+        };
+        let sent = faults::body(content, answering.fault, rate, stream_budget.as_ref());
         let Some((body, length)) = sent else {
             log(
                 answering,
@@ -1360,6 +1385,7 @@ mod tests {
                             body: vec![],
                             chaos: None,
                             events: None,
+                            file: None,
                         },
                         automatic: None,
                         scenarios: Vec::new(),
@@ -1491,6 +1517,7 @@ mod tests {
                             body: vec![BodyFragment::Literal { value: "ok".into() }],
                             chaos: None,
                             events: None,
+                            file: None,
                         },
                         automatic: None,
                         scenarios: Vec::new(),
@@ -1652,6 +1679,7 @@ mod tests {
                 body: vec![],
                 chaos: None,
                 events: None,
+                file: None,
             },
             automatic: None,
             scenarios: Vec::new(),
@@ -1708,6 +1736,7 @@ mod tests {
                 body: vec![],
                 chaos: None,
                 events: None,
+                file: None,
             },
             automatic: None,
             scenarios: Vec::new(),
@@ -1758,6 +1787,7 @@ mod tests {
                 body: vec![],
                 chaos: None,
                 events: None,
+                file: None,
             },
             automatic: None,
             scenarios: Vec::new(),
@@ -1833,6 +1863,7 @@ mod tests {
                 body: vec![],
                 chaos: None,
                 events: None,
+                file: None,
             },
             automatic: None,
             scenarios: Vec::new(),
@@ -1897,6 +1928,7 @@ mod tests {
                 }],
                 chaos: None,
                 events: None,
+                file: None,
             },
             automatic: None,
             scenarios: Vec::new(),
@@ -2006,6 +2038,7 @@ state: None,
                 }],
                 chaos: None,
                 events: None,
+                file: None,
             },
             automatic: None, scenarios: Vec::new(),
         }
@@ -2122,6 +2155,7 @@ state: None,
                 }],
                 chaos: None,
                 events: None,
+                file: None,
             },
             automatic: None, scenarios: Vec::new(),
         }
@@ -2203,6 +2237,7 @@ state: None,
                     }],
                     chaos: None,
                     events: None,
+                    file: None,
                 },
                 automatic: None, scenarios: Vec::new(),
             },
@@ -2229,6 +2264,7 @@ state: None,
                     }],
                     chaos: None,
                     events: None,
+                    file: None,
                 },
                 automatic: None, scenarios: Vec::new(),
             },

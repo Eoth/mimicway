@@ -247,6 +247,7 @@ fn rule(file: &Served, template: String) -> Rule {
             body: vec![BodyFragment::Template { template }],
             chaos: None,
             events: None,
+            file: None,
         },
         automatic: None,
         scenarios: Vec::new(),

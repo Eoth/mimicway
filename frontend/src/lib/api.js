@@ -10,7 +10,8 @@ import { t, getLocale } from './i18n.svelte.js';
 
 const BASE = '/api';
 
-async function request(method, path, body) {
+/** The answer of the server, whatever its status; a body that is a file is sent as it is. */
+async function ask(method, path, body) {
   const opts = {
     method,
     // The server words its error messages in the language of the interface.
@@ -19,7 +20,10 @@ async function request(method, path, body) {
   if (auth.token) {
     opts.headers['Authorization'] = `Bearer ${auth.token}`;
   }
-  if (body !== undefined) {
+  if (body instanceof Blob) {
+    delete opts.headers['Content-Type'];
+    opts.body = body;
+  } else if (body !== undefined) {
     opts.body = JSON.stringify(body);
   }
   const res = await fetch(`${getApiBaseUrl()}${BASE}${path}`, opts);
@@ -28,6 +32,14 @@ async function request(method, path, body) {
     logout();
     throw new Error(t('Session expired, please sign in again'));
   }
+  return res;
+}
+
+async function request(method, path, body) {
+  return read(await ask(method, path, body));
+}
+
+async function read(res) {
   if (!res.ok) {
     let msg = `${res.status} ${res.statusText}`;
     try {
@@ -193,6 +205,23 @@ export function getConfig() {
 
 export function putConfig(config) {
   return request('PUT', '/config', config);
+}
+
+/** Keeps a file for a rule to answer with; `sha256` names it from then on. */
+export function sendFile(file) {
+  return request('POST', '/files', file);
+}
+
+/** The bytes of a file a rule answers with, or null when it is not on this server. */
+export async function readFile(sha256) {
+  const res = await ask('GET', `/files/${sha256}`);
+  if (res.status === 404) return null;
+  return res.ok ? res.blob() : read(res);
+}
+
+/** Whether a file is on this server: a configuration brought from elsewhere may name one that is not. */
+export async function isFileHere(sha256) {
+  return (await ask('HEAD', `/files/${sha256}`)).status !== 404;
 }
 
 /** What adding a configuration file here would do, item by item: nothing changes. */

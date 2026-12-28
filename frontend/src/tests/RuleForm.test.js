@@ -503,10 +503,10 @@ describe('RuleForm: one button per format, two views for JSON and XML', () => {
     expect(sample).toHaveValue('{"draft":');
   });
 
-  it('shows six format buttons: JSON, XML, Text, Advanced template, Event stream and Empty', () => {
+  it('shows seven format buttons: JSON, XML, Text, Advanced template, Event stream, File and Empty', () => {
     const { container } = render(RuleForm);
     const buttons = container.querySelectorAll('[data-testid^="rule-form-mode-button-"]');
-    expect(buttons).toHaveLength(6);
+    expect(buttons).toHaveLength(7);
     const testids = [...buttons].map((b) => b.dataset.testid);
     expect(testids).toEqual([
       'rule-form-mode-button-json',
@@ -514,6 +514,7 @@ describe('RuleForm: one button per format, two views for JSON and XML', () => {
       'rule-form-mode-button-text',
       'rule-form-mode-button-advanced',
       'rule-form-mode-button-events',
+      'rule-form-mode-button-file',
       'rule-form-mode-button-empty',
     ]);
   });

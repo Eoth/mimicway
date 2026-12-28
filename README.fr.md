@@ -148,7 +148,7 @@ Tout se règle par des variables d'environnement ; aucune n'est obligatoire.
 | `PORT` | `7342` | Port HTTP. |
 | `BIND_ADDRESS` | `127.0.0.1` | Interface d'écoute. `0.0.0.0` (ou `::`) accepte les connexions distantes ; l'image de conteneur la fixe. |
 | `ALLOWED_HOSTS` | *(vide)* | Noms d'hôte, séparés par des virgules, auxquels l'API de gestion répond, en plus de `localhost` et des adresses IP, auxquels elle répond toujours ; `*` pour tout nom. Vide, elle ne répond à aucun autre nom, sauf en écoute au-delà de la boucle locale avec l'authentification activée, où elle répond à tous. C'est ce qui empêche une page web d'atteindre l'API par un nom à elle (DNS rebinding). L'hôte d'`API_BASE_URL` est toujours accepté. |
-| `DATA_PATH` | `./data` | Répertoire de `mock-config.yaml` et de ses `backups/`. |
+| `DATA_PATH` | `./data` | Répertoire de `mock-config.yaml`, de ses `backups/` et des `files/` avec lesquels les règles répondent. |
 | `DISPOSABLE_DATA` | `false` | `true` signale dans `/api/health` que les données de ce serveur peuvent être effacées : la suite de bout en bout refuse tout serveur qui ne le signale pas, pour ne jamais remettre à zéro une configuration que quelqu'un garde. Ne jamais le fixer sur une instance dont les données comptent. |
 | `STATIC_DIR` | *(l'interface intégrée au binaire)* | Un répertoire d'où servir l'interface à la place, pour développer l'interface ou en servir une version personnalisée. Un binaire construit sans l'interface lit `./frontend/dist`. |
 | `RUST_LOG` | `mimicway=info` | Filtre des journaux, par exemple `mimicway=debug`. |
@@ -159,6 +159,7 @@ Tout se règle par des variables d'environnement ; aucune n'est obligatoire.
 | `MAX_RULES_PER_GROUP` | `1000` | Règles de tous les services d'un groupe réunis (environ 400 Ko de YAML, un cinquième de `MAX_CONFIG_BYTES`). |
 | `MAX_GROUPS_PER_USER` | `20` | Groupes qu'un même utilisateur peut administrer ; qui crée un groupe en est le premier administrateur. |
 | `PROTECTED_BACKUP_MAX_COUNT` | `10` | Copies conservées dans `{DATA_PATH}/backups/protected/` par les réinitialisations complètes, les plus anciennes retirées d'abord. |
+| `MAX_FILES_BYTES` | `20971520` | Octets des fichiers avec lesquels les règles répondent (20 Mio), de 10 Mio au plus chacun ; celui que ni une règle ni une sauvegarde ne nomme plus s'en va quand la place manque. |
 | `API_BASE_URL` | *(vide)* | Où l'interface appelle l'API quand elles sont servies depuis des origines différentes ; voir [Interface et API séparées](#interface-et-api-séparées). |
 | `CORS_ALLOWED_ORIGINS` | *(vide)* | Origines, séparées par des virgules, autorisées à appeler l'API de gestion depuis un navigateur, en plus de l'origine de l'interface. Nécessaire seulement avec `API_BASE_URL`. Les services simulés répondent toujours à toute origine. |
 | `MAX_REQUESTS_IN_FLIGHT` | `1024` | Requêtes traitées en même temps ; la suivante reçoit aussitôt 503 avec `Retry-After: 1` au lieu d'attendre. `/api/health` n'est jamais refusé. |
@@ -229,6 +230,7 @@ Tout est sous `/api`, en JSON à l'entrée comme à la sortie. Les messages d'er
 | POST | `/api/rule-test` | Tester un brouillon de règle contre une requête capturée. |
 | POST | `/api/import/openapi` | Lire un document OpenAPI ou Swagger en brouillon de service ; rien n'est créé. |
 | POST | `/api/import/wsdl` | Lire un WSDL 1.1, avec les fichiers qu'il importe, en brouillon de service ; rien n'est créé. |
+| POST | `/api/files` | Garder un fichier avec lequel une règle répondra : ses octets sont le corps, et la réponse le nomme, `{"sha256": "…"}`. `GET /api/files/{sha256}` le rend. |
 | POST | `/api/rule-conflicts` | Chevauchements entre un brouillon de règle et les autres règles du service. |
 | POST | `/api/script/validate` | Compiler un script Rhai. |
 | GET | `/api/logs` | Journal des requêtes (`?limit=`, filtré selon ce que l'appelant peut voir). |

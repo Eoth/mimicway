@@ -94,6 +94,7 @@ fn literal(text: &str) -> MockResponse {
         body: vec![BodyFragment::Literal { value: text.into() }],
         chaos: None,
         events: None,
+        file: None,
     }
 }
 

@@ -12,6 +12,7 @@ millisecondes
 mocké
 nœud
 nœuds
+PDF
 rejeu
 réinitialisation
 réordonnancement
@@ -77,6 +78,7 @@ Rhai
 rpc
 seed
 service-users
+SHA
 SIREN
 siret
 SMTP

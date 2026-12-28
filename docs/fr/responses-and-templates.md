@@ -6,7 +6,7 @@ Quand une [règle](matching-rules.md) matche, Mimicway produit une réponse : un
 
 ## Choisir un format, puis un niveau de détail
 
-Appuyez sur **Tab** pour atteindre le format sélectionné. Les flèches permettent de choisir entre JSON, XML, Texte, Modèle avancé, Flux d’événements et Vide (204). Si le changement risque d’effacer votre saisie, **Annuler** est sélectionné par défaut. Appuyez sur **Entrée** pour garder votre brouillon ou sur **Tab** puis **Entrée** pour confirmer le changement.
+Appuyez sur **Tab** pour atteindre le format sélectionné. Les flèches permettent de choisir entre JSON, XML, Texte, Modèle avancé, Flux d’événements, Fichier et Vide (204). Si le changement risque d’effacer votre saisie, **Annuler** est sélectionné par défaut. Appuyez sur **Entrée** pour garder votre brouillon ou sur **Tab** puis **Entrée** pour confirmer le changement.
 
 Pour le JSON et le XML, commencez par coller un exemple et lancez son analyse. Choisissez **Modifier en détail** pour modifier la structure des mêmes champs. Vous pouvez replier la réponse sans perdre un exemple encore à analyser.
 
@@ -254,6 +254,25 @@ Dans un fichier de configuration ou par l'API, les événements sont dans les `e
 - Le mode Chaos s'applique avant le premier événement : sa latence retarde tout le flux, et une erreur injectée répond à sa place. Une panne de réseau ferme la connexion avant le premier événement, ou après la moitié d'entre eux. Le débit du corps ne s'applique pas.
 - Le [journal des requêtes](request-log.md#une-réponse-envoyée-en-server-sent-events) note le flux une fois, et montre les événements qu'il a envoyés et comment il s'est terminé.
 
+## Une réponse qui est un fichier : PDF, image, archive
+
+Un modèle ne peut pas contenir un PDF, une image ou une archive. Le format **Fichier** répond avec un fichier que vous choisissez, octet pour octet. Choisissez-le dans le formulaire : il est envoyé aussitôt à Mimicway, et son type de contenu va dans les en-têtes de la réponse, où vous pouvez le changer. Le statut, les autres en-têtes, le script et le [mode chaos](#mode-chaos--pannes-et-lenteurs-à-la-demande) de la règle s'appliquent comme à toute réponse : un fichier peut être envoyé lentement, ou coupé à la moitié.
+
+Mimicway garde les fichiers dans le répertoire `files/` de son répertoire de données, chacun sous le SHA-256 de ses octets, et la règle désigne le fichier par lui :
+
+```json
+"response": {
+  "status": 200,
+  "headers": [{ "name": "Content-Type", "value": "application/pdf" }],
+  "body": [],
+  "file": { "sha256": "0b0f…64 chiffres", "name": "facture.pdf" }
+}
+```
+
+- Par l'API, envoyez d'abord les octets : `curl --data-binary @facture.pdf http://localhost:7342/api/files` répond `{"sha256": "…"}`. `GET /api/files/{sha256}` rend le fichier.
+- **Exporter** met les fichiers des règles dans le fichier téléchargé, et **Importer** les apporte avec les services. Une configuration copiée à la main (`mock-config.yaml`) a besoin du répertoire `files/` à côté d'elle.
+- Une règle dont le fichier n'est pas sur le serveur répond `500` et nomme le fichier ; son formulaire le dit aussi.
+
 ## Prérequis et limites
 
 - Aucun prérequis : disponible dans toutes les installations.
@@ -261,5 +280,6 @@ Dans un fichier de configuration ou par l'API, les événements sont dans les `e
 - En XML, un espace de noms (`xmlns:...`) est conservé tel quel dans la balise ou l'attribut, sans résolution (voir « Par l'exemple » plus haut).
 - En XML toujours, un nœud qui mêle texte direct et éléments enfants (« contenu mixte ») n'est pas représenté fidèlement : les éléments enfants sont conservés, le texte direct est abandonné.
 - Un flux d'événements contient au plus 1 000 événements, chacun attend au plus 60 secondes et tous au plus 10 minutes ; ces bornes sont vérifiées à l'enregistrement de la règle. Ses événements rendus tiennent au plus 1 Mio, sinon la requête reçoit un 500. Au plus `MAX_OPEN_STREAMS` flux sont ouverts en même temps (256 par défaut) ; le suivant reçoit un 503.
-- Un message Kafka ne reçoit jamais la réponse d'une règle qui envoie des événements : une telle règle n'a pas de corps unique à renvoyer, et la règle suivante qui correspond répond à sa place.
+- Un fichier fait au plus 10 Mio, et ceux de toutes les règles 20 Mio (`MAX_FILES_BYTES`). Quand la place manque, Mimicway retire les fichiers que ni une règle ni une sauvegarde ne nomme plus, une heure après leur envoi. Une réponse au statut 204 ou 304 n'a pas de fichier.
+- Un message Kafka ne reçoit jamais la réponse d'une règle qui envoie des événements ou un fichier : une telle règle n'a pas de texte à renvoyer, et la règle suivante qui correspond répond à sa place.
 - Un corps JSON dont la racine est un tableau (possible seulement par l'exemple) ne peut pas être restauré dans une vue structurée à la réouverture de la règle (voir « Rouvrir une règle restaure sa vue » plus haut).

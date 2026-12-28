@@ -10,7 +10,7 @@
   import ObservationSuggestions from './ObservationSuggestions.svelte';
   import ConfirmDialog from './ConfirmDialog.svelte';
   import { getHits, updateService, deleteService, reorderRules } from '../api.js';
-  import { download, partOf } from '../export-file.js';
+  import { exportAs, partOf } from '../export-file.js';
   import { inReach } from '../tables.js';
   import { rulePath } from '../rule-sentence.js';
   import { buildServiceTestUrl } from '../service-url.js';
@@ -74,7 +74,7 @@
   let tables = $derived(inReach(service?.tables, group?.tables));
 
   function exportService() {
-    download(partOf([service], group), service.name);
+    exportAs(partOf([service], group), service.name, onNotify);
   }
 
   // The URL to call, as the service form shows it, where the rules of the service are written.

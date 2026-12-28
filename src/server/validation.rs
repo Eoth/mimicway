@@ -256,6 +256,9 @@ pub fn validate_service(service: &Service) -> Result<(), ValidationError> {
             if let Some(stream) = &response.events {
                 check_event_stream(rn, stream)?;
             }
+            if let Some(file) = &response.file {
+                check_file(rn, file, response)?;
+            }
             if let Some(chaos) = &response.chaos {
                 check_chaos(rn, chaos)?;
             }
@@ -594,6 +597,43 @@ fn check_chaos(rule: &str, chaos: &crate::models::ChaosConfig) -> Result<(), Val
     Ok(())
 }
 
+/// The longest name of a file that systems let one have.
+const MAX_FILE_NAME: usize = 255;
+
+fn check_file(
+    rule: &str,
+    file: &crate::models::BodyFile,
+    response: &crate::models::MockResponse,
+) -> Result<(), ValidationError> {
+    let message = if crate::store::Digest::parse(&file.sha256).is_none() {
+        tr(
+            "Rule \"{0}\": \"{1}\" is not the SHA-256 of a file, 64 digits and letters from a to f.",
+            &[&rule, &file.sha256],
+        )
+    } else if file.name.trim().is_empty() || file.name.len() > MAX_FILE_NAME {
+        tr(
+            "Rule \"{0}\": a file has a name, of at most {1} bytes.",
+            &[&rule, &MAX_FILE_NAME],
+        )
+    } else if response.events.is_some() {
+        tr(
+            "Rule \"{0}\": a response is a file or an event stream, not both.",
+            &[&rule],
+        )
+    } else if matches!(response.status, 100..=199 | 204 | 205 | 304) {
+        tr(
+            "Rule \"{0}\": a response with the status {1} has no body, and so no file.",
+            &[&rule, &response.status],
+        )
+    } else {
+        return Ok(());
+    };
+    Err(ValidationError {
+        field: "rules",
+        message,
+    })
+}
+
 /// A day.
 const MAX_LIMIT_SECONDS: u32 = 86_400;
 
@@ -733,6 +773,7 @@ mod tests {
                     body: vec![BodyFragment::Literal { value: "ok".into() }],
                     chaos: None,
                     events: None,
+                    file: None,
                 },
                 automatic: None,
                 scenarios: Vec::new(),

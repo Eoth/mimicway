@@ -4,11 +4,13 @@
   // the user asks to replace it, service by service; a user who may replace the whole configuration can still do so.
   // Loaded when a file is chosen.
   import { createGroup, createService, updateService } from '../api.js';
+  import { filesNamed } from '../export-file.js';
+  import { sendFiles } from '../files.js';
   import { t, tCount } from '../i18n.svelte.js';
 
-  // `file`: the configuration of the file. `comparison`: the answer of `compareConfig`, in the order of the file.
+  // `file`: the configuration of the file. `files`: the files of its rules, if it has any (`sendFiles`). `comparison`: the answer of `compareConfig`, in the order of the file.
   // `onImported(added, addedGroups, replaced)`; `onError(error)` once a request failed, what came before it done.
-  let { file, comparison, canReplaceAll = false, onReplaceAll, onImported, onError, onClose } = $props();
+  let { file, files = null, comparison, canReplaceAll = false, onReplaceAll, onImported, onError, onClose } = $props();
 
   // By place in the file.
   let replaced = $state({});
@@ -51,6 +53,11 @@
     const chosen = { ...replaced };
     let [added, addedGroups, updated] = [0, 0, 0];
     try {
+      const taken = services.filter((_, i) => {
+        const { state } = said.services[i];
+        return state === 'new' || (state === 'different' && chosen[i]);
+      });
+      await sendFiles(files, filesNamed({ services: taken }));
       for (const [i, { state, code }] of said.groups.entries()) {
         if (state !== 'new') continue;
         await createGroup({ admins: [], members: [], ...groups[i], code });
@@ -66,6 +73,16 @@
         }
       }
       onImported(added, addedGroups, updated);
+    } catch (e) {
+      onError(e);
+    }
+  }
+
+  async function replaceAll() {
+    importing = true;
+    try {
+      await sendFiles(files, filesNamed(file));
+      onReplaceAll();
     } catch (e) {
       onError(e);
     }
@@ -159,7 +176,7 @@
         <button
           type="button"
           class="btn btn-danger-outline"
-          onclick={onReplaceAll}
+          onclick={replaceAll}
           disabled={importing}
           data-testid="app-import-replace-button"
         >
