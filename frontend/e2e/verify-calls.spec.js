@@ -1,62 +1,47 @@
-// The two tests of docs/en/verify-calls.md, run as the page gives them: they pass when the application made its call,
-// and fail with the words of Mimicway when it did not. What a check says of each call is judged by
-// src/server/verify/tests.rs.
+// The example tests of docs/en/verify-calls.md, run as the page gives them with the helpers it tells to copy: they pass
+// when the application made its call, and fail with the words of Mimicway when it did not. The tests of the helpers
+// themselves (helpers/) run with them. What a check says of each call is judged by src/server/verify/tests.rs.
 //
-// JUnit itself is not here: the Java test is compiled against the three names it uses, written below, which a wrong
-// import or signature would not match either.
+// What this does not see: the example with Testcontainers is only compiled here. The container job of the CI starts
+// the image through the same class.
 import { execFile } from 'node:child_process';
-import { mkdirSync, mkdtempSync, readFileSync, writeFileSync } from 'node:fs';
+import { cpSync, mkdirSync, mkdtempSync, readFileSync, symlinkSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import path from 'node:path';
+import { fileURLToPath } from 'node:url';
 import { promisify } from 'node:util';
 import { test, expect } from './fixtures.mjs';
 
 const API = 'http://localhost:7342/api';
 const run = promisify(execFile);
-const read = (file) => readFileSync(new URL(`../../${file}`, import.meta.url), 'utf8');
-const pack = JSON.parse(read('examples/payment-flow.json'));
+const ROOT = fileURLToPath(new URL('../../', import.meta.url));
+const read = (file) => readFileSync(path.join(ROOT, file), 'utf8');
+const PACK = 'examples/payment-flow.json';
+const pack = JSON.parse(read(PACK));
 
-/** The only block of the page in this language. */
-function example(language, page = 'docs/en/verify-calls.md') {
-  const blocks = [...read(page).matchAll(/```(\w+)\n(.*?)```/gs)].filter(([, name]) => name === language);
-  expect(blocks).toHaveLength(1);
-  return blocks[0][2];
+/** The blocks of the page in this language, the same in both languages of the page. */
+function examples(language) {
+  const [english, french] = ['en', 'fr'].map((page) =>
+    [...read(`docs/${page}/verify-calls.md`).matchAll(/```(\w+)\n(.*?)```/gs)]
+      .filter(([, name]) => name === language)
+      .map(([, , code]) => code),
+  );
+  expect(french).toEqual(english);
+  return english;
 }
 
-const JUNIT = {
-  'org/junit/jupiter/api/Test.java': `package org.junit.jupiter.api;
-    @java.lang.annotation.Retention(java.lang.annotation.RetentionPolicy.RUNTIME) public @interface Test {}`,
-  'org/junit/jupiter/api/BeforeEach.java': `package org.junit.jupiter.api;
-    @java.lang.annotation.Retention(java.lang.annotation.RetentionPolicy.RUNTIME) public @interface BeforeEach {}`,
-  'org/junit/jupiter/api/Assertions.java': `package org.junit.jupiter.api;
-    public class Assertions {
-      public static void assertTrue(boolean condition, String message) {
-        if (!condition) throw new AssertionError(message);
-      }
-    }`,
-  'Launcher.java': `import org.junit.jupiter.api.*;
-    class Launcher {
-      public static void main(String[] args) throws Exception {
-        int run = 0;
-        for (var test : PaymentTest.class.getDeclaredMethods()) {
-          if (!test.isAnnotationPresent(Test.class)) continue;
-          var instance = new PaymentTest();
-          for (var before : PaymentTest.class.getDeclaredMethods())
-            if (before.isAnnotationPresent(BeforeEach.class)) before.invoke(instance);
-          test.invoke(instance);
-          run++;
-        }
-        System.out.println("tests run: " + run);
-      }
-    }`,
-};
+/** `text` with `from`, which must be there, replaced. */
+function replaced(text, from, to) {
+  expect(text).toContain(from);
+  return text.replace(from, () => to);
+}
 
 test.beforeEach(async ({ request }) => {
   await request.delete(`${API}/config/reset`);
   expect((await request.put(`${API}/config`, { data: pack })).status()).toBe(200);
 });
 
-/** The output of the example, with the exit code. */
+/** The output of a command, with its exit code. */
 const outcome = (command) =>
   command.then(
     ({ stdout }) => ({ code: 0, said: stdout }),
@@ -65,52 +50,94 @@ const outcome = (command) =>
 
 const FOUND_NONE = 'Calls expected: exactly 1; found: 0. Nearest calls: POST /payments/payment (404).';
 
-test('the JavaScript example passes, and fails with the reason when the call is not made', async () => {
-  const code = example('js');
-  expect(example('js', 'docs/fr/verify-calls.md')).toBe(code);
+test('the JavaScript example passes under each runner, and fails with the reason when the call is not made', async () => {
+  test.setTimeout(120_000);
+  const [code] = examples('js');
   const dir = mkdtempSync(path.join(tmpdir(), 'mimicway-verify-'));
-  const attempt = (source) => {
-    const file = path.join(dir, 'payment.test.mjs');
-    writeFileSync(file, source);
-    // Without what tells a runner that it is run by another one.
-    const { NODE_TEST_CONTEXT: _, NODE_OPTIONS: __, ...env } = process.env;
-    return outcome(run(process.execPath, ['--test', file], { env }));
-  };
-  const right = await attempt(code);
-  expect(right.said).toMatch(/pass 1\b/);
-  expect(right.code).toBe(0);
+  cpSync(path.join(ROOT, PACK), path.join(dir, 'payment-flow.json'));
+  cpSync(path.join(ROOT, 'helpers/js/mimicway.mjs'), path.join(dir, 'mimicway.mjs'));
+  // Where the two other runners are.
+  symlinkSync(path.join(ROOT, 'frontend/node_modules'), path.join(dir, 'node_modules'));
+  writeFileSync(path.join(dir, 'package.json'), '{ "type": "module" }');
+  // Without what tells a runner that it is run by another one.
+  const own = ([name]) => !/^(NODE_|TEST_|PLAYWRIGHT_(?!BROWSERS)|VITEST|CI$|FORCE_COLOR)/.test(name);
+  const env = { ...Object.fromEntries(Object.entries(process.env).filter(own)), NO_COLOR: '1' };
+  const bin = (name) => path.join(ROOT, 'frontend/node_modules/.bin', name);
 
-  const missed = code.replace("send('POST', '/payments/payments', {", "send('POST', '/payments/payment', {");
-  expect(missed).not.toBe(code);
-  const wrong = await attempt(missed);
-  expect(wrong.code).not.toBe(0);
-  expect(wrong.said).toContain(FOUND_NONE);
+  const ofNode = code.split('\n')[0];
+  const imports = Object.fromEntries(
+    ['Vitest', 'Playwright'].map((runner) => {
+      const line = (page) =>
+        read(`docs/${page}/verify-calls.md`).match(new RegExp(`^- ${runner}\\s?: \`(.*)\`$`, 'm'))[1];
+      expect(line('fr')).toBe(line('en'));
+      return [runner, line('en')];
+    }),
+  );
+  for (const [first, command] of [
+    [ofNode, [process.execPath, '--test', 'payment.test.mjs']],
+    [imports.Vitest, [bin('vitest'), 'run', '--root', dir]],
+    [imports.Playwright, [bin('playwright'), 'test', '--reporter=line', 'payment.test.mjs']],
+  ]) {
+    const attempt = (source) => {
+      writeFileSync(path.join(dir, 'payment.test.mjs'), replaced(source, ofNode, first));
+      return outcome(run(command[0], command.slice(1), { cwd: dir, env }));
+    };
+    const right = await attempt(code);
+    expect(right, right.said).toMatchObject({ code: 0 });
+    expect(right.said).toMatch(/pass 1\b|\b1 passed/);
+    const wrong = await attempt(replaced(code, '/payments/payments`', '/payments/payment`'));
+    expect(wrong.code, first).not.toBe(0);
+    expect(wrong.said, first).toContain(FOUND_NONE);
+  }
 });
 
-test('the Java example passes, and fails with the reason when the call is not made', async () => {
-  test.setTimeout(90_000);
-  const code = example('java');
-  expect(example('java', 'docs/fr/verify-calls.md')).toBe(code);
-  const isThere = await outcome(run('javac', ['-version']));
-  test.skip(isThere.code !== 0 && !process.env.CI, 'no Java compiler here');
-  const attempt = async (source) => {
-    const dir = mkdtempSync(path.join(tmpdir(), 'mimicway-verify-'));
-    const files = { ...JUNIT, 'PaymentTest.java': source };
-    for (const [name, text] of Object.entries(files)) {
-      mkdirSync(path.dirname(path.join(dir, name)), { recursive: true });
-      writeFileSync(path.join(dir, name), text);
-    }
-    await run('javac', ['--release', '17', '-Xlint:all', '-Werror', ...Object.keys(files)], { cwd: dir });
-    return outcome(run('java', ['-cp', dir, 'Launcher']));
-  };
-  const right = await attempt(code);
-  expect(right).toEqual({ code: 0, said: 'tests run: 1\n' });
+test('the JavaScript helper loads, starts again and checks', async () => {
+  const { NODE_TEST_CONTEXT: _, NODE_OPTIONS: __, ...env } = process.env;
+  const judged = await outcome(
+    run(process.execPath, ['--test', path.join(ROOT, 'helpers/js/mimicway.test.mjs')], { env }),
+  );
+  expect(judged.code, judged.said).toBe(0);
+  expect(judged.said).toMatch(/pass 5\b/);
+});
 
-  const missed = code.replace('"/payments/payments", "{', '"/payments/payment", "{');
-  expect(missed).not.toBe(code);
-  const wrong = await attempt(missed);
-  expect(wrong.code).not.toBe(0);
-  expect(wrong.said).toContain(FOUND_NONE);
+test('the Java helpers and their example pass, and it fails with the reason when the call is not made', async () => {
+  test.setTimeout(240_000);
+  const isThere = await outcome(run('mvn', ['--version']));
+  test.skip(isThere.code !== 0 && !process.env.CI, 'no Maven here');
+  const [code, container] = examples('java');
+  const field = code.match(/^ {4}@RegisterExtension\n.*?;\n/ms)[0];
+  const named = (source, name) => replaced(source, 'class PaymentTest', `class ${name}`);
+  const dir = mkdtempSync(path.join(tmpdir(), 'mimicway-verify-'));
+  const project = path.join(dir, 'helpers/java');
+  cpSync(path.join(ROOT, 'helpers/java/pom.xml'), path.join(project, 'pom.xml'));
+  cpSync(path.join(ROOT, 'helpers/java/src'), path.join(project, 'src'), { recursive: true });
+  mkdirSync(path.join(dir, 'examples'));
+  cpSync(path.join(ROOT, PACK), path.join(dir, PACK));
+  const imported = 'import io.github.eoth.mimicway.MimicwayExtension;\n';
+  const files = {
+    PaymentTest: code,
+    MissedTest: named(replaced(code, '"/payments/payments"))', '"/payments/payment"))'), 'MissedTest'),
+    // Compiled, and not run: its name is not that of a test.
+    InContainer: named(
+      replaced(
+        replaced(code, field, container),
+        imported,
+        `import io.github.eoth.mimicway.MimicwayContainer;\n${imported}`,
+      ),
+      'InContainer',
+    ),
+  };
+  for (const [name, source] of Object.entries(files)) {
+    writeFileSync(path.join(project, 'src/test/java', `${name}.java`), source);
+  }
+  const options = ['--batch-mode', '--no-transfer-progress', '--strict-checksums'];
+  const judged = await outcome(run('mvn', [...options, 'test'], { cwd: project, maxBuffer: 1 << 26 }));
+  expect(judged.said).toMatch(
+    /Tests run: 8, Failures: 0, Errors: 0, Skipped: 0.* in io\.github\.eoth\.mimicway\.MimicwayTest/,
+  );
+  expect(judged.said).toMatch(/Tests run: 1, Failures: 0, Errors: 0, Skipped: 0.* in PaymentTest/);
+  expect(judged.said).toMatch(/Tests run: 1, Failures: 1, Errors: 0, Skipped: 0.* in MissedTest/);
+  expect(judged.said).toContain(FOUND_NONE);
 });
 
 test('a check reads each call right after its answer, and refuses what it cannot understand', async ({ request }) => {

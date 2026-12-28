@@ -4,6 +4,9 @@
 # Rust
 /target/
 
+# Java helpers
+/helpers/java/target/
+
 # Frontend
 /frontend/node_modules/
 /frontend/dist/

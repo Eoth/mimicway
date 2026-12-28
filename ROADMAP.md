@@ -124,20 +124,9 @@ Every item of this release is done: see the [changelog](CHANGELOG.md).
 
 | Theme | Items, in order | Taken together because |
 |---|---|---|
-| Assert and automate | U26 | the helpers that wrap the management API |
 | The saved file | T9, G3 | the configuration file: its form on disk, its version, its size |
 | Shipped | T8, U27 | what the release workflow publishes besides the archives |
 | See what happened | U14, U22 | both read the request log after the fact |
-
-### U26. Helpers for test frameworks
-
-Size M
-
-**Why.** A team adopts a mock server through its test framework: one line starts it, one line asserts on it. Without that line, each team writes its own HTTP calls to the management API.
-
-**What.** For Java, a Testcontainers module and a JUnit 5 extension (start an instance, load a file, reset, verify with U3); for JavaScript, a helper for Playwright and Vitest. Each is a thin client of the management API with no dependency beyond its framework, kept in this repository and tested by its CI. Publishing them under the project's name on the public registries is the maintainer's step.
-
-**Done when.** The Java and JavaScript example tests of U3 use the helpers, in CI.
 
 ### T9. Configuration as code
 

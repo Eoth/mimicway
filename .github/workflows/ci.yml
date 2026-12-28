@@ -364,6 +364,9 @@ jobs:
           docker run --detach --name budgets --memory 32m --memory-swap 32m --publish 127.0.0.1:7342:7342 mimicway:ci
           timeout 20 sh -c 'until curl -sf http://127.0.0.1:7342/api/health > /dev/null; do sleep 0.2; done'
           node scripts/budgets.mjs instance "$(docker inspect --format '{{.State.Pid}}' budgets)" http://127.0.0.1:7342
+      # The end-to-end suite runs the same tests against a server that is already there.
+      - name: The Java helpers, against an instance started by Testcontainers
+        run: mvn --batch-mode --no-transfer-progress --strict-checksums --file helpers/java test -Dmimicway.image=mimicway:ci
 
   # The release's Linux binary, built twice as the release workflow builds it (the Dockerfile's binary stage, then
   # scripts/release-archive.sh), from two checkouts and without cache: the two binaries and their archives must be the

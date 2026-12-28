@@ -1,0 +1,50 @@
+{
+  "services": [
+    {
+      "name": "shop",
+      "listen_path": "",
+      "real_target_url": "",
+      "is_mocked": true,
+      "rewrite_directory_urls": false,
+      "group_name": null,
+      "wsdl_mode": "auto",
+      "rules": [
+        {
+          "name": "invoice",
+          "method": "GET",
+          "sub_path": "/invoice",
+          "action": "mock",
+          "script": null,
+          "conditions": {
+            "all_of": [],
+            "any_of": []
+          },
+          "response": {
+            "status": 200,
+            "headers": [],
+            "body": [],
+            "file": {
+              "name": "invoice.pdf",
+              "sha256": "28a11d2f75c7fe40f1e52f081d326f2ffbf47846877dacad97d86b6155664f62"
+            }
+          }
+        }
+      ],
+      "collections": [
+        {
+          "path": "/items/{id}",
+          "items": [
+            {
+              "id": 1,
+              "price": 9007199254740993
+            }
+          ]
+        }
+      ]
+    }
+  ],
+  "groups": [],
+  "files": {
+    "28a11d2f75c7fe40f1e52f081d326f2ffbf47846877dacad97d86b6155664f62": "JVBERgD/"
+  }
+}

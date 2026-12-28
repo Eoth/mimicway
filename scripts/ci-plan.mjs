@@ -58,7 +58,7 @@ const DOCUMENTATION = [/\.md$/, /^docs\//, /^LICENSE$/, /^\.github\/ISSUE_TEMPLA
 const SECURITY_PAGES = [/^docs\/en\/security\.md$/, /^docs\/[^/]+\/security-review\.md$/];
 const API_TOUR = [/^docs\/[^/]+\/api-tour\.md$/, /^scripts\/check-api-tour\.sh$/];
 
-// Its two example tests are run by the end-to-end suite.
+// Its example tests are run by the end-to-end suite.
 const EXAMPLE_TESTS = [/^docs\/[^/]+\/verify-calls\.md$/];
 
 const RUST = [
@@ -92,6 +92,7 @@ const RULES = {
   'supply-chain': [
     ...MANIFESTS,
     /^deny\.toml$/,
+    /^helpers\/java\/pom\.xml$/,
     /^(.*\/)?osv-scanner\.toml$/,
     /^scripts\/(npm-audit|check-exception-dates|crate-budget)\.mjs$/,
     /^(.*\/)?\.npmrc$/,
@@ -101,14 +102,15 @@ const RULES = {
     /^scripts\/budgets\.mjs$/,
     ...READ_BY_UI_TESTS.map((file) => new RegExp(`^${escape(file)}$`)),
   ],
-  // What `npm run format:check` reads: the code of the interface, end-to-end tests included, and of the repository's
-  // scripts, and what decides the formatting (its configuration, and its version in the lock file).
+  // What `npm run format:check` reads: the code of the interface, end-to-end tests included, of the test helpers and of
+  // the repository's scripts, and what decides the formatting (its configuration, and its version in the lock file).
   format: [
     /^frontend\/.*\.(js|mjs|cjs|svelte|css|html)$/,
     /^frontend\/(\.prettierignore|package(-lock)?\.json)$/,
     /^scripts\/.*\.(js|mjs)$/,
+    /^helpers\/.*\.(mjs|json)$/,
   ],
-  e2e: [...RUST, ...EXAMPLE_TESTS, /^frontend\//, /^scripts\/(traced\.sh|syscall-trace\.mjs)$/],
+  e2e: [...RUST, ...EXAMPLE_TESTS, /^helpers\//, /^frontend\//, /^scripts\/(traced\.sh|syscall-trace\.mjs)$/],
   // What the Dockerfile copies: the UI (its end-to-end suite aside) and the server.
   docker: [
     /^Dockerfile$/,
@@ -120,6 +122,8 @@ const RULES = {
     /^frontend\/(?!e2e\/)/,
     // Its budgets.
     /^scripts\/budgets\.mjs$/,
+    // The Testcontainers helper starts the image.
+    /^helpers\/java\//,
   ],
   // What decides how the release's Linux binary and its archive are built, not the code they are built from: two builds
   // without cache cost twice the image's slowest build, too much for every change of code, which the weekly run covers.
@@ -152,7 +156,11 @@ const RULES = {
 // For each language CodeQL analyses, its files.
 const CODEQL_RULES = {
   actions: [/^\.github\/workflows\//, /^\.github\/actions\//],
-  'javascript-typescript': [/^frontend\/.*\.(js|mjs|cjs|ts|svelte|html)$/, /^scripts\/.*\.(js|mjs)$/],
+  'javascript-typescript': [
+    /^frontend\/.*\.(js|mjs|cjs|ts|svelte|html)$/,
+    /^scripts\/.*\.(js|mjs)$/,
+    /^helpers\/.*\.mjs$/,
+  ],
   rust: [
     /^src\/.*\.rs$/,
     /^alloc\/.*\.rs$/,

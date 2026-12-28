@@ -23,6 +23,8 @@ export const COVERED = [
   'build.rs',
   'fuzz/**/*.rs',
   'scripts/*.mjs',
+  'helpers/**/*.mjs',
+  'helpers/**/*.java',
   'frontend/*.js',
   'frontend/e2e/**/*.js',
   'frontend/e2e/**/*.mjs',
@@ -163,6 +165,8 @@ const SYNTAX_BY_EXTENSION = {
   '.rs': 'rust',
   '.js': 'js',
   '.mjs': 'js',
+  // The same comments and strings.
+  '.java': 'js',
   '.svelte': 'svelte',
   '.css': 'css',
   '.json': 'json',

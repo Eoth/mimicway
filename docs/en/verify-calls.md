@@ -6,104 +6,106 @@ A mock says what the application receives. A test often has to know what the app
 
 ## In a test
 
-Three steps: [start again](#start-again-between-two-tests), run the application, check. These two examples run as they are against [examples/payment-flow.json](../../examples/payment-flow.json), imported in Mimicway; `placeOrder` is the place of your application.
+Mimicway comes with two small clients, for Java and for JavaScript, which load the mocks, [start again](#start-again-between-two-tests) and check. Copy their source files into your tests: they need nothing beyond the test framework. The examples run as they are against [examples/payment-flow.json](../../examples/payment-flow.json); `placeOrder` is the place of your application.
 
-With Java and JUnit 5:
+### Java and JUnit 5
+
+Copy [`Mimicway.java`, `Calls.java` and `MimicwayExtension.java`](../../helpers/java/src/main/java/io/github/eoth/mimicway/) (Java 11 or later). The extension loads the mocks once, and starts again before each test:
 
 ```java
-import static org.junit.jupiter.api.Assertions.assertTrue;
+import static io.github.eoth.mimicway.Calls.to;
 
-import java.io.IOException;
+import io.github.eoth.mimicway.MimicwayExtension;
 import java.net.URI;
 import java.net.http.HttpClient;
 import java.net.http.HttpRequest;
 import java.net.http.HttpRequest.BodyPublishers;
 import java.net.http.HttpResponse.BodyHandlers;
-import org.junit.jupiter.api.BeforeEach;
+import java.nio.file.Path;
 import org.junit.jupiter.api.Test;
+import org.junit.jupiter.api.extension.RegisterExtension;
 
 class PaymentTest {
-    static final String MIMICWAY = "http://localhost:7342";
-    final HttpClient http = HttpClient.newHttpClient();
-
-    @BeforeEach
-    void startAgain() throws Exception {
-        send("POST", "/api/runtime/reset", "");
-    }
+    @RegisterExtension
+    static final MimicwayExtension mimicway =
+        MimicwayExtension.at("http://localhost:7342").loading(Path.of("payment-flow.json"));
 
     @Test
     void anOrderIsPaidOnce() throws Exception {
         placeOrder(42);
 
-        verifyCalls("""
-            {
-              "method": "POST",
-              "path": "/payments/payments",
-              "conditions": {"all_of": [
-                {"source": {"type": "JsonPointer", "key": "/amount"}, "operator": {"type": "Eq", "value": "42"}}
-              ]},
-              "count": 1
-            }
-            """);
-    }
-
-    void verifyCalls(String expectation) throws Exception {
-        String verdict = send("POST", "/api/verify", expectation);
-        assertTrue(verdict.contains("\"verified\":true"), verdict);
+        mimicway.verify(to("POST", "/payments/payments").withJson("/amount", 42).times(1));
     }
 
     /** Stands for the application under test: it calls the payment API, which Mimicway mocks. */
     void placeOrder(int amount) throws Exception {
-        send("POST", "/payments/payments", "{\"amount\": " + amount + "}");
-    }
-
-    String send(String method, String path, String json) throws IOException, InterruptedException {
-        var request = HttpRequest.newBuilder(URI.create(MIMICWAY + path))
+        var request = HttpRequest.newBuilder(URI.create(mimicway.url() + "/payments/payments"))
             .header("Content-Type", "application/json")
-            .method(method, BodyPublishers.ofString(json));
-        return http.send(request.build(), BodyHandlers.ofString()).body();
+            .POST(BodyPublishers.ofString("{\"amount\": " + amount + "}"));
+        HttpClient.newHttpClient().send(request.build(), BodyHandlers.discarding());
     }
 }
 ```
 
-With JavaScript, here with the test runner of Node:
+With [Testcontainers](https://testcontainers.com/), add `MimicwayContainer.java`, and the class starts an instance of its own:
+
+```java
+    static final MimicwayContainer container = new MimicwayContainer("ghcr.io/eoth/mimicway:0.6.0");
+
+    @RegisterExtension
+    static final MimicwayExtension mimicway =
+        MimicwayExtension.with(container::started).loading(Path.of("payment-flow.json"));
+```
+
+### JavaScript
+
+Copy [`mimicway.mjs`](../../helpers/js/mimicway.mjs) (Node 20 or later). With the test runner of Node:
 
 ```js
-import assert from 'node:assert/strict';
-import { beforeEach, test } from 'node:test';
+import { before, beforeEach, test } from 'node:test';
+import { Mimicway, calls } from './mimicway.mjs';
 
-const MIMICWAY = 'http://localhost:7342';
-
-const send = (method, path, json) =>
-  fetch(MIMICWAY + path, {
-    method,
-    headers: { 'Content-Type': 'application/json' },
-    body: json && JSON.stringify(json),
-  });
-
-async function verifyCalls(expectation) {
-  const verdict = await (await send('POST', '/api/verify', expectation)).json();
-  assert.ok(verdict.verified, verdict.message ?? verdict.error);
-}
+const mimicway = new Mimicway('http://localhost:7342');
 
 // Stands for the application under test: it calls the payment API, which Mimicway mocks.
-const placeOrder = (amount) => send('POST', '/payments/payments', { amount });
+const placeOrder = (amount) =>
+  fetch(`${mimicway.url}/payments/payments`, {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify({ amount }),
+  });
 
-beforeEach(() => send('POST', '/api/runtime/reset'));
+before(() => mimicway.load('payment-flow.json'));
+beforeEach(() => mimicway.reset());
 
 test('an order is paid once', async () => {
   await placeOrder(42);
 
-  await verifyCalls({
-    method: 'POST',
-    path: '/payments/payments',
-    conditions: {
-      all_of: [{ source: { type: 'JsonPointer', key: '/amount' }, operator: { type: 'Eq', value: '42' } }],
-    },
-    count: 1,
-  });
+  await mimicway.verify(calls('POST', '/payments/payments').withJson('/amount', 42).times(1));
 });
 ```
+
+With another runner, only the first line changes:
+
+- Vitest: `import { beforeAll as before, beforeEach, test } from 'vitest';`
+- Playwright: `import { test } from '@playwright/test'; const { beforeAll: before, beforeEach } = test;`
+
+### Another language
+
+Three calls do the same: `PUT /api/config` with the exported file, `POST /api/runtime/reset`, then `POST /api/verify`, whose answer has the sentence of the failure:
+
+```sh
+curl -s http://localhost:7342/api/verify -H 'Content-Type: application/json' -d '{
+  "method": "POST",
+  "path": "/payments/payments",
+  "conditions": {"all_of": [
+    {"source": {"type": "JsonPointer", "key": "/amount"}, "operator": {"type": "Eq", "value": "42"}}
+  ]},
+  "count": 1
+}'
+```
+
+On an instance with authentication, the three want an [API token](authentication.md#api-tokens): `Mimicway.at(url).withToken(token)` in Java, `new Mimicway(url, { token })` in JavaScript. Replacing the configuration takes an admin token.
 
 ## What to ask
 

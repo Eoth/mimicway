@@ -1,0 +1,68 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!-- The Java helpers of Mimicway (docs/en/verify-calls.md): each class can also be copied into a project as it is. -->
+<project xmlns="http://maven.apache.org/POM/4.0.0" xmlns:xsi="http://www.w3.org/2001/XMLSchema-instance" xsi:schemaLocation="http://maven.apache.org/POM/4.0.0 http://maven.apache.org/xsd/maven-4.0.0.xsd">
+  <modelVersion>4.0.0</modelVersion>
+  <groupId>io.github.eoth</groupId>
+  <artifactId>mimicway-test</artifactId>
+  <!-- Given when it is published: mvn -Drevision=<version> deploy. -->
+  <version>${revision}</version>
+  <name>Mimicway test helpers</name>
+  <description>Load mocks, start again and check what the application called, from a Java test</description>
+  <url>https://github.com/Eoth/mimicway</url>
+  <licenses>
+    <license>
+      <name>MIT</name>
+    </license>
+  </licenses>
+
+  <properties>
+    <revision>0-SNAPSHOT</revision>
+    <maven.compiler.release>11</maven.compiler.release>
+    <maven.compiler.testRelease>17</maven.compiler.testRelease>
+    <project.build.sourceEncoding>UTF-8</project.build.sourceEncoding>
+    <project.build.outputTimestamp>2026-12-28T00:00:00Z</project.build.outputTimestamp>
+  </properties>
+
+  <!-- Those of the project that uses the helpers, in its own versions: neither comes with them. -->
+  <dependencies>
+    <dependency>
+      <groupId>org.junit.jupiter</groupId>
+      <artifactId>junit-jupiter</artifactId>
+      <version>5.14.5</version>
+      <scope>provided</scope>
+    </dependency>
+    <dependency>
+      <groupId>org.testcontainers</groupId>
+      <artifactId>testcontainers</artifactId>
+      <version>2.0.5</version>
+      <scope>provided</scope>
+    </dependency>
+  </dependencies>
+
+  <build>
+    <plugins>
+      <plugin>
+        <artifactId>maven-compiler-plugin</artifactId>
+        <version>3.16.0</version>
+        <configuration>
+          <compilerArgs>
+            <arg>-Xlint:all,-processing,-classfile</arg>
+            <arg>-Werror</arg>
+          </compilerArgs>
+        </configuration>
+      </plugin>
+      <plugin>
+        <artifactId>maven-resources-plugin</artifactId>
+        <version>3.5.0</version>
+      </plugin>
+      <plugin>
+        <artifactId>maven-surefire-plugin</artifactId>
+        <version>3.7.0</version>
+        <configuration>
+          <!-- Where the mocks named by the example of the page are. -->
+          <workingDirectory>${project.basedir}/../../examples</workingDirectory>
+        </configuration>
+      </plugin>
+    </plugins>
+  </build>
+</project>
