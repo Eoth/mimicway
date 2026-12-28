@@ -8,11 +8,11 @@ use tokio::io::{AsyncReadExt, AsyncWriteExt};
 use tokio::net::TcpStream;
 
 /// A mocked service that answers after an hour, a relay to a target that never answers, and one that answers at once.
-async fn services() -> Vec<Service> {
+async fn services(delay_ms: u64) -> Vec<Service> {
     let mut slow = mock_service("slow", "late");
     slow.rules[0].method = "POST".into();
     slow.rules[0].response.chaos =
-        Some(serde_json::from_value(json!({ "delay_ms": 3_600_000 })).unwrap());
+        Some(serde_json::from_value(json!({ "delay_ms": delay_ms })).unwrap());
     // Its connections are accepted by the system, and nobody reads them.
     let silent = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
     let mut relay = mock_service("relay", "");
@@ -32,8 +32,12 @@ struct App {
 
 impl App {
     async fn start() -> Self {
+        Self::answering_after(3_600_000).await
+    }
+
+    async fn answering_after(delay_ms: u64) -> Self {
         let config = MockConfig {
-            services: services().await,
+            services: services(delay_ms).await,
             groups: vec![],
         };
         let data_dir = temp_data_dir("verify");
@@ -159,10 +163,6 @@ async fn a_call_in_progress_goes_with_its_service() {
     let _client = app.connect(&post("/slow/pay", 2, "{}")).await;
     let none = json!({ "count": 0 });
     assert!(!app.found(&none, 1).await);
-    // Clearing the log leaves it: it is still being answered.
-    let logs = app.client.delete(format!("{}/api/logs", app.root));
-    assert_eq!(logs.send().await.unwrap().status().as_u16(), 204);
-    assert!(!app.found(&none, 1).await);
     let gone = app.client.delete(format!("{}/api/services/slow", app.root));
     assert!(gone.send().await.unwrap().status().is_success());
     assert_eq!(app.verify(none).await.1["verified"], true);
@@ -182,4 +182,57 @@ async fn a_path_that_no_service_answers_is_refused() {
     let (status, refusal) = app.verify(misspelled).await;
     assert_eq!(status, 422, "{refusal}");
     assert!(refusal["error"].as_str().unwrap().contains("allOf"));
+}
+
+/// What is still being answered when a test starts again belongs to the one before, whatever starts it again.
+#[tokio::test]
+async fn a_call_begun_before_starting_again_is_not_one_of_what_follows() {
+    let app = App::answering_after(1_500).await;
+    let slow = format!("{}/api/services/slow", app.root);
+    let service: Value = app
+        .client
+        .get(&slow)
+        .send()
+        .await
+        .unwrap()
+        .json()
+        .await
+        .unwrap();
+    for again in ["reset", "clear", "recreate"] {
+        let mut client = app.connect(&post("/slow/pay", 2, "{}")).await;
+        app.found(&json!({ "path": "/slow/pay" }), 1).await;
+        let api = |path: &str| format!("{}/api/{path}", app.root);
+        let done = match again {
+            "reset" => vec![app.client.post(api("runtime/reset"))],
+            "clear" => vec![app.client.delete(api("logs"))],
+            _ => vec![
+                app.client.delete(&slow),
+                app.client.post(api("services")).json(&service),
+            ],
+        };
+        for request in done {
+            assert!(
+                request.send().await.unwrap().status().is_success(),
+                "{again}"
+            );
+        }
+        let none = json!({ "path": "/slow/pay", "count": 0 });
+        assert_eq!(
+            app.verify(none.clone()).await.1["verified"],
+            true,
+            "{again}"
+        );
+        let mut answer = [0; 12];
+        client.read_exact(&mut answer).await.unwrap();
+        assert_eq!(&answer, b"HTTP/1.1 200", "{again}");
+        assert_eq!(app.verify(none).await.1["verified"], true, "{again}");
+        assert_eq!(app.logged().await, [], "{again}");
+        // The next one counts.
+        let next = app.client.post(format!("{}/slow/pay", app.root)).send();
+        assert_eq!(next.await.unwrap().status().as_u16(), 200);
+        let one = json!({ "path": "/slow/pay", "count": 1 });
+        assert_eq!(app.verify(one).await.1["verified"], true, "{again}");
+        let cleared = app.client.delete(api("logs")).send().await;
+        assert!(cleared.unwrap().status().is_success());
+    }
 }

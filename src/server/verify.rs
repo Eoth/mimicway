@@ -5,12 +5,12 @@
 //! (`RequestLog::dropped`), cuts the long bodies, hides the credentials, and keeps nothing but the method and the path
 //! of a request that is relayed, or whose body has not come. A call whose match depends on one of these is counted as `undecided`, and a verdict that they could
 //! change is not a success: a test must never pass on what nobody checked.
-use crate::engine::matcher::{MatchEngine, RequestData, patterns_meet};
+use crate::engine::matcher::{MatchEngine, RequestData, pattern_segments, patterns_meet};
 use crate::i18n::tr;
 use crate::models::{Condition, ConditionGroup, ConditionSource, Operator};
 use crate::server::redaction::REDACTED;
 use crate::server::request_log::{CapturedRequest, LogEntry};
-use crate::server::validation::VALID_METHODS;
+use crate::server::validation::{VALID_METHODS, has_dot_segment};
 use serde::de::Error;
 use serde::{Deserialize, Deserializer, Serialize};
 use serde_json::{Value, json};
@@ -24,25 +24,41 @@ const MAX_CONDITIONS: usize = 20;
 /// Checks judged at once: each may keep a core busy for `TIME_LIMIT`.
 pub static JUDGES: Semaphore = Semaphore::const_new(2);
 pub const TIME_LIMIT: Duration = Duration::from_secs(5);
+/// Bytes of a path, of what a condition reads or of what it expects.
+const MAX_TEXT: usize = 8 * 1024;
+/// Bytes a regular expression reads of one value: the time limit is looked at between two conditions, not within one.
+const MAX_SEARCHED: usize = 64 * 1024;
 const CALLS_SHOWN: usize = 20;
 const NEAREST_SHOWN: usize = 5;
 
-// A field misspelled would silently widen the pattern, or turn the expected number into its default.
+// A field misspelled would silently widen the pattern, or turn the expected number into its default, and so would `null`,
+// what a variable of a test that was never set becomes.
 #[derive(Debug, Default, Deserialize)]
 #[serde(deny_unknown_fields)]
 pub struct Expectation {
     /// Any method when absent.
+    #[serde(default, deserialize_with = "present")]
     pub method: Option<String>,
     /// The path as the application calls it, with `{name}` and `*` as in a service; any path when absent.
+    #[serde(default, deserialize_with = "present")]
     pub path: Option<String>,
     /// The calls of this service only; its group goes with it.
+    #[serde(default, deserialize_with = "present")]
     pub service: Option<String>,
+    #[serde(default, deserialize_with = "present")]
     pub group: Option<String>,
     #[serde(default, deserialize_with = "every_field_known")]
     pub conditions: ConditionGroup,
+    #[serde(default, deserialize_with = "present")]
     pub count: Option<u64>,
+    #[serde(default, deserialize_with = "present")]
     pub at_least: Option<u64>,
+    #[serde(default, deserialize_with = "present")]
     pub at_most: Option<u64>,
+}
+
+fn present<'de, D: Deserializer<'de>, T: Deserialize<'de>>(read: D) -> Result<Option<T>, D::Error> {
+    T::deserialize(read).map(Some)
 }
 
 /// Reads the conditions as those of a rule, except that a field unknown to them, or given twice, is refused.
@@ -89,6 +105,25 @@ fn every_field_known<'de, D: Deserializer<'de>>(read: D) -> Result<ConditionGrou
     })
 }
 
+fn texts_of(condition: &Condition) -> impl Iterator<Item = &str> {
+    let read = match &condition.source {
+        ConditionSource::QueryParam(key)
+        | ConditionSource::Header(key)
+        | ConditionSource::JsonPointer(key)
+        | ConditionSource::XPath(key)
+        | ConditionSource::FormField(key)
+        | ConditionSource::PathParam(key) => Some(key.as_str()),
+        ConditionSource::BodyRaw => None,
+    };
+    let expected = match &condition.operator {
+        Operator::Eq(value) | Operator::Contains(value) | Operator::Regex(value) => {
+            Some(value.as_str())
+        }
+        Operator::Exists | Operator::InTable { .. } => None,
+    };
+    read.into_iter().chain(expected)
+}
+
 /// Why a condition would hold for no call at all, whatever was called, in words.
 fn unreadable(source: &ConditionSource) -> Option<String> {
     let named = |name: &String| {
@@ -96,15 +131,20 @@ fn unreadable(source: &ConditionSource) -> Option<String> {
         missing.then(|| tr("A condition names what it reads in \"key\".", &[]))
     };
     match source {
+        ConditionSource::Header(name) => named(name).or_else(|| {
+            let is_one = axum::http::HeaderName::from_bytes(name.as_bytes()).is_ok();
+            (!is_one).then(|| tr("\"{0}\" is not the name of a header.", &[name]))
+        }),
         ConditionSource::QueryParam(name)
-        | ConditionSource::Header(name)
         | ConditionSource::FormField(name)
         | ConditionSource::PathParam(name) => named(name),
         ConditionSource::JsonPointer(pointer) => {
-            let wrong = !pointer.is_empty() && !pointer.starts_with('/');
+            let mut after_tildes = pointer.split('~').skip(1);
+            let wrong = !pointer.is_empty() && !pointer.starts_with('/')
+                || !after_tildes.all(|rest| rest.starts_with(['0', '1']));
             wrong.then(|| {
                 tr(
-                    "\"{0}\" is not a JSON pointer, which starts with \"/\", as in \"/order/id\".",
+                    "\"{0}\" is not a JSON pointer, which starts with \"/\", as in \"/order/id\", and writes \"~\" as \"~0\".",
                     &[pointer],
                 )
             })
@@ -123,6 +163,25 @@ fn unreadable(source: &ConditionSource) -> Option<String> {
         }
         ConditionSource::BodyRaw => None,
     }
+}
+
+/// Whether a call could be at this path: a brace or a star is a whole segment or a mistake, nothing after a `*` is ever
+/// read, and a path with a `.` or `..` segment is refused before it reaches a service.
+fn is_pattern(path: &str) -> bool {
+    let mut segments = path.split('/').peekable();
+    while let Some(segment) = segments.next() {
+        let name = segment.strip_prefix('{').and_then(|s| s.strip_suffix('}'));
+        let ends = segments.peek().is_none();
+        let read = match (segment, name) {
+            ("*", _) => ends,
+            (_, Some(name)) => !name.is_empty() && !name.contains(['{', '}', '*']),
+            _ => segment != ":" && !segment.contains(['{', '}', '*']),
+        };
+        if !read {
+            return false;
+        }
+    }
+    !has_dot_segment(path)
 }
 
 /// A number of calls: from `min` to `max`, both included.
@@ -155,6 +214,24 @@ impl Expected {
 impl Expectation {
     /// Why it cannot be judged, in words.
     pub fn refusal(&self) -> Option<String> {
+        // Before anything reads them, or repeats them in its answer.
+        let named = [&self.method, &self.path, &self.service, &self.group];
+        let named = named.into_iter().flatten();
+        let conditions = || self.conditions.all_of.iter().chain(&self.conditions.any_of);
+        if conditions().count() > MAX_CONDITIONS {
+            return Some(tr(
+                "A check has at most {0} conditions.",
+                &[&MAX_CONDITIONS],
+            ));
+        }
+        let read = conditions().flat_map(texts_of);
+        if named
+            .map(String::as_str)
+            .chain(read)
+            .any(|text| text.len() > MAX_TEXT)
+        {
+            return Some(tr("A text of a check has at most {0} bytes.", &[&MAX_TEXT]));
+        }
         let method = self.method.as_deref().map(str::trim);
         if let Some(method) = method.filter(|m| !VALID_METHODS.contains(&m.to_uppercase().as_str()))
         {
@@ -163,11 +240,23 @@ impl Expectation {
                 &[&method, &VALID_METHODS.join(", ")],
             ));
         }
+        if method.is_some_and(|method| method.eq_ignore_ascii_case("OPTIONS")) {
+            return Some(tr(
+                "A check cannot tell the OPTIONS calls: Mimicway answers them before any service, for browsers.",
+                &[],
+            ));
+        }
         let path = self.path.as_deref();
         if path.is_some_and(|path| !path.starts_with('/') || path.contains(['?', '#'])) {
             return Some(tr(
                 "The path starts with \"/\", as in \"/payments/{id}\", without the address of the server nor the parameters after \"?\": those are conditions.",
                 &[],
+            ));
+        }
+        if let Some(path) = path.filter(|path| !is_pattern(path)) {
+            return Some(tr(
+                "No call could be at \"{0}\": \"{id}\" stands for a whole segment, \"*\" for all the rest at the end, and a path has no \".\" nor \"..\" segment.",
+                &[&path],
             ));
         }
         if self.count.is_some() && (self.at_least.is_some() || self.at_most.is_some()) {
@@ -184,13 +273,6 @@ impl Expectation {
             return Some(tr(
                 "\"group\" is the group of a \"service\": name both.",
                 &[],
-            ));
-        }
-        let conditions = || self.conditions.all_of.iter().chain(&self.conditions.any_of);
-        if conditions().count() > MAX_CONDITIONS {
-            return Some(tr(
-                "A check has at most {0} conditions.",
-                &[&MAX_CONDITIONS],
             ));
         }
         if let Some(refusal) = conditions().find_map(|condition| unreadable(&condition.source)) {
@@ -226,7 +308,8 @@ impl Expectation {
             ));
         }
         let path = self.path.as_deref()?;
-        let meets = |address: String| patterns_meet(path, &address);
+        let asked = pattern_segments(path);
+        let meets = |address: String| patterns_meet(&asked, &pattern_segments(&address));
         (!addresses.any(meets)).then(|| {
             tr(
                 "No service this check reads answers at \"{0}\". The path is the one the application calls, with the code of the group and the name of the service, as in \"/payments/orders/{id}\".",
@@ -250,8 +333,8 @@ impl Expectation {
     }
 
     /// Whether the entry is a call of this pattern, `None` when the log does not say, with how much of the pattern it
-    /// meets, to name the nearest calls.
-    fn judge(&self, entry: &LogEntry) -> (Option<bool>, usize) {
+    /// meets, to name the nearest calls. No answer when that is not known by `until`.
+    fn judge(&self, entry: &LogEntry, until: Instant) -> Option<(Option<bool>, usize)> {
         let method = self
             .method
             .as_deref()
@@ -260,12 +343,16 @@ impl Expectation {
         // The path says best what a call is.
         let near = usize::from(method) + 2 * usize::from(params.is_some());
         let (true, Some(params)) = (method, params) else {
-            return (Some(false), near);
+            return Some((Some(false), near));
         };
         let logged = Logged::of(entry, params);
-        let judged = |condition: &Condition| logged.holds(condition);
-        let all_of: Vec<Option<bool>> = self.conditions.all_of.iter().map(judged).collect();
-        let any_of: Vec<Option<bool>> = self.conditions.any_of.iter().map(judged).collect();
+        let judged = |condition: &Condition| {
+            let in_time = Instant::now() < until;
+            in_time.then(|| logged.holds(condition))
+        };
+        let all_of: Option<Vec<_>> = self.conditions.all_of.iter().map(judged).collect();
+        let any_of: Option<Vec<_>> = self.conditions.any_of.iter().map(judged).collect();
+        let (all_of, any_of) = (all_of?, any_of?);
         let met = all_of.iter().chain(&any_of).filter(|v| **v == Some(true));
         let near = near + met.count();
         let every = if all_of.contains(&Some(false)) {
@@ -287,7 +374,7 @@ impl Expectation {
             (Some(true), Some(true)) => Some(true),
             _ => None,
         };
-        (verdict, near)
+        Some((verdict, near))
     }
 }
 
@@ -343,11 +430,18 @@ impl<'a> Logged<'a> {
                 Some(captured),
             ) => !captured.body_truncated && !captured.body.contains('\u{FFFD}'),
         };
+        let params = Some(&self.params);
+        if let Operator::Regex(_) = condition.operator
+            && MatchEngine::extract(&condition.source, &self.request, params)
+                .is_some_and(|value| value.len() > MAX_SEARCHED)
+        {
+            return None;
+        }
         let alone = ConditionGroup {
             all_of: vec![condition.clone()],
             any_of: Vec::new(),
         };
-        kept.then(|| MatchEngine::matches_group(&alone, &self.request, Some(&self.params)))
+        kept.then(|| MatchEngine::matches_group(&alone, &self.request, params))
     }
 }
 
@@ -412,7 +506,7 @@ impl Verdict {
             if Instant::now() >= until {
                 return None;
             }
-            match expectation.judge(entry) {
+            match expectation.judge(entry, until)? {
                 (Some(true), _) => {
                     found += 1;
                     if calls.len() < CALLS_SHOWN {
@@ -453,7 +547,7 @@ impl Verdict {
         if !self.verified {
             if self.undecided > 0 {
                 said.push(tr(
-                    "Calls that cannot be checked: {0}. The log cuts long bodies (REQUEST_LOG_MAX_BODY_SIZE), hides credentials, and keeps only the method and the path of a call that is relayed or whose body has not come.",
+                    "Calls that cannot be checked: {0}. The log cuts long bodies (REQUEST_LOG_MAX_BODY_SIZE), hides credentials, gives a regular expression 64 KiB to read, and keeps only the method and the path of a call that is relayed or whose body has not come.",
                     &[&self.undecided],
                 ));
             }

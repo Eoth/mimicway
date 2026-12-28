@@ -405,8 +405,18 @@ async fn the_configuration_and_the_log_only_show_what_the_user_can_access() {
         assert_eq!(verdict["verified"], true);
     }
     let named = json!({ "group": "team-a", "service": "billing", "count": 0 });
+    // Nor does it say that others have a service of this name.
     let refused = app.post("carol", "/verify", named.clone()).await;
-    assert_eq!(refused.0, StatusCode::FORBIDDEN);
+    let mut unknown = named.clone();
+    unknown["service"] = json!("nothing");
+    let nowhere = app.post("carol", "/verify", unknown).await;
+    assert_eq!(refused.0, StatusCode::BAD_REQUEST);
+    assert_eq!(nowhere.0, StatusCode::BAD_REQUEST);
+    let said = refused.1["error"]
+        .as_str()
+        .unwrap()
+        .replace("billing", "nothing");
+    assert_eq!(said, nowhere.1["error"].as_str().unwrap());
     assert_eq!(app.post("bob", "/verify", named).await.1["found"], 1);
     let unknown = json!({ "service": "billing", "count": 0 });
     let refused = app.post("root", "/verify", unknown).await;

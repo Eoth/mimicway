@@ -380,7 +380,7 @@ impl MatchEngine {
             .collect()
     }
 
-    fn extract(
+    pub(crate) fn extract(
         source: &ConditionSource,
         req: &RequestData,
         sub_params: Option<&HashMap<String, String>>,
@@ -644,9 +644,8 @@ pub(crate) fn segments_match(pattern: &[PatternSegment], request: &[String]) -> 
     match_segments(pattern, request).is_some()
 }
 
-/// Whether some path is accepted by both patterns.
-pub(crate) fn patterns_meet(one: &str, other: &str) -> bool {
-    let (one, other) = (pattern_segments(one), pattern_segments(other));
+/// Whether some path is accepted by both patterns (both from `pattern_segments`).
+pub(crate) fn patterns_meet(one: &[PatternSegment], other: &[PatternSegment]) -> bool {
     if one.is_empty() || other.is_empty() {
         return false;
     }
@@ -1284,7 +1283,7 @@ mod tests {
                     match_path(one, path).is_some() && match_path(other, path).is_some()
                 };
                 assert_eq!(
-                    patterns_meet(one, other),
+                    patterns_meet(&pattern_segments(one), &pattern_segments(other)),
                     paths.iter().any(both),
                     "{one} {other}"
                 );

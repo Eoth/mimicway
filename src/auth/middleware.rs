@@ -36,6 +36,14 @@ impl AuthUser {
         }
     }
 
+    /// The same user now: `None` when it is an API token that opens nothing any more.
+    pub(crate) fn still(self, api_tokens: &ApiTokens) -> Option<Self> {
+        match &self.token {
+            Some(token) => api_tokens.still(token).map(Self::of_token),
+            None => Some(self),
+        }
+    }
+
     /// Whether a token named this user. A realm user called "anonymous" reads as no one, which only changes what its
     /// calls are counted under (`server::rate_limits`).
     pub(crate) fn signed_in(&self) -> bool {

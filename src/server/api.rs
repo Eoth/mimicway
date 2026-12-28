@@ -684,6 +684,12 @@ async fn verify_calls(
     if let Some(refusal) = expectation.refusal() {
         return Err(AppError::Validation(refusal));
     }
+    let judge = verify::JUDGES.acquire().await;
+    let judge = judge.map_err(|_| AppError::Unavailable)?;
+    // What may be read, and the log, are those of now: the check may have waited behind others.
+    let user = user
+        .still(&state.api_tokens)
+        .ok_or(AppError::Unauthorized)?;
     let unrestricted = !state.auth_config.enabled || user.is_super_admin;
     let config = match &expectation.service {
         Some(name) => {
@@ -691,7 +697,8 @@ async fn verify_calls(
             // A name that is wrong is said in words: the reader is the log of a test.
             let readable = readable_service_config(&state, &user, group, name).await;
             readable.map_err(|error| match error {
-                AppError::NotFound => AppError::Validation(tr(
+                // Whether another team has it is not said.
+                AppError::NotFound | AppError::Forbidden => AppError::Validation(tr(
                     "There is no service \"{0}\" here; one that belongs to a group is named with its \"group\".",
                     &[name],
                 )),
@@ -705,17 +712,16 @@ async fn verify_calls(
         None => unrestricted || can_access_service(&user, service, &config.groups),
     };
     let in_reach: Vec<&Service> = config.services.iter().filter(in_reach).collect();
+    let groups = config.groups.iter().rev();
+    let groups: HashMap<&str, &Group> = groups.map(|g| (g.name.as_str(), g)).collect();
     let addresses = in_reach.iter().map(|service| {
-        let of_service = |group: &&Group| service.group_name.as_ref() == Some(&group.name);
-        let code = code_of(config.groups.iter().find(of_service));
+        let group = service.group_name.as_deref();
+        let code = code_of(group.and_then(|name| groups.get(name).copied()));
         build_effective_pattern(code, &service.name, &service.listen_path)
     });
     if let Some(refusal) = expectation.out_of_reach(addresses) {
         return Err(AppError::Validation(refusal));
     }
-    // Before the log is read, so that a check that waits holds none of it.
-    let judge = verify::JUDGES.acquire().await;
-    let judge = judge.map_err(|_| AppError::Unavailable)?;
     let read = in_reach.iter();
     let read = read.map(|service| (service.group_name.as_deref(), service.name.as_str()));
     let read: std::collections::HashSet<(Option<&str>, &str)> = read.collect();

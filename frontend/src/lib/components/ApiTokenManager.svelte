@@ -44,7 +44,7 @@
       });
       // The list may have been read again meanwhile, with this token in it.
       tokens = [...tokens.filter((one) => one.name !== token.name), token];
-      created = [{ name: token.name, secret }, ...created];
+      created = [{ name: token.name, secret }, ...created.filter((one) => one.name !== token.name)];
       name = '';
     } catch (e) {
       error = reasonOf(e);

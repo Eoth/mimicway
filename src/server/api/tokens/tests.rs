@@ -242,3 +242,24 @@ async fn a_revocation_the_disk_refuses_is_said_and_stays_to_be_done() {
     );
     assert_eq!(app.get("root", "/tokens").await.1, json!([]));
 }
+
+/// A check waits behind others, for as long as they last, and answers with the calls and the rights of when it is judged.
+#[tokio::test]
+async fn a_check_that_waited_behind_others_answers_no_token_revoked_meanwhile() {
+    let app = start().await;
+    let (_, made) = app
+        .post("root", "/tokens", asked("ci", "read", &["team-a"]))
+        .await;
+    let secret = made["secret"].as_str().unwrap();
+    // Every place taken: this test alone does it, the others wait a moment.
+    let busy = crate::server::verify::JUDGES.acquire_many(2).await.unwrap();
+    let revoked = async {
+        tokio::time::sleep(std::time::Duration::from_millis(300)).await;
+        let (status, _) = app.delete("root", "/tokens/ci").await;
+        assert_eq!(status, StatusCode::NO_CONTENT);
+        drop(busy);
+    };
+    let checked = app.post(secret, "/verify", json!({ "count": 0 }));
+    let ((status, _), ()) = tokio::join!(checked, revoked);
+    assert_eq!(status, StatusCode::UNAUTHORIZED);
+}

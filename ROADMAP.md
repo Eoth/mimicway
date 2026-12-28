@@ -622,7 +622,7 @@ Size S
 
 **Why.** The CORS layer of the router (`BrowserGuard::cors_layer`, tower-http) answers every `OPTIONS` request itself, with an empty 200 and its own headers, before Mimicway looks for a service. A rule on `OPTIONS`, which the rule form offers, never answers, and a service in proxy mode never forwards `OPTIONS` to its backend: an application that asks the real service which methods it allows gets Mimicway's answer. Browsers' preflights to services are meant to stay open (`api_cors_is_limited_to_listed_origins_while_mocks_stay_open`), but a preflight is an `OPTIONS` with `Origin` and `Access-Control-Request-Method`; other `OPTIONS` requests are ordinary requests.
 
-**What.** Only CORS preflights are answered by the layer; any other `OPTIONS` goes to the service, mocked or forwarded, and its response gets the same CORS headers as any other service response.
+**What.** Only CORS preflights are answered by the layer; any other `OPTIONS` goes to the service, mocked or forwarded, and its response gets the same CORS headers as any other service response. `POST /api/verify`, which refuses a check of `OPTIONS` calls because it cannot see them, then takes one.
 
 **Done when.** A rule on `OPTIONS` answers a request without `Access-Control-Request-Method`, a preflight to a service is still answered as today, and the proxy judge (`src/engine/proxy/judge.rs`) generates `OPTIONS` again and passes.
 

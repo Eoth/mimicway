@@ -214,7 +214,8 @@ struct Entries {
 impl Entries {
     /// Forgets the services `keeps` does not want (their group, their name).
     fn retain(&mut self, keeps: impl Fn(&Option<String>, &str) -> bool) {
-        // The calls in progress stay: `follow` alone forgets those of a service that is gone.
+        self.in_progress
+            .retain(|_, entry| keeps(&entry.group_name, &entry.service_name));
         self.kept
             .retain(|entry| keeps(&entry.group_name, &entry.service_name));
         self.dropped.retain(|group, of_group| {
@@ -357,12 +358,10 @@ impl RequestLog {
     /// Follows a change of the configuration (`MockStore::on_change`): the entries and the counts of a service that is
     /// gone, or has another name or group, go with it, and so does the count of such a rule. A service created later
     /// under that name, whose users may be others, shows none of them, nor what was still being answered when the
-    /// first one went (a service must be there before the change and after it); only a request answered after the
-    /// second one is created would show.
+    /// first one went.
     pub fn follow(&self, change: &ConfigChange<'_>) {
         let (before, after) = match change {
             ConfigChange::Replaced(_) => {
-                self.entries.write().unwrap().in_progress.clear();
                 return self.clear(|_, _| true);
             }
             ConfigChange::Edited { before, after } => (before, after),
@@ -381,8 +380,6 @@ impl RequestLog {
         let mut entries = self.entries.write().unwrap();
         let stays = |group: &Option<String>, name: &str| services.contains_key(&(group, name));
         entries.retain(stays);
-        let in_progress = &mut entries.in_progress;
-        in_progress.retain(|_, entry| stays(&entry.group_name, &entry.service_name));
         drop(entries);
         let mut hits = self.hits.lock().unwrap_or_else(|e| e.into_inner());
         hits.retain(|group, of_group| {
@@ -400,7 +397,7 @@ impl RequestLog {
         });
     }
 
-    /// Forgets the entries and the counts of the services `chosen` says (their group, their name).
+    /// Forgets the entries, the calls in progress and the counts of the services `chosen` says (their group, their name).
     pub fn clear(&self, chosen: impl Fn(Option<&str>, &str) -> bool) {
         let mut entries = self.entries.write().unwrap();
         entries.retain(|group, name| !chosen(group.as_deref(), name));
@@ -414,8 +411,12 @@ impl RequestLog {
     pub fn push(&self, entry: LogEntry) {
         let mut entries = self.entries.write().unwrap();
         if entry.callback.is_none() {
-            // Outside a call of a service, as in tests, there is none in progress.
-            let _ = ARRIVED.try_with(|arrived| entries.in_progress.remove(&arrived.number));
+            let known = ARRIVED.try_with(|arrived| entries.in_progress.remove(&arrived.number));
+            // Forgotten since it arrived, with its service or by a reset: it belongs to what was before. Outside a call
+            // of a service, as in tests, there is nothing to look at.
+            if matches!(known, Ok(None)) {
+                return;
+            }
         }
         entries.push(entry, self.max_entries);
     }

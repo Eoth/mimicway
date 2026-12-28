@@ -110,13 +110,13 @@ test('an order is paid once', async () => {
 | Field | Meaning |
 |---|---|
 | `method` | Any method when left out |
-| `path` | The path as the application calls it, name of the service included: `/payments/payments/{id}/capture`. `{id}` stands for one segment, `*` for all the rest. Any path when left out |
+| `path` | The path as the application calls it, name of the service included: `/payments/payments/{id}/capture`. `{id}` stands for one segment, `*` at the end for all the rest. Any path when left out |
 | `service`, `group` | The calls of this service only. The name is needed with its group, when it has one |
 | `conditions` | Those of a [rule](matching-rules.md), all of `all_of` and one of `any_of`: a header, a parameter, a field of the body |
 | `count` | The exact number of calls, `0` for "never called" |
 | `at_least`, `at_most` | A minimum, a maximum, or both |
 
-Without a number, one call is enough. A mistake that would make "never called" true is refused with a 400 or a 422: a field or a service that does not exist, those of a condition included, a method misspelled, a path that no service in reach answers, a JSON pointer without its `/`, an XPath that is more than names of elements.
+Without a number, one call is enough. A mistake that would make "never called" true is refused with a 400 or a 422: a field or a service that does not exist, those of a condition included, a `null`, a method misspelled, a path that no service in reach answers or that no call could have (`{id}.json`, a `*` before the end), a JSON pointer without its `/`, an XPath that is more than names of elements.
 
 A condition reads a call as a rule does: of a parameter sent twice it reads the last value, and a header that is not made of ASCII text is absent.
 
@@ -138,12 +138,12 @@ The answer is a 200 whether the check holds or not: `verified` says which, and `
 
 **`verified` is true only when it is certain.** The log does not keep everything, and a test must not pass on what nobody checked:
 
-- `undecided` counts the calls of this method and path whose condition cannot be checked: the body was cut in the log, the header is a credential, the call was relayed without being read, or its body has not come yet. So is a call read for a path parameter that neither `path` nor the service names.
+- `undecided` counts the calls of this method and path whose condition cannot be checked: the body was cut in the log, the header is a credential, the call was relayed without being read, its body has not come yet, or a regular expression would read more than 64 KiB. So is a call read for a path parameter that neither `path` nor the service names.
 - `dropped` counts the calls that left a full log since it was last cleared: "exactly 1" and "at most 1" can then no longer be told, "at least 1" still can.
 
 ## Start again between two tests
 
-`POST /api/runtime/reset` puts the services back as they were before their first call: the request log and its counts, the [state](service-state.md) of each service, its [collections](collections.md), its call limits, `{{seq}}`, and the [situations](situations.md) that are on. The services and their rules do not change, nor does what is being observed or recorded. A [callback](callbacks.md) that was waiting still leaves. With authentication on, the reset is that of the services the caller can access.
+`POST /api/runtime/reset` puts the services back as they were before their first call: the request log and its counts, the [state](service-state.md) of each service, its [collections](collections.md), its call limits, `{{seq}}`, and the [situations](situations.md) that are on. A call still being answered belongs to what was before: it is forgotten too. The services and their rules do not change, nor does what is being observed or recorded. A [callback](callbacks.md) that was waiting still leaves. With authentication on, the reset is that of the services the caller can access.
 
 ## Several test runs at once
 
@@ -153,6 +153,7 @@ Starting again does it for everybody. When runs share an instance, do not reset:
 
 - No requirement: available in every installation. With authentication on, a user checks the calls of the services they can access.
 - The log holds the 200 latest calls, up to 10,000 with `REQUEST_LOG_MAX_ENTRIES`, and 16 KiB of each body, or more with `REQUEST_LOG_MAX_BODY_SIZE`. Multiply the two for the memory it may take.
-- A call counts as soon as it reaches Mimicway, even while it waits for its answer, and even when the application gives up before it: its status is then 0. An application that calls in the background may not have called yet: wait for the sign that it has finished, or check again.
-- A call that reaches no service (an unknown one, a path with `..`) is not in the log. Nor are Kafka messages, and a [callback](callbacks.md) does not count: Mimicway makes it.
+- A call counts as soon as it reaches its service, even while it waits for its answer, and even when the application gives up before it: its status is then 0. An application that calls in the background may not have called yet: wait for the sign that it has finished, or check again.
+- A call that reaches no service is not in the log: an unknown service, a path with `..`, an `OPTIONS` (Mimicway answers it itself, for browsers, and a check that asks for one is refused), and a call refused with a 503 because too many are in progress (`MAX_REQUESTS_IN_FLIGHT`). Nor are Kafka messages.
+- A [callback](callbacks.md) does not count, since Mimicway makes it; one sent to a service of the same instance is a call of that service, and counts there.
 - A check has at most 20 conditions, reads no [table](data-tables.md), and is given up after 5 seconds; two run at once, the next ones wait.

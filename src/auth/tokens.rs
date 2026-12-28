@@ -193,6 +193,17 @@ impl ApiTokens {
         Ok(found.token.clone())
     }
 
+    /// This token as it is now, `None` when it opens nothing any more.
+    pub fn still(&self, token: &ApiToken) -> Option<ApiToken> {
+        let kept = self.0.kept.read().unwrap_or_else(|e| e.into_inner());
+        let same = |one: &&Kept| {
+            let now = &one.token;
+            (&now.name, now.created_at, now.revoked) == (&token.name, token.created_at, false)
+        };
+        let found = kept.iter().find(same).map(|one| one.token.clone());
+        found.filter(|token| now_ms() < token.expires_at)
+    }
+
     /// Follows the groups (`MockStore::on_change`): a group renamed is so in the tokens, and one that is gone leaves
     /// them.
     pub fn follow(&self, change: &ConfigChange<'_>) {

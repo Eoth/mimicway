@@ -318,6 +318,26 @@ fn a_check_that_would_pass_by_mistake_is_refused() {
         json!({ "path": "http://localhost:7342/pay", "count": 0 }),
         json!({ "path": "/pay?page=2", "count": 0 }),
         json!({ "conditions": { "all_of": [table] } }),
+        json!({ "method": "options", "count": 0 }),
+        json!({ "path": "/pay/{id}.json", "count": 0 }),
+        json!({ "path": "/pay/a*", "count": 0 }),
+        json!({ "path": "/pay/*.json", "count": 0 }),
+        json!({ "path": "/pay/{id", "count": 0 }),
+        json!({ "path": "/pay/{}", "count": 0 }),
+        json!({ "path": "/pay/{a}{b}", "count": 0 }),
+        json!({ "path": "/pay/:", "count": 0 }),
+        json!({ "path": "/pay/*/capture" }),
+        json!({ "path": "/pay/*/", "count": 0 }),
+        json!({ "path": "/pay/./a", "count": 0 }),
+        json!({ "path": "/pay/%2E%2e/a", "count": 0 }),
+        json!({ "path": format!("/pay{}", "/a".repeat(5_000)), "count": 0 }),
+        json!({ "service": "a".repeat(9_000), "count": 0 }),
+        reads(json!({ "type": "QueryParam", "key": "a".repeat(9_000) })),
+        reads(json!({ "type": "JsonPointer", "key": "/a~" })),
+        reads(json!({ "type": "JsonPointer", "key": "/a~2" })),
+        reads(json!({ "type": "Header", "key": "X Id" })),
+        reads(json!({ "type": "Header", "key": "X-Id: " })),
+        reads(json!({ "type": "Header", "key": "X-É" })),
         json!({ "conditions": { "any_of": [regex] } }),
         json!({ "conditions": { "all_of": many } }),
         reads(json!({ "type": "JsonPointer", "key": "order.id" })),
@@ -336,6 +356,10 @@ fn a_check_that_would_pass_by_mistake_is_refused() {
         json!({}),
         json!({ "at_least": 1, "at_most": 1, "method": "post", "path": "/" }),
         json!({ "group": "shops", "service": "pay", "count": 0 }),
+        json!({ "path": "/pay/:id/%7Bid%7D/%2A" }),
+        json!({ "path": "/pay/{id}/*" }),
+        reads(json!({ "type": "Header", "key": "X-Id" })),
+        reads(json!({ "type": "JsonPointer", "key": "/a~1b~0" })),
         reads(json!({ "type": "JsonPointer", "key": "" })),
         reads(json!({ "type": "JsonPointer", "key": "/order/id" })),
         reads(json!({ "type": "XPath", "key": "/Envelope/Body/n-1.é_" })),
@@ -348,6 +372,13 @@ fn a_check_that_would_pass_by_mistake_is_refused() {
     for unknown in [
         json!({ "cout": 0 }),
         json!({ "count": -1 }),
+        json!({ "count": null }),
+        json!({ "at_least": null }),
+        json!({ "at_most": null }),
+        json!({ "path": null }),
+        json!({ "method": null }),
+        json!({ "service": null }),
+        json!({ "group": null }),
         json!({ "conditions": { "allOf": [] } }),
         json!({ "conditions": { "all_of": [{ "source": page, "operator": exists, "not": true }] } }),
         json!({ "conditions": { "any_of": [{ "source": page, "operator": { "type": "Exists", "negate": true } }] } }),
@@ -402,6 +433,28 @@ fn a_check_stops_at_its_time_limit() {
     let (entries, dropped) = log.of_services(|_, _| true);
     let late = Verdict::of(&read(json!({})), &entries, dropped, Instant::now());
     assert!(late.is_none());
+}
+
+/// The log cuts a body, not a header nor a parameter.
+#[test]
+fn a_regular_expression_reads_no_more_than_so_much_of_a_value() {
+    let found = |length: usize| {
+        let mut call = made("GET", "/pay/7", None, vec![]);
+        let query = &mut call.request.query_params;
+        query.insert("page".into(), "a".repeat(length));
+        let log = log_of(&[call], 10);
+        let is = |operator: serde_json::Value| {
+            let page =
+                json!({ "source": { "type": "QueryParam", "key": "page" }, "operator": operator });
+            let conditions = json!({ "all_of": [page] });
+            let verdict = check(&read(json!({ "conditions": conditions })), &log);
+            (verdict.found, verdict.undecided)
+        };
+        let regex = is(json!({ "type": "Regex", "value": "^a+$" }));
+        (regex, is(json!({ "type": "Contains", "value": "aa" })))
+    };
+    assert_eq!(found(MAX_SEARCHED), ((1, 0), (1, 0)));
+    assert_eq!(found(MAX_SEARCHED + 1), ((0, 1), (1, 0)));
 }
 
 #[test]
