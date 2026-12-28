@@ -1,4 +1,5 @@
 <script>
+  import { tick } from 'svelte';
   import { MediaQuery } from 'svelte/reactivity';
   import { withoutMarks } from './lib/automatic-marks.js';
   import {
@@ -24,8 +25,6 @@
   import ServiceForm from './lib/components/ServiceForm.svelte';
   import Notification from './lib/components/Notification.svelte';
   import RequestLog from './lib/components/RequestLog.svelte';
-  import MessagingLog from './lib/components/MessagingLog.svelte';
-  import TcpServiceManager from './lib/components/TcpServiceManager.svelte';
   import LoginForm from './lib/components/LoginForm.svelte';
   import GroupManager from './lib/components/GroupManager.svelte';
   import BackupManager from './lib/components/BackupManager.svelte';
@@ -35,6 +34,7 @@
   import { requestLogFilters, clearFilters } from './lib/log-filters.svelte.js';
   import { ruleFromRequest } from './lib/rule-from-request.js';
   import { findRemovedScriptBlock } from './lib/removed-script-blocks.js';
+  import { isTutorialOff } from './lib/tutorial-state.js';
 
   let services = $state([]);
   let resetPending = $state(false);
@@ -44,6 +44,9 @@
   let messagingAvailable = $state(false);
   // The same guard, for the "tcp-mock" feature.
   let tcpAvailable = $state(false);
+  // The screens of these two features are loaded when they open: most instances have neither.
+  const messagingLog = () => import('./lib/components/MessagingLog.svelte');
+  const tcpServiceManager = () => import('./lib/components/TcpServiceManager.svelte');
   let notification = $state({ message: '', type: 'info', visible: false });
   let selectedService = $state(null);
   // A name alone does not identify a service (two groups may each hold one of that name): the group is kept next to
@@ -72,51 +75,6 @@
     applyTheme(darkMode ? 'dark' : 'light');
     saveTheme(darkMode ? 'dark' : 'light');
   });
-
-  const demoService = {
-    name: 'users-api',
-    listen_path: '/users/{id}',
-    real_target_url: 'https://jsonplaceholder.typicode.com',
-    is_mocked: true,
-    rewrite_directory_urls: false,
-    group_name: null,
-    wsdl_mode: 'auto',
-    rules: [
-      {
-        name: 'get-user-mock',
-        method: 'GET',
-        sub_path: null,
-        action: 'mock',
-        script:
-          'let role = if random_int(1,5) <= 4 { "user" } else { "admin" };\n#{ role: role, since: date_past(random_int(1, 1825)) }',
-        conditions: { all_of: [], any_of: [] },
-        response: {
-          status: 200,
-          headers: [{ name: 'Content-Type', value: 'application/json' }],
-          body: [
-            {
-              type: 'Template',
-              template:
-                '{"id":{{path.id}},"name":"{{fake.FirstName}} {{fake.LastName}}","email":"{{fake.Email}}","phone":"{{fake.PhoneNumberFR}}","company":"{{fake.CompanyName}}","role":"{{script.role}}","member_since":"{{script.since}}","address":{"street":"{{fake.StreetName}}","city":"{{fake.CityFR}}","zipcode":"{{fake.PostcodeFR}}"},"meta":{"request_id":"{{uuid}}","timestamp":{{now_ms}},"seq":{{seq}}}}',
-            },
-          ],
-          chaos: null,
-        },
-      },
-      {
-        name: 'get-user-proxy',
-        method: 'GET',
-        sub_path: null,
-        action: 'proxy',
-        script: null,
-        conditions: {
-          all_of: [{ source: { type: 'Header', key: 'x-real-backend' }, operator: { type: 'Eq', value: 'true' } }],
-          any_of: [],
-        },
-        response: { status: 200, headers: [], body: [{ type: 'Literal', value: '' }], chaos: null },
-      },
-    ],
-  };
 
   async function init() {
     try {
@@ -213,6 +171,7 @@
     version = '';
     messagingAvailable = false;
     tcpAvailable = false;
+    TutorialPanel = null;
     view = 'list';
     selectedService = null;
     selectedServiceGroup = null;
@@ -332,12 +291,46 @@
 
   async function loadDemo() {
     try {
-      const result = await createService(demoService);
+      const { default: example } = await import('./lib/example-service.json');
+      const result = await createService(example);
       services = [...services, result];
       showNotification(say('Demo service loaded (users-api with a mock, a proxy and a Rhai script)'), 'success');
     } catch (e) {
       showNotification(say('Error: {0}', reasonOf(e)), 'error');
     }
+  }
+
+  // The tutorial is loaded when it opens: this page holds its two ways in and what it may ask of the screens.
+  let TutorialPanel = $state.raw(null);
+  let tutorial = $state(null);
+  let tutorialOff = $state(isTutorialOff());
+  let tutorialButton = $state(null);
+  let titleButton = $state(null);
+
+  async function openTutorial() {
+    closeConfiguration();
+    if (TutorialPanel) return tutorial?.focus();
+    try {
+      TutorialPanel = (await import('./lib/components/TutorialPanel.svelte')).default;
+    } catch (e) {
+      showNotification(say('Error: {0}', reasonOf(e)), 'error');
+    }
+  }
+  // The focus was in the panel: it goes to what opens it again (in the folded menu of a narrow screen), or to the title
+  // when nothing does.
+  async function handleTutorialClose() {
+    TutorialPanel = null;
+    tutorialOff = isTutorialOff();
+    await tick();
+    const opener = narrow.current ? configuration?.querySelector('summary') : tutorialButton;
+    (tutorialOff ? titleButton : opener)?.focus();
+  }
+  function handleTutorialShow(screen, service) {
+    if (screen === 'service') return handleSelect(service.name, service.group_name);
+    if (screen !== 'logs') return handleBack();
+    clearFilters(requestLogFilters);
+    requestLogFilters.service = JSON.stringify([service.group_name, service.name]);
+    view = 'logs';
   }
 
   async function exportConfig() {
@@ -493,6 +486,18 @@
 </script>
 
 {#snippet secondaryActions()}
+  {#if !tutorialOff}
+    <button
+      type="button"
+      class="btn btn-sm btn-outline"
+      bind:this={tutorialButton}
+      onclick={openTutorial}
+      title={t('A first mock, step by step')}
+      data-testid="app-tutorial-button"
+    >
+      {t('Tutorial')}
+    </button>
+  {/if}
   {#if messagingAvailable}
     <button
       type="button"
@@ -561,6 +566,14 @@
   {/if}
 {/snippet}
 
+{#snippet onDemand(load)}
+  {#await load() then { default: Screen }}
+    <Screen onNotify={showNotification} onBack={handleBack} />
+  {:catch e}
+    <p class="form-error" role="alert">{t('Error: {0}', e.message)}</p>
+  {/await}
+{/snippet}
+
 <svelte:document
   onkeydown={(event) => {
     if (event.key === 'Escape') closeConfiguration();
@@ -578,7 +591,13 @@
 {:else}
   <header class="app-header">
     <div class="header-content">
-      <button type="button" class="app-title-btn" onclick={handleBack} data-testid="app-title-button">
+      <button
+        type="button"
+        class="app-title-btn"
+        bind:this={titleButton}
+        onclick={handleBack}
+        data-testid="app-title-button"
+      >
         <h1 class="app-title">Mimicway</h1>
       </button>
       <div class="header-actions">
@@ -672,6 +691,17 @@
       </div>
     </div>
   </header>
+
+  {#if TutorialPanel}
+    <TutorialPanel
+      bind:this={tutorial}
+      groupName={auth.enabled && !auth.isSuperAdmin ? (groups[0]?.name ?? null) : null}
+      codeOf={(group) => groups.find((g) => g.name === group)?.code ?? ''}
+      onServicesChanged={loadData}
+      onShow={handleTutorialShow}
+      onClose={handleTutorialClose}
+    />
+  {/if}
 
   {#if view !== 'list'}
     <nav class="breadcrumb" aria-label={t('Breadcrumb')}>
@@ -772,9 +802,9 @@
     {#if view === 'logs'}
       <RequestLog onCreateRule={handleCreateRule} onNotify={showNotification} />
     {:else if view === 'messaging'}
-      <MessagingLog onNotify={showNotification} onBack={handleBack} />
+      {@render onDemand(messagingLog)}
     {:else if view === 'tcp'}
-      <TcpServiceManager onNotify={showNotification} onBack={handleBack} />
+      {@render onDemand(tcpServiceManager)}
     {:else if view === 'groups'}
       <GroupManager
         {services}
@@ -849,6 +879,21 @@
       </div>
       <ServiceList {services} {groups} onToggle={handleToggle} onSelect={handleSelect} onClone={handleCloneService} />
       {#if services.length === 0}
+        {#if !tutorialOff && !TutorialPanel}
+          <div class="demo-section">
+            <button
+              type="button"
+              class="btn btn-primary btn-demo"
+              onclick={openTutorial}
+              data-testid="app-tutorial-offer-button"
+            >
+              {t('Start the tutorial')}
+            </button>
+            <span class="field-hint">
+              {t('Create a first mock on a demo service, call it and change its answer, step by step.')}
+            </span>
+          </div>
+        {/if}
         <div class="demo-section">
           <button type="button" class="btn btn-outline btn-demo" onclick={loadDemo} data-testid="app-load-demo-button">
             {t('Load an example')}

@@ -116,32 +116,8 @@ Size M
 
 | Theme | Items, in order | Taken together because |
 |---|---|---|
-| Guided and explained | U18, U19, U28 | the first minute, then the same screens: home, rule list, request log |
+| Guided and explained | U19, U28 | the same screens: rule list, request log |
 | Shared | U13 | export and packs |
-
-### U18. A guided first mock in the interface
-
-Size L, in three parts
-
-**Why.** The demo at the top of the README shows the screens of a first mock, but someone who then opens the interface finds an empty home screen and a **Load an example** button, and nothing that walks them through the service form, a rule, a condition and the request log on their own instance: the screens are learnt by trial.
-
-**What.** A tutorial panel, offered on the empty home screen and opened from the navigation bar, that walks through one scenario: create a service, call it, add a rule with a condition, see the answer change, read the request log. For every part:
-
-- The scenario is a data file (`frontend/src/tutorial/first-mock.json`): its steps, the element each one points at by `data-testid`, the keys of its texts; the panel interprets it and holds no step of its own.
-- No guided-tour dependency. The panel is a region with a heading that takes the focus when it opens, its step text announced politely (`aria-live`), every action reachable by keyboard; no animation, no overlay over the page.
-- Offline entirely; English and French through the existing catalogues, whose extraction tests cover its texts.
-- Closed at any step, it reopens where it stopped (the step kept in `localStorage`), and it can be turned off for good.
-- The steps that change something act only on a demo service the tutorial creates for the occasion, never on one of the user's; closing it offers to delete that service.
-- Once closed, it leaves no listener, observer or timer behind, which a test counts.
-- Loaded on demand (`import()` when opened): the initial bundle does not grow.
-
-Parts, in this order:
-
-- **a. Panel and scenario** (M): the data file, the panel loaded on demand, the first two steps (create the demo service, call it from the panel).
-- **b. Condition and log** (S): the rule with a condition, the changed answer, the log entry.
-- **c. Resume, turn off, clean up** (S): reopening after a reload, the off switch, the deletion of the demo service, and the guide's screenshots in both languages.
-
-**Done when.** From the empty home screen, a first-time user reaches a rule with a condition and its log entry without leaving the panel, by keyboard alone (an end-to-end scenario) and with each step announced (an accessibility check of the panel); the initial JavaScript of the bundle keeps its size in bytes; after closing, no listener or timer of the panel is left.
 
 ### U19. Rules and answers explained in words
 
@@ -557,7 +533,7 @@ Mimicway answers calls; this release also sends them. The aim is to replace a se
 
 Size L, to split (the composer, the sending by the server, the display of the answer)
 
-**Why.** To try a mock, or the real API behind it, the user leaves for another tool, then comes back to read the log. The guided first mock (U18) already calls the demo service from its panel; nothing does it for the user's own services.
+**Why.** To try a mock, or the real API behind it, the user leaves for another tool, then comes back to read the log. The tutorial calls its demo service from its panel; nothing does it for the user's own services.
 
 **What.** A composer: method, URL, headers, body, with the helpers of the response templates. The server sends the request (no cross-origin limit, one place to bound and to log). Where it may go: on an instance that listens on this machine only, anywhere, as any tool of its user could; on an instance that listens beyond it, only to the targets of `PROXY_ALLOWED_TARGETS` ([decision 3](decisions/0003-where-the-proxy-may-connect.md)), an unset list allowing the loopback and the targets of the user's own services, and, with authentication on, only for a member of a group. Redirects are not followed (the answer is shown), and the address connected to is the one that was checked. The response is shown like a service response, in an opaque origin ([decision 1](decisions/0001-service-responses-in-an-opaque-origin.md)), bounded in size and streamed beyond. A line of the request log can be sent again, edited first. The security model, which says today that Mimicway never connects to a host taken from a request, is rewritten for this flow.
 

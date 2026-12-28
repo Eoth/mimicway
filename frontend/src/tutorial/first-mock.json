@@ -1,0 +1,114 @@
+{
+  "_comment": "The steps of the first tutorial, interpreted by TutorialPanel.svelte, which holds none of its own. `title`, `text` and `label` are messages of the interface: their translations are in src/locales, and {0} is the name of the demo service. `target` and `done.target` are the data-testid of what the step points at, before and after its action; {service} is that name. `screen` is where it stands: list, service or logs.",
+  "service": {
+    "name": "first-mock",
+    "listen_path": "/customers/{id}",
+    "real_target_url": "",
+    "is_mocked": true,
+    "rewrite_directory_urls": false,
+    "group_name": null,
+    "wsdl_mode": "auto",
+    "rules": [
+      {
+        "name": "any-customer",
+        "method": "GET",
+        "sub_path": null,
+        "action": "mock",
+        "script": null,
+        "conditions": { "all_of": [], "any_of": [] },
+        "response": {
+          "status": 200,
+          "headers": [{ "name": "Content-Type", "value": "application/json" }],
+          "body": [{ "type": "Template", "template": "{\"customer\":\"{{path.id | json_string}}\",\"discount\":0}" }],
+          "chaos": null
+        }
+      }
+    ]
+  },
+  "steps": [
+    {
+      "id": "create",
+      "title": "Create a service",
+      "text": "A service stands in for an API: it has an address, and rules that say what to answer. This one is a demo, made for this tutorial: none of your services is touched.",
+      "screen": "list",
+      "target": "app-add-service-button",
+      "action": { "type": "create-service", "label": "Create the demo service" },
+      "done": {
+        "text": "The service “{0}” is in the list. It has one rule, which answers any customer.",
+        "target": "service-card-{service}"
+      }
+    },
+    {
+      "id": "call",
+      "title": "Call the service",
+      "text": "An application would call this address instead of the real API. This button calls it from here.",
+      "screen": "list",
+      "target": "service-card-{service}",
+      "action": { "type": "call", "label": "Call the service", "method": "GET", "path": "/customers/42" },
+      "done": {
+        "text": "The rule answered, with the customer number taken from the address and no discount.",
+        "target": "service-card-{service}"
+      }
+    },
+    {
+      "id": "rule",
+      "title": "Add a rule with a condition",
+      "text": "A rule can ask for more than an address. The next one answers only when the parameter “plan” of the address is “vip”.",
+      "screen": "service",
+      "target": "rule-list-add-button",
+      "action": {
+        "type": "add-rule",
+        "label": "Add the rule",
+        "rule": {
+          "name": "vip-customer",
+          "method": "GET",
+          "sub_path": null,
+          "action": "mock",
+          "script": null,
+          "conditions": {
+            "all_of": [
+              { "source": { "type": "QueryParam", "key": "plan" }, "operator": { "type": "Eq", "value": "vip" } }
+            ],
+            "any_of": []
+          },
+          "response": {
+            "status": 200,
+            "headers": [{ "name": "Content-Type", "value": "application/json" }],
+            "body": [
+              { "type": "Template", "template": "{\"customer\":\"{{path.id | json_string}}\",\"discount\":20}" }
+            ],
+            "chaos": null
+          }
+        }
+      },
+      "done": {
+        "text": "The rule stands first in the list. The rules are read from top to bottom, and the first one that matches answers.",
+        "target": "rule-list-item-vip-customer"
+      }
+    },
+    {
+      "id": "changed",
+      "title": "See the answer change",
+      "text": "The same address, with the parameter the new rule asks for.",
+      "screen": "service",
+      "target": "rule-list-item-vip-customer",
+      "action": { "type": "call", "label": "Call it as a VIP", "method": "GET", "path": "/customers/42?plan=vip" },
+      "done": {
+        "text": "The new rule answered: the discount is 20. Without the parameter, the other rule would still answer.",
+        "target": "rule-list-item-vip-customer"
+      }
+    },
+    {
+      "id": "log",
+      "title": "Read the request log",
+      "text": "Mimicway keeps the latest requests, and says which rule answered each one.",
+      "screen": "service",
+      "target": "app-nav-logs-button",
+      "action": { "type": "open-log", "label": "Open the log" },
+      "done": {
+        "text": "Your two calls are here, the latest first, each with the rule that answered. This is the place to look when an answer is not the one you expected.",
+        "target": "request-log-row-0"
+      }
+    }
+  ]
+}

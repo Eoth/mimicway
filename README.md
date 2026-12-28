@@ -90,7 +90,7 @@ Building the UI first embeds it in the binary: `target/release/mimicway` is then
 
 ### Your first mock
 
-Open <http://localhost:7342>. On an empty instance, the home screen's **Load an example** button creates a `users-api` service to try (`GET /users-api/users/42`); the demo at the top of this page goes through the screens of a first mock of your own. For a fuller picture, import [examples/devops-toolchain.json](examples/devops-toolchain.json) (GitLab, Jenkins, Wiki.js and Keycloak mocks) from the UI's Import button. To do the same from a script or a CI job, [the API in six steps](docs/en/api-tour.md) shows it with `curl`.
+Open <http://localhost:7342>. On an empty instance, **Start the tutorial** walks through a first mock in five steps, on a demo service of its own: create it, call it, add a rule with a condition, see the answer change, read the request log. The **Load an example** button creates a `users-api` service to try (`GET /users-api/users/42`); the demo at the top of this page shows the same screens. For a fuller picture, import [examples/devops-toolchain.json](examples/devops-toolchain.json) (GitLab, Jenkins, Wiki.js and Keycloak mocks) from the UI's Import button. To do the same from a script or a CI job, [the API in six steps](docs/en/api-tour.md) shows it with `curl`.
 
 ## Concepts
 

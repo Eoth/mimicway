@@ -10,6 +10,14 @@ This page is a **quick overview**: a line or two per feature, with a link to the
 
 ![The Mimicway home screen with the list of services](screenshots/home-service-list.png)
 
+## Start with the tutorial
+
+New to Mimicway? **Start the tutorial**, on an empty home screen, or **Tutorial** in the top bar opens a panel that walks through a first mock in five steps: create a service, call it, add a rule with a condition, see the answer change, read the request log. The panel does each step and shows, with an outline, where the result stands on the page; everything works with the keyboard.
+
+![The tutorial at its third step, above the service whose rule it just added](screenshots/tutorial.png)
+
+It works on a demo service it creates, never on one of yours, and offers to delete it when you close the panel. Closed before the end, it reopens where it stopped. **Never offer the tutorial again** removes it from the home screen and from the top bar of this browser; clearing the site's data in the browser brings it back.
+
 ## Services and routing
 
 | Feature | In short |

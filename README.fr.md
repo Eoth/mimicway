@@ -90,7 +90,7 @@ Construire l'interface d'abord l'intègre au binaire : `target/release/mimicway`
 
 ### Votre premier mock
 
-Ouvrez <http://localhost:7342>. Sur une instance vide, le bouton **Charger un exemple** de l'écran d'accueil crée un service `users-api` à essayer (`GET /users-api/users/42`) ; la démo en haut de cette page parcourt les écrans d'un premier mock à vous. Pour une vue plus complète, importez [examples/devops-toolchain.json](examples/devops-toolchain.json) (mocks de GitLab, Jenkins, Wiki.js et Keycloak) avec le bouton Import de l'interface. Pour faire la même chose depuis un script ou un job de CI, [l'API en six étapes](docs/fr/api-tour.md) le montre avec `curl`.
+Ouvrez <http://localhost:7342>. Sur une instance vide, **Commencer le tutoriel** parcourt un premier mock en cinq étapes, sur un service de démonstration à lui : le créer, l'appeler, ajouter une règle avec une condition, voir la réponse changer, lire le journal des requêtes. Le bouton **Charger un exemple** crée un service `users-api` à essayer (`GET /users-api/users/42`) ; la démo en haut de cette page montre les mêmes écrans. Pour une vue plus complète, importez [examples/devops-toolchain.json](examples/devops-toolchain.json) (mocks de GitLab, Jenkins, Wiki.js et Keycloak) avec le bouton Import de l'interface. Pour faire la même chose depuis un script ou un job de CI, [l'API en six étapes](docs/fr/api-tour.md) le montre avec `curl`.
 
 ## Concepts
 

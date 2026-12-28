@@ -1,0 +1,44 @@
+{
+  "name": "users-api",
+  "listen_path": "/users/{id}",
+  "real_target_url": "https://jsonplaceholder.typicode.com",
+  "is_mocked": true,
+  "rewrite_directory_urls": false,
+  "group_name": null,
+  "wsdl_mode": "auto",
+  "rules": [
+    {
+      "name": "get-user-mock",
+      "method": "GET",
+      "sub_path": null,
+      "action": "mock",
+      "script": "let role = if random_int(1,5) <= 4 { \"user\" } else { \"admin\" };\n#{ role: role, since: date_past(random_int(1, 1825)) }",
+      "conditions": { "all_of": [], "any_of": [] },
+      "response": {
+        "status": 200,
+        "headers": [{ "name": "Content-Type", "value": "application/json" }],
+        "body": [
+          {
+            "type": "Template",
+            "template": "{\"id\":{{path.id}},\"name\":\"{{fake.FirstName}} {{fake.LastName}}\",\"email\":\"{{fake.Email}}\",\"phone\":\"{{fake.PhoneNumberFR}}\",\"company\":\"{{fake.CompanyName}}\",\"role\":\"{{script.role}}\",\"member_since\":\"{{script.since}}\",\"address\":{\"street\":\"{{fake.StreetName}}\",\"city\":\"{{fake.CityFR}}\",\"zipcode\":\"{{fake.PostcodeFR}}\"},\"meta\":{\"request_id\":\"{{uuid}}\",\"timestamp\":{{now_ms}},\"seq\":{{seq}}}}"
+          }
+        ],
+        "chaos": null
+      }
+    },
+    {
+      "name": "get-user-proxy",
+      "method": "GET",
+      "sub_path": null,
+      "action": "proxy",
+      "script": null,
+      "conditions": {
+        "all_of": [
+          { "source": { "type": "Header", "key": "x-real-backend" }, "operator": { "type": "Eq", "value": "true" } }
+        ],
+        "any_of": []
+      },
+      "response": { "status": 200, "headers": [], "body": [{ "type": "Literal", "value": "" }], "chaos": null }
+    }
+  ]
+}

@@ -8,7 +8,8 @@
 // it, or the security update that needs it.
 //
 // Usage:
-//   node scripts/budgets.mjs interface                    what a browser downloads at first load (after npm run build)
+//   node scripts/budgets.mjs interface                    what a browser downloads at first load, then the parts of the
+//                                                         interface it loads when they open (after npm run build)
 //   node scripts/budgets.mjs binary <target> <file>       the release binary of a target
 //   node scripts/budgets.mjs image <bytes>                everything the image holds
 //   node scripts/budgets.mjs instance <pid> <address>     an instance just started, on Linux: its memory and its
@@ -16,8 +17,8 @@
 //                                                         its memory at 32 MiB, what the Kubernetes manifests request.
 //
 // What it does not see: a cost that depends on the use (many rules, large bodies, a full request log of large
-// exchanges); the memory of a binary on macOS or Windows; and a file of the interface loaded later than the first
-// screen, other than the catalogue of the other languages, counted here.
+// exchanges); the memory of a binary on macOS or Windows; and when a part of the interface is loaded: one the first
+// screen would ask for by itself counts among the later ones.
 import { existsSync, readdirSync, readFileSync, statSync } from 'node:fs';
 import { Agent, request } from 'node:http';
 import path from 'node:path';
@@ -29,8 +30,10 @@ const ROOT = path.join(path.dirname(fileURLToPath(import.meta.url)), '..');
 export const SLACK = 0.0099;
 
 export const BUDGETS = {
-  // Bytes, compressed as they are sent.
-  interface: 151_500,
+  // Bytes, compressed as they are sent: what the first load may ask for, with the catalogue of another language.
+  interface: 148_000,
+  // The parts loaded when they open: the tutorial, the example, the Kafka and TCP screens.
+  onDemand: 15_350,
   // Bytes of the release binary, by target: those .github/workflows/release.yml builds. Each is the measure and
   // half a percent, room for corrections.
   binary: {
@@ -62,14 +65,23 @@ export function judge(measure, budget) {
 
 const percent = (share) => `${(share * 100).toFixed(2)} %`;
 
-/** The bytes of what the first load asks for: the page, and each script and style, compressed when it has a copy. */
-export function interfaceBytes(dist) {
+/**
+ * The bytes of the interface, compressed when a file has a copy: `first`, the page, what it names and the catalogues of
+ * the other languages; `later`, every other script and style.
+ */
+export function interfaceBytes(dist, locales) {
   const sent = (file) => statSync(existsSync(`${file}.gz`) ? `${file}.gz` : file).size;
+  const page = readFileSync(path.join(dist, 'index.html'), 'utf8');
   const assets = readdirSync(path.join(dist, 'assets')).filter((name) => /\.(js|css)$/.test(name));
-  if (assets.length === 0) throw new Error(`no script or style in ${dist}/assets: run npm run build`);
-  return [path.join(dist, 'index.html'), ...assets.map((name) => path.join(dist, 'assets', name))]
-    .map(sent)
-    .reduce((sum, bytes) => sum + bytes, 0);
+  const isFirst = (name) =>
+    page.includes(`/assets/${name}`) || locales.some((locale) => new RegExp(`^${locale}-[\\w-]{8}\\.js$`).test(name));
+  const first = assets.filter(isFirst);
+  if (first.length === 0) throw new Error(`no script or style of the page in ${dist}/assets: run npm run build`);
+  const sum = (names) => names.reduce((total, name) => total + sent(path.join(dist, 'assets', name)), 0);
+  return {
+    first: sent(path.join(dist, 'index.html')) + sum(first),
+    later: sum(assets.filter((name) => !isFirst(name))),
+  };
 }
 
 /** A field of /proc/<pid>/status, in KiB. */
@@ -191,8 +203,14 @@ async function main([what, ...args]) {
     console.log(`${label}: ${measure} bytes, for a budget of ${budget ?? 'none'}.`);
     return [judge(measure, budget)].filter(Boolean);
   };
-  if (what === 'interface')
-    return one('Interface', interfaceBytes(path.join(ROOT, 'frontend', 'dist')), BUDGETS.interface);
+  if (what === 'interface') {
+    const locales = readdirSync(path.join(ROOT, 'frontend', 'src', 'locales')).map((name) => name.split('.')[0]);
+    const { first, later } = interfaceBytes(path.join(ROOT, 'frontend', 'dist'), locales);
+    return [
+      ...one('Interface, first load', first, BUDGETS.interface),
+      ...one('Interface, on demand', later, BUDGETS.onDemand),
+    ];
+  }
   if (what === 'binary') return one(args[0], statSync(args[1]).size, BUDGETS.binary[args[0]]);
   if (what === 'image') return one('Image', Number(args[0]), BUDGETS.image);
   if (what === 'instance') return instance(Number(args[0]), args[1]);

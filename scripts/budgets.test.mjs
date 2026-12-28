@@ -33,12 +33,14 @@ test('the interface weighs what is sent: the compressed copy when there is one, 
   const dist = mkdtempSync(path.join(tmpdir(), 'budgets-'));
   try {
     mkdirSync(path.join(dist, 'assets'));
-    writeFileSync(path.join(dist, 'index.html'), 'x'.repeat(10));
-    assert.throws(() => interfaceBytes(dist), /npm run build/);
+    writeFileSync(path.join(dist, 'index.html'), '/assets/index.js /assets/small.css');
+    assert.throws(() => interfaceBytes(dist, ['fr']), /npm run build/);
     writeFileSync(path.join(dist, 'assets', 'index.js'), 'x'.repeat(1000));
     writeFileSync(path.join(dist, 'assets', 'index.js.gz'), 'x'.repeat(300));
     writeFileSync(path.join(dist, 'assets', 'small.css'), 'x'.repeat(20));
-    assert.equal(interfaceBytes(dist), 330);
+    writeFileSync(path.join(dist, 'assets', 'fr-Dz_x-S2T.js'), 'x'.repeat(5));
+    writeFileSync(path.join(dist, 'assets', 'from-DzxO6S2T.js'), 'x'.repeat(7));
+    assert.deepEqual(interfaceBytes(dist, ['fr']), { first: 359, later: 7 });
   } finally {
     rmSync(dist, { recursive: true });
   }

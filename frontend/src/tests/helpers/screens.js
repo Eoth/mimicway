@@ -107,7 +107,14 @@ export function answerApi(api) {
     skipped: [{ place: 'p1', reason: 'r1' }],
     skipped_more: 1,
   });
-  api.getServices.mockResolvedValue([proxied, mocked]);
+  // The demo service of the tutorial joins the two others once created.
+  const created = [];
+  api.getServices.mockImplementation(async () => [proxied, mocked, ...created]);
+  api.getService.mockImplementation(async (name) => created.find((s) => s.name === name));
+  api.createService.mockImplementation(async (service) => {
+    created.push(service);
+    return service;
+  });
   api.getGroups.mockResolvedValue([group]);
   api.getBackups.mockResolvedValue([{ filename: 'f1.yaml', created_at_ms: 1, size_bytes: 2048, protected: true }]);
   api.getLogs.mockResolvedValue(logs);
@@ -495,6 +502,26 @@ export const SCREEN_GROUPS = [
         open: async (c) => {
           await appeared(c, 'tcp-manager-add-button');
           await click(c, 'tcp-manager-add-button');
+        },
+      },
+      {
+        id: 'tutorial',
+        component: component('TutorialPanel'),
+        open: async (c) => {
+          await click(c, 'tutorial-action-button');
+          await appeared(c, 'tutorial-done');
+          await click(c, 'tutorial-action-button');
+          await appeared(c, 'tutorial-call');
+        },
+      },
+      {
+        id: 'tutorial-closing',
+        component: component('TutorialPanel'),
+        // It reopens where the screen before left it: at the call.
+        open: async (c) => {
+          await appeared(c, 'tutorial-call');
+          await click(c, 'tutorial-close-button');
+          await appeared(c, 'tutorial-question');
         },
       },
       {

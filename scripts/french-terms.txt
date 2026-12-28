@@ -94,6 +94,8 @@ URL
 users-api
 UTF
 UUID
+VIP
+vip
 wsdl
 x-request-id
 XML

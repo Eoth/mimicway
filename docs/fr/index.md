@@ -10,6 +10,14 @@ Cette page est une **vue d'ensemble rapide** : une ligne ou deux par fonctionnal
 
 ![L'écran d'accueil de Mimicway avec la liste des services](screenshots/home-service-list.png)
 
+## Commencer par le tutoriel
+
+Vous découvrez Mimicway ? **Commencer le tutoriel**, sur un écran d'accueil vide, ou **Tutoriel** dans la barre du haut ouvre un panneau qui parcourt un premier mock en cinq étapes : créer un service, l'appeler, ajouter une règle avec une condition, voir la réponse changer, lire le journal des requêtes. Le panneau fait chaque étape et montre, par un contour, où le résultat se trouve dans la page ; tout se fait au clavier.
+
+![Le tutoriel à sa troisième étape, au-dessus du service dont il vient d'ajouter la règle](screenshots/tutorial.png)
+
+Il travaille sur un service de démonstration qu'il crée, jamais sur l'un des vôtres, et propose de le supprimer quand vous fermez le panneau. Fermé avant la fin, il se rouvre où il s'est arrêté. **Ne plus jamais proposer le tutoriel** le retire de l'écran d'accueil et de la barre du haut de ce navigateur ; effacer les données du site dans le navigateur le fait revenir.
+
 ## Services et routage
 
 | Fonctionnalité | En bref |

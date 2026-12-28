@@ -92,6 +92,14 @@ export function t(message, ...args) {
 }
 
 /**
+ * `t`, for a message written in a data file rather than in the code (the steps of a tutorial): the only call that
+ * takes a variable. `l10n.test.js` extracts the messages of those files, and refuses any other here.
+ */
+export function tData(message, ...args) {
+  return t(message, ...args);
+}
+
+/**
  * A count with its noun. Each form is a whole message of its own, so that a language can word both as it needs;
  * the singular is used for exactly one. `n` is `{0}`, the other values follow as `{1}`, `{2}`…
  */

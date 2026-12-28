@@ -113,6 +113,18 @@ for (const file of sourceFiles(SRC)) {
   }
 }
 
+// The messages written in a data file, which the interface reads through `tData`: every `title`, `text` and `label` of
+// the tutorials. A message under another key is caught by the pseudo-locale test, which refuses one not listed here.
+const TUTORIALS = join(SRC, 'tutorial');
+const tutorials = readdirSync(TUTORIALS).map((name) => [name, JSON.parse(readFileSync(join(TUTORIALS, name), 'utf8'))]);
+function dataMessages(value, where) {
+  for (const [key, child] of Object.entries(value ?? {})) {
+    if (typeof child === 'object') dataMessages(child, where);
+    else if (['title', 'text', 'label'].includes(key) && !messages.has(child)) messages.set(child, where);
+  }
+}
+for (const [name, { steps }] of tutorials) dataMessages(steps, `tutorial/${name}`);
+
 const placeholders = (text) => (text.match(/\{\d+\}/g) ?? []).sort().join(' ');
 
 const catalogues = Object.fromEntries(
@@ -135,6 +147,12 @@ describe('translations', () => {
     );
     // An error of api.js crosses to any caller as a plain Error, worded when the request failed, like the server's own.
     expect(found).toEqual([`${join('lib', 'api.js')}: new Error(t(`]);
+  });
+
+  it('gives a variable to `tData` only for the messages of the tutorials', () => {
+    const callers = sourceFiles(SRC).filter((file) => /\btData\(/.test(readFileSync(file, 'utf8')));
+    expect(callers.map((file) => relative(SRC, file))).toEqual([join('lib', 'components', 'TutorialPanel.svelte')]);
+    expect(messages.get(tutorials[0][1].steps[0].title)).toBeDefined();
   });
 
   it('reads a message the same in single and double quotes', () => {
@@ -227,8 +245,12 @@ function untranslatedWords(container) {
 }
 
 describe('pseudo-locale: no visible word escapes t', () => {
+  const unknown = new Set();
   beforeAll(() => {
-    useTranslator((message, args) => marked(format(message, args)));
+    useTranslator((message, args) => {
+      if (!messages.has(message)) unknown.add(message);
+      return marked(format(message, args));
+    });
     answerApi(api);
   });
 
@@ -248,6 +270,7 @@ describe('pseudo-locale: no visible word escapes t', () => {
         expect(untranslatedWords(container), screen.id).toEqual([]);
         cleanup();
       }
+      expect([...unknown], 'shown, and in no list of messages to translate').toEqual([]);
     });
   }
 });
