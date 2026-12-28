@@ -54,4 +54,5 @@ curl -X PUT http://localhost:7342/api/services/builds/state \
 - No requirement: available in every installation, for services in mock mode.
 - The state is held in memory. It goes back to `start` when Mimicway restarts, when the service changes (its rules included), and when the whole configuration is replaced.
 - There is one state per service, shared by all its clients: two test runs at the same time against the same service move the same state. Give each run its own service.
+- A call refused before the rule answers, past its [limit of calls](responses-and-templates.md#chaos-mode-failures-and-slowness-on-demand) or for a [time](frozen-time.md) that cannot be read, does not count as an answer.
 - The rules that speak of a state do not answer [Kafka messages](kafka-messaging.md).

@@ -32,6 +32,7 @@ pub mod states;
 pub mod suggestion;
 pub mod ui_files;
 pub mod validation;
+mod write_stall;
 pub mod wsdl;
 
 /// The port Mimicway listens on (`PORT`, 7342 by default), as main.rs binds it and automatic observation reads it.

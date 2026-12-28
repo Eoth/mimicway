@@ -151,3 +151,35 @@ describe('RequestLog requests without a rule', () => {
     await waitFor(() => expect(onNotify).toHaveBeenCalledWith(expect.anything(), 'error'));
   });
 });
+
+describe('RequestLog: a connection closed by a rule', () => {
+  it('is never shown as a success, and has a filter of its own', async () => {
+    const entry = {
+      timestamp: 1,
+      service_name: 'svc',
+      method: 'GET',
+      mode: 'mock',
+      rule_matched: 'r',
+      target_url: null,
+    };
+    getLogs.mockResolvedValue([
+      { ...entry, path: '/svc/closed', status: 0, fault: 'NoResponse' },
+      { ...entry, path: '/svc/half', status: 200, fault: 'MidBody' },
+      { ...entry, path: '/svc/whole', status: 200 },
+    ]);
+    const { container, getByTestId, getAllByRole, findByText } = render(RequestLog);
+    await findByText('/svc/closed');
+    const ok = () => [...container.querySelectorAll('.status')].map((one) => one.classList.contains('status-ok'));
+    expect(ok()).toEqual([false, false, true]);
+    await fireEvent.change(getByTestId('request-log-filter-status'), { target: { value: 'cut' } });
+    await waitFor(() => expect(ok()).toEqual([false, false]));
+    await fireEvent.click(getAllByRole('button', { name: /details/i })[0]);
+    const detail = await waitFor(() => {
+      const found = container.querySelector('dd .status');
+      expect(found).not.toBeNull();
+      return found;
+    });
+    expect(detail).toHaveTextContent('—');
+    expect(detail).toHaveClass('status-err');
+  });
+});

@@ -503,6 +503,38 @@ describe('RuleForm: one button per format, two views for JSON and XML', () => {
     expect(sample).toHaveValue('{"draft":');
   });
 
+  it('keeps a failure and its settings in a state that can be saved', async () => {
+    const onSave = vi.fn();
+    const rule = {
+      name: 'flaky',
+      method: 'GET',
+      action: 'mock',
+      conditions: { all_of: [], any_of: [] },
+      response: { status: 200, headers: [], body: [], chaos: { error_rate: 0, error_status: 503 } },
+    };
+    const { getByTestId, container } = render(RuleForm, { props: { rule, existingRules: [], onSave } });
+    const field = (name) => getByTestId(`rule-form-chaos-${name}`);
+    const choose = (value) => fireEvent.change(field('fault-select'), { target: { value } });
+    // A status left empty goes with its field.
+    await fireEvent.input(field('error-status-input'), { target: { value: '' } });
+    await choose('NoResponse');
+    expect(field('error-rate-input')).toHaveValue(1);
+    await fireEvent.submit(container.querySelector('form'));
+    await waitFor(() => expect(onSave).toHaveBeenCalled());
+    expect(onSave.mock.calls[0][0].response.chaos).toMatchObject({ error_status: 500, fault: 'NoResponse' });
+    // The rate that came with the failure goes with it; one the user wrote stays.
+    await choose('');
+    expect(field('error-rate-input')).toHaveValue(0);
+    await fireEvent.input(field('error-rate-input'), { target: { value: '0.2' } });
+    await choose('MidBody');
+    await choose('');
+    expect(field('error-rate-input')).toHaveValue(0.2);
+    // A time without a number of calls limits nothing.
+    expect(field('limit-calls-input')).not.toBeRequired();
+    await fireEvent.input(field('limit-seconds-input'), { target: { value: '10' } });
+    expect(field('limit-calls-input')).toBeRequired();
+  });
+
   it('shows seven format buttons: JSON, XML, Text, Advanced template, Event stream, File and Empty', () => {
     const { container } = render(RuleForm);
     const buttons = container.querySelectorAll('[data-testid^="rule-form-mode-button-"]');

@@ -261,9 +261,11 @@ impl TemplateRenderer {
         Self::date_at(clock::now_secs(), fastrand::i64(days))
     }
 
-    /// The date, `YYYY-MM-DD`, `offset_days` days after the instant `now` (seconds since 1970).
+    /// The date, `YYYY-MM-DD`, `offset_days` days after the instant `now` (seconds since 1970), kept within the years
+    /// that a response can be asked at, 1970 to 9999.
     fn date_at(now: i64, offset_days: i64) -> String {
-        crate::engine::template::epoch_to_iso((now + offset_days * 86400) as u64)[..10].to_string()
+        let at = (now + offset_days * 86400).clamp(0, clock::LAST / 1000);
+        crate::engine::template::epoch_to_iso(at as u64)[..10].to_string()
     }
 
     fn gen_timestamp_ms() -> String {
@@ -712,6 +714,12 @@ mod tests {
         assert_eq!(TemplateRenderer::date_at(951_868_799, 0), "2000-02-29");
         assert_eq!(TemplateRenderer::date_at(951_868_799, 1), "2000-03-01");
         assert_eq!(TemplateRenderer::date_at(951_782_401, -1), "2000-02-28");
+        // At the first and the last instants a response can be asked at.
+        assert_eq!(TemplateRenderer::date_at(0, -1), "1970-01-01");
+        assert_eq!(
+            TemplateRenderer::date_at(clock::LAST / 1000, 1),
+            "9999-12-31"
+        );
     }
 
     // A range takes its bounds and every value between them; one whose minimum is not below its maximum gives the

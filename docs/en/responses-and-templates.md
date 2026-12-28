@@ -199,7 +199,7 @@ A real backend does not always fail with a clean `500`. **What the error is** ma
 | Connection closed after the headers | The status and the headers, then a transport error. |
 | Connection closed halfway through the body | Half of the body, under the length of the whole: `curl` says how many bytes are missing. |
 
-Set the error rate to 1 so that every request fails; choosing a failure does it when the rate is 0. In a browser, `fetch` fails as it does when the network is lost. The [request log](request-log.md) says where the connection was closed.
+Set the error rate to 1 so that every request fails; choosing a failure does it when the rate is 0. In a browser, `fetch` fails as it does when the network is lost. The [request log](request-log.md) says where the connection was closed. A response that has no body, or whose client could not tell a cut from its end (a `HEAD`, a `204`, a `Content-Length` written shorter than the body), is closed without a response instead, whatever the choice: the call fails all the same.
 
 In a configuration file, or through the API, the `chaos` of the response holds these settings:
 
@@ -215,7 +215,8 @@ In a configuration file, or through the API, the `chaos` of the response holds t
 `fault` is `NoResponse`, `AfterHeaders` or `MidBody`; without it, an error is a response of `error_status`. A [scenario](scenarios.md) has its own chaos mode, set the same way.
 
 - The counts are held in memory: they start again when Mimicway restarts, when the limit changes, or when the rule is renamed.
-- A slow response holds one of the places of `MAX_OPEN_STREAMS`, and one more for each MiB; without a free place, the call gets `503`.
+- A slow response holds one of the places of `MAX_OPEN_STREAMS`, and one more for each 256 KiB; without a free place, the call gets `503`.
+- A call that gets a `429` is not an answer of the rule: it does not count for the [state](service-state.md) of the service.
 - Behind a reverse proxy, the client sees what the proxy makes of a closed connection, often a `502`.
 
 ## Server-sent events: a response sent event by event

@@ -48,6 +48,8 @@
     await refresh();
   }
 
+  const isFine = ({ status, fault }) => status < 400 && !fault;
+
   // A service is named by its group and its name: two groups may hold services of the same name. The filter keeps
   // the pair as a key; a service kept in the filter stays offered after its calls left the log, so that the filter can
   // be seen and changed.
@@ -78,6 +80,7 @@
         if (filters.status === '3xx' && (s < 300 || s >= 400)) return false;
         if (filters.status === '4xx' && (s < 400 || s >= 500)) return false;
         if (filters.status === '5xx' && s < 500) return false;
+        if (filters.status === 'cut' && !l.fault) return false;
       }
 
       if (filters.text && !l.path.toLowerCase().includes(filters.text.toLowerCase())) return false;
@@ -186,6 +189,7 @@
       <option value="3xx">{t('3xx (redirection)')}</option>
       <option value="4xx">{t('4xx (client error)')}</option>
       <option value="5xx">{t('5xx (server error)')}</option>
+      <option value="cut">{t('Connection closed by a rule')}</option>
     </select>
 
     <select
@@ -273,11 +277,7 @@
               <span>{did}{log.captured?.state ? ` [${log.captured.state}]` : ''}</span>
             </span>
           {/if}
-          <span
-            class="status"
-            class:status-ok={log.status < 400 && !log.fault}
-            class:status-err={log.status >= 400 || log.fault}
-          >
+          <span class="status" class:status-ok={isFine(log)} class:status-err={!isFine(log)}>
             <span class="sr-only">{t('Status')}</span> <span>{log.status || '—'}</span>
           </span>
           <button
@@ -397,8 +397,8 @@
         <div class="detail-row">
           <dt>{t('Status')}</dt>
           <dd>
-            <span class="status" class:status-ok={detailLog.status < 400} class:status-err={detailLog.status >= 400}>
-              {detailLog.status}
+            <span class="status" class:status-ok={isFine(detailLog)} class:status-err={!isFine(detailLog)}>
+              {detailLog.status || '—'}
             </span>
           </dd>
         </div>

@@ -44,7 +44,9 @@ impl<'r> Asked<'r> {
             .find(|(name, _)| name.trim() == place.parameter)
             .map(|(_, value)| value);
         let said = [
-            (self.headers.get(place.header)).and_then(|value| value.to_str().ok()),
+            // What is no text is no name either, but it was said: a time that cannot be read is refused.
+            (self.headers.get(place.header))
+                .map(|value| std::str::from_utf8(value.as_bytes()).unwrap_or("\u{fffd}")),
             self.query.get(place.parameter).map(String::as_str),
             of_cookie,
         ];

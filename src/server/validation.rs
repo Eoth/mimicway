@@ -410,7 +410,7 @@ fn check_collections(collections: &[crate::models::Collection]) -> Result<(), Va
         };
         if path.len() > MAX_PATH_BYTES {
             return error(tr(
-                "The path of a collection is at most {0} characters long.",
+                "The path of a collection is at most {0} bytes long: an accented letter takes two.",
                 &[&MAX_PATH_BYTES],
             ));
         }

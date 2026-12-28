@@ -45,8 +45,15 @@ async fn start(services: Vec<Service>, limits: Limits) -> (String, crate::server
 
 /// All that the server writes for a call before it closes the connection, which the client leaves open.
 async fn read_raw(address: &str, path: &str) -> String {
+    exchange(
+        address,
+        &format!("GET {path} HTTP/1.1\r\nhost: localhost\r\n\r\n"),
+    )
+    .await
+}
+
+async fn exchange(address: &str, request: &str) -> String {
     let mut stream = tokio::net::TcpStream::connect(address).await.unwrap();
-    let request = format!("GET {path} HTTP/1.1\r\nhost: localhost\r\n\r\n");
     stream.write_all(request.as_bytes()).await.unwrap();
     let mut read = Vec::new();
     let closed = stream.read_to_end(&mut read);
@@ -140,6 +147,137 @@ async fn each_fault_closes_the_connection_where_it_says() {
     }
 }
 
+/// Each failure, in each response where a cut could pass for the end: the client meets an error, and the log says what it
+/// met. The judges are the socket and an HTTP client.
+#[tokio::test]
+async fn a_cut_that_would_not_be_seen_is_no_response_at_all() {
+    let cases = [
+        ("no-content", "GET", "1.1", json!({"status": 204})),
+        ("not-modified", "GET", "1.1", json!({"status": 304})),
+        ("head", "HEAD", "1.1", json!({})),
+        ("said-shorter", "GET", "1.1", json!({"length": "0"})),
+        ("empty-old", "GET", "1.0", json!({"body": ""})),
+        ("stream-head", "HEAD", "1.1", json!({"events": true})),
+        ("stream-old", "GET", "1.0", json!({"events": true})),
+        // These are seen: a length, or a last chunk, is missed.
+        ("seen", "GET", "1.1", json!({})),
+        ("seen-old", "GET", "1.0", json!({})),
+        ("seen-empty", "GET", "1.1", json!({"body": ""})),
+        ("seen-longer", "GET", "1.1", json!({"length": "10"})),
+        ("seen-stream", "GET", "1.1", json!({"events": true})),
+    ];
+    for fault in ["AfterHeaders", "MidBody"] {
+        let of_case = |(name, _, _, said): &(&str, &str, &str, Value)| {
+            let body = said["body"].as_str().unwrap_or("0123456789");
+            let mut service = service(name, body, json!({"error_rate": 1.0, "fault": fault}));
+            let response = &mut service.rules[0].response;
+            response.status = said["status"].as_u64().unwrap_or(200) as u16;
+            if let Some(length) = said["length"].as_str() {
+                response.headers = vec![crate::models::HeaderEntry {
+                    name: "Content-Length".into(),
+                    value: length.into(),
+                }];
+            }
+            if said["events"].is_boolean() {
+                let events = json!({"events": [{"data": "one"}, {"data": "two"}]});
+                response.events = Some(serde_json::from_value(events).unwrap());
+            }
+            service.rules[0].method = "GET".into();
+            let mut head = service.rules[0].clone();
+            head.method = "HEAD".into();
+            head.name = "head".into();
+            service.rules.push(head);
+            service
+        };
+        let services = cases.iter().map(of_case).collect();
+        let (address, state) = start(services, Limits::default()).await;
+        for (name, method, version, _) in &cases {
+            let request = format!("{method} /{name} HTTP/{version}\r\nhost: localhost\r\n\r\n");
+            let read = exchange(&address, &request).await;
+            let entry = serde_json::to_value(state.request_log.recent(1)).unwrap();
+            let logged = (entry[0]["fault"].clone(), entry[0]["status"].clone());
+            if name.starts_with("seen") {
+                assert!(read.starts_with("HTTP/1."), "{fault} {name}: {read}");
+                assert_eq!(logged, (json!(fault), json!(200)), "{name}");
+            } else {
+                assert_eq!(read, "", "{fault} {name}");
+                assert_eq!(logged, (json!("NoResponse"), json!(0)), "{name}");
+            }
+            if *method == "GET" && *version == "1.1" {
+                let got = call(&address, &format!("/{name}")).await;
+                assert_eq!(got.1, None, "{fault} {name}: {got:?}");
+            }
+        }
+    }
+}
+
+/// A client that asks for a body and reads none of it: the places it holds are free again once a write has waited as long
+/// as a write may. The body is larger than what the system keeps for a socket.
+#[tokio::test]
+async fn a_client_that_reads_nothing_gives_its_places_back() {
+    let large = "x".repeat(8 << 20);
+    let services = vec![
+        service("mute", &large, json!({"bytes_per_second": u32::MAX})),
+        service("slow", "0123456789", json!({"bytes_per_second": 1000})),
+    ];
+    let stall = Duration::from_millis(400);
+    let limits = Limits::new(16, 1 << 20)
+        .with_streams(33)
+        .with_patience(stall, stall);
+    let (address, _) = start(services, limits).await;
+    let mut mute = tokio::net::TcpStream::connect(&address).await.unwrap();
+    let request = b"GET /mute HTTP/1.1\r\nhost: localhost\r\n\r\n";
+    mute.write_all(request).await.unwrap();
+    tokio::time::sleep(stall / 4).await;
+    assert_eq!(call(&address, "/slow").await.0, Some(503));
+    let deadline = Instant::now() + Duration::from_secs(10);
+    while call(&address, "/slow").await.0 != Some(200) {
+        assert!(Instant::now() < deadline, "its places are never free");
+        tokio::time::sleep(Duration::from_millis(50)).await;
+    }
+    // One that reads, however late each time, gets it all.
+    let mut reader = tokio::net::TcpStream::connect(&address).await.unwrap();
+    reader.write_all(request).await.unwrap();
+    let mut read = 0;
+    let mut piece = vec![0; 1 << 20];
+    let started = Instant::now();
+    while read < large.len() {
+        tokio::time::sleep(stall / 4).await;
+        let got = reader.read(&mut piece).await.unwrap();
+        assert!(got > 0, "closed after {read} bytes");
+        read += got;
+    }
+    assert!(started.elapsed() > stall);
+}
+
+#[tokio::test]
+async fn a_server_that_stops_does_not_wait_for_a_slow_response_to_end() {
+    let slow = service("slow", "0123456789", json!({"bytes_per_second": 1}));
+    let data = temp_data_dir("faults-stop");
+    let config = MockConfig {
+        services: vec![slow],
+        groups: vec![],
+    };
+    let state = test_state(&data, config, auth_disabled()).await;
+    let app = crate::server::build_router(state, &data);
+    let listener = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
+    let address = listener.local_addr().unwrap();
+    let grace = Duration::from_millis(300);
+    let limits = Limits::default().with_patience(grace, grace);
+    let (stop, stopped) = tokio::sync::oneshot::channel::<()>();
+    let serving = tokio::spawn(async move {
+        crate::server::limits::serve(listener, app, &limits, async {
+            let _ = stopped.await;
+        })
+        .await;
+    });
+    let answered = reqwest::get(format!("http://{address}/slow"));
+    assert_eq!(answered.await.unwrap().status(), 200);
+    stop.send(()).unwrap();
+    let stopped = tokio::time::timeout(Duration::from_secs(5), serving).await;
+    stopped.expect("the server stops").unwrap();
+}
+
 #[tokio::test]
 async fn a_slow_body_takes_its_time_and_comes_whole() {
     let text = "é123456789".repeat(300);
@@ -171,14 +309,24 @@ async fn a_slow_body_takes_its_time_and_comes_whole() {
 
 #[tokio::test]
 async fn slow_bodies_take_the_places_of_the_streams() {
+    let whole = |length: usize| Content::Text(vec![0; length].into()).places();
+    assert_eq!([0, 262_143, 262_144, 10 << 20].map(whole), [1, 1, 2, 41]);
     let services = vec![
+        service(
+            "cut",
+            "0123456789",
+            json!({"bytes_per_second": 1, "error_rate": 1.0, "fault": "MidBody"}),
+        ),
         service("slow", "0123456789", json!({"bytes_per_second": 1})),
         service("quick", "ok", json!({"error_rate": 0.0})),
     ];
-    let (address, _) = start(services, Limits::new(16, 1 << 20).with_streams(1)).await;
+    let (address, state) = start(services, Limits::new(16, 1 << 20).with_streams(1)).await;
     let first = reqwest::get(format!("http://{address}/slow"))
         .await
         .unwrap();
+    // A refusal is whole: the log gives it no failure.
+    assert_eq!(call(&address, "/cut").await.0, Some(503));
+    assert_eq!(state.request_log.recent(1)[0].fault, None);
     assert_eq!(call(&address, "/slow").await.0, Some(503));
     assert_eq!(call(&address, "/quick").await.0, Some(200));
     drop(first);
@@ -287,6 +435,39 @@ async fn a_rule_past_its_limit_answers_429_and_starts_again_when_it_changes() {
     assert_eq!(state.call_limits.lock().len(), 2);
     change(|config| drop(config.services.pop())).await;
     assert_eq!(state.call_limits.lock().len(), 1);
+}
+
+/// Only the answers of a rule count for the state of its service: a call past the limit, or one that asks for a time that
+/// cannot be read, moves nothing.
+#[tokio::test]
+async fn a_call_that_is_refused_is_no_answer_of_a_state() {
+    let mut build = service(
+        "build",
+        "running",
+        json!({"limit": {"calls": 1, "seconds": 1}}),
+    );
+    build.rules[0].state =
+        serde_json::from_value(json!({"only_in": "start", "go_to": "done", "after": 2})).unwrap();
+    let mut done = service("build", "done", json!({}));
+    done.rules[0].name = "done".into();
+    build.rules.push(done.rules.remove(0));
+    let (address, _) = start(vec![build], Limits::default()).await;
+    let ask = async |time: &[u8]| {
+        let value = reqwest::header::HeaderValue::from_bytes(time).unwrap();
+        let request = reqwest::Client::new().get(format!("http://{address}/build"));
+        let response = request.header("X-Mimicway-Time", value).send().await;
+        let response = response.unwrap();
+        (response.status().as_u16(), response.text().await.unwrap())
+    };
+    for unreadable in ["tomorrow", "31 décembre"] {
+        assert_eq!(ask(unreadable.as_bytes()).await.0, 400);
+    }
+    assert_eq!(ask(b"31 d\xe9cembre").await.0, 400);
+    assert_eq!(ask(b"+0s").await, (200, "running".into()));
+    assert_eq!(ask(b"+0s").await.0, 429);
+    tokio::time::sleep(Duration::from_millis(1100)).await;
+    assert_eq!(ask(b"+0s").await, (200, "running".into()));
+    assert_eq!(ask(b"+0s").await, (200, "done".into()));
 }
 
 #[test]

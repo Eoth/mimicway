@@ -20,6 +20,9 @@
 //!   a JSON condition, a script and a `{{body.…}}` variable peak at 130 MB with four of them admitted, within the
 //!   256 MiB the Kubernetes manifests give the pod. A request streamed to its backend (a proxied service) holds no
 //!   body, and counts nothing.
+//! - **60 seconds without a client taking anything more** of what is written to it: past them, its connection is closed
+//!   (`server::write_stall`). One that stopped reading held its response, and a place among the streams, for as long as
+//!   it liked. Reverse proxies cut such a client after the same time.
 //! - **256 event streams open at once** (`MAX_OPEN_STREAMS`): a rule that answers with server-sent events keeps its
 //!   connection until its last event, up to ten minutes, after its request has left the count of requests in
 //!   flight. The next stream is answered 503 at once, with `Retry-After`. A stream holds its connection and the
@@ -29,6 +32,7 @@
 use super::faults::Dropped;
 use super::rate_limits::{Peer, RateLimits};
 use super::validation::is_management_api_route;
+use super::write_stall::WriteStall;
 use axum::Router;
 use axum::body::{Body, Bytes};
 use axum::extract::{Request, State};
@@ -47,6 +51,10 @@ use tokio::sync::{OwnedSemaphorePermit, Semaphore};
 const HEADER_READ_TIMEOUT: Duration = Duration::from_secs(10);
 const BODY_GRACE: Duration = Duration::from_secs(10);
 const BODY_MIN_RATE: u64 = 16 * 1024;
+const WRITE_STALL: Duration = Duration::from_secs(60);
+/// How long the requests in progress have to end once the server is asked to stop, which leaves time to write the
+/// configuration: orchestrators kill it 10 seconds after they asked.
+const SHUTDOWN_GRACE: Duration = Duration::from_secs(8);
 const DEFAULT_MAX_REQUESTS_IN_FLIGHT: usize = 1024;
 const DEFAULT_MAX_BUFFERED_BODY_SIZE: usize = 48 * 1024 * 1024;
 const DEFAULT_MAX_OPEN_STREAMS: usize = 256;
@@ -67,6 +75,8 @@ pub struct Limits {
     header_timeout: Duration,
     body_grace: Duration,
     body_min_rate: u64,
+    write_stall: Duration,
+    shutdown_grace: Duration,
     refusals: Arc<Refusals>,
     rates: RateLimits,
 }
@@ -125,6 +135,8 @@ impl Limits {
             header_timeout: HEADER_READ_TIMEOUT,
             body_grace: BODY_GRACE,
             body_min_rate: BODY_MIN_RATE,
+            write_stall: WRITE_STALL,
+            shutdown_grace: SHUTDOWN_GRACE,
             refusals: Arc::default(),
             rates: RateLimits::default(),
         }
@@ -159,6 +171,13 @@ impl Limits {
         self
     }
 
+    #[cfg(test)]
+    pub(crate) fn with_patience(mut self, write_stall: Duration, shutdown_grace: Duration) -> Self {
+        self.write_stall = write_stall;
+        self.shutdown_grace = shutdown_grace;
+        self
+    }
+
     /// The numbers of the settings above, as `mimicway report` prints them, before any request took its share.
     pub(crate) fn in_force(&self) -> Vec<(&'static str, String)> {
         let mut all = vec![
@@ -190,7 +209,8 @@ impl Limits {
     }
 }
 
-/// Serves `app` on `listener` until `shutdown` completes, then waits for the requests in progress. What `axum::serve`
+/// Serves `app` on `listener` until `shutdown` completes, then waits for the requests in progress, `SHUTDOWN_GRACE` at
+/// most: a slow response takes minutes, and what comes after this must not be lost for it. What `axum::serve`
 /// does, plus the timer that makes hyper bound the time a client takes to send its request headers.
 pub async fn serve(
     listener: tokio::net::TcpListener,
@@ -247,6 +267,7 @@ pub async fn serve(
             });
         let service = TowerToHyperService::new(service);
         let builder = builder.clone();
+        let stream = WriteStall::new(stream, limits.write_stall);
         let mut stop = stop_rx.clone();
         let drained = drained_rx.clone();
         tokio::spawn(async move {
@@ -264,7 +285,12 @@ pub async fn serve(
     }
     drop(drained_rx);
     drop(listener);
-    drained_tx.closed().await;
+    if tokio::time::timeout(limits.shutdown_grace, drained_tx.closed())
+        .await
+        .is_err()
+    {
+        tracing::warn!("stopping with responses still being sent");
+    }
 }
 
 /// What makes hyper close a connection without a response: a rule asks for it (`server::faults`).

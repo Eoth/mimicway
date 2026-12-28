@@ -199,7 +199,7 @@ Un vrai backend n'échoue pas toujours par un `500` bien propre. **Nature de l'e
 | Connexion fermée après les en-têtes | Le statut et les en-têtes, puis une erreur de transport. |
 | Connexion fermée au milieu du corps | La moitié du corps, sous la longueur du tout : `curl` dit combien d'octets manquent. |
 
-Mettez le taux d'erreur à 1 pour que chaque requête échoue ; choisir une panne le fait quand le taux est à 0. Dans un navigateur, `fetch` échoue comme quand le réseau est perdu. Le [journal des requêtes](request-log.md) dit où la connexion a été fermée.
+Mettez le taux d'erreur à 1 pour que chaque requête échoue ; choisir une panne le fait quand le taux est à 0. Dans un navigateur, `fetch` échoue comme quand le réseau est perdu. Le [journal des requêtes](request-log.md) dit où la connexion a été fermée. Une réponse sans corps, ou dont le client ne pourrait pas distinguer une coupure de la fin (un `HEAD`, un `204`, un `Content-Length` écrit plus court que le corps), est fermée sans réponse à la place, quel que soit le choix : l'appel échoue quand même.
 
 Dans un fichier de configuration, ou par l'API, le `chaos` de la réponse contient ces réglages :
 
@@ -215,7 +215,8 @@ Dans un fichier de configuration, ou par l'API, le `chaos` de la réponse contie
 `fault` vaut `NoResponse`, `AfterHeaders` ou `MidBody` ; sans lui, une erreur est une réponse de statut `error_status`. Un [scénario](scenarios.md) a son propre mode chaos, réglé de la même façon.
 
 - Les comptes sont gardés en mémoire : ils repartent quand Mimicway redémarre, quand la limite change, ou quand la règle est renommée.
-- Une réponse lente occupe une des places de `MAX_OPEN_STREAMS`, et une de plus par Mio ; sans place libre, l'appel reçoit `503`.
+- Une réponse lente occupe une des places de `MAX_OPEN_STREAMS`, et une de plus par 256 Kio ; sans place libre, l'appel reçoit `503`.
+- Un appel qui reçoit un `429` n'est pas une réponse de la règle : il ne compte pas pour l'[état](service-state.md) du service.
 - Derrière un reverse proxy, le client voit ce que le proxy fait d'une connexion fermée, souvent un `502`.
 
 ## Server-sent events : une réponse envoyée événement par événement
@@ -256,7 +257,7 @@ Dans un fichier de configuration ou par l'API, les événements sont dans les `e
 
 ## Une réponse qui est un fichier : PDF, image, archive
 
-Un modèle ne peut pas contenir un PDF, une image ou une archive. Le format **Fichier** répond avec un fichier que vous choisissez, octet pour octet. Choisissez-le dans le formulaire : il est envoyé aussitôt à Mimicway, et son type de contenu va dans les en-têtes de la réponse, où vous pouvez le changer. Le statut, les autres en-têtes, le script et le [mode chaos](#mode-chaos--pannes-et-lenteurs-à-la-demande) de la règle s'appliquent comme à toute réponse : un fichier peut être envoyé lentement, ou coupé à la moitié.
+Un template ne peut pas contenir un PDF, une image ou une archive. Le format **Fichier** répond avec un fichier que vous choisissez, octet pour octet. Choisissez-le dans le formulaire : il est envoyé aussitôt à Mimicway, et son type de contenu va dans les en-têtes de la réponse, où vous pouvez le changer. Le statut, les autres en-têtes, le script et le [mode chaos](#mode-chaos--pannes-et-lenteurs-à-la-demande) de la règle s'appliquent comme à toute réponse : un fichier peut être envoyé lentement, ou coupé à la moitié.
 
 Mimicway garde les fichiers dans le répertoire `files/` de son répertoire de données, chacun sous le SHA-256 de ses octets, et la règle désigne le fichier par lui :
 

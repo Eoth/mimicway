@@ -87,19 +87,18 @@ pub fn follow_renames(config: &mut MockConfig, before: &Service, after: &Service
     };
     let rules = (&before.rules[..], &after.rules[..]);
     let now = |rule: &str| same(rules, |one| &one.name, rule);
+    // Of the whole service, not of what a situation says: a name taken again is stale there too.
+    let taken: HashSet<&String> = (before.rules.iter())
+        .filter_map(|was| {
+            now(&was.name)
+                .map(|(_, is)| &is.name)
+                .filter(|is| **is != was.name)
+        })
+        .collect();
     for situation in &mut group.situations {
-        let of_service = situation.answers.iter();
-        let of_service = of_service.filter(|one| one.service == before.name);
-        let renamed: Vec<&String> = of_service
-            .filter_map(|one| {
-                now(&one.rule)
-                    .map(|(_, is)| &is.name)
-                    .filter(|is| **is != one.rule)
-            })
-            .collect();
         situation.answers.retain(|one| {
             if one.service == before.name {
-                !renamed.contains(&&one.rule)
+                !taken.contains(&one.rule)
             } else {
                 one.service != after.name
             }

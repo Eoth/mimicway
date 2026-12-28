@@ -2643,6 +2643,8 @@ struct RuleTestResponse {
     state_matches: bool,
     overall_matched: bool,
     body_truncated: bool,
+    // The request asks for a time that cannot be read: a mock answers it with a 400.
+    unreadable_time: bool,
     all_of: Vec<ConditionEvaluation>,
     any_of: Vec<ConditionEvaluation>,
     // The script's error, replayed against the captured request (one item at most); empty when the rule does not match
@@ -2667,16 +2669,29 @@ async fn test_rule(
 ) -> Json<RuleTestResponse> {
     let locale = crate::engine::fake::Locale::of(payload.fake_data_locale.as_deref());
     let clock = asked_time(&payload);
-    let clock = Clock::of(payload.clock.as_deref(), clock.as_deref()).unwrap_or_default();
+    let of_service = payload.clock.clone();
+    let asked = Clock::of(of_service.as_deref(), clock.as_deref());
+    let clock = asked.or_else(|| Clock::of(of_service.as_deref(), None));
     let replay = || replay_rule(&state, payload);
-    crate::engine::fake::LOCALE.sync_scope(locale, || CLOCK.sync_scope(clock, replay))
+    let replay = || CLOCK.sync_scope(clock.unwrap_or_default(), replay);
+    let Json(mut replayed) = crate::engine::fake::LOCALE.sync_scope(locale, replay);
+    replayed.unreadable_time = asked.is_none();
+    Json(replayed)
 }
 
 /// The time the captured request asks for.
 fn asked_time(payload: &RuleTestRequest) -> Option<String> {
     let request = &payload.request;
+    // One by one: a name that HTTP refuses does not hide the others.
+    let headers = request.headers.iter().filter_map(|(name, value)| {
+        let name = axum::http::HeaderName::from_bytes(name.as_bytes()).ok()?;
+        Some((
+            name,
+            axum::http::HeaderValue::from_bytes(value.as_bytes()).ok()?,
+        ))
+    });
     let asked = crate::server::scenarios::Asked {
-        headers: &axum::http::HeaderMap::try_from(&request.headers).unwrap_or_default(),
+        headers: &headers.collect(),
         query: &request.query_params,
     };
     asked
@@ -2753,6 +2768,7 @@ fn replay_rule(state: &AppState, payload: RuleTestRequest) -> Json<RuleTestRespo
         state_matches: outcome.state_matches,
         overall_matched: outcome.overall_matched,
         body_truncated,
+        unreadable_time: false,
         all_of: outcome.group.all_of,
         any_of: outcome.group.any_of,
         script_errors,

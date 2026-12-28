@@ -50,6 +50,8 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/) and 
 - In French, the messages of the interface and of the API have their accents and their typography, and say in French what they left in English. The full reset asks for a word of the language: `EFFACER` in French, `RESET` in English.
 
 ### Fixed
+- A client that stops reading is disconnected after 60 seconds without taking anything more, as reverse proxies do. It held its response, and a place among the event streams, for as long as it liked.
+- A server asked to stop ends within 8 seconds, its configuration written, even when a response is still being sent. An event stream could keep it waiting for ten minutes.
 - Automatic mode no longer writes the same rule again after each call when an answer has several headers: they were written in a new order each time.
 - Switching a response from JSON to XML keeps the transformations of its values: `{{path.id | first(3)}}` became `{{path.id}}`, without a word. Picking a transformation inside parentheses already typed (`first(`) no longer adds a second `}}`.
 - A refused user name or password on the sign-in screen says so, where it said that the session had expired.

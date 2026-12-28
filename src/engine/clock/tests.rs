@@ -302,12 +302,26 @@ async fn a_request_says_its_time_else_the_service_does_else_it_is_the_real_one()
 #[tokio::test]
 async fn the_rule_tester_reads_the_time_of_the_service_and_of_the_captured_request() {
     let (base, _) = served(service(None)).await;
-    for (clock, headers, expected) in [
-        (json!("2024-02-29"), json!({}), "2024-02-29T00:00:00Z"),
+    for (clock, headers, expected, unreadable) in [
+        (
+            json!("2024-02-29"),
+            json!({}),
+            "2024-02-29T00:00:00Z",
+            false,
+        ),
+        // A name that HTTP refuses, in a request written by hand, hides nothing.
         (
             json!(null),
-            json!({"x-mimicway-time": "2001-01-01"}),
+            json!({"x-mimicway-time": "2001-01-01", "not a name": "x"}),
             "2001-01-01T00:00:00Z",
+            false,
+        ),
+        // A mock answers 400: the tester says so, and goes on at the time of the service.
+        (
+            json!("2024-02-29"),
+            json!({"x-mimicway-time": "31 décembre"}),
+            "2024-02-29T00:00:00Z",
+            true,
         ),
     ] {
         let request = json!({
@@ -329,6 +343,7 @@ async fn the_rule_tester_reads_the_time_of_the_service_and_of_the_captured_reque
             format!("{expected} {expected}"),
             "{answer}"
         );
+        assert_eq!(answer["unreadable_time"], unreadable, "{answer}");
     }
 }
 

@@ -3,7 +3,7 @@ use crate::engine::matcher::match_path;
 use crate::engine::script::{ScriptContext, ScriptEngine, ScriptResult};
 use crate::engine::{ChaosMode, MatchEngine, RequestData, TemplateContext, render_response};
 use crate::models::{
-    Fault, Group, MockConfig, RuleAction, START, Service, TablesInReach, WsdlMode,
+    Fault, Group, MockConfig, Rule, RuleAction, START, Service, TablesInReach, WsdlMode,
 };
 use crate::server::AppState;
 use crate::server::collections::{Call, Done, starts_alike};
@@ -640,6 +640,7 @@ async fn handle_service(
     // `parts` keeps the request's own headers for a proxy rule, which relays them: the map the rules read holds one value
     // per name and only values that are text.
     let (parts, body) = req.into_parts();
+    let caller = faults::Caller::of(&parts);
     let query_params = extract_query_params(parts.uri.query());
     let headers = extract_headers(&parts.headers);
     let content_type = headers.get("content-type").cloned();
@@ -681,20 +682,46 @@ async fn handle_service(
         tables: TablesInReach::new(service, group),
     };
 
+    let asked = Asked {
+        headers: &parts.headers,
+        query: &request_data.query_params,
+    };
+    let situation = state.situations.of(group, asked);
+    // `None`: the request says a time that cannot be read, and gets a 400.
+    let clock = Clock::of(service.clock.as_deref(), asked.name(&TIME));
+    // The seconds to wait, when the rule takes no more calls.
+    let mut past_limit = None;
+    // Whether a rule gives its response; a refusal is not one of the answers its state counts.
+    let mut gives_its_response = |rule: &Rule| {
+        if rule.action == RuleAction::Proxy {
+            return true;
+        }
+        let answering = Answering::new(rule, &service.name, asked, situation);
+        let limit = answering.response().chaos.as_ref().and_then(|c| c.limit);
+        past_limit = limit.filter(|_| clock.is_some()).and_then(|limit| {
+            let now = tokio::time::Instant::now();
+            state.call_limits.refuses(service, &answering, limit, now)
+        });
+        clock.is_some() && past_limit.is_none()
+    };
+
     let matched = if service.rules.iter().any(|rule| rule.state.is_some()) {
         let may_answer = states::may_answer(&service.rules, &request_data);
         // The body may have taken long to come: a service changed meanwhile is not moved by the rules it had. No change
         // happens within this step.
         let choose = |now: &MockConfig| {
-            state
-                .states
-                .choose(service, may_answer, is_still(service, now))
+            let answers = |rule: &Rule| gives_its_response(rule) && is_still(service, now);
+            state.states.choose(service, may_answer, answers)
         };
         let (found, matched) = state.store.with_current(choose).await;
         request_data.state = Some(found);
         matched
     } else {
-        MatchEngine::first_match(&service.rules, &request_data)
+        let matched = MatchEngine::first_match(&service.rules, &request_data);
+        if let Some((rule, _)) = &matched {
+            gives_its_response(rule);
+        }
+        matched
     };
 
     // The request is already fully buffered for matching (`request_data`), so keeping its details for the rule tester
@@ -763,11 +790,6 @@ async fn handle_service(
     let mut merged_params = path_params;
     merged_params.extend(sub_params);
 
-    let asked = Asked {
-        headers: &parts.headers,
-        query: &request_data.query_params,
-    };
-    let situation = state.situations.of(group, asked);
     let mut answering = Answering::new(rule, &service.name, asked, situation);
     let answer = answering.response();
     let log = |answering: Answering, status: u16, captured| {
@@ -775,7 +797,7 @@ async fn handle_service(
             .request_log
             .log_mock(service, &method_str, path, answering, status, captured);
     };
-    let Some(clock) = Clock::of(service.clock.as_deref(), asked.name(&TIME)) else {
+    let Some(clock) = clock else {
         let status = StatusCode::BAD_REQUEST;
         log(answering, status.as_u16(), captured);
         return (status, UNREADABLE_TIME).into_response();
@@ -784,13 +806,7 @@ async fn handle_service(
     let chaos = answer.chaos.as_ref();
     let respond = async {
         if let Some(chaos) = chaos {
-            let limit = chaos.limit;
-            let wait = limit.and_then(|limit| {
-                state
-                    .call_limits
-                    .refuses(service, &answering, limit, tokio::time::Instant::now())
-            });
-            if let Some(seconds) = wait {
+            if let Some(seconds) = past_limit {
                 let status = StatusCode::TOO_MANY_REQUESTS;
                 log(answering, status.as_u16(), captured);
                 let after = [(axum::http::header::RETRY_AFTER, seconds.to_string())];
@@ -853,6 +869,7 @@ async fn handle_service(
                 &ctx,
                 captured,
                 stream_budget.as_ref(),
+                caller,
             )
             .await;
         }
@@ -869,6 +886,7 @@ async fn handle_service(
                 };
                 let Some(found) = found else {
                     let status = StatusCode::INTERNAL_SERVER_ERROR;
+                    answering.fault = None;
                     tracing::error!(
                         service_key = %service.name, rule = %rule.name, file = %file.name,
                         "the file of a rule is not in the data directory"
@@ -883,8 +901,17 @@ async fn handle_service(
                 faults::Content::File(found)
             }
         };
+        let length = content.length();
+        if let Some(cut_at) = faults::cut_of(answering.fault, length)
+            && !caller.sees_a_cut(status, &resp_headers, cut_at, Some(length))
+        {
+            answering.fault = Some(Fault::NoResponse);
+            log(answering, 0, captured);
+            return faults::dropped();
+        }
         let sent = faults::body(content, answering.fault, rate, stream_budget.as_ref());
         let Some((body, length)) = sent else {
+            answering.fault = None;
             log(
                 answering,
                 StatusCode::SERVICE_UNAVAILABLE.as_u16(),

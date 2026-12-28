@@ -23,7 +23,7 @@ impl Default for Clock {
 }
 
 /// 9999-12-31T23:59:59.999Z: past it, a year has five digits and no date format of the responses holds it.
-const LAST: i64 = 253_402_300_799_999;
+pub(crate) const LAST: i64 = 253_402_300_799_999;
 
 impl Clock {
     /// An ISO 8601 date or date-time from 1970 to 9999 (`2026-12-31T10:00:00Z`; UTC without an offset, midnight without

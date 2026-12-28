@@ -191,6 +191,27 @@ fn an_answer_left_under_a_name_goes_when_the_name_is_taken_again() {
     }
 }
 
+#[test]
+fn a_name_taken_again_is_stale_in_every_situation() {
+    let before = service("bank", json!([rule("a", &["slow", "down"])]));
+    let after = service("bank", json!([rule("b", &["slow", "down"])]));
+    // `b` was deleted after the first situation was written, which says nothing of `a`.
+    let mut config = MockConfig {
+        services: vec![],
+        groups: vec![group(json!([
+            {"name": "one", "answers": answers(&[("bank", "b", "down"), ("bank", "c", "down")])},
+            {"name": "two", "answers": answers(&[("bank", "a", "slow")])},
+        ]))],
+    };
+    follow_renames(&mut config, &before, &after);
+    let [one, two] = &config.groups[0].situations[..] else {
+        panic!("two situations");
+    };
+    assert_eq!(scenario_in(one, "bank", "b"), None);
+    assert_eq!(scenario_in(one, "bank", "c"), Some("down"));
+    assert_eq!(scenario_in(two, "bank", "b"), Some("slow"));
+}
+
 proptest! {
     #![proptest_config(crate::test_seed::config(1024, 0x7369_7475_3031))]
 

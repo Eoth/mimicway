@@ -13,6 +13,7 @@
 use crate::engine::{TemplateContext, TemplateRenderer};
 use crate::models::{EventStream, Fault, Service};
 use crate::server::AppState;
+use crate::server::faults::{self, Caller};
 use crate::server::limits::StreamBudget;
 use crate::server::request_log::{CapturedRequest, StreamOutcome, StreamRecord};
 use crate::server::scenarios::Answering;
@@ -49,18 +50,25 @@ pub(crate) async fn respond(
     ctx: &TemplateContext<'_>,
     captured: Option<CapturedRequest>,
     budget: Option<&StreamBudget>,
+    caller: Caller,
 ) -> Response {
     let (rule, answer) = (answering.rule, answering.response());
-    let cut_at = match answering.fault {
-        Some(Fault::AfterHeaders) => Some(0),
-        Some(Fault::MidBody) => Some(stream.events.len() / 2),
-        Some(Fault::NoResponse) | None => stream.cut_at,
-    };
-    let log_refusal = |status: StatusCode, captured| {
+    let status = StatusCode::from_u16(answer.status).unwrap_or(StatusCode::OK);
+    let headers = TemplateRenderer::render_headers(&answer.headers, ctx);
+    let cut_by_fault = faults::cut_of(answering.fault, stream.events.len());
+    let log_without_stream = |status: u16, fault, captured| {
+        let answering = Answering { fault, ..answering };
         state
             .request_log
-            .log_mock(service, method, path, answering, status.as_u16(), captured);
+            .log_mock(service, method, path, answering, status, captured);
     };
+    if cut_by_fault.is_some() && !caller.sees_a_cut(status, &headers, 0, None) {
+        log_without_stream(0, Some(Fault::NoResponse), captured);
+        return faults::dropped();
+    }
+    let cut_at = cut_by_fault.or(stream.cut_at);
+    let log_refusal =
+        |status: StatusCode, captured| log_without_stream(status.as_u16(), None, captured);
     let permit = match budget.map(|budget| budget.open(1)) {
         Some(None) => {
             log_refusal(StatusCode::SERVICE_UNAVAILABLE, captured);
@@ -82,7 +90,6 @@ pub(crate) async fn respond(
             .into_response();
     };
 
-    let status = StatusCode::from_u16(answer.status).unwrap_or(StatusCode::OK);
     let record = state.request_log.log_stream(
         service,
         method,
@@ -98,7 +105,6 @@ pub(crate) async fn respond(
     );
 
     let mut response = Response::builder().status(status);
-    let headers = TemplateRenderer::render_headers(&answer.headers, ctx);
     let has = |name: &str| headers.iter().any(|(n, _)| n.eq_ignore_ascii_case(name));
     if !has("content-type") {
         response = response.header(header::CONTENT_TYPE, "text/event-stream");

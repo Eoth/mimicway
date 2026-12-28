@@ -104,12 +104,13 @@ impl ServiceStates {
     }
 
     /// The state the service is in, and which of the rules that `may_answer` does in it: the answer is counted, and the
-    /// service moved when the rule says so. `moves`: whether the service is still the one the rules were read from.
+    /// service moved when the rule says so. `answers`: whether the rule chosen gives its response, to a service that is
+    /// still the one the rules were read from.
     pub fn choose<'a>(
         &self,
         service: &Service,
         may_answer: Vec<Answering<'a>>,
-        moves: bool,
+        answers: impl FnOnce(&Rule) -> bool,
     ) -> (String, Option<Answering<'a>>) {
         let mut states = self.lock();
         let state = states
@@ -119,6 +120,7 @@ impl ServiceStates {
         let chosen = may_answer
             .into_iter()
             .find(|(rule, _)| rule.only_in().is_none_or(|only_in| only_in == state));
+        let moves = chosen.as_ref().is_some_and(|(rule, _)| answers(rule));
         let next = chosen.as_ref().and_then(|(rule, _)| {
             let (next, after) = rule.state.as_ref()?.next()?;
             Some((&rule.name, next, after))

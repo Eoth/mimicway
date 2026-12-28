@@ -52,10 +52,20 @@
   // Both of them: a limit without its time is one of a minute.
   const limitSaid = () => (limit.calls ? { calls: limit.calls, seconds: limit.seconds || 60 } : null);
 
+  // Whether the rate of the errors was written by the choice of a failure: it goes with it.
+  let rateOfFault = false;
   function chooseFault(fault) {
     chaos.fault = fault || null;
+    // Its field goes with the choice of a failure, and an empty one could not be saved.
+    chaos.error_status ??= 500;
     // Chosen while no request fails, it would do nothing.
-    if (fault && !chaos.error_rate) chaos.error_rate = 1;
+    if (fault && !chaos.error_rate) {
+      chaos.error_rate = 1;
+      rateOfFault = true;
+    } else if (!fault && rateOfFault) {
+      if (chaos.error_rate === 1) chaos.error_rate = 0;
+      rateOfFault = false;
+    }
   }
 
   let responseOpen = $state(true);
@@ -1232,7 +1242,13 @@
             </label>
             <label>
               {t('Calls at most, then 429')}
-              <input type="number" bind:value={limit.calls} min="1" data-testid="rule-form-chaos-limit-calls-input" />
+              <input
+                type="number"
+                bind:value={limit.calls}
+                min="1"
+                required={!!limit.seconds}
+                data-testid="rule-form-chaos-limit-calls-input"
+              />
             </label>
             <label>
               {t('Every (seconds)')}

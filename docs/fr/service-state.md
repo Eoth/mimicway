@@ -54,4 +54,5 @@ curl -X PUT http://localhost:7342/api/services/builds/state \
 - Aucun prérequis : disponible dans toutes les installations, pour les services en mode mock.
 - L'état est gardé en mémoire. Il revient à `start` quand Mimicway redémarre, quand le service change (ses règles comprises) et quand toute la configuration est remplacée.
 - Il y a un état par service, partagé par tous ses clients : deux séries de tests lancées en même temps sur le même service changent le même état. Donnez à chacune son propre service.
+- Un appel refusé avant que la règle réponde, au-delà de sa [limite d'appels](responses-and-templates.md#mode-chaos--pannes-et-lenteurs-à-la-demande) ou pour une [heure](frozen-time.md) illisible, ne compte pas comme une réponse.
 - Les règles qui parlent d'un état ne répondent pas aux [messages Kafka](kafka-messaging.md).

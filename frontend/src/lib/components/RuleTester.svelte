@@ -160,6 +160,12 @@
           {/if}
         </ul>
 
+        {#if result.unreadable_time}
+          <p class="callout callout-danger" role="alert" data-testid="rule-tester-unreadable-time">
+            {t('The request asks for a time that cannot be read: a mock answers it with a 400.')}
+          </p>
+        {/if}
+
         {#if result.script_errors?.length > 0}
           <div class="callout callout-danger" role="alert" data-testid="rule-tester-script-errors">
             <p class="callout-title">

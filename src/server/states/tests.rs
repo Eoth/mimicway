@@ -46,7 +46,7 @@ fn take<'a>(
     request: &RequestData,
 ) -> (String, Option<&'a Rule>) {
     let may_answer = may_answer(&service.rules, request);
-    let (state, chosen) = states.choose(service, may_answer, true);
+    let (state, chosen) = states.choose(service, may_answer, |_| true);
     (state, chosen.map(|(rule, _)| rule))
 }
 

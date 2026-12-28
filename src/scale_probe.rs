@@ -890,7 +890,7 @@ fn service_states(n: usize) {
         let states = ServiceStates::default();
         for service in &before.services {
             let may_answer = states::may_answer(&service.rules, &request);
-            assert!(states.choose(service, may_answer, true).1.is_some());
+            assert!(states.choose(service, may_answer, |_| true).1.is_some());
         }
         states.follow(&ConfigChange::Edited {
             before: &before,
