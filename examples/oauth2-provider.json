@@ -1,0 +1,369 @@
+{
+  "services": [
+    {
+      "name": "oauth2",
+      "listen_path": "",
+      "real_target_url": "",
+      "is_mocked": true,
+      "rewrite_directory_urls": false,
+      "group_name": null,
+      "wsdl_mode": "auto",
+      "rules": [
+        {
+          "name": "discovery",
+          "method": "GET",
+          "sub_path": "/.well-known/openid-configuration",
+          "action": "mock",
+          "script": null,
+          "conditions": {
+            "all_of": [],
+            "any_of": []
+          },
+          "response": {
+            "status": 200,
+            "headers": [
+              {
+                "name": "Content-Type",
+                "value": "application/json"
+              }
+            ],
+            "body": [
+              {
+                "type": "Template",
+                "template": "{\"issuer\":\"{{self_url | replace(\"/.well-known/openid-configuration\",\"\")}}\",\"authorization_endpoint\":\"{{self_url | replace(\"/.well-known/openid-configuration\",\"\")}}/authorize\",\"token_endpoint\":\"{{self_url | replace(\"/.well-known/openid-configuration\",\"\")}}/token\",\"userinfo_endpoint\":\"{{self_url | replace(\"/.well-known/openid-configuration\",\"\")}}/userinfo\",\"introspection_endpoint\":\"{{self_url | replace(\"/.well-known/openid-configuration\",\"\")}}/introspect\",\"revocation_endpoint\":\"{{self_url | replace(\"/.well-known/openid-configuration\",\"\")}}/revoke\",\"response_types_supported\":[\"code\"],\"grant_types_supported\":[\"authorization_code\",\"refresh_token\",\"client_credentials\"],\"scopes_supported\":[\"openid\",\"profile\",\"email\"]}"
+              }
+            ],
+            "chaos": null
+          }
+        },
+        {
+          "name": "authorize",
+          "method": "GET",
+          "sub_path": "/authorize",
+          "action": "mock",
+          "script": null,
+          "conditions": {
+            "all_of": [],
+            "any_of": []
+          },
+          "response": {
+            "status": 302,
+            "headers": [
+              {
+                "name": "Location",
+                "value": "{{query.redirect_uri}}?code=demo-code&state={{query.state}}"
+              }
+            ],
+            "body": [],
+            "chaos": null
+          }
+        },
+        {
+          "name": "token-wrong-client",
+          "method": "POST",
+          "sub_path": "/token",
+          "action": "mock",
+          "script": null,
+          "conditions": {
+            "all_of": [
+              {
+                "source": {
+                  "type": "FormField",
+                  "key": "client_secret"
+                },
+                "operator": {
+                  "type": "Eq",
+                  "value": "wrong"
+                }
+              }
+            ],
+            "any_of": []
+          },
+          "response": {
+            "status": 401,
+            "headers": [
+              {
+                "name": "Content-Type",
+                "value": "application/json"
+              },
+              {
+                "name": "WWW-Authenticate",
+                "value": "Basic realm=\"oauth2\""
+              }
+            ],
+            "body": [
+              {
+                "type": "Template",
+                "template": "{\"error\":\"invalid_client\",\"error_description\":\"The secret of the client is wrong.\"}"
+              }
+            ],
+            "chaos": null
+          }
+        },
+        {
+          "name": "token-expired-code",
+          "method": "POST",
+          "sub_path": "/token",
+          "action": "mock",
+          "script": null,
+          "conditions": {
+            "all_of": [
+              {
+                "source": {
+                  "type": "FormField",
+                  "key": "code"
+                },
+                "operator": {
+                  "type": "Eq",
+                  "value": "expired"
+                }
+              }
+            ],
+            "any_of": []
+          },
+          "response": {
+            "status": 400,
+            "headers": [
+              {
+                "name": "Content-Type",
+                "value": "application/json"
+              }
+            ],
+            "body": [
+              {
+                "type": "Template",
+                "template": "{\"error\":\"invalid_grant\",\"error_description\":\"The code has expired.\"}"
+              }
+            ],
+            "chaos": null
+          }
+        },
+        {
+          "name": "token-client-credentials",
+          "method": "POST",
+          "sub_path": "/token",
+          "action": "mock",
+          "script": null,
+          "conditions": {
+            "all_of": [
+              {
+                "source": {
+                  "type": "FormField",
+                  "key": "grant_type"
+                },
+                "operator": {
+                  "type": "Eq",
+                  "value": "client_credentials"
+                }
+              }
+            ],
+            "any_of": []
+          },
+          "response": {
+            "status": 200,
+            "headers": [
+              {
+                "name": "Content-Type",
+                "value": "application/json"
+              },
+              {
+                "name": "Cache-Control",
+                "value": "no-store"
+              }
+            ],
+            "body": [
+              {
+                "type": "Template",
+                "template": "{\"access_token\":\"access-{{uuid}}\",\"token_type\":\"Bearer\",\"expires_in\":3600}"
+              }
+            ],
+            "chaos": null
+          }
+        },
+        {
+          "name": "token",
+          "method": "POST",
+          "sub_path": "/token",
+          "action": "mock",
+          "script": null,
+          "conditions": {
+            "all_of": [],
+            "any_of": []
+          },
+          "response": {
+            "status": 200,
+            "headers": [
+              {
+                "name": "Content-Type",
+                "value": "application/json"
+              },
+              {
+                "name": "Cache-Control",
+                "value": "no-store"
+              }
+            ],
+            "body": [
+              {
+                "type": "Template",
+                "template": "{\"access_token\":\"access-{{uuid}}\",\"refresh_token\":\"refresh-{{uuid}}\",\"token_type\":\"Bearer\",\"expires_in\":3600,\"scope\":\"openid profile email\"}"
+              }
+            ],
+            "chaos": null
+          }
+        },
+        {
+          "name": "userinfo",
+          "method": "GET",
+          "sub_path": "/userinfo",
+          "action": "mock",
+          "script": null,
+          "conditions": {
+            "all_of": [
+              {
+                "source": {
+                  "type": "Header",
+                  "key": "Authorization"
+                },
+                "operator": {
+                  "type": "Contains",
+                  "value": "Bearer "
+                }
+              }
+            ],
+            "any_of": []
+          },
+          "response": {
+            "status": 200,
+            "headers": [
+              {
+                "name": "Content-Type",
+                "value": "application/json"
+              }
+            ],
+            "body": [
+              {
+                "type": "Template",
+                "template": "{\"sub\":\"user-42\",\"given_name\":\"{{\"42\" | fake(FirstName)}}\",\"family_name\":\"{{\"42\" | fake(LastName)}}\",\"email\":\"user-42@example.test\",\"email_verified\":true}"
+              }
+            ],
+            "chaos": null
+          }
+        },
+        {
+          "name": "userinfo-without-token",
+          "method": "GET",
+          "sub_path": "/userinfo",
+          "action": "mock",
+          "script": null,
+          "conditions": {
+            "all_of": [],
+            "any_of": []
+          },
+          "response": {
+            "status": 401,
+            "headers": [
+              {
+                "name": "Content-Type",
+                "value": "application/json"
+              },
+              {
+                "name": "WWW-Authenticate",
+                "value": "Bearer error=\"invalid_token\""
+              }
+            ],
+            "body": [
+              {
+                "type": "Template",
+                "template": "{\"error\":\"invalid_token\"}"
+              }
+            ],
+            "chaos": null
+          }
+        },
+        {
+          "name": "introspect-expired",
+          "method": "POST",
+          "sub_path": "/introspect",
+          "action": "mock",
+          "script": null,
+          "conditions": {
+            "all_of": [
+              {
+                "source": {
+                  "type": "FormField",
+                  "key": "token"
+                },
+                "operator": {
+                  "type": "Eq",
+                  "value": "expired"
+                }
+              }
+            ],
+            "any_of": []
+          },
+          "response": {
+            "status": 200,
+            "headers": [
+              {
+                "name": "Content-Type",
+                "value": "application/json"
+              }
+            ],
+            "body": [
+              {
+                "type": "Template",
+                "template": "{\"active\":false}"
+              }
+            ],
+            "chaos": null
+          }
+        },
+        {
+          "name": "introspect",
+          "method": "POST",
+          "sub_path": "/introspect",
+          "action": "mock",
+          "script": null,
+          "conditions": {
+            "all_of": [],
+            "any_of": []
+          },
+          "response": {
+            "status": 200,
+            "headers": [
+              {
+                "name": "Content-Type",
+                "value": "application/json"
+              }
+            ],
+            "body": [
+              {
+                "type": "Template",
+                "template": "{\"active\":true,\"sub\":\"user-42\",\"scope\":\"openid profile email\",\"token_type\":\"Bearer\"}"
+              }
+            ],
+            "chaos": null
+          }
+        },
+        {
+          "name": "revoke",
+          "method": "POST",
+          "sub_path": "/revoke",
+          "action": "mock",
+          "script": null,
+          "conditions": {
+            "all_of": [],
+            "any_of": []
+          },
+          "response": {
+            "status": 200,
+            "headers": [],
+            "body": [],
+            "chaos": null
+          }
+        }
+      ]
+    }
+  ],
+  "groups": []
+}

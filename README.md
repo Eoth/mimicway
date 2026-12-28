@@ -198,6 +198,7 @@ All under `/api`, JSON in and out. Error messages follow the request's `Accept-L
 | GET | `/api/health` | Liveness probe. |
 | GET | `/api/version` | Version of the running server. |
 | GET, PUT | `/api/config` | Whole configuration: read (filtered to what the caller may see), replace. |
+| POST | `/api/config/compare` | What a configuration file, whole or partial, would change here, group by group and service by service; nothing changes. |
 | DELETE | `/api/config/reset` | Remove every service and group (super-admin; a protected backup is kept). |
 | GET | `/api/config/backups` | List backups (super-admin). |
 | POST | `/api/config/restore/{file}` | Restore a backup (super-admin). |
@@ -352,7 +353,7 @@ src/
   tcp/          raw TCP mocks (feature tcp-mock)
 frontend/       Svelte 5 UI, Vitest and Playwright tests
 k8s/            Kubernetes manifests
-examples/       configurations ready to import
+examples/       configurations and packs ready to import
 ```
 
 ### Translations

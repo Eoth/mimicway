@@ -4,16 +4,14 @@
   import { withoutMarks } from './lib/automatic-marks.js';
   import {
     getServices,
-    getConfig,
     putConfig,
+    compareConfig,
     toggleService,
     createService,
-    updateService,
     resetConfig,
     getAuthStatus,
     validateToken,
     getGroups,
-    createGroup,
     getMessagingStatus,
     getTcpStatus,
     getVersion,
@@ -30,6 +28,7 @@
   import BackupManager from './lib/components/BackupManager.svelte';
   import ConfirmDialog from './lib/components/ConfirmDialog.svelte';
   import { t, getLocale, setLocale, LOCALES, say, reasonOf, SaidError } from './lib/i18n.svelte.js';
+  import { download } from './lib/export-file.js';
   import { applyTheme, initialTheme, saveTheme } from './lib/theme.js';
   import { requestLogFilters, clearFilters } from './lib/log-filters.svelte.js';
   import { ruleFromRequest } from './lib/rule-from-request.js';
@@ -335,15 +334,7 @@
 
   async function exportConfig() {
     try {
-      const config = { services, groups };
-      const json = JSON.stringify(config, null, 2);
-      const blob = new Blob([json], { type: 'application/json' });
-      const url = URL.createObjectURL(blob);
-      const a = document.createElement('a');
-      a.href = url;
-      a.download = `mimicway-config-${new Date().toISOString().slice(0, 10)}.json`;
-      a.click();
-      URL.revokeObjectURL(url);
+      download({ services, groups }, 'config');
       showNotification(say('Configuration exported'), 'success');
     } catch (e) {
       showNotification(say('Export error: {0}', reasonOf(e)), 'error');
@@ -368,7 +359,8 @@
   }
 
   let fileInput = $state(null);
-  let importPending = $state(null);
+  // What the file holds, how it compares, and the dialog that shows it (ConfigImport.svelte).
+  let importPending = $state.raw(null);
   async function importConfig() {
     fileInput?.click();
   }
@@ -394,12 +386,11 @@
           ),
         );
       }
-      const canReplace = !auth.enabled || auth.isSuperAdmin;
-      if (canReplace) {
-        importPending = config;
-      } else {
-        await doImportMerge(config);
-      }
+      const [comparison, { default: ConfigImport }] = await Promise.all([
+        compareConfig(config),
+        import('./lib/components/ConfigImport.svelte'),
+      ]);
+      importPending = { config, comparison, ConfigImport };
     } catch (e) {
       showNotification(say('Import error: {0}', reasonOf(e)), 'error');
     }
@@ -420,34 +411,24 @@
     }
   }
 
-  async function doImportMerge(config) {
+  async function handleImported(added, addedGroups, replaced) {
     importPending = null;
-    try {
-      let addedGroups = 0;
-      for (const grp of config.groups || []) {
-        if (!groups.some((g) => g.name === grp.name)) {
-          const created = await createGroup(grp);
-          groups = [...groups, created];
-          addedGroups++;
-        }
-      }
-      let added = 0;
-      for (const svc of config.services) {
-        // Matched on name and group: two services of the same name in different groups are different, and a merge
-        // comparing names only would skip a service that is new.
-        if (!services.some((s) => s.name === svc.name && s.group_name === (svc.group_name ?? null))) {
-          const result = await createService(svc);
-          services = [...services, result];
-          added++;
-        }
-      }
-      showNotification(say('{0} service(s) and {1} group(s) added', added, addedGroups), 'success');
-      view = 'list';
-      selectedService = null;
-      selectedServiceGroup = null;
-    } catch (e) {
-      showNotification(say('Import error: {0}', reasonOf(e)), 'error');
-    }
+    await loadData();
+    showNotification(
+      replaced > 0
+        ? say('{0} service(s) and {1} group(s) added, {2} service(s) replaced', added, addedGroups, replaced)
+        : say('{0} service(s) and {1} group(s) added', added, addedGroups),
+      'success',
+    );
+    view = 'list';
+    selectedService = null;
+    selectedServiceGroup = null;
+  }
+  // The requests before the one that failed did their work.
+  async function handleImportError(e) {
+    importPending = null;
+    await loadData();
+    showNotification(say('Import error: {0}', reasonOf(e)), 'error');
   }
 
   function showNotification(message, type) {
@@ -727,61 +708,16 @@
   {/if}
 
   {#if importPending}
-    <div
-      class="modal-overlay"
-      role="dialog"
-      aria-modal="true"
-      aria-label={t('Import mode')}
-      data-testid="app-import-modal"
-    >
-      <div class="modal-content">
-        <div class="modal-header">
-          <h3>{t('Import the configuration')}</h3>
-          <button
-            type="button"
-            class="btn-close"
-            onclick={() => (importPending = null)}
-            aria-label={t('Close')}
-            data-testid="app-import-modal-close-button"
-          >
-            &#10005;
-          </button>
-        </div>
-        <p>
-          {t(
-            '{0} service(s) and {1} group(s) found in the file.',
-            importPending.services.length,
-            importPending.groups?.length ?? 0,
-          )}
-        </p>
-        <div class="import-actions">
-          <button
-            type="button"
-            class="btn btn-primary"
-            onclick={() => doImportReplace(importPending)}
-            data-testid="app-import-replace-button"
-          >
-            {t('Replace everything')}
-          </button>
-          <button
-            type="button"
-            class="btn btn-outline"
-            onclick={() => doImportMerge(importPending)}
-            data-testid="app-import-merge-button"
-          >
-            {t('Merge (add what is missing)')}
-          </button>
-          <button
-            type="button"
-            class="btn btn-secondary"
-            onclick={() => (importPending = null)}
-            data-testid="app-import-cancel-button"
-          >
-            {t('Cancel')}
-          </button>
-        </div>
-      </div>
-    </div>
+    {@const { config, comparison, ConfigImport } = importPending}
+    <ConfigImport
+      file={config}
+      {comparison}
+      canReplaceAll={!auth.enabled || auth.isSuperAdmin}
+      onReplaceAll={() => doImportReplace(config)}
+      onImported={handleImported}
+      onError={handleImportError}
+      onClose={() => (importPending = null)}
+    />
   {/if}
 
   <ConfirmDialog
@@ -1072,12 +1008,6 @@
     color: var(--color-primary-hover);
   }
 
-  .import-actions {
-    display: flex;
-    gap: var(--space-3);
-    flex-wrap: wrap;
-    margin-top: var(--space-4);
-  }
   .loading {
     text-align: center;
     padding: var(--space-12);

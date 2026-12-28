@@ -97,6 +97,7 @@ fn body_of(method: &str, path: &str) -> Option<Value> {
         ("GET" | "DELETE", _) | (_, "ping" | "observe" | "undo" | "recording") => return None,
         // Without credentials to try: whoever may sign in is told that they are missing.
         ("POST", "login" | "rule-test" | "rule-explanation" | "rule-conflicts") => json!({}),
+        ("POST", "config/compare") => json!({"services": [], "groups": []}),
         ("POST", "validate") => json!({"script": "1"}),
         ("POST", "openapi") => json!({"document": MINIMAL_OPENAPI}),
         ("PUT", "config") => json!({"services": [], "groups": []}),

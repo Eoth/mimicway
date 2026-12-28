@@ -198,6 +198,7 @@ Tout est sous `/api`, en JSON à l'entrée comme à la sortie. Les messages d'er
 | GET | `/api/health` | Sonde de vivacité. |
 | GET | `/api/version` | Version du serveur qui répond. |
 | GET, PUT | `/api/config` | Configuration complète : lire (filtrée selon ce que l'appelant peut voir), remplacer. |
+| POST | `/api/config/compare` | Ce qu'un fichier de configuration, entier ou partiel, changerait ici, groupe par groupe et service par service ; rien ne change. |
 | DELETE | `/api/config/reset` | Supprimer tous les services et groupes (super-admin ; une sauvegarde protégée est conservée). |
 | GET | `/api/config/backups` | Lister les sauvegardes (super-admin). |
 | POST | `/api/config/restore/{file}` | Restaurer une sauvegarde (super-admin). |
@@ -352,7 +353,7 @@ src/
   tcp/          mocks TCP bruts (fonctionnalité tcp-mock)
 frontend/       interface Svelte 5, tests Vitest et Playwright
 k8s/            manifestes Kubernetes
-examples/       configurations prêtes à importer
+examples/       configurations et packs prêts à importer
 ```
 
 ### Traductions

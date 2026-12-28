@@ -1,4 +1,5 @@
 {
+  "You have no right to create or change a service there.": "Vous n'avez pas le droit de créer ou de modifier un service à cet endroit.",
   "\"{0}\" is the URL code of the group \"{1}\": an ungrouped service cannot use it as its name.": "« {0} » est le code URL du groupe « {1} » : un service sans groupe ne peut pas porter ce nom.",
   "'{0}' was not found as a {1}, but it is present as a {2} in this request": "« {0} » n'a pas été trouvé comme {1}, mais est présent comme {2} dans cette requête",
   "A TCP service named \"{0}\" already exists.": "Un service TCP nommé « {0} » existe déjà.",

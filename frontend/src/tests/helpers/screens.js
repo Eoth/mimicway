@@ -105,6 +105,33 @@ export const explanation = {
   any_of: [{ condition: present, verdict: 'unknown', missing: 'body', found_value: null, hint: null }],
 };
 
+const nothing = { settings: false, added: [], removed: [], changed: [], reordered: false };
+const everything = { settings: true, added: ['r2'], removed: ['r3'], changed: ['r1'], reordered: true };
+const compared = (name, state, over = {}) => ({ name, group_name: null, state, reason: null, ...nothing, ...over });
+// A file with every verdict and every difference.
+export const importProps = {
+  file: {
+    groups: [
+      { name: 'g1', code: 'other' },
+      { name: 'g2', code: 'c0d3e' },
+    ],
+    services: ['n1', 'b2', 'a1', 'x1'].map((name) => ({ ...mocked, name })),
+  },
+  comparison: {
+    groups: [
+      { name: 'g1', state: 'same', code: 'c0d3e', reason: null },
+      { name: 'g2', state: 'new', code: 'c0d3f', reason: null },
+    ],
+    services: [
+      compared('n1', 'new', { group_name: 'g2' }),
+      compared('b2', 'different', everything),
+      compared('a1', 'same'),
+      compared('x1', 'refused', { reason: 'r1' }),
+    ],
+  },
+  canReplaceAll: true,
+};
+
 /**
  * Gives the API client, mocked by the test file with `vi.mock('../lib/api.js')` (every function becomes a `vi.fn()`),
  * the answers the screens show.
@@ -394,6 +421,14 @@ export const SCREEN_GROUPS = [
           await fireEvent.input(c.querySelector('textarea'), { target: { value: 'openapi: 3.0.0' } });
           await fireEvent.submit(c.querySelector('form'));
           await appeared(c, 'api-importer-draft');
+        },
+      },
+      {
+        id: 'config-import',
+        component: component('ConfigImport'),
+        props: importProps,
+        open: async (c) => {
+          await click(c, 'config-import-replace-1');
         },
       },
       { id: 'service-form', component: component('ServiceForm'), props: { availableGroups: [group] } },

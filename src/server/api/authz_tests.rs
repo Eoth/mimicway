@@ -8,7 +8,7 @@ use crate::server::test_support::{mock_service, serve, temp_data_dir, test_state
 use reqwest::StatusCode;
 use serde_json::{Value, json};
 
-struct App {
+pub(super) struct App {
     root: String,
     realm: FakeRealm,
     client: reqwest::Client,
@@ -36,8 +36,6 @@ async fn start() -> App {
 
 /// With `allowed_targets`, the proxy connects only within that `PROXY_ALLOWED_TARGETS` list.
 async fn start_with(allowed_targets: Option<&str>) -> App {
-    let realm = FakeRealm::start().await;
-    let auth_config = realm.auth_config(vec!["root".into()]);
     let config = MockConfig {
         services: vec![grouped("billing", "team-a"), grouped("stock", "team-b")],
         groups: vec![
@@ -45,6 +43,12 @@ async fn start_with(allowed_targets: Option<&str>) -> App {
             group("team-b", "tmbbb", &["carol"], &[]),
         ],
     };
+    start_on(config, allowed_targets).await
+}
+
+pub(super) async fn start_on(config: MockConfig, allowed_targets: Option<&str>) -> App {
+    let realm = FakeRealm::start().await;
+    let auth_config = realm.auth_config(vec!["root".into()]);
     let data_dir = temp_data_dir("authz");
     let mut state = test_state(&data_dir, config, auth_config.clone()).await;
     state.keycloak = Some(KeycloakClient::new(auth_config));
@@ -81,21 +85,21 @@ impl App {
         (status, resp.json().await.unwrap_or(Value::Null))
     }
 
-    async fn get(&self, user: &str, path: &str) -> (StatusCode, Value) {
+    pub(super) async fn get(&self, user: &str, path: &str) -> (StatusCode, Value) {
         self.call(user, reqwest::Method::GET, path, None).await
     }
 
-    async fn put(&self, user: &str, path: &str, body: Value) -> (StatusCode, Value) {
+    pub(super) async fn put(&self, user: &str, path: &str, body: Value) -> (StatusCode, Value) {
         self.call(user, reqwest::Method::PUT, path, Some(body))
             .await
     }
 
-    async fn post(&self, user: &str, path: &str, body: Value) -> (StatusCode, Value) {
+    pub(super) async fn post(&self, user: &str, path: &str, body: Value) -> (StatusCode, Value) {
         self.call(user, reqwest::Method::POST, path, Some(body))
             .await
     }
 
-    async fn delete(&self, user: &str, path: &str) -> (StatusCode, Value) {
+    pub(super) async fn delete(&self, user: &str, path: &str) -> (StatusCode, Value) {
         self.call(user, reqwest::Method::DELETE, path, None).await
     }
 }

@@ -194,6 +194,11 @@ export function putConfig(config) {
   return request('PUT', '/config', config);
 }
 
+/** What adding a configuration file here would do, item by item: nothing changes. */
+export function compareConfig(config) {
+  return request('POST', '/config/compare', config);
+}
+
 export function getLogs(limit = 50) {
   return request('GET', `/logs?limit=${limit}`);
 }

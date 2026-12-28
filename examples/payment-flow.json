@@ -1,0 +1,264 @@
+{
+  "services": [
+    {
+      "name": "payments",
+      "listen_path": "",
+      "real_target_url": "",
+      "is_mocked": true,
+      "rewrite_directory_urls": false,
+      "group_name": null,
+      "wsdl_mode": "auto",
+      "rules": [
+        {
+          "name": "create-declined",
+          "method": "POST",
+          "sub_path": "/payments",
+          "action": "mock",
+          "script": null,
+          "conditions": {
+            "all_of": [
+              {
+                "source": {
+                  "type": "JsonPointer",
+                  "key": "/card/number"
+                },
+                "operator": {
+                  "type": "Eq",
+                  "value": "4000000000000002"
+                }
+              }
+            ],
+            "any_of": []
+          },
+          "response": {
+            "status": 402,
+            "headers": [
+              {
+                "name": "Content-Type",
+                "value": "application/json"
+              }
+            ],
+            "body": [
+              {
+                "type": "Template",
+                "template": "{\"error\":{\"code\":\"card_declined\",\"message\":\"The bank refused this card.\"}}"
+              }
+            ],
+            "chaos": null
+          }
+        },
+        {
+          "name": "create",
+          "method": "POST",
+          "sub_path": "/payments",
+          "action": "mock",
+          "script": null,
+          "conditions": {
+            "all_of": [
+              {
+                "source": {
+                  "type": "JsonPointer",
+                  "key": "/amount"
+                },
+                "operator": {
+                  "type": "Exists"
+                }
+              }
+            ],
+            "any_of": []
+          },
+          "response": {
+            "status": 201,
+            "headers": [
+              {
+                "name": "Content-Type",
+                "value": "application/json"
+              }
+            ],
+            "body": [
+              {
+                "type": "Template",
+                "template": "{\"id\":\"{{uuid}}\",\"status\":\"authorized\",\"amount\":{{body.amount | json_value}},\"currency\":{{body.currency | default(\"EUR\") | json_value}},\"created_at\":\"{{now_iso}}\"}"
+              }
+            ],
+            "chaos": null
+          }
+        },
+        {
+          "name": "create-without-amount",
+          "method": "POST",
+          "sub_path": "/payments",
+          "action": "mock",
+          "script": null,
+          "conditions": {
+            "all_of": [],
+            "any_of": []
+          },
+          "response": {
+            "status": 400,
+            "headers": [
+              {
+                "name": "Content-Type",
+                "value": "application/json"
+              }
+            ],
+            "body": [
+              {
+                "type": "Template",
+                "template": "{\"error\":{\"code\":\"missing_field\",\"message\":\"The field \\\"amount\\\" is required.\"}}"
+              }
+            ],
+            "chaos": null
+          }
+        },
+        {
+          "name": "list",
+          "method": "GET",
+          "sub_path": "/payments",
+          "action": "mock",
+          "script": null,
+          "conditions": {
+            "all_of": [],
+            "any_of": []
+          },
+          "response": {
+            "status": 200,
+            "headers": [
+              {
+                "name": "Content-Type",
+                "value": "application/json"
+              }
+            ],
+            "body": [
+              {
+                "type": "Template",
+                "template": "{\"data\":[{\"id\":\"pay-1\",\"status\":\"captured\",\"amount\":1250,\"currency\":\"EUR\"},{\"id\":\"pay-2\",\"status\":\"refunded\",\"amount\":990,\"currency\":\"EUR\"}],\"has_more\":false}"
+              }
+            ],
+            "chaos": null
+          }
+        },
+        {
+          "name": "read-unknown",
+          "method": "GET",
+          "sub_path": "/payments/{id}",
+          "action": "mock",
+          "script": null,
+          "conditions": {
+            "all_of": [
+              {
+                "source": {
+                  "type": "PathParam",
+                  "key": "id"
+                },
+                "operator": {
+                  "type": "Eq",
+                  "value": "unknown"
+                }
+              }
+            ],
+            "any_of": []
+          },
+          "response": {
+            "status": 404,
+            "headers": [
+              {
+                "name": "Content-Type",
+                "value": "application/json"
+              }
+            ],
+            "body": [
+              {
+                "type": "Template",
+                "template": "{\"error\":{\"code\":\"not_found\",\"message\":\"No payment has this identifier.\"}}"
+              }
+            ],
+            "chaos": null
+          }
+        },
+        {
+          "name": "read",
+          "method": "GET",
+          "sub_path": "/payments/{id}",
+          "action": "mock",
+          "script": null,
+          "conditions": {
+            "all_of": [],
+            "any_of": []
+          },
+          "response": {
+            "status": 200,
+            "headers": [
+              {
+                "name": "Content-Type",
+                "value": "application/json"
+              }
+            ],
+            "body": [
+              {
+                "type": "Template",
+                "template": "{\"id\":{{path.id | json_value}},\"status\":\"captured\",\"amount\":1250,\"currency\":\"EUR\",\"holder\":{{path.id | fake(LastName) | json_value}}}"
+              }
+            ],
+            "chaos": null
+          }
+        },
+        {
+          "name": "capture",
+          "method": "POST",
+          "sub_path": "/payments/{id}/capture",
+          "action": "mock",
+          "script": null,
+          "conditions": {
+            "all_of": [],
+            "any_of": []
+          },
+          "response": {
+            "status": 200,
+            "headers": [
+              {
+                "name": "Content-Type",
+                "value": "application/json"
+              }
+            ],
+            "body": [
+              {
+                "type": "Template",
+                "template": "{\"id\":{{path.id | json_value}},\"status\":\"captured\",\"captured_at\":\"{{now_iso}}\"}"
+              }
+            ],
+            "chaos": null
+          }
+        },
+        {
+          "name": "refund",
+          "method": "POST",
+          "sub_path": "/payments/{id}/refunds",
+          "action": "mock",
+          "script": null,
+          "conditions": {
+            "all_of": [],
+            "any_of": []
+          },
+          "response": {
+            "status": 201,
+            "headers": [
+              {
+                "name": "Content-Type",
+                "value": "application/json"
+              }
+            ],
+            "body": [
+              {
+                "type": "Template",
+                "template": "{\"id\":\"{{uuid}}\",\"payment_id\":{{path.id | json_value}},\"status\":\"refunded\",\"created_at\":\"{{now_iso}}\"}"
+              }
+            ],
+            "chaos": null
+          }
+        }
+      ]
+    }
+  ],
+  "groups": []
+}

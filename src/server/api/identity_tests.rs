@@ -167,6 +167,13 @@ fn table() -> Vec<Case> {
         case("POST", "/rule-test", "/rule-test", J(json!({})), Other),
         case(
             "POST",
+            "/config/compare",
+            "/config/compare",
+            J(json!({"services": [], "groups": []})),
+            Other,
+        ),
+        case(
+            "POST",
             "/rule-explanation",
             "/rule-explanation",
             J(json!({})),

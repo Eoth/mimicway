@@ -55,6 +55,12 @@ const FRENCH_TEXTS = {
   'tcp-manager': ['Mock TCP brut', 'Écoute active'],
   'tcp-manager-new': ["Port d'écoute", 'Créer'],
   'api-importer': ['Règles à créer', '1 sur 1 choisies', "2 remarques sur ce qui n'a pas pu être repris"],
+  'config-import': [
+    'Impossible à importer',
+    'Ses services répondent ici sous /c0d3e, alors que le fichier indique /other.',
+    'règles qui diffèrent : r1',
+    'Ajouter et remplacer',
+  ],
   tutorial: ['Tutoriel : un premier mock', 'Étape 2 sur 5 : Appeler le service', 'Appeler le service'],
   'tutorial-closing': ['Le supprimer et fermer', 'Revenir au tutoriel'],
   'login-form': ['Connexion requise', 'Se connecter', "Le nom d'utilisateur est requis."],

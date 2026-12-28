@@ -21,6 +21,7 @@ use axum::{Json, Router};
 use std::collections::HashMap;
 use std::sync::Arc;
 
+mod comparison;
 mod recordings;
 
 pub fn routes() -> Router<AppState> {
@@ -65,6 +66,7 @@ pub fn routes() -> Router<AppState> {
         .route("/rule-test", post(test_rule))
         .route("/rule-explanation", post(explain_answer))
         .route("/rule-conflicts", post(check_rule_conflicts))
+        .route("/config/compare", post(compare_config))
         .route("/import/openapi", post(read_openapi))
         .route("/import/wsdl", post(read_wsdl))
         .route("/logs", get(get_logs).delete(clear_logs))
@@ -402,6 +404,50 @@ async fn put_config(
         .await
         .map_err(AppError::Store)?;
     Ok(Json(state.store.snapshot().await))
+}
+
+/// What merging `file` here would do (`comparison`). Nothing changes: any signed-in user may ask, and learns only what
+/// the routes that create would answer them.
+async fn compare_config(
+    State(state): State<AppState>,
+    Extension(user): Extension<AuthUser>,
+    JsonBody(file): JsonBody<MockConfig>,
+) -> Json<comparison::Comparison> {
+    let current = state.store.snapshot().await;
+    // Its own scope: what it borrows does not cross the lookups below.
+    let mut answer = {
+        let rights = comparison::Rights {
+            username: &user.username,
+            create: &|cfg, group| check_service_scope(&state, &user, cfg, group),
+            access: &|service| {
+                !state.auth_config.enabled
+                    || can_access_service(
+                        &user.username,
+                        user.is_super_admin,
+                        service,
+                        &current.groups,
+                    )
+            },
+        };
+        comparison::compare(&current, file.clone(), &rights)
+    };
+    // The targets are looked up last, and only for the services this user may create or change.
+    for (verdict, service) in answer.services.iter_mut().zip(&file.services) {
+        if matches!(
+            verdict.state,
+            comparison::State::New | comparison::State::Different
+        ) {
+            let stored = current
+                .services
+                .iter()
+                .find(|s| service_matches(s, verdict.group_name.as_deref(), &verdict.name));
+            if let Err(error) = check_target(&state, service, stored).await {
+                verdict.state = comparison::State::Refused;
+                verdict.reason = Some(comparison::reason_of(error));
+            }
+        }
+    }
+    Json(answer)
 }
 
 /// `config` as the API would hold it after creating its groups, then its services, one at a time: every rule of
@@ -3587,6 +3633,200 @@ mod tests {
             .unwrap();
         assert_eq!(status.len(), 1);
         assert_eq!(status[0].group_name.as_deref(), Some("team-a"));
+    }
+
+    /// The packs answer as their documentation says (docs/en/administration.md), and every rule of theirs has a call
+    /// that reaches it here.
+    #[tokio::test]
+    async fn the_calls_of_a_pack_are_answered_by_each_of_its_rules() {
+        const FORM: &str = "application/x-www-form-urlencoded";
+        const JSON: &str = "application/json";
+        // What is called, with a body; the rule that answers, its status and a part of what the caller gets.
+        let calls = [
+            (
+                "GET oauth2/.well-known/openid-configuration",
+                "",
+                "discovery",
+                200,
+                "/oauth2/token\"",
+            ),
+            (
+                "GET oauth2/authorize?redirect_uri=http%3A%2F%2Fapp.test%2Fcb&state=s1",
+                "",
+                "authorize",
+                302,
+                "http://app.test/cb?code=demo-code&state=s1",
+            ),
+            (
+                "POST oauth2/token",
+                "grant_type=client_credentials&client_secret=wrong",
+                "token-wrong-client",
+                401,
+                "invalid_client",
+            ),
+            (
+                "POST oauth2/token",
+                "grant_type=authorization_code&code=expired",
+                "token-expired-code",
+                400,
+                "invalid_grant",
+            ),
+            (
+                "POST oauth2/token",
+                "grant_type=client_credentials",
+                "token-client-credentials",
+                200,
+                "Bearer",
+            ),
+            (
+                "POST oauth2/token",
+                "grant_type=authorization_code&code=demo-code",
+                "token",
+                200,
+                "refresh-",
+            ),
+            (
+                "GET oauth2/userinfo",
+                "Bearer access-1",
+                "userinfo",
+                200,
+                "user-42",
+            ),
+            (
+                "GET oauth2/userinfo",
+                "",
+                "userinfo-without-token",
+                401,
+                "invalid_token",
+            ),
+            (
+                "POST oauth2/introspect",
+                "token=expired",
+                "introspect-expired",
+                200,
+                "false",
+            ),
+            (
+                "POST oauth2/introspect",
+                "token=access-1",
+                "introspect",
+                200,
+                "true",
+            ),
+            ("POST oauth2/revoke", "token=access-1", "revoke", 200, ""),
+            (
+                "POST payments/payments",
+                r#"{"amount":1250,"card":{"number":"4000000000000002"}}"#,
+                "create-declined",
+                402,
+                "card_declined",
+            ),
+            (
+                "POST payments/payments",
+                r#"{"amount":1250}"#,
+                "create",
+                201,
+                r#""amount":1250,"currency":"EUR""#,
+            ),
+            (
+                "POST payments/payments",
+                "{}",
+                "create-without-amount",
+                400,
+                "missing_field",
+            ),
+            ("GET payments/payments", "", "list", 200, "has_more"),
+            (
+                "GET payments/payments/unknown",
+                "",
+                "read-unknown",
+                404,
+                "not_found",
+            ),
+            (
+                "GET payments/payments/pay-7",
+                "",
+                "read",
+                200,
+                r#""id":"pay-7""#,
+            ),
+            (
+                "POST payments/payments/pay-7/capture",
+                "",
+                "capture",
+                200,
+                "captured",
+            ),
+            (
+                "POST payments/payments/pay-7/refunds",
+                "",
+                "refund",
+                201,
+                r#""payment_id":"pay-7""#,
+            ),
+        ];
+        let client = reqwest::Client::builder()
+            .redirect(reqwest::redirect::Policy::none())
+            .build()
+            .unwrap();
+        let api = spawn_test_app(MockConfig::empty()).await;
+        let root = api.trim_end_matches("/api");
+        for (file, service) in [("oauth2-provider", "oauth2"), ("payment-flow", "payments")] {
+            let path = format!("{}/examples/{file}.json", env!("CARGO_MANIFEST_DIR"));
+            let pack: serde_json::Value =
+                serde_json::from_str(&std::fs::read_to_string(path).unwrap()).unwrap();
+            let made = client.post(format!("{api}/services"));
+            let made = made.json(&pack["services"][0]).send().await.unwrap();
+            assert_eq!(made.status(), 201, "{}", made.text().await.unwrap());
+            let mut unused: std::collections::BTreeSet<&str> = pack["services"][0]["rules"]
+                .as_array()
+                .unwrap()
+                .iter()
+                .map(|rule| rule["name"].as_str().unwrap())
+                .collect();
+            for (call, body, rule, status, said) in calls {
+                let (method, address) = call.split_once(' ').unwrap();
+                if address.split('/').next() != Some(service) {
+                    continue;
+                }
+                let mut request =
+                    client.request(method.parse().unwrap(), format!("{root}/{address}"));
+                request = match body {
+                    "" => request,
+                    _ if body.starts_with("Bearer") => request.header("authorization", body),
+                    _ => {
+                        let media = if body.starts_with('{') { JSON } else { FORM };
+                        request.header("content-type", media).body(body)
+                    }
+                };
+                let answer = request.send().await.unwrap();
+                assert_eq!(answer.status(), status, "{call} {body}");
+                let headers = format!("{:?}", answer.headers());
+                let is_json = answer
+                    .headers()
+                    .get("content-type")
+                    .is_some_and(|t| t == JSON);
+                let text = answer.text().await.unwrap();
+                assert!(
+                    text.contains(said) || headers.contains(said),
+                    "{call} {body}: {headers} {text}"
+                );
+                assert!(!text.contains("{{"), "{text}");
+                if is_json {
+                    serde_json::from_str::<serde_json::Value>(&text)
+                        .unwrap_or_else(|e| panic!("{call}: {e}: {text}"));
+                }
+                unused.remove(rule);
+                let logs = client
+                    .get(format!("{api}/logs?limit=1"))
+                    .send()
+                    .await
+                    .unwrap();
+                let logs: serde_json::Value = logs.json().await.unwrap();
+                assert_eq!(logs[0]["rule_matched"], rule, "{call} {body}");
+            }
+            assert!(unused.is_empty(), "no call reaches {unused:?}");
+        }
     }
 
     #[tokio::test]

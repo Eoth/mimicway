@@ -114,19 +114,7 @@ Size M
 
 ## Release 0.7: a first mock without writing one
 
-| Theme | Items, in order | Taken together because |
-|---|---|---|
-| Shared | U13 | export and packs |
-
-### U13. Partial export and mock packs
-
-Size S
-
-**Why.** Import and export only cover the whole configuration, so sharing one service between teams means editing JSON by hand.
-
-**What.** Export a service or a group; import it into another instance with a preview of conflicts. A small gallery of generic, ready-to-import packs in `examples/` (an OAuth2 provider, a payment flow, a CI toolchain).
-
-**Done when.** A group exported from one instance imports into another with its rules intact.
+Every item of this release is done: see the [changelog](CHANGELOG.md).
 
 ## Release 0.8: mocks that behave like the real service
 
@@ -227,7 +215,7 @@ Size S
 
 **Why.** The tests of an application that calls a language model pay for each call, wait for it, get a different answer each time, and spend energy on a result nobody reads.
 
-**What.** A ready-to-import pack in `examples/` (U13): a chat endpoint in the request format most providers accept, answers streamed as server-sent events, the same text for the same request and seed, and the usual failures (rate limit, stream cut half-way with U11, slow first token); a guide page shows how to point an application at it.
+**What.** A ready-to-import pack in `examples/`: a chat endpoint in the request format most providers accept, answers streamed as server-sent events, the same text for the same request and seed, and the usual failures (rate limit, stream cut half-way with U11, slow first token); a guide page shows how to point an application at it.
 
 **Done when.** A sample client reads the same streamed answer twice, and sees each failure case as the transport error it expects.
 

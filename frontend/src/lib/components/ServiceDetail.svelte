@@ -8,6 +8,7 @@
   import ObservationSuggestions from './ObservationSuggestions.svelte';
   import ConfirmDialog from './ConfirmDialog.svelte';
   import { getHits, updateService, deleteService, reorderRules } from '../api.js';
+  import { download, partOf } from '../export-file.js';
   import { rulePath } from '../rule-sentence.js';
   import { buildServiceTestUrl } from '../service-url.js';
   import { t, say, reasonOf } from '../i18n.svelte.js';
@@ -66,6 +67,11 @@
   );
 
   let groupCode = $derived(availableGroups.find((g) => g.name === service?.group_name)?.code ?? '');
+
+  function exportService() {
+    const group = availableGroups.find((g) => g.name === service.group_name);
+    download(partOf([service], group), service.name);
+  }
 
   // The URL to call, as the service form shows it, where the rules of the service are written.
   let testUrl = $derived(
@@ -238,6 +244,15 @@
             data-testid="service-detail-edit-button"
           >
             {t('Edit the service')}
+          </button>
+          <button
+            type="button"
+            class="btn btn-outline"
+            onclick={exportService}
+            title={t('Download this service and its rules, to import them into another instance')}
+            data-testid="service-detail-export-button"
+          >
+            {t('Export')}
           </button>
           <button
             type="button"

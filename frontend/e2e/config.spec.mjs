@@ -140,12 +140,14 @@ test('an import with a missing field names it, in the language of the interface'
   ]) {
     await page.getByTestId('app-language-select').selectOption(language);
     await page.getByTestId('app-import-file-input').setInputFiles(file);
-    await page.getByTestId('app-import-replace-button').click();
     await expect(page.getByTestId('notification')).toContainText(sentence);
   }
 });
 
-test('import asks whether to replace everything or merge, and merging keeps what exists', async ({ page, request }) => {
+test('import says what the file would change, and adding what is missing keeps what exists', async ({
+  page,
+  request,
+}) => {
   // The file to import is a real export: a group and a service of that group.
   await request.post(`${API}/groups`, { data: { name: 'payments', code: '', admins: [], members: [] } });
   await request.post(`${API}/services`, { data: validService('card-api', { group_name: 'payments' }) });
@@ -162,6 +164,8 @@ test('import asks whether to replace everything or merge, and merging keeps what
   });
   const modal = page.getByTestId('app-import-modal');
   await expect(modal).toContainText('1 service(s) and 1 group(s) found in the file.');
+  await expect(page.getByTestId('config-import-group-0')).toContainText('New');
+  await expect(page.getByTestId('config-import-service-0')).toContainText('New');
   await expect(page.getByTestId('app-import-replace-button')).toBeVisible();
   await expect(page.getByTestId('app-import-merge-button')).toBeVisible();
   await docsScreenshot(page, 'administration-import-dialog.png', '[data-testid="app-import-modal"] .modal-content');

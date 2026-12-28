@@ -1,5 +1,6 @@
 <script>
   import { getGroups, createGroup, updateGroup, deleteGroup, updateGroupMembers, updateService } from '../api.js';
+  import { download, partOf } from '../export-file.js';
   import { internalRoutePrefix } from '../service-name.js';
   import ConfirmDialog from './ConfirmDialog.svelte';
   import RemovableList from './RemovableList.svelte';
@@ -255,6 +256,15 @@
                 data-testid="group-manager-manage-button-{group.name}"
               >
                 {editingGroup === group.name ? t('Close') : t('Manage')}
+              </button>
+              <button
+                type="button"
+                class="btn btn-outline btn-sm"
+                onclick={() => download(partOf(groupServices, group), group.name)}
+                title={t('Download the services of this group and their rules, to import them into another instance')}
+                data-testid="group-manager-export-button-{group.name}"
+              >
+                {t('Export')}
               </button>
               <button
                 type="button"
