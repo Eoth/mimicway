@@ -55,6 +55,6 @@ In the file of the configuration, or in an export:
 - The tables are part of the service or of the group, and so of the configuration file, its exports and its backups. Use test data, never real customers.
 - Every cell is a text, compared as it is written: `7` is not `07`, `Ada` is not `ada`. When two rows hold the value, the first one answers.
 - A rule that reads several tables answers with the row of its first condition on a table that holds.
-- A service, or a group, has at most 20 tables, of 50 columns and 10,000 rows each, and 1 MiB of text for all of them. The configuration file has a bound of its own, for all the services: 2 MiB (`MAX_CONFIG_BYTES`), where each cell takes about ten bytes more than its text. A table of 10,000 rows and 10 columns takes most of it.
+- A service, or a group, has at most 20 tables, of 50 columns and 10,000 rows each, and 1 MiB of text for all of them. The configuration has a bound of its own, for all the services: 2 MiB (`MAX_CONFIG_BYTES`), where each cell takes about ten bytes more than its text. A table of 10,000 rows and 10 columns takes most of it.
 - Kafka rules read no table: for a message, such a condition is never true.
 - A problem report holds the rule and the request, never the table: replayed elsewhere, the condition on the table is marked "Cannot be checked".

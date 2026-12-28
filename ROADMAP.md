@@ -110,7 +110,7 @@ Size M
 
 **What.** A script (`scripts/footprint.mjs`) that starts Mimicway and each alternative it names, from their official images pinned by digest, gives each the same mocks and the same calls, and reads from the kernel the peak memory and the processor time, then the size of the image and of the file saved for a reference set of mocks. Each tool runs with the settings its own documentation gives; the method is written beside the table so that anyone can redo it or contest it, and so are its blind spots (desktop applications are not measured, one kind of machine). It runs in a job of its own, weekly and before a release, never on a pull request. The table of both READMEs is generated from its result.
 
-**Done when.** The table of both READMEs comes from the job, and the job is red when Mimicway is not the lightest on memory, processor time or image in its own run; the saved file is shown without a verdict until G3. Each tool is compared with the others on the same machine in the same run; no time is compared with a stored value ([decision 2](decisions/0002-performance-is-judged-by-growth.md)).
+**Done when.** The table of both READMEs comes from the job, and the job is red when Mimicway is not the lightest on memory, processor time, image or saved file in its own run. The saved file was measured once by hand (2026-12-28, twelve mocks of one API): 4,609 bytes, where WireMock 4.0.0-beta.47 saves 6,908 and Mockoon 16,569. Each tool is compared with the others on the same machine in the same run; no time is compared with a stored value ([decision 2](decisions/0002-performance-is-judged-by-growth.md)).
 
 ## Release 0.7: a first mock without writing one
 
@@ -124,19 +124,8 @@ Every item of this release is done: see the [changelog](CHANGELOG.md).
 
 | Theme | Items, in order | Taken together because |
 |---|---|---|
-| The saved file | G3 | the configuration file: its version, its size |
 | Shipped | T8, U27 | what the release workflow publishes besides the archives |
 | See what happened | U14, U22 | both read the request log after the fact |
-
-### G3. The smallest saved file
-
-Size M
-
-**Why.** The configuration is saved, kept in up to 17 copies (the file, its temporary copy, 5 backups, 10 protected ones), exported, attached to tickets and committed. Every byte of it travels, and a file that repeats defaults and identical bodies is also harder to review.
-
-**What.** A version in the configuration file, so that a default never changes inside a format version. Write no value that equals its default; store a body used by several rules once; keep the file plain text that reads and compares line by line. Older files load unchanged. Compressing backups and exports waits for a measure: it is not worth a crate. The reference set of mocks of G1 gives the measure, against the files the alternatives save for the same mocks, and G1 then judges that line too.
-
-**Done when.** The reference set saved by Mimicway is smaller than the file of each alternative of G1 for the same mocks, and a configuration saved by each released version still loads.
 
 ### T8. Packaging for clusters and compose
 
@@ -294,7 +283,7 @@ Size M
 
 **Why.** Before a team builds on Mimicway, it wants to know that an upgrade will not break its files, its scripts or its pipelines.
 
-**What.** A configuration saved by every released version kept as a fixture and loaded in CI, with the version G3 writes in the file; the management API, the settings and the template language under a written rule (additions only inside a major version, a removal announced one release ahead in [MIGRATING.md](MIGRATING.md)).
+**What.** A configuration saved by every released version kept as a fixture and loaded in CI, (the two forms they saved are fixtures already, `src/store/saved/`); the management API, the settings and the template language under a written rule (additions only inside a major version, a removal announced one release ahead in [MIGRATING.md](MIGRATING.md)).
 
 **Done when.** The configuration of each released version loads in CI, the answers of the API tour are compared with those of the last release, and the rule is written.
 

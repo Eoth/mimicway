@@ -8,7 +8,7 @@
 // setting.
 //
 // Defaults, from the reference deployment (k8s/base: a 64 MiB volume, 256 MiB of memory):
-// - MAX_CONFIG_BYTES, 2 MiB of YAML: the volume holds up to 17 copies of the file (the file, its temporary copy
+// - MAX_CONFIG_BYTES, 2 MiB of the JSON that the API gives, which is longer than what is saved: the volume holds up to 17 copies of the file (the file, its temporary copy
 //   during a write, 5 backups, 10 protected ones), 34 MiB, with room left; and an export comes back in one import,
 //   whose request body the management API bounds at 2 MiB as well (server::limits).
 // - MAX_SERVICES_PER_GROUP, 100, and MAX_RULES_PER_GROUP, 1,000: a group, or the services outside any group, is one

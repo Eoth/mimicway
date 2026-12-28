@@ -496,6 +496,10 @@
             "$ref": "#/$defs/Service"
           },
           "type": "array"
+        },
+        "version": {
+          "default": null,
+          "description": "The one of the format, in a file that a Mimicway saved."
         }
       },
       "type": "object"

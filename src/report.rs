@@ -12,7 +12,7 @@ use crate::engine::{AllowedTargets, ProxyClient};
 use crate::models::MockConfig;
 use crate::server::callbacks::written_origins;
 use crate::server::{limits::Limits, mock_files, observation, request_log, suggestion};
-use crate::store::{MockStore, Quotas};
+use crate::store::{MockStore, saved};
 use std::collections::BTreeSet;
 use std::fmt::Write;
 use std::net::{IpAddr, SocketAddr};
@@ -113,10 +113,11 @@ fn features() -> String {
 /// The configuration of the files of `MOCKS_DIR`. What is wrong with them is for `mimicway validate` to say: it quotes
 /// what they hold.
 fn of_files(directory: &Path) -> Result<MockConfig, String> {
-    let read = mock_files::read(directory, Quotas::from_env().files_bytes).map_err(|_| {
-        let shown = directory.display();
-        format!("the mocks of {shown} (MOCKS_DIR) cannot be used, `mimicway validate` says why")
-    });
+    let read =
+        mock_files::read(&mock_files::Place::in_env(directory.to_path_buf())).map_err(|_| {
+            let shown = directory.display();
+            format!("the mocks of {shown} (MOCKS_DIR) cannot be used, `mimicway validate` says why")
+        });
     read.map(|mocks| mocks.config)
 }
 
@@ -131,6 +132,9 @@ fn stored(data_dir: &Path) -> Result<Option<MockConfig>, String> {
         }
         Err(e) => return Err(format!("{} cannot be read: {e}", file.display())),
     };
+    if let Some(why) = saved::newer(&content) {
+        return Err(format!("{}: {why}", file.display()));
+    }
     yaml_serde::from_str(&content).map(Some).map_err(|e| {
         let place = e
             .location()

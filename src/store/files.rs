@@ -9,6 +9,7 @@
 //! one piece in memory and no open file.
 use super::{BackupDirs, MockStore, StoreError};
 use crate::i18n::tr;
+use crate::models::MockConfig;
 use axum::body::Bytes;
 use std::collections::HashSet;
 use std::io::{Read, Seek, SeekFrom, Write as _};
@@ -118,27 +119,54 @@ impl MockStore {
     /// Keeps a file, on the disk before its name is given.
     pub async fn keep_file(&self, bytes: Bytes) -> Result<Digest, StoreError> {
         self.check_writable()?;
-        self.keep_file_of_mocks(bytes, &HashSet::new()).await
-    }
-
-    /// Keeps a file that came with the configuration read from files, and does not take its room from those that the
-    /// same configuration is about to name.
-    pub(crate) async fn keep_file_of_mocks(
-        &self,
-        bytes: Bytes,
-        wanted: &HashSet<Digest>,
-    ) -> Result<Digest, StoreError> {
         let _one_at_a_time = self.writing.0.lock().await;
-        let (store, wanted) = (self.clone(), wanted.clone());
-        let kept = tokio::task::spawn_blocking(move || store.keep_file_now(&bytes, &wanted));
+        let store = self.clone();
+        let kept = tokio::task::spawn_blocking(move || {
+            let dir = store.own_files_dir()?;
+            store.make_room(&dir, Digest::of(&bytes), bytes.len() as u64)?;
+            Self::keep_file_in(&dir, &bytes)
+        });
         kept.await.map_err(|e| StoreError::Io(e.to_string()))?
     }
 
-    fn keep_file_now(&self, bytes: &[u8], wanted: &HashSet<Digest>) -> Result<Digest, StoreError> {
-        let io = |e: std::io::Error| StoreError::Io(e.to_string());
+    /// Keeps the files that come with a configuration read from files, which hold in `MAX_FILES_BYTES` together, and
+    /// removes those that neither it, nor the one in force, nor the saved ones name: there is no more here than the files
+    /// of these three.
+    pub(crate) async fn keep_files_of_mocks(
+        &self,
+        wanted: HashSet<Digest>,
+        new: Vec<Bytes>,
+    ) -> Result<(), StoreError> {
+        if new.is_empty() && !self.files_dir().exists() {
+            return Ok(());
+        }
+        let _one_at_a_time = self.writing.0.lock().await;
+        let in_force = self.snapshot().await;
+        let store = self.clone();
+        let kept = tokio::task::spawn_blocking(move || {
+            let dir = store.own_files_dir()?;
+            let mut named = store.named_files()?;
+            named.extend(wanted);
+            named.extend(named_by(&in_force));
+            for (other, path, _) in files_in(&dir)? {
+                if !named.contains(&other) {
+                    std::fs::remove_file(path).map_err(io)?;
+                }
+            }
+            for bytes in new {
+                Self::keep_file_in(&dir, &bytes)?;
+            }
+            Ok(())
+        });
+        kept.await.map_err(|e| StoreError::Io(e.to_string()))?
+    }
+
+    fn own_files_dir(&self) -> Result<PathBuf, StoreError> {
+        BackupDirs::created_under(&self.root, self.files_dir())
+    }
+
+    fn keep_file_in(dir: &Path, bytes: &[u8]) -> Result<Digest, StoreError> {
         let digest = Digest::of(bytes);
-        let dir = BackupDirs::created_under(&self.root, self.files_dir())?;
-        self.make_room(&dir, digest, bytes.len() as u64, wanted)?;
         // Written again when it is already here: its hour starts anew.
         let writing = dir.join(".writing");
         let mut file = std::fs::File::create(&writing).map_err(io)?;
@@ -148,23 +176,9 @@ impl MockStore {
         Ok(digest)
     }
 
-    fn make_room(
-        &self,
-        dir: &Path,
-        digest: Digest,
-        length: u64,
-        wanted: &HashSet<Digest>,
-    ) -> Result<(), StoreError> {
-        let io = |e: std::io::Error| StoreError::Io(e.to_string());
-        let mut others = Vec::new();
-        for entry in std::fs::read_dir(dir).map_err(io)?.flatten() {
-            let named = entry.file_name().to_str().and_then(Digest::parse);
-            if let (Some(named), Ok(about)) = (named, entry.metadata())
-                && named != digest
-            {
-                others.push((named, entry.path(), about));
-            }
-        }
+    fn make_room(&self, dir: &Path, digest: Digest, length: u64) -> Result<(), StoreError> {
+        let mut others = files_in(dir)?;
+        others.retain(|one| one.0 != digest);
         let room = self.quotas.files_bytes as u64;
         let mut total = room_taken(length)
             + others
@@ -178,14 +192,7 @@ impl MockStore {
         // disk refuses it.
         let config = self.config.blocking_read();
         let mut named = self.named_files()?;
-        named.extend(wanted);
-        let rules = config.services.iter().flat_map(|service| &service.rules);
-        let responses = rules.flat_map(|rule| {
-            let others = rule.scenarios.iter().map(|one| &one.response);
-            others.chain([&rule.response])
-        });
-        let files = responses.filter_map(|response| response.file.as_ref());
-        named.extend(files.filter_map(|file| Digest::parse(&file.sha256)));
+        named.extend(named_by(&config));
         for (other, path, about) in others {
             let recent = about
                 .modified()
@@ -210,7 +217,6 @@ impl MockStore {
     /// The files that the configuration and its backups name, read from their text: a backup of an older format counts
     /// as well.
     fn named_files(&self) -> Result<HashSet<Digest>, StoreError> {
-        let io = |e: std::io::Error| StoreError::Io(e.to_string());
         let dirs = BackupDirs::open(&self.root, &self.path)?;
         let mut texts: Vec<PathBuf> = dirs.config_file.into_iter().collect();
         for dir in [&dirs.backups, &dirs.protected] {
@@ -223,6 +229,33 @@ impl MockStore {
         }
         Ok(named)
     }
+}
+
+fn io(e: std::io::Error) -> StoreError {
+    StoreError::Io(e.to_string())
+}
+
+/// The files kept in `dir`, with what the disk says of each.
+fn files_in(dir: &Path) -> Result<Vec<(Digest, PathBuf, std::fs::Metadata)>, StoreError> {
+    let mut found = Vec::new();
+    for entry in std::fs::read_dir(dir).map_err(io)?.flatten() {
+        let named = entry.file_name().to_str().and_then(Digest::parse);
+        if let (Some(named), Ok(about)) = (named, entry.metadata()) {
+            found.push((named, entry.path(), about));
+        }
+    }
+    Ok(found)
+}
+
+/// The files that the rules of a configuration answer with.
+fn named_by(config: &MockConfig) -> impl Iterator<Item = Digest> {
+    let rules = config.services.iter().flat_map(|service| &service.rules);
+    let responses = rules.flat_map(|rule| {
+        let others = rule.scenarios.iter().map(|one| &one.response);
+        others.chain([&rule.response])
+    });
+    let files = responses.filter_map(|response| response.file.as_ref());
+    files.filter_map(|file| Digest::parse(&file.sha256))
 }
 
 /// Every word of `text` that can be the name of a file.

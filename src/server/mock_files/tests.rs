@@ -4,11 +4,16 @@ use super::*;
 use crate::server::test_support::temp_data_dir;
 use serde_json::{Value, json};
 
-/// The room of `MAX_FILES_BYTES`, wide.
-const ROOM: usize = 20 << 20;
+fn read_in(directory: &Path, room: usize) -> Result<Mocks, Vec<FileProblem>> {
+    super::read(&Place {
+        directory: directory.to_path_buf(),
+        room,
+        data: directory.join("data"),
+    })
+}
 
 fn read(directory: &Path) -> Result<Mocks, Vec<FileProblem>> {
-    super::read(directory, ROOM)
+    read_in(directory, 20 << 20)
 }
 
 fn write(directory: &Path, files: &[(&str, &str)]) {
@@ -333,6 +338,11 @@ fn a_file_may_leave_out_what_the_api_asks_for() {
     }
 }
 
+fn shipped_config() -> MockConfig {
+    let given = include_str!("../../store/saved/given.json");
+    serde_json::from_str(given).unwrap()
+}
+
 #[test]
 fn a_file_is_read_as_it_is_written_by_hand() {
     let service = "name: a\nis_mocked: true\n";
@@ -344,6 +354,14 @@ fn a_file_is_read_as_it_is_written_by_hand() {
         ("named.json", named),
     ]));
     assert_eq!(mocks.unwrap().read, 2);
+    // The file that a server saved, as it is.
+    let saved = crate::store::saved::text(&shipped_config()).unwrap();
+    assert!(saved.contains(": *body-"));
+    let read_back = read(&dir(&[("mock-config.yaml", &saved)])).unwrap();
+    assert_eq!(read_back.config, shipped_config());
+    let later = saved.replace("version: 2", "version: 3");
+    let found = problems(&[("mock-config.yaml", &later)]);
+    assert!(found[0].1.contains("version 3"), "{found:?}");
 
     let said = |name: &str, text: &str| {
         let found = problems(&[(name, text)]);
@@ -357,6 +375,10 @@ fn a_file_is_read_as_it_is_written_by_hand() {
         let said = said(name, text);
         assert!(said.contains("the key \"name\" is given twice"), "{said}");
     }
+    assert!(said("a.yaml", "name: g\n").contains("says neither"));
+    let item = "collections: [{path: '/a/{id}', items: [{id: '1', n: .nan}]}]";
+    let item = said("a.yaml", &format!("{service}{item}"));
+    assert!(item.contains("NaN is not a number of JSON"), "{item}");
     let group = said("a.yaml", "name: g\nadmins: [ann]\n");
     assert_eq!(group, "The field \"code\" is missing.");
     let rule = said(
@@ -404,34 +426,53 @@ async fn the_files_of_the_rules_have_the_room_of_the_setting() {
         ("a.json", &answering_with("a", &digest(&one))),
         ("b.json", &answering_with("b", &digest(&two))),
     ]);
-    assert!(super::read(&directory, 120_000).is_ok());
-    let said = listed(&super::read(&directory, 119_999).unwrap_err());
+    assert!(read_in(&directory, 120_000).is_ok());
+    let said = listed(&read_in(&directory, 119_999).unwrap_err());
     assert!(said.contains("MAX_FILES_BYTES"), "{said}");
 
-    // What the new configuration names stays, though nothing in force names it yet.
+    // A file replaced by another one, again and again: the room is the one of the files there are, as `validate` says.
     let data = temp_data_dir("mock-files-data");
     let mut quotas = Quotas::from_env();
-    quotas.files_bytes = 125_000;
+    quotas.files_bytes = 120_000;
+    let own = answering_with("own", &Digest::of(b"own").to_string());
+    std::fs::create_dir_all(data.join("files")).unwrap();
+    std::fs::write(
+        data.join("files").join(Digest::of(b"own").to_string()),
+        "own",
+    )
+    .unwrap();
+    std::fs::write(data.join("mock-config.yaml"), own).unwrap();
     let store = MockStore::of_files(&data, directory.clone(), MockConfig::empty()).unwrap();
     let store = store.with_quotas(quotas);
-    store
-        .keep_file_of_mocks(one.clone().into(), &HashSet::new())
-        .await
-        .unwrap();
-    let unnamed = store
-        .keep_file_of_mocks("3".repeat(9_000).into(), &HashSet::new())
-        .await
-        .unwrap();
-    let long_ago = std::time::SystemTime::now() - Duration::from_secs(7_200);
-    for name in [digest(&one), unnamed.to_string()] {
-        let file = std::fs::File::open(data.join("files").join(name)).unwrap();
-        file.set_modified(long_ago).unwrap();
+    let kept = async |bytes: &[u8]| store.stored_file(Digest::of(bytes)).await.is_some();
+    for turn in 0..5 {
+        let new = turn.to_string().repeat(60_000);
+        write(
+            &directory,
+            &[
+                ("files/one", &new),
+                ("a.json", &answering_with("a", &digest(&new))),
+            ],
+        );
+        assert_eq!(reload(&store).await, Some(Vec::new()), "{turn}");
+        assert!(kept(new.as_bytes()).await && kept(two.as_bytes()).await);
     }
-    assert_eq!(reload(&store).await, Some(Vec::new()));
-    for (text, kept) in [(&one, true), (&two, true), (&"3".repeat(9_000), false)] {
-        let found = store.stored_file(Digest::of(text.as_bytes())).await;
-        assert_eq!(found.is_some(), kept, "{}", &text[..1]);
+    // The one before the last may still be on its way to a client; the configuration without `MOCKS_DIR` has its own.
+    let stays = [("3", true), ("1", false), ("0", false)];
+    for (turn, stays) in stays {
+        assert_eq!(kept(turn.repeat(60_000).as_bytes()).await, stays, "{turn}");
     }
+    assert!(kept(b"own").await);
+}
+
+/// `MOCKS_DIR=.` where the server was started: its data are beside the mocks.
+#[test]
+fn the_data_of_the_server_are_no_mocks() {
+    let directory = dir(&[
+        ("shop.yaml", SHOP),
+        ("data/mock-config.yaml", "services: 3"),
+    ]);
+    assert_eq!(read(&directory).unwrap().read, 1);
 }
 
 #[tokio::test]

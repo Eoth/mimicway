@@ -195,9 +195,8 @@ pub fn config_import(data: &[u8]) {
     let Some(config) = crate::server::accepted_import(config) else {
         return;
     };
-    let yaml = yaml_serde::to_string(&config).expect("an accepted configuration serializes");
-    let stored: MockConfig =
-        yaml_serde::from_str(&yaml).expect("the store reads back what it wrote");
+    let yaml = crate::store::saved::text(&config).expect("an accepted configuration serializes");
+    let stored = crate::store::saved::read(&yaml).expect("the store reads back what it wrote");
     assert_eq!(
         stored, config,
         "the configuration changed on its way through the file:\n{yaml}"

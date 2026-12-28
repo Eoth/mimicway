@@ -18,7 +18,7 @@ use std::io::Write;
 // (engine/script_budget.rs). The system allocator underneath, unchanged.
 #[global_allocator]
 static ALLOCATOR: mimicway_alloc::Counting = mimicway_alloc::Counting;
-use mimicway::store::{MockStore, Quotas};
+use mimicway::store::MockStore;
 
 // Reads the configuration from the environment, loads the stored mocks, builds the proxy, the Keycloak client (when
 // authentication is on) and the script engine, then serves HTTP until SIGTERM or Ctrl+C.
@@ -34,7 +34,7 @@ async fn main() {
             return;
         }
         Ok(Command::Validate(directory)) => {
-            match mock_files::read(&directory, Quotas::from_env().files_bytes) {
+            match mock_files::read(&mock_files::Place::in_env(directory)) {
                 Ok(mocks) => {
                     let (services, groups) =
                         (mocks.config.services.len(), mocks.config.groups.len());

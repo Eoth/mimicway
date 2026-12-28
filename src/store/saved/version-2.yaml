@@ -1,0 +1,139 @@
+version: 2
+services:
+- name: orders
+  listen_path: /v1/*
+  real_target_url: ''
+  is_mocked: true
+  group_name: payments
+  wsdl_mode: auto
+  rules:
+  - name: By identifier
+    method: GET
+    sub_path: /orders/{id}
+    action: mock
+    script: '#{ id: request.path.id }'
+    response_mode: json-paste
+    conditions:
+      all_of:
+      - source:
+          type: QueryParam
+          key: currency
+        operator:
+          type: Eq
+          value: '42'
+      - source:
+          type: Header
+          key: X-Kind
+        operator:
+          type: Contains
+          value: no
+      - source:
+          type: JsonPointer
+          key: /a/b
+        operator:
+          type: Regex
+          value: ^[0-9]+$
+      any_of:
+      - source:
+          type: XPath
+          key: Envelope/Body/Order
+        operator:
+          type: Exists
+      - source:
+          type: BodyRaw
+        operator:
+          type: Contains
+          value: ': # - "x"'
+    response:
+      status: 201
+      headers:
+      - name: X-Empty
+        value: ''
+      body:
+      - type: Literal
+        value: 'id: '
+      - type: PathSegment
+        index: 1
+      - type: PickFrom
+        values:
+        - yes
+        - 'null'
+        - '~'
+        - '1e3'
+      - type: FakeData
+        kind:
+          type: Integer
+          min: -5
+          max: 9
+      - type: FakeData
+        kind:
+          type: IbanFR
+      - type: Uuid
+      - type: Template
+        template: "{{script.id | upper}}\n\n  end \n"
+  - name: Same body
+    method: GET
+    action: mock
+    conditions: {}
+    response:
+      headers:
+      - name: Content-Type
+        value: application/json
+      body: &body-5eee5dd9a1c67201
+      - type: Literal
+        value: |-
+          {
+            "status": "accepted",
+            "amount": 12.50,
+            "currency": "EUR"
+          }
+  - name: Same body again
+    method: POST
+    action: mock
+    conditions: {}
+    response:
+      headers:
+      - name: Content-Type
+        value: application/json
+      body: *body-5eee5dd9a1c67201
+  - name: Slow
+    method: DELETE
+    action: mock
+    conditions: {}
+    response:
+      status: 204
+      body: []
+      chaos:
+        delay_min_ms: 10
+        delay_max_ms: 50
+        error_rate: 0.25
+        error_status: 503
+- name: directory
+  listen_path: ''
+  real_target_url: http://127.0.0.1:9
+  is_mocked: false
+  rewrite_directory_urls: true
+  wsdl_mode: proxy
+  rules:
+  - name: Real
+    method: GET
+    action: proxy
+    conditions: {}
+    response:
+      body: []
+- name: quiet
+  listen_path: ''
+  real_target_url: ''
+  is_mocked: true
+  wsdl_mode: mock
+  rules: []
+groups:
+- name: payments
+  code: pay01
+  admins:
+  - alice
+  members:
+  - bob
+  - carol
+- name: empty
+  code: emp01

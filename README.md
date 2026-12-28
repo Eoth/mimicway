@@ -159,9 +159,9 @@ Everything is set through environment variables; none is required.
 | `RUST_LOG` | `mimicway=info` | Log filter, for example `mimicway=debug`. |
 | `BACKUP_MAX_COUNT` | `5` | Backups kept in `{DATA_PATH}/backups/` before rotation. |
 | `BACKUP_MIN_INTERVAL_SECS` | `60` | Changes coming within this many seconds of the last backup share it; `0` backs up every change. |
-| `MAX_CONFIG_BYTES` | `2097152` | Bytes of YAML the configuration may grow to (2 MiB): 17 copies (the file, its temporary copy, 5 backups, 10 protected ones) fit in the 64 MiB volume of the Kubernetes manifests, and an export comes back in one import, whose body the API bounds at 2 MiB. |
+| `MAX_CONFIG_BYTES` | `2097152` | Bytes the configuration may grow to, as the API gives it (2 MiB): 17 copies of what is saved, which is shorter (the file, its temporary copy, 5 backups, 10 protected ones) fit in the 64 MiB volume of the Kubernetes manifests, and an export comes back in one import, whose body the API bounds at 2 MiB. |
 | `MAX_SERVICES_PER_GROUP` | `100` | Services a group may hold; the services outside any group count together. |
-| `MAX_RULES_PER_GROUP` | `1000` | Rules of all the services of a group together (about 400 KB of YAML, a fifth of `MAX_CONFIG_BYTES`). |
+| `MAX_RULES_PER_GROUP` | `1000` | Rules of all the services of a group together (about 400 KB, a fifth of `MAX_CONFIG_BYTES`). |
 | `MAX_GROUPS_PER_USER` | `20` | Groups one user may administer; whoever creates a group is its first admin. |
 | `PROTECTED_BACKUP_MAX_COUNT` | `10` | Copies kept in `{DATA_PATH}/backups/protected/` by full resets, the oldest removed first. |
 | `MAX_FILES_BYTES` | `20971520` | Bytes of the files that rules answer with (20 MiB), each of 10 MiB at most; one that neither a rule nor a backup names any more goes when the room is needed. |

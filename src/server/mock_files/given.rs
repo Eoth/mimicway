@@ -108,7 +108,20 @@ impl<'de> Visitor<'de> for Any {
         Ok(value.into())
     }
 
-    fn visit_f64<E>(self, value: f64) -> Result<Value, E> {
+    // Past 64 bits, as JSON reads them.
+    fn visit_i128<E>(self, value: i128) -> Result<Value, E> {
+        Ok((value as f64).into())
+    }
+
+    fn visit_u128<E>(self, value: u128) -> Result<Value, E> {
+        Ok((value as f64).into())
+    }
+
+    fn visit_f64<E: Error>(self, value: f64) -> Result<Value, E> {
+        // YAML has them, JSON does not: a value would become none in silence.
+        if !value.is_finite() {
+            return Err(E::custom(tr("{0} is not a number of JSON", &[&value])));
+        }
         Ok(value.into())
     }
 

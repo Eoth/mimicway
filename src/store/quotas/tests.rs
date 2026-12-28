@@ -280,7 +280,7 @@ async fn the_store_refuses_a_change_one_byte_past_the_size_cap() {
     let dir = temp_dir();
     let probe = store_with(&dir, Quotas::from_lookup(|_| None)).await;
     let one = config(vec![service("a", None, 0)], vec![]);
-    let bytes = yaml_serde::to_string(&one).unwrap().len();
+    let bytes = serde_json::to_string(&one).unwrap().len();
 
     let store = store_with(
         &temp_dir(),

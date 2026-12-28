@@ -14,10 +14,11 @@ use crate::i18n::{Language, current, in_language, tr, work_in_language};
 use crate::models::{Group, MockConfig, Service};
 use crate::server::api::{Entry, check_entries, reason_of};
 use crate::store::{
-    Digest, FileProblem, FilesSource, MAX_FILE_BYTES, MockStore, Quotas, StoreError, room_taken,
+    Digest, FileProblem, FilesSource, MAX_FILE_BYTES, MockStore, Quotas, room_taken, saved,
 };
 use base64::Engine;
 use serde::Deserialize;
+use serde_json::Value;
 use std::collections::{BTreeMap, HashSet};
 use std::io::Read as _;
 use std::path::{Path, PathBuf};
@@ -43,6 +44,10 @@ const AT_MOST: Duration = Duration::from_secs(5);
 #[cfg_attr(test, derive(schemars::JsonSchema))]
 #[cfg_attr(test, schemars(rename = "Configuration"))]
 struct Whole {
+    /// The one of the format, in a file that a Mimicway saved.
+    #[serde(default)]
+    #[allow(dead_code)]
+    version: Option<Value>,
     #[serde(default)]
     services: Vec<Service>,
     #[serde(default)]
@@ -50,6 +55,41 @@ struct Whole {
     /// The files that its rules answer with: the bytes in base64, under their SHA-256.
     #[serde(default)]
     files: BTreeMap<String, String>,
+}
+
+/// Where the files are, and what bounds them.
+#[derive(Clone)]
+pub struct Place {
+    pub directory: PathBuf,
+    /// What the files that rules answer with have to hold in (`MAX_FILES_BYTES`).
+    pub room: usize,
+    /// The data of the server, which may be under the directory (`MOCKS_DIR=.`), and are no mocks.
+    pub data: PathBuf,
+}
+
+impl Place {
+    /// `directory`, for a server set by this environment.
+    pub fn in_env(directory: PathBuf) -> Self {
+        Self {
+            directory,
+            room: Quotas::from_env().files_bytes,
+            data: MockStore::data_path(),
+        }
+    }
+
+    fn of(store: &MockStore, directory: &Path) -> Self {
+        Self {
+            directory: directory.to_path_buf(),
+            room: store.quotas().files_bytes,
+            data: store.root().to_path_buf(),
+        }
+    }
+
+    fn is_data(&self, path: &Path) -> bool {
+        // Two calls to the disk for each directory: a name of one of the two may go through a link.
+        let real = std::fs::canonicalize(path);
+        real.is_ok_and(|real| std::fs::canonicalize(&self.data).is_ok_and(|data| data == real))
+    }
 }
 
 /// What the files of a directory hold together.
@@ -78,12 +118,14 @@ impl Bytes {
     }
 }
 
-/// What the files of `directory` hold, or everything that keeps them from being used. The files that rules answer with
-/// have to hold in `room` bytes (`MAX_FILES_BYTES`).
-pub fn read(directory: &Path, room: usize) -> Result<Mocks, Vec<FileProblem>> {
+/// What the files hold, or everything that keeps them from being used.
+pub fn read(place: &Place) -> Result<Mocks, Vec<FileProblem>> {
+    let Place {
+        directory, room, ..
+    } = place;
     let mut problems = Vec::new();
     let mut found = Vec::new();
-    find(directory, "", 0, &mut found, &mut problems);
+    find(place, directory, "", 0, &mut found, &mut problems);
     found.sort();
     if found.is_empty() && problems.is_empty() {
         problems.push(problem(
@@ -92,6 +134,7 @@ pub fn read(directory: &Path, room: usize) -> Result<Mocks, Vec<FileProblem>> {
         ));
     }
     let mut whole = Whole {
+        version: None,
         services: Vec::new(),
         groups: Vec::new(),
         files: BTreeMap::new(),
@@ -169,10 +212,10 @@ pub fn read(directory: &Path, room: usize) -> Result<Mocks, Vec<FileProblem>> {
         .collect();
     files.retain(|name, _| named.contains(&name.as_str()));
     let taken: u64 = files.values().map(|one| room_taken(one.length())).sum();
-    if taken > room as u64 {
+    if taken > *room as u64 {
         let message = tr(
             "The files that rules answer with take {0} bytes, over the limit of {1} (MAX_FILES_BYTES).",
-            &[&taken, &room],
+            &[&taken, room],
         );
         return Err(vec![problem(FILES, message)]);
     }
@@ -241,17 +284,16 @@ fn entries_of(directory: &Path) -> std::io::Result<Vec<Found>> {
     Ok(entries)
 }
 
-impl Found {
-    /// By its name. A JSON Schema kept for the editors (`mimicway.schema.json`) is none.
-    fn is_of_mocks(&self) -> bool {
-        let extension = Path::new(&self.name).extension();
-        extension.is_some_and(|one| one == "yaml" || one == "yml" || one == "json")
-            && !self.name.as_encoded_bytes().ends_with(b".schema.json")
-    }
+/// By its name. A JSON Schema kept for the editors (`mimicway.schema.json`) is none.
+fn is_of_mocks(name: &std::ffi::OsStr) -> bool {
+    let extension = Path::new(name).extension();
+    extension.is_some_and(|one| one == "yaml" || one == "yml" || one == "json")
+        && !name.as_encoded_bytes().ends_with(b".schema.json")
 }
 
 /// The files of mocks under `directory`, by their paths from the first one. A link to a directory is passed over.
 fn find(
+    place: &Place,
     directory: &Path,
     from: &str,
     depth: usize,
@@ -277,12 +319,12 @@ fn find(
         };
         let path = directory.join(&one.name);
         match one.kind {
-            Kind::Directory if depth < MAX_DEPTH && shown != FILES => {
-                find(&path, &shown, depth + 1, found, problems);
+            Kind::Directory if depth < MAX_DEPTH && shown != FILES && !place.is_data(&path) => {
+                find(place, &path, &shown, depth + 1, found, problems);
             }
             Kind::Directory => {}
             Kind::Link if path.is_dir() => {}
-            _ if !one.is_of_mocks() => {}
+            _ if !is_of_mocks(&one.name) => {}
             _ if one.name.to_str().is_none() => {
                 problems.push(problem(
                     &shown,
@@ -349,6 +391,9 @@ fn read_one(path: &Path) -> Result<Whole, Vec<String>> {
     let text = std::str::from_utf8(&bytes).map_err(|e| one(e.to_string()))?;
     let text = text.strip_prefix('\u{feff}').unwrap_or(text);
     let json = path.extension().is_some_and(|one| one == "json");
+    if let Some(newer) = saved::newer(text).filter(|_| !json) {
+        return Err(one(newer));
+    }
     let given::Given(mut given) = parsed(text, json).map_err(one)?;
     let Some(keys) = given.as_object() else {
         return Err(one(tr(
@@ -361,6 +406,14 @@ fn read_one(path: &Path) -> Result<Whole, Vec<String>> {
         "Configuration"
     } else if has(&["code", "admins", "members", "situations"]) {
         "Group"
+    } else if keys
+        .keys()
+        .all(|key| matches!(key.as_str(), "name" | "tables" | "$schema"))
+    {
+        return Err(one(tr(
+            "A service says \"is_mocked\" and a group its \"code\": this file says neither.",
+            &[],
+        )));
     } else {
         "Service"
     };
@@ -372,6 +425,7 @@ fn read_one(path: &Path) -> Result<Whole, Vec<String>> {
     }
     given::complete(kind, &mut given);
     let none = || Whole {
+        version: None,
         services: Vec::new(),
         groups: Vec::new(),
         files: BTreeMap::new(),
@@ -399,13 +453,16 @@ fn parsed<T: serde::de::DeserializeOwned>(text: &str, json: bool) -> Result<T, S
 
 /// The server's store when `MOCKS_DIR` names a directory.
 pub async fn open(data_dir: &Path, directory: PathBuf) -> Result<MockStore, String> {
-    let (from, room) = (directory.clone(), Quotas::from_env().files_bytes);
-    let mocks = tokio::task::spawn_blocking(move || read(&from, room));
+    let place = Place {
+        data: data_dir.to_path_buf(),
+        ..Place::in_env(directory.clone())
+    };
+    let mocks = tokio::task::spawn_blocking(move || read(&place));
     let mocks = mocks.await.map_err(|e| e.to_string())?;
     let mocks = mocks.map_err(|problems| listed(&problems))?;
     let store =
         MockStore::of_files(data_dir, directory, mocks.config).map_err(|e| e.to_string())?;
-    keep(&store, mocks.files).await.map_err(|e| e.to_string())?;
+    keep(&store, mocks.files).await.map_err(|why| why.said())?;
     Ok(store)
 }
 
@@ -415,10 +472,25 @@ pub fn directory() -> Option<PathBuf> {
     (!named.is_empty()).then(|| PathBuf::from(named))
 }
 
+/// Why the files that rules answer with could not be kept.
+enum NotKept {
+    Changed(String),
+    Io(String),
+}
+
+impl NotKept {
+    fn said(&self) -> String {
+        match self {
+            Self::Changed(name) => tr("The file {0} changed while it was read.", &[name]),
+            Self::Io(why) => why.clone(),
+        }
+    }
+}
+
 /// Puts the files that rules answer with where the rules find them.
-async fn keep(store: &MockStore, files: BTreeMap<String, Bytes>) -> Result<(), StoreError> {
-    // The room of a new file is not taken from another one of these, which no rule names yet.
+async fn keep(store: &MockStore, files: BTreeMap<String, Bytes>) -> Result<(), NotKept> {
     let wanted: HashSet<Digest> = files.keys().filter_map(|one| Digest::parse(one)).collect();
+    let mut new = Vec::new();
     for (name, bytes) in files {
         if let Some(digest) = Digest::parse(&name)
             && store.stored_file(digest).await.is_some()
@@ -430,17 +502,17 @@ async fn keep(store: &MockStore, files: BTreeMap<String, Bytes>) -> Result<(), S
             Bytes::In(_, path) => {
                 let read = move || bytes_of(&path, MAX_FILE_BYTES as u64);
                 let read = tokio::task::spawn_blocking(read).await;
-                let read = read.map_err(|e| StoreError::Io(e.to_string()))?;
-                read.map_err(StoreError::Io)?
+                let read = read.map_err(|e| NotKept::Io(e.to_string()))?;
+                read.map_err(NotKept::Io)?
             }
         };
-        let kept = store.keep_file_of_mocks(bytes.into(), &wanted).await?;
-        if kept.to_string() != name {
-            let message = tr("The file {0} changed while it was read.", &[&name]);
-            return Err(StoreError::Io(message));
+        if Digest::of(&bytes).to_string() != name {
+            return Err(NotKept::Changed(name));
         }
+        new.push(bytes.into());
     }
-    Ok(())
+    let kept = store.keep_files_of_mocks(wanted, new).await;
+    kept.map_err(|e| NotKept::Io(e.to_string()))
 }
 
 /// What is wrong with the files, in the language of the request.
@@ -466,29 +538,33 @@ async fn read_again(store: MockStore) -> Vec<FileProblem> {
         return Vec::new();
     };
     let mut watching = source.reading.lock().await;
-    let (directory, room) = (source.directory.clone(), store.quotas().files_bytes);
+    let place = Place::of(&store, &source.directory);
     let mut watch = watching.take();
     let read = tokio::task::spawn_blocking(move || {
         let watched = watch.as_mut().map(|watch| watch());
         // Whoever asks what is wrong reads it in their own language.
-        let read = read(&directory, room).map_err(|problems| {
+        let read = read(&place).map_err(|problems| {
             let each = Language::ALL.map(|language| {
-                let said = work_in_language(language, || self::read(&directory, room));
+                let said = work_in_language(language, || self::read(&place));
                 (language, said.err().unwrap_or_else(|| problems.clone()))
             });
             BTreeMap::from(each)
         });
         (watch, watched, read)
     });
-    let in_every = |problems: Vec<FileProblem>| {
-        BTreeMap::from(Language::ALL.map(|language| (language, problems.clone())))
+    let in_every = |file: &str, said: &dyn Fn() -> String| {
+        let each = Language::ALL.map(|language| {
+            let message = work_in_language(language, said);
+            (language, vec![problem(file, message)])
+        });
+        BTreeMap::from(each)
     };
     let (watched, read) = match read.await {
         Ok((watch, watched, read)) => {
             *watching = watch;
             (watched, read)
         }
-        Err(e) => (None, Err(in_every(vec![problem("", e.to_string())]))),
+        Err(e) => (None, Err(in_every("", &|| e.to_string()))),
     };
     let followed = matches!(watched, Some(Ok(())));
     if let Some(Err(reason)) = &watched {
@@ -498,7 +574,7 @@ async fn read_again(store: MockStore) -> Vec<FileProblem> {
     let problems = match read {
         Err(problems) => problems,
         Ok(mocks) => match keep(&store, mocks.files).await {
-            Err(e) => in_every(vec![problem(FILES, e.to_string())]),
+            Err(why) => in_every(FILES, &|| why.said()),
             Ok(()) => {
                 tracing::info!(
                     files = mocks.read,
@@ -528,8 +604,8 @@ pub async fn follow(store: MockStore) {
     };
     match watch::Watching::new(tell) {
         Ok(mut watching) => {
-            let directory = source.directory.clone();
-            let again: crate::store::Watch = Box::new(move || watching.again(&directory));
+            let place = Place::of(&store, &source.directory);
+            let again: crate::store::Watch = Box::new(move || watching.again(&place));
             *source.reading.lock().await = Some(again);
         }
         Err(reason) => {

@@ -253,5 +253,8 @@
   "The files that rules answer with take {0} bytes, over the limit of {1} (MAX_FILES_BYTES).": "Les fichiers envoyés par les règles prennent {0} octets, au-delà de la limite de {1} (MAX_FILES_BYTES).",
   "The name of this file is not UTF-8.": "Le nom de ce fichier n'est pas en UTF-8.",
   "This is not a file.": "Ce n'est pas un fichier.",
-  "the key \"{0}\" is given twice": "la clé « {0} » est donnée deux fois"
+  "the key \"{0}\" is given twice": "la clé « {0} » est donnée deux fois",
+  "this configuration is of version {0} of the format, and this Mimicway reads up to version {1}: use the release that saved it, or a later one": "cette configuration est en version {0} du format, et ce Mimicway lit jusqu'à la version {1} : utilisez la version de Mimicway qui l'a enregistrée, ou une plus récente",
+  "A service says \"is_mocked\" and a group its \"code\": this file says neither.": "Un service dit « is_mocked » et un groupe son « code » : ce fichier ne dit ni l'un ni l'autre.",
+  "{0} is not a number of JSON": "{0} n'est pas un nombre en JSON"
 }

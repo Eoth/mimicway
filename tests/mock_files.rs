@@ -192,6 +192,19 @@ async fn a_change_is_seen_on_the_way_to_the_files_as_well() {
     std::fs::rename(away.join("turning"), away.join("stable")).unwrap();
     app.answers("pay", "two").await;
 
+    // The files that rules answer with, behind a link to their directory.
+    let digest = "7692c3ad3540bb803c020b3aee66cd8887123234ea0c6e7143c0add73ff431ed"; // of "one"
+    let answer = format!(
+        "name: file\nis_mocked: true\nrules:\n- name: r\n  method: GET\n  response: {{file: {{sha256: {digest}, name: a}}}}\n"
+    );
+    std::fs::create_dir(away.join("answers")).unwrap();
+    symlink("../../away/answers", mocks.join("files")).unwrap();
+    std::fs::write(mocks.join("file.yaml"), answer).unwrap();
+    sleep(Duration::from_millis(700)).await;
+    std::fs::write(away.join("answers/a.txt"), "one").unwrap();
+    app.answers("file", "one").await;
+    std::fs::remove_file(mocks.join("file.yaml")).unwrap();
+
     // The directory is gone for longer than a change is waited for, with the one that holds it, then back.
     std::fs::rename(root.join("app"), root.join("gone")).unwrap();
     sleep(Duration::from_millis(700)).await;
@@ -203,6 +216,51 @@ async fn a_change_is_seen_on_the_way_to_the_files_as_well() {
     app.answers("pay", "back").await;
     std::fs::write(mocks.join("pay.yaml"), service("pay", "again")).unwrap();
     app.answers("pay", "again").await;
+}
+
+/// `MOCKS_DIR=. mimicway > server.log`: what the server writes among the mocks does not have it read them again.
+#[tokio::test]
+async fn a_log_among_the_mocks_is_no_change_of_them() {
+    let mocks = empty_dir();
+    std::fs::write(mocks.join("shop.yaml"), service("shop", "one")).unwrap();
+    let log = std::fs::File::create(mocks.join("server.log")).unwrap();
+    let mut server = Command::new(env!("CARGO_BIN_EXE_mimicway"))
+        .env_clear()
+        .env("MOCKS_DIR", ".")
+        .env("PORT", "0")
+        .current_dir(&mocks)
+        .stdout(log)
+        .stderr(Stdio::null())
+        .kill_on_drop(true)
+        .spawn()
+        .unwrap();
+    sleep(Duration::from_secs(2)).await;
+    server.kill().await.unwrap();
+    let log = std::fs::read_to_string(mocks.join("server.log")).unwrap();
+    let times = log.matches("mocks read from their files").count();
+    // Its data come in `./data`: a new directory may be one of mocks.
+    assert!((1..=2).contains(&times), "{log}");
+}
+
+/// A home that others may go through and not list: a link in it may be turned without anybody being told.
+#[tokio::test]
+async fn a_link_where_nothing_can_be_watched_is_said_not_to_be_followed() {
+    use std::os::unix::fs::PermissionsExt;
+    let root = empty_dir();
+    let allowed = |mode| std::fs::set_permissions(&root, PermissionsExt::from_mode(mode));
+    std::fs::create_dir(root.join("one")).unwrap();
+    std::fs::write(root.join("one/shop.yaml"), service("shop", "one")).unwrap();
+    symlink("one", root.join("current")).unwrap();
+    allowed(0o311).unwrap();
+    if std::fs::read_dir(&root).is_ok() {
+        return; // The super-user lists everything.
+    }
+    let app = App::reading(&root.join("current")).await;
+    app.answers("shop", "one").await;
+    sleep(Duration::from_millis(500)).await;
+    let source = app.get("api/config/source").await;
+    allowed(0o755).unwrap();
+    assert!(source.contains("\"followed\":false"), "{source}");
 }
 
 fn run(args: &[&str]) -> (Option<i32>, String, String) {

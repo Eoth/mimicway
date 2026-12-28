@@ -27,6 +27,7 @@
 // queued: a refused change leaves no trace.
 mod files;
 mod quotas;
+pub mod saved;
 
 pub use files::{Digest, MAX_FILE_BYTES, PIECE, StoredFile, room_taken};
 pub use quotas::Quotas;
@@ -264,8 +265,8 @@ pub struct MockStore {
     /// When this process last backed up the file; None until the first change, which always backs up.
     last_backup: Arc<std::sync::Mutex<Option<Instant>>>,
     quotas: Quotas,
-    /// Bytes of YAML of the configuration in memory, against which MAX_CONFIG_BYTES tells a change that grows it.
-    yaml_len: Arc<AtomicUsize>,
+    /// Bytes of the configuration in memory (`saved::length`), against which MAX_CONFIG_BYTES tells a change that grows it.
+    length: Arc<AtomicUsize>,
     /// Told of every change applied, whatever the route that made it: the one place where state kept beside the
     /// configuration (traffic observation) follows it, rather than a call each handler would have to remember.
     listener: Arc<std::sync::RwLock<Option<ChangeListener>>>,
@@ -309,7 +310,7 @@ impl MockStore {
             backup_min_interval: Self::backup_min_interval_in(crate::settings::env),
             last_backup: Arc::default(),
             quotas: Quotas::from_env(),
-            yaml_len: Arc::default(),
+            length: Arc::default(),
             listener: Arc::default(),
             writing: Default::default(),
             source: None,
@@ -353,6 +354,11 @@ impl MockStore {
             before: &before,
             after: &guard,
         });
+    }
+
+    /// The data directory, resolved on disk.
+    pub(crate) fn root(&self) -> &Path {
+        &self.root
     }
 
     /// Asked first by everything that changes the configuration.
@@ -471,22 +477,21 @@ impl MockStore {
 
         // The first write is synchronous on purpose: it happens before the server takes any traffic, so no request waits
         // on it, and the file must exist as soon as load_or_init returns, without a flush().
-        let (config, yaml_len) = if file.exists() {
+        let config = if file.exists() {
             let content =
                 std::fs::read_to_string(&file).map_err(|e| StoreError::Io(e.to_string()))?;
-            (Self::parse(&content)?, content.len())
+            Self::parse(&content)?
         } else {
             let empty = MockConfig::empty();
-            let yaml =
-                yaml_serde::to_string(&empty).map_err(|e| StoreError::Yaml(e.to_string()))?;
-            Self::write_to_disk(&file, &yaml)?;
-            (empty, yaml.len())
+            Self::write_to_disk(&file, &Self::text(&empty)?)?;
+            empty
         };
 
         tracing::info!(path = %file.display(), services = config.services.len(), "config loaded");
 
         let root = Self::resolve_root(&file)?;
         Ok(Self {
+            length: Arc::new(AtomicUsize::new(saved::length(&config))),
             config: Arc::new(RwLock::new(Arc::new(config))),
             path: file,
             root,
@@ -494,7 +499,6 @@ impl MockStore {
             backup_min_interval: Self::backup_min_interval_in(crate::settings::env),
             last_backup: Arc::default(),
             quotas: Quotas::from_env(),
-            yaml_len: Arc::new(AtomicUsize::new(yaml_len)),
             listener: Arc::default(),
             writing: Default::default(),
             source: None,
@@ -505,8 +509,7 @@ impl MockStore {
     /// version that saved two services in one slot: the extra ones get a free name, logged, rather than a refusal to
     /// start or to restore over a configuration nobody can then fix from the interface.
     fn parse(content: &str) -> Result<MockConfig, StoreError> {
-        let mut config: MockConfig =
-            yaml_serde::from_str(content).map_err(|e| StoreError::Yaml(e.to_string()))?;
+        let mut config = saved::read(content).map_err(StoreError::Yaml)?;
         for (group, old, new) in config.rename_duplicate_services() {
             tracing::warn!(group = group.as_deref().unwrap_or(""), service = %old, renamed_to = %new, "two services had the same name in the same group: the second one is renamed");
         }
@@ -527,6 +530,10 @@ impl MockStore {
             }
         }
         Ok(config)
+    }
+
+    fn text(config: &MockConfig) -> Result<String, StoreError> {
+        saved::text(config).map_err(|e| StoreError::Yaml(e.to_string()))
     }
 
     pub async fn snapshot(&self) -> Arc<MockConfig> {
@@ -580,7 +587,7 @@ impl MockStore {
         if **guard == empty && !self.writer.last_write_failed() {
             return Ok(());
         }
-        let yaml = yaml_serde::to_string(&empty).map_err(|e| StoreError::Yaml(e.to_string()))?;
+        let yaml = Self::text(&empty)?;
         let dirs = BackupDirs::open(&self.root, &self.path)?;
         Self::purge_expired_protected_backups(&dirs.protected)?;
         if let Some(file) = &dirs.config_file {
@@ -592,7 +599,7 @@ impl MockStore {
             tracing::info!(path = %dest.display(), "pre-reset backup created (protected, 30 days)");
             Self::rotate_protected_backups(&dirs.protected, self.quotas.protected_backups)?;
         }
-        self.yaml_len.store(yaml.len(), Ordering::Relaxed);
+        self.length.store(saved::length(&empty), Ordering::Relaxed);
         *guard = Arc::new(empty);
         self.tell(ConfigChange::Replaced(&guard));
         self.writer.send_write(self.path.clone(), yaml).await;
@@ -610,9 +617,8 @@ impl MockStore {
     /// without writing anything. Serializes `after`: to be called on a thread for blocking work.
     pub fn refusal(&self, before: &MockConfig, after: &MockConfig) -> Option<String> {
         self.quotas.refusal(before, after).or_else(|| {
-            let bytes = yaml_serde::to_string(after).map_or(0, |yaml| yaml.len());
-            let before = self.yaml_len.load(Ordering::Relaxed);
-            self.quotas.size_refusal(before, bytes)
+            let before = self.length.load(Ordering::Relaxed);
+            self.quotas.size_refusal(before, saved::length(after))
         })
     }
 
@@ -814,14 +820,15 @@ impl MockStore {
         when: BackupWhen,
         capped: Capped,
     ) -> Result<String, StoreError> {
-        let yaml = yaml_serde::to_string(config).map_err(|e| StoreError::Yaml(e.to_string()))?;
+        let length = saved::length(config);
         if capped == Capped::Yes
             && let Some(refusal) = self
                 .quotas
-                .size_refusal(self.yaml_len.load(Ordering::Relaxed), yaml.len())
+                .size_refusal(self.length.load(Ordering::Relaxed), length)
         {
             return Err(StoreError::OverQuota(refusal));
         }
+        let yaml = Self::text(config)?;
 
         let dirs = BackupDirs::open(&self.root, &self.path)?;
         Self::purge_expired_protected_backups(&dirs.protected)?;
@@ -833,7 +840,7 @@ impl MockStore {
             *self.last_backup.lock().unwrap_or_else(|e| e.into_inner()) = Some(Instant::now());
         }
 
-        self.yaml_len.store(yaml.len(), Ordering::Relaxed);
+        self.length.store(length, Ordering::Relaxed);
         Ok(yaml)
     }
 
@@ -1280,7 +1287,7 @@ mod tests {
 
     /// A data directory whose configuration file holds `sample_config()`, and a store loaded from it.
     async fn store_on_sample(dir: &Path) -> (MockStore, String) {
-        let yaml = yaml_serde::to_string(&sample_config()).unwrap();
+        let yaml = saved::text(&sample_config()).unwrap();
         std::fs::write(MockStore::config_file(dir), &yaml).unwrap();
         (MockStore::load_or_init(dir).await.unwrap(), yaml)
     }
