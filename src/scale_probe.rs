@@ -824,7 +824,7 @@ fn suggested_people(n: usize) {
 fn service_states(n: usize) {
     use crate::engine::RequestData;
     use crate::models::{MockConfig, Service};
-    use crate::server::states::ServiceStates;
+    use crate::server::states::{self, ServiceStates};
     use crate::store::ConfigChange;
     let service = |i: usize| -> Service {
         serde_json::from_value(json!({
@@ -845,7 +845,7 @@ fn service_states(n: usize) {
     };
     let mut after = before.clone();
     after.services[0].fake_data_locale = Some("fr-FR".into());
-    let mut request = RequestData {
+    let request = RequestData {
         query_params: HashMap::new(),
         headers: HashMap::new(),
         body: Vec::new(),
@@ -858,7 +858,8 @@ fn service_states(n: usize) {
     warm_then_measure(&mut || {
         let states = ServiceStates::default();
         for service in &before.services {
-            assert!(states.take(service, &mut request).is_some());
+            let may_answer = states::may_answer(&service.rules, &request);
+            assert!(states.choose(service, may_answer, true).1.is_some());
         }
         states.follow(&ConfigChange::Edited {
             before: &before,

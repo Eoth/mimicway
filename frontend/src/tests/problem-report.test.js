@@ -37,11 +37,12 @@ describe('a problem report', () => {
   it('says the request, each verdict, the rule and the version', () => {
     const sent = { method: 'GET', path: '/s/x', remaining_path: '/x' };
     const lines = writeReport({ request: sent, explanation, about }).split('\n');
-    expect(lines.slice(2, 13)).toEqual([
+    expect(lines.slice(2, 14)).toEqual([
       'Request: GET /s/x',
       'Service: g/s',
       'Answer: 404 (no-rule)',
       'Rule: r1. When…',
+      '  ✗ State "1" (the service was in the state "start")',
       '  ✓ Query parameter "q" = "1" (value found: 1)',
       '  ✗ Query parameter "q" = "1" (value found: 2)',
       '  ✗ Query parameter "q" = "1"',
@@ -50,6 +51,18 @@ describe('a problem report', () => {
       'Version: 1.2.3',
       '',
     ]);
+  });
+
+  it('says the state that kept the rule from answering', () => {
+    const rule = { ...explanation.rule, state: { only_in: 'finished' } };
+    for (const [state, state_matches, said] of [
+      [undefined, false, '  ✗ State "finished" (the service was in the state "start")'],
+      ['finished', true, '  ✓ State "finished" (the service was in the state "finished")'],
+    ]) {
+      const sent = { method: 'GET', path: '/s/x', remaining_path: '/x', state };
+      const report = writeReport({ request: sent, explanation: { ...explanation, rule, state_matches }, about });
+      expect(report.split('\n')).toContain(said);
+    }
   });
 
   it('is refused when it is no report, or cut', () => {

@@ -97,7 +97,7 @@ fn judge(rule: &Rule, req: &RequestData, whole_body: bool) -> (Explanation, Lack
         method: &rule.method,
         sub_path: &rule.sub_path,
         conditions: &rule.conditions,
-        only_in: rule.state.as_ref().and_then(|s| s.only_in.as_deref()),
+        only_in: rule.only_in(),
     };
     let tested = MatchEngine::evaluate_rule_test(input, req);
     let of = |group: Vec<ConditionEvaluation>| -> Vec<ConditionVerdict> {

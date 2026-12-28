@@ -25,6 +25,8 @@ Une construction interrogée jusqu'à sa fin demande deux règles sur le même c
 
 Les appels reçoivent 202, 202, 200, puis toujours 200. Une troisième règle sur `POST /builds`, qui passe à `start`, relance la construction. Quand plusieurs appels arrivent en même temps, la règle donne quand même deux réponses, pas une de plus.
 
+Une règle compte une réponse dès qu'elle est choisie : une panne simulée, un flux coupé ou un relais dont le service réel ne répond pas comptent aussi.
+
 Dans le fichier de la configuration, ou dans un export :
 
 ```json

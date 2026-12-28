@@ -1056,14 +1056,18 @@ fn kept_first(service: &Service) -> usize {
 /// whatever its rules say.
 pub fn uncovered<'p>(service: &Service, planned: &'p Planned) -> Vec<&'p RecordedRule> {
     let mut left = MAX_COMPARED_BYTES;
-    let before = &service.rules[..kept_first(service)];
+    // A rule that answers in one state of the service leaves the others to the recording.
+    let before = service.rules[..kept_first(service)].iter();
+    let before: Vec<&Rule> = before.filter(|rule| rule.only_in().is_none()).collect();
     let mut answered = |entry: &Entry| {
         let cost = (entry.body.len() + entry.sub_path.len()) * before.len();
         if cost > left {
             return false;
         }
         left -= cost;
-        MatchEngine::first_match(before, &entry.request()).is_some()
+        let request = entry.request();
+        let answers = |rule: &&Rule| MatchEngine::matches_in_some_state(rule, &request).is_some();
+        before.iter().any(answers)
     };
     let relayed_wsdl = service.wsdl_mode != WsdlMode::Mock;
     planned

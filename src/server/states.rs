@@ -11,14 +11,14 @@
 //! Every service starts in `START`. Going to a state is entering it, the same one included: the answers are counted from
 //! zero again. The answer that changes the state is given in the state before (`{{state}}`, the request log).
 //!
-//! **Requests at the same time.** A rule is chosen in the state read, then its answer is counted under the lock only if
-//! that state is still the one the service entered; if not, the choice is made again. So a rule that leaves a state
-//! after `n` answers gives `n` of them, however many requests come together. Choosing again costs only when another
-//! request has moved the service meanwhile.
+//! **Requests at the same time.** The conditions of the rules read nothing of the state: they are evaluated once, without
+//! any lock (`may_answer`). Which of the rules left answers, the count of its answer and the move are one step under the
+//! lock (`choose`). So a rule that leaves a state after `n` answers gives `n` of them, however many requests come
+//! together, and no request waits for the matching of another one.
 //!
 //! **Back to the start.** A change of the service, of its name or of its group, and a configuration replaced
-//! (`MockStore::on_change`). A request already being matched when its service changes may still count for the rules it
-//! was read with.
+//! (`MockStore::on_change`). A request read before the change is answered by the rules it was read with, and moves
+//! nothing: they are no longer those of the service.
 use crate::engine::{MatchEngine, RequestData};
 use crate::models::{Rule, START, Service};
 use crate::store::ConfigChange;
@@ -27,8 +27,6 @@ use std::sync::{Arc, Mutex, MutexGuard};
 
 struct Current {
     name: String,
-    /// Another number each time a state is entered: a name alone would not tell a state left and entered again.
-    entered: u64,
     /// The answers of the rules that go to another state, since this one was entered.
     answers: HashMap<String, u32>,
 }
@@ -39,7 +37,6 @@ type ByService = HashMap<Option<String>, HashMap<String, Current>>;
 #[derive(Default)]
 struct States {
     services: ByService,
-    entered: u64,
 }
 
 impl States {
@@ -47,19 +44,42 @@ impl States {
         self.services.get(&service.group_name)?.get(&service.name)
     }
 
-    fn enter(&mut self, service: &Service, name: &str) -> &mut Current {
-        self.entered += 1;
-        let entered = self.entered;
+    fn enter(&mut self, service: &Service, name: &str) {
         let of_group = self.services.entry(service.group_name.clone());
         let of_service = of_group.or_default().entry(service.name.clone());
-        of_service
-            .insert_entry(Current {
-                name: name.to_string(),
-                entered,
-                answers: HashMap::new(),
-            })
-            .into_mut()
+        of_service.insert_entry(Current {
+            name: name.to_string(),
+            answers: HashMap::new(),
+        });
     }
+
+    /// One more answer of a rule in the state the service entered; how many it gave there.
+    fn count(&mut self, service: &Service, rule: &str) -> u32 {
+        let of_group = self.services.get_mut(&service.group_name);
+        let Some(current) = of_group.and_then(|of_group| of_group.get_mut(&service.name)) else {
+            return 0;
+        };
+        let answers = current.answers.entry(rule.to_string()).or_default();
+        *answers += 1;
+        *answers
+    }
+}
+
+/// A rule that answers a request, and the parameters of its sub-path.
+pub type Answering<'a> = (&'a Rule, HashMap<String, String>);
+
+/// The rules that answer a request in one state or another, up to the first one that does in every state.
+pub fn may_answer<'a>(rules: &'a [Rule], request: &RequestData) -> Vec<Answering<'a>> {
+    let mut found = Vec::new();
+    for rule in rules {
+        if let Some(params) = MatchEngine::matches_in_some_state(rule, request) {
+            found.push((rule, params));
+            if rule.only_in().is_none() {
+                break;
+            }
+        }
+    }
+    found
 }
 
 #[derive(Clone, Default)]
@@ -83,48 +103,41 @@ impl ServiceStates {
         self.lock().enter(service, name);
     }
 
-    /// The rule that answers a request, whose `state` is then the one the service was in, and the parameters of its
-    /// sub-path; the answer is counted, and the service moved when the rule says so.
-    pub fn take<'a>(
+    /// The state the service is in, and which of the rules that `may_answer` does in it: the answer is counted, and the
+    /// service moved when the rule says so. `moves`: whether the service is still the one the rules were read from.
+    pub fn choose<'a>(
         &self,
-        service: &'a Service,
-        request: &mut RequestData,
-    ) -> Option<(&'a Rule, HashMap<String, String>)> {
-        loop {
-            let entered = {
-                let states = self.lock();
-                let current = states.of(service);
-                request.state = current.map(|c| c.name.clone());
-                current.map(|c| c.entered)
+        service: &Service,
+        may_answer: Vec<Answering<'a>>,
+        moves: bool,
+    ) -> (String, Option<Answering<'a>>) {
+        let mut states = self.lock();
+        let state = states
+            .of(service)
+            .map_or(START, |current| &current.name)
+            .to_string();
+        let chosen = may_answer
+            .into_iter()
+            .find(|(rule, _)| rule.only_in().is_none_or(|only_in| only_in == state));
+        let next = chosen.as_ref().and_then(|(rule, _)| {
+            let (next, after) = rule.state.as_ref()?.next()?;
+            Some((&rule.name, next, after))
+        });
+        if let Some((rule, next, after)) = next.filter(|_| moves) {
+            let answers = match after {
+                0 | 1 => after,
+                _ => {
+                    if states.of(service).is_none() {
+                        states.enter(service, START);
+                    }
+                    states.count(service, rule)
+                }
             };
-            let (rule, params) = MatchEngine::first_match(&service.rules, request)?;
-            let Some((next, after)) = rule.state.as_ref().and_then(|state| state.next()) else {
-                return Some((rule, params));
-            };
-            let mut states = self.lock();
-            if states.of(service).map(|c| c.entered) != entered {
-                continue;
-            }
-            if after <= 1 {
+            if answers >= after {
                 states.enter(service, next);
-                return Some((rule, params));
             }
-            let current = match entered {
-                Some(_) => {
-                    let of_group = states.services.get_mut(&service.group_name);
-                    of_group.and_then(|of_group| of_group.get_mut(&service.name))
-                }
-                None => Some(states.enter(service, START)),
-            };
-            if let Some(current) = current {
-                let answers = current.answers.entry(rule.name.clone()).or_default();
-                *answers += 1;
-                if *answers >= after {
-                    states.enter(service, next);
-                }
-            }
-            return Some((rule, params));
         }
+        (state, chosen)
     }
 
     /// Follows a change of the configuration (`MockStore::on_change`): a service that is not the one it was is in

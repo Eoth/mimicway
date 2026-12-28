@@ -407,6 +407,11 @@ impl MockStore {
         self.config.read().await.clone()
     }
 
+    /// Reads the configuration while no change can be made to it: `read` keeps every change waiting.
+    pub async fn with_current<T>(&self, read: impl FnOnce(&MockConfig) -> T) -> T {
+        read(&*self.config.read().await)
+    }
+
     /// Applies the change in memory at once and leaves the disk write to the background task. The write lock is held
     /// from the backup until the job is queued, so concurrent changes reach the single-consumer queue in the order they
     /// were applied, and the disk sees them in that order. Replacing the whole configuration always backs up first;

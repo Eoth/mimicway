@@ -117,18 +117,23 @@ impl MatchEngine {
         req: &RequestData,
     ) -> Option<(&'a Rule, HashMap<String, String>)> {
         rules.iter().find_map(|rule| {
-            let only_in = rule.state.as_ref().and_then(|s| s.only_in.as_deref());
-            if !Self::matches_state(only_in, req)
-                || !Self::matches_method(&rule.method, &req.method)
-            {
+            if !Self::matches_state(rule.only_in(), req) {
                 return None;
             }
-            let sub_params = Self::matches_sub_path(&rule.sub_path, &req.remaining_path)?;
-            if !Self::matches_group(&rule.conditions, req, Some(&sub_params)) {
-                return None;
-            }
-            Some((rule, sub_params))
+            Some((rule, Self::matches_in_some_state(rule, req)?))
         })
+    }
+
+    /// The parameters of its sub-path when a rule answers this request, in the state it asks for if it asks for one.
+    pub(crate) fn matches_in_some_state(
+        rule: &Rule,
+        req: &RequestData,
+    ) -> Option<HashMap<String, String>> {
+        if !Self::matches_method(&rule.method, &req.method) {
+            return None;
+        }
+        let sub_params = Self::matches_sub_path(&rule.sub_path, &req.remaining_path)?;
+        Self::matches_group(&rule.conditions, req, Some(&sub_params)).then_some(sub_params)
     }
 
     /// Whether a rule that answers in this state only does so in the one of the service. Shared like `matches_method`.

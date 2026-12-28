@@ -95,7 +95,7 @@ fn arb_pair() -> impl Strategy<Value = (Rule, Rule)> {
 }
 
 fn only_in(rule: &Rule) -> Option<&str> {
-    rule.state.as_ref()?.only_in.as_deref()
+    rule.only_in()
 }
 
 fn arb_rule(name: &'static str, sources: [ConditionSource; 3]) -> impl Strategy<Value = Rule> {

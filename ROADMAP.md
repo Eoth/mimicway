@@ -574,7 +574,7 @@ Defects and debts found on the way. They are taken by bundle: the items of a bun
 | The judges | E49 waits for the maintainer | first, before the themes |
 | Where the relay goes | E83 | E80, which it waits for |
 | Screen reader | E15 | "Accessible" (0.6) |
-| Proxy path and suggestions | E7, E34, E35, E36, E46, E59, E61, E64, E65, E66, E68, E70, E75, E48, E82 | "Recorded, without personal data" (0.7) |
+| Proxy path and suggestions | E7, E34, E35, E36, E46, E59, E61, E64, E65, E66, E68, E70, E75, E48, E82, E89 | "Recorded, without personal data" (0.7) |
 | Builders and rule engine | E2, E28, E45, E87, E88, and E9, E54 and E67 once decided | "Guided and explained" (0.7) |
 | Tests | E6 | the first theme that touches them |
 | Kafka and TCP | E3, E4 | "Protocols" (1.1) |
@@ -719,6 +719,16 @@ Size S
 **What.** A rule on an element without text comes after those that ask for an element inside it, or the whole body is asked for beside it.
 
 **Done when.** The two bodies recorded together get their own answers, in a test of their own, and seeds 1 to 60 of the property are green.
+
+### E89. Automatic mode adds its rules one by one in an order that no call chose
+
+Size M
+
+**Why.** The routes of a service are put in the order that answers the calls observed (`recording::suggested::order`), but automatic mode saves them one at a time, beside the rules already there, and never moves these. Three cases are known. A rule saved early keeps a place that later calls would change. A new rule goes before the first one that would take its calls, which may be a rule of automatic mode that hides a rule the user wrote: when the first is withdrawn later, the new one stands before the user's and takes its calls. And a new rule may stand before a narrower rule of the user that it meets in part: 150 of 15,000 drawn services, 149 before the last change of the order.
+
+**What.** The place of a rule that automatic mode adds or withdraws is judged as the order of the routes is, by the calls observed: no call that a rule of the user answers changes hands, and among the rules automatic mode wrote and nobody changed, the order follows the calls. A judge draws services, calls one after the other, and rules of a user among them.
+
+**Done when.** The judge is red on the three cases above, then green; a rule the user wrote or changed loses no observed call in any draw; the scale family `automatic-rules` stays linear.
 
 ### E46. `OPTIONS` requests that reach the services
 

@@ -1,9 +1,10 @@
 use crate::engine::matcher::match_path;
 use crate::engine::script::{ScriptContext, ScriptEngine, ScriptResult};
-use crate::engine::{RequestData, TemplateContext, apply_chaos_and_render};
-use crate::models::{RuleAction, START, Service, WsdlMode};
+use crate::engine::{MatchEngine, RequestData, TemplateContext, apply_chaos_and_render};
+use crate::models::{MockConfig, RuleAction, START, Service, WsdlMode};
 use crate::server::AppState;
 use crate::server::request_log::CapturedRequest;
+use crate::server::states;
 use crate::server::validation::is_internal_route;
 use axum::body::Body;
 use axum::extract::{Request, State};
@@ -611,10 +612,23 @@ async fn handle_service(
         state: None,
     };
 
-    let matched = state.states.take(service, &mut request_data);
-    if request_data.state.is_none() && service.rules.iter().any(|rule| rule.state.is_some()) {
-        request_data.state = Some(START.to_string());
-    }
+    let matched = if service.rules.iter().any(|rule| rule.state.is_some()) {
+        let may_answer = states::may_answer(&service.rules, &request_data);
+        // The body may have taken long to come: a service changed meanwhile is not moved by the rules it had. No change
+        // happens within this step.
+        let choose = |now: &MockConfig| {
+            let is_this =
+                |s: &&Service| s.name == service.name && s.group_name == service.group_name;
+            let now = now.services.iter().find(is_this);
+            let unchanged = now.is_some_and(|now| std::ptr::eq(now, service) || now == service);
+            state.states.choose(service, may_answer, unchanged)
+        };
+        let (found, matched) = state.store.with_current(choose).await;
+        request_data.state = Some(found);
+        matched
+    } else {
+        MatchEngine::first_match(&service.rules, &request_data)
+    };
 
     // The request is already fully buffered for matching (`request_data`), so keeping its details for the rule tester
     // costs one copy, not a new capture (see CapturedRequest in request_log.rs).

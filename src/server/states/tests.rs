@@ -39,6 +39,16 @@ fn call(path: &str) -> RequestData {
     }
 }
 
+fn take<'a>(
+    states: &ServiceStates,
+    service: &'a Service,
+    request: &RequestData,
+) -> (String, Option<&'a Rule>) {
+    let may_answer = may_answer(&service.rules, request);
+    let (state, chosen) = states.choose(service, may_answer, true);
+    (state, chosen.map(|(rule, _)| rule))
+}
+
 #[derive(Debug, Clone)]
 enum Step {
     Call(&'static str),
@@ -141,8 +151,12 @@ proptest! {
                 }
                 Step::Call(path) => {
                     let mut request = call(path);
-                    let rule = states.take(&service, &mut request).map(|(rule, _)| rule.name.clone());
-                    let found = (request.state.unwrap_or(START.into()), rule);
+                    let (state, rule) = take(&states, &service, &request);
+                    // The rule tester and the log ask the engine for the rule, with the state found.
+                    request.state = Some(state.clone());
+                    let of_the_engine = MatchEngine::first_match(&service.rules, &request);
+                    prop_assert_eq!(rule, of_the_engine.map(|(rule, _)| rule));
+                    let found = (state, rule.map(|rule| rule.name.clone()));
                     prop_assert_eq!(found, model.call(path), "step {} of {:?}", at, steps);
                 }
             }
@@ -169,8 +183,8 @@ fn requests_that_come_together_get_no_answer_too_many() {
             let asks = || {
                 start.wait();
                 let answered = (0..4).map(|_| {
-                    let taken = states.take(&service, &mut call("/")).unwrap();
-                    usize::from(taken.0.name == "running")
+                    let taken = take(&states, &service, &call("/")).1.unwrap();
+                    usize::from(taken.name == "running")
                 });
                 answered.sum::<usize>()
             };
@@ -353,4 +367,49 @@ async fn a_name_that_is_no_state_is_refused() {
         assert_eq!(app.api("POST", "/services", Some(service)).await.0, 400);
     }
     assert_eq!(app.state().await, "start");
+}
+
+/// The body of a call comes while its service is changed: the rules it is answered by are no longer those of the service.
+#[tokio::test]
+async fn a_call_read_before_a_change_moves_nothing_after_it() {
+    use tokio::io::{AsyncReadExt, AsyncWriteExt};
+    let mut old = rule("old", "/", json!({"go_to": "gone"}));
+    old.method = "POST".into();
+    let app = App::with(vec![old]).await;
+    let host = app.base.trim_start_matches("http://").to_string();
+    let mut socket = tokio::net::TcpStream::connect(&host).await.unwrap();
+    let head = format!(
+        "POST /builds/ HTTP/1.1\r\nhost: {host}\r\nexpect: 100-continue\r\ncontent-length: 2\r\n\
+        connection: close\r\n\r\n"
+    );
+    socket.write_all(head.as_bytes()).await.unwrap();
+    // The server asks for the body once the service of the call is known.
+    let mut asked = [0; 25];
+    socket.read_exact(&mut asked).await.unwrap();
+    assert!(asked.starts_with(b"HTTP/1.1 100 Continue"));
+    let (_, mut service) = app.api("GET", "/services/builds", None).await;
+    service["rules"] = json!([rule("new", "/", json!({"only_in": "start"}))]);
+    let (status, _) = app.api("PUT", "/services/builds", Some(service)).await;
+    assert!(status < 300);
+    socket.write_all(b"ab").await.unwrap();
+    let mut said = String::new();
+    socket.read_to_string(&mut said).await.unwrap();
+    assert!(said.ends_with("old"), "{said}");
+    assert_eq!(app.state().await, "start");
+    assert_eq!(app.get("/").await, "new");
+}
+
+/// The tester renders the state the request found, not the one a service starts in.
+#[tokio::test]
+async fn the_rule_tester_writes_the_state_of_the_request() {
+    let app = App::with(vec![]).await;
+    let draft = json!({
+        "method": "GET", "sub_path": null, "conditions": {"all_of": [], "any_of": []},
+        "state": {"only_in": "finished"},
+        "response_headers": [{"name": "X-State", "value": "{{state}}"}],
+        "request": {"method": "GET", "remaining_path": "/", "state": "finished"}
+    });
+    let (status, said) = app.api("POST", "/rule-test", Some(draft)).await;
+    assert_eq!((status, &said["overall_matched"]), (200, &json!(true)));
+    assert_eq!(said["response_headers"][0]["value"], "finished", "{said}");
 }

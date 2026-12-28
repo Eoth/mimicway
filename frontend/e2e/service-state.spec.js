@@ -38,6 +38,12 @@ test('a build is polled until it is finished, then the service goes back to its 
     await page.getByTestId('rule-form-only-in-input').fill(onlyIn);
     if (goTo) {
       await page.getByTestId('rule-form-go-to-input').fill(goTo);
+      // A number refused in the folded block opens it, on the field to correct.
+      await page.getByTestId('rule-form-after-input').fill('0');
+      await page.getByTestId('rule-form-state').locator('summary').click();
+      await expect(page.getByTestId('rule-form-after-input')).toBeHidden();
+      await page.getByTestId('rule-form-submit-button').click();
+      await expect(page.getByTestId('rule-form-after-input')).toBeFocused();
       await page.getByTestId('rule-form-after-input').fill(after);
       await docsScreenshot(page, 'service-state-rule.png', '[data-testid="rule-form-state"]');
     }

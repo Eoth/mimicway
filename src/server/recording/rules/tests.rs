@@ -918,3 +918,25 @@ fn a_name_that_is_an_address_is_written_nowhere() {
         assert_eq!(planned.partly_asked, 1, "{written}");
     }
 }
+
+/// A rule of the service that answers in one state only leaves the others to the recording.
+#[test]
+fn a_rule_of_one_state_covers_no_recorded_one() {
+    let planned = plan_of(&gets(&[("/last", "ok"), ("/last", "ok")]));
+    for (state, kept) in [
+        (serde_json::json!({"only_in": "start", "go_to": "moved"}), 1),
+        (serde_json::json!({"go_to": "moved"}), 0),
+    ] {
+        let own: Rule = serde_json::from_value(serde_json::json!({
+            "name": "once", "method": "GET", "sub_path": null, "action": "mock", "script": null, "state": state,
+            "conditions": {"all_of": [], "any_of": []},
+            "response": {"status": 200, "headers": [], "body": []}
+        }))
+        .unwrap();
+        let service = Service {
+            rules: vec![own],
+            ..crate::server::test_support::mock_service("s", "")
+        };
+        assert_eq!(uncovered(&service, &planned).len(), kept);
+    }
+}

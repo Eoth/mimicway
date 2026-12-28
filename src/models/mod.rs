@@ -119,6 +119,13 @@ impl RuleState {
     }
 }
 
+impl Rule {
+    /// The only state of the service it answers in, when it asks for one.
+    pub fn only_in(&self) -> Option<&str> {
+        self.state.as_ref()?.only_in.as_deref()
+    }
+}
+
 /// A rule as a configuration file or the API gives it. Earlier versions had two more script blocks, `pre_script` and
 /// `post_script`, run at the same moment as `script`, on the same request, without seeing each other's result. A file
 /// written then still holds their keys: an empty block loads, while a block with code is refused with a message that

@@ -11,7 +11,13 @@
   let open = $state(!!(onlyIn || goTo));
 </script>
 
-<details class="section" bind:open data-testid="rule-form-state">
+<!-- A field refused while folded: the browser can only say why on a field that is seen. -->
+<details
+  class="section"
+  bind:open
+  oninvalidcapture={(e) => (e.currentTarget.open = true)}
+  data-testid="rule-form-state"
+>
   <summary>{t('State of the service (optional)')}</summary>
   <p class="section-help">
     {t(

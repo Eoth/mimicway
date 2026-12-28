@@ -7,6 +7,7 @@
 // (REDACT_HEADERS), which the log shows too.
 import { conditionLabel } from './condition-labels.js';
 import { t } from './i18n.svelte.js';
+import { START } from './rule-state.js';
 
 const KEY = 'mimicway_report';
 const SIGNS = { matched: '✓', failed: '✗', unknown: '⚠' };
@@ -17,6 +18,12 @@ export function writeReport({ request, explanation, about }) {
   const line = (group) => (c) =>
     `  ${SIGNS[c.verdict]} ${conditionLabel(c.condition)}${group}` +
     (c.found_value === null ? '' : ` (${t('value found: {0}', c.found_value)})`);
+  // The state the rule asks for is one more condition, and the one that was found says why it did not answer.
+  const only_in = rule?.state?.only_in;
+  const ofState = only_in && [
+    `  ${SIGNS[explanation.state_matches ? 'matched' : 'failed']} ${t('State "{0}"', only_in)}` +
+      ` (${t('the service was in the state "{0}"', request.state ?? START)})`,
+  ];
   const lines = [
     t('Mimicway problem report'),
     '',
@@ -24,6 +31,7 @@ export function writeReport({ request, explanation, about }) {
     `${t('Service')}: ${about.service}`,
     `${t('Answer')}: ${about.answer}`,
     `${t('Rule')}: ${rule ? `${rule.name}. ${about.sentence}` : '-'}`,
+    ...(ofState || []),
     ...all_of.map(line('')),
     ...any_of.map(line(` (${t('one is enough')})`)),
     `${t('Version')}: ${about.version || '-'}`,

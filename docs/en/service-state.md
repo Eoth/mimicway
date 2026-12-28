@@ -25,6 +25,8 @@ A build polled until it is finished takes two rules on the same path:
 
 Calls get 202, 202, 200, and 200 from then on. A third rule on `POST /builds` that goes to `start` runs the build again. When several calls come at the same time, the rule still gives two answers, no more.
 
+A rule counts an answer as soon as it is chosen: a simulated failure, a stream that is cut or a relay whose backend does not answer count as well.
+
 In the file of the configuration, or in an export:
 
 ```json

@@ -11,20 +11,34 @@
   let current = $state(null);
   let error = $state('');
 
+  // The last question asked: the answer to an earlier one is no longer the state.
+  let asked = 0;
+  let shown = '';
+
   async function ask(call) {
     const { name, group_name } = service;
+    const turn = ++asked;
     try {
       const read = await call(name, group_name);
-      if (service?.name !== name || service.group_name !== group_name) return;
-      [current, error] = [read, ''];
+      if (turn === asked) [current, error] = [read, ''];
     } catch (e) {
-      error = say('Error: {0}', reasonOf(e));
+      if (turn === asked) error = say('Error: {0}', reasonOf(e));
     }
   }
   $effect(() => {
-    if (service) ask(getState);
+    if (!service) return;
+    // Never the state of the service before.
+    const identity = JSON.stringify([service.group_name, service.name]);
+    if (identity !== shown) [shown, current, error] = [identity, null, ''];
+    ask(getState);
   });
   const go = (to) => ask((name, group) => setState(name, group, to));
+
+  async function choose(select) {
+    await go(select.value);
+    // A change refused leaves the list on the state the service is in.
+    if (current) select.value = current.state;
+  }
 
   let choices = $derived(current ? [...new Set([...current.known, current.state])] : []);
 </script>
@@ -36,7 +50,7 @@
       <select
         id="service-state"
         value={current.state}
-        onchange={(e) => go(e.currentTarget.value)}
+        onchange={(e) => choose(e.currentTarget)}
         data-testid="service-state-select"
       >
         {#each choices as state (state)}<option value={state}>{state}</option>{/each}

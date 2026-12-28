@@ -662,13 +662,14 @@ async fn state_impl(
         check_state_name(&to).map_err(|e| AppError::Validation(e.message))?;
         state.states.set(service, &to);
     }
-    let mut known = vec![START.to_string()];
     let states = service.rules.iter().filter_map(|rule| rule.state.as_ref());
-    for name in states.flat_map(|state| state.only_in.iter().chain(&state.go_to)) {
-        if !known.contains(name) {
-            known.push(name.clone());
-        }
-    }
+    let named = states.flat_map(|state| state.only_in.iter().chain(&state.go_to));
+    let mut seen = std::collections::HashSet::new();
+    let known = std::iter::once(START)
+        .chain(named.map(String::as_str))
+        .filter(|name| seen.insert(*name))
+        .map(str::to_string)
+        .collect();
     Ok(Json(StateResponse {
         state: state.states.current(service),
         known,
@@ -2469,7 +2470,7 @@ fn replay_rule(state: &AppState, payload: RuleTestRequest) -> Json<RuleTestRespo
 
     let response_headers = if renders {
         let ctx = crate::engine::TemplateContext {
-            state: crate::models::START,
+            state: req.state.as_deref().unwrap_or(START),
             path_params: &outcome.path_params,
             query_params: &req.query_params,
             headers: &req.headers,

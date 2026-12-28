@@ -273,7 +273,7 @@ pub fn validate_service(service: &Service) -> Result<(), ValidationError> {
 
 const MAX_STATE_NAME: usize = 64;
 
-/// A state is compared as it is written: a name that looks like another one is refused.
+/// A state is compared as it is written: a space at either end, which nobody sees, is refused.
 pub fn check_state_name(name: &str) -> Result<(), ValidationError> {
     let length = name.chars().count();
     if (1..=MAX_STATE_NAME).contains(&length)
