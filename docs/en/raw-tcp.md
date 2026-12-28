@@ -25,7 +25,7 @@ The rules are tried from top to bottom, and **the first match wins**:
 | Condition | The message |
 |---|---|
 | **Starts with** | begins with exactly this text, or these bytes written in hexadecimal. |
-| **Regex pattern (on the bytes)** | matches a regular expression, applied to its raw bytes. |
+| **Regular expression (on the bytes)** | matches a regular expression, applied to its raw bytes. |
 | **Anything (fallback rule)** | is always accepted: put it last, for what no other rule took. |
 
 The answer is typed as text, or in hexadecimal for a binary protocol. An empty answer, or a message that no rule matches, closes the connection without sending anything.

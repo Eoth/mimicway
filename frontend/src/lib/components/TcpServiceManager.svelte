@@ -288,7 +288,7 @@
                 <select {id} bind:value={rule.matcherType} data-testid="tcp-manager-rule-{i}-matcher-type-select">
                   <option value="Any">{t('Anything (fallback rule)')}</option>
                   <option value="Prefix">{t('Starts with')}</option>
-                  <option value="Regex">{t('Regex pattern (on the bytes)')}</option>
+                  <option value="Regex">{t('Regular expression (on the bytes)')}</option>
                 </select>
               {/snippet}
             </FormField>
@@ -325,7 +325,7 @@
           {:else if rule.matcherType === 'Regex'}
             <FormField
               id="tcp-rule-{i}-matcher-regex"
-              label={t('Regex pattern')}
+              label={t('Regular expression')}
               hint={t('Applied to the raw bytes of the message (not necessarily valid UTF-8), regex::bytes syntax.')}
             >
               {#snippet children({ id })}
