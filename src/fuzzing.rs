@@ -1,9 +1,9 @@
-//! Entry points of the fuzz targets (fuzz/fuzz_targets/). Compiled by cargo-fuzz only (`--cfg fuzzing`), never in the
-//! shipped binary: each one hands untrusted bytes to a parser or a matcher the way a request or an import reaches it,
+//! Entry points of the fuzz targets (fuzz/fuzz_targets/). Compiled by cargo-fuzz (`--cfg fuzzing`) and with the tests,
+//! so that a change that breaks them is seen before the weekly campaign, never in the shipped binary: each one hands untrusted bytes to a parser or a matcher the way a request or an import reaches it,
 //! and checks what must hold whatever the bytes. A panic, a timeout or a failed assertion is a finding.
 use crate::engine::template::render_template;
 use crate::engine::{MatchEngine, RequestData, TemplateContext};
-use crate::models::{Condition, ConditionGroup, ConditionSource, MockConfig, Operator};
+use crate::models::{Condition, ConditionGroup, ConditionSource, MockConfig, Operator, Table};
 use std::collections::HashMap;
 
 /// Splits the input at its 0xFF bytes, which never occur in UTF-8 text, into the `N` fields of one case. Missing fields
@@ -39,10 +39,14 @@ pub fn sub_path(data: &[u8]) {
 /// rule tester reports (`evaluate_group`) must agree with what production decides (`matches_group`).
 pub fn request_conditions(data: &[u8]) {
     let [selector, query, header, body, key, operand] = fields(data);
-    let operator = match selector.first().map_or(0, |b| b % 4) {
+    let operator = match selector.first().map_or(0, |b| b % 5) {
         0 => Operator::Eq(text(operand)),
         1 => Operator::Contains(text(operand)),
         2 => Operator::Regex(text(operand)),
+        3 => Operator::InTable {
+            table: "t".into(),
+            column: "c".into(),
+        },
         _ => Operator::Exists,
     };
     let key = text(key);
@@ -69,6 +73,8 @@ pub fn request_conditions(data: &[u8]) {
         path_params: HashMap::from([(key, text(operand))]),
         method: "POST".into(),
         remaining_path: String::new(),
+        state: None,
+        tables: vec![Table::new("t", vec!["c".into()], vec![vec![text(operand)]])].into(),
     };
     for group in [
         ConditionGroup {
@@ -107,6 +113,8 @@ pub fn template(data: &[u8]) {
         request_path: "",
         seq_counter: 0,
         script_result: None,
+        state: "",
+        row: None,
     };
     let _ = render_template(&text(template), &ctx);
 }
@@ -302,6 +310,21 @@ fn rendered(template: &str) -> String {
         request_path: "",
         seq_counter: 0,
         script_result: None,
+        state: "",
+        row: None,
     };
     render_template(template, &context)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn every_operator_is_judged_alike_by_the_tester_and_production() {
+        for selector in 0..5 {
+            let case = [&[selector][..], b"k=v", b"v", b"{\"k\":\"v\"}", b"k", b"v"];
+            request_conditions(&case.join(&0xFF));
+        }
+    }
 }

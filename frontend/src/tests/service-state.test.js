@@ -2,6 +2,7 @@ import { describe, it, expect, vi, beforeEach } from 'vitest';
 import { render, fireEvent, waitFor } from '@testing-library/svelte';
 import ServiceState from '../lib/components/ServiceState.svelte';
 import { getState, setState } from '../lib/api.js';
+import { Asked } from '../lib/asked.svelte.js';
 
 vi.mock('../lib/api.js');
 
@@ -84,6 +85,25 @@ describe('the state a service is in', () => {
       await vi.advanceTimersByTimeAsync(0);
       expect(select.value).toBe('b');
       expect(getByTestId('service-state-reset-button').disabled).toBe(false);
+    } finally {
+      vi.useRealTimers();
+    }
+  });
+
+  it('is the one a slow change gave, when both were asked behind a reading that gets no answer', async () => {
+    vi.useFakeTimers();
+    try {
+      const asked = new Asked();
+      let state = 'start';
+      const read = async () => state;
+      const change = () => new Promise((resolve) => setTimeout(() => resolve((state = 'b')), 1500));
+      asked.show(s, () => new Promise(() => {}));
+      await vi.advanceTimersByTimeAsync(1000);
+      asked.ask(change);
+      await vi.advanceTimersByTimeAsync(100);
+      asked.ask(read);
+      await vi.advanceTimersByTimeAsync(10_000);
+      expect(asked.answer).toBe('b');
     } finally {
       vi.useRealTimers();
     }

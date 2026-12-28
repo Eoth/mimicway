@@ -1,7 +1,7 @@
 // What the server says of a service while it is shown: the state it is in, the items it holds. Read when the service
 // changes, read again on request, and changed by hand. The questions are asked one after the other: what is read while
 // a change is on its way may be what there was before it. One that gets no answer holds the next ones back for
-// `LONGEST` only, and an answer that comes after that of a later question is not shown.
+// `LONGEST` only, counted from when it is sent, and an answer that comes after that of a later question is not shown.
 import { untrack } from 'svelte';
 import { say, reasonOf } from './i18n.svelte.js';
 
@@ -41,7 +41,7 @@ export class Asked {
     const isLate = () => identity !== this.#identity || turn < this.#answered;
     // An error said since this question was asked is that of another one, and stays.
     const before = this.error;
-    const question = this.#last.then(async () => {
+    const run = async () => {
       try {
         const answer = await call(name, group_name);
         if (isLate()) return;
@@ -50,8 +50,13 @@ export class Asked {
       } catch (e) {
         if (!isLate()) this.error = say('Error: {0}', reasonOf(e));
       }
+    };
+    return new Promise((answered) => {
+      this.#last = this.#last.then(() => {
+        const question = run();
+        answered(question);
+        return atMost(question);
+      });
     });
-    this.#last = atMost(question);
-    return question;
   }
 }

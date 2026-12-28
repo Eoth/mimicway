@@ -136,22 +136,9 @@ impl AsRef<[u8]> for Shared {
 }
 
 /// What the answers on their way leave of the two bounds: for a service, then for all of them.
-#[derive(Clone)]
 struct Sending([Arc<Semaphore>; 2]);
 
-impl Default for Sending {
-    fn default() -> Self {
-        Self([MAX_SENT_OF_SERVICE, MAX_SENT_BYTES].map(|bytes| Arc::new(Semaphore::new(bytes))))
-    }
-}
-
 impl Sending {
-    /// For another service.
-    fn of_service(&self) -> Self {
-        let Self([own, _]) = Self::default();
-        Self([own, self.0[1].clone()])
-    }
-
     /// `bytes`: what `json` weighs at most, checked before it is written.
     fn send(
         &self,
@@ -592,16 +579,41 @@ fn examples_of(service: &Service) -> Vec<Items> {
     service.collections.iter().map(of).collect()
 }
 
+type Bounds = HashMap<(Option<String>, String), Weak<Semaphore>>;
+
 #[derive(Default)]
 struct Held {
     services: ByService,
     bytes: usize,
+    /// The bound of each service, for as long as one of its answers is on its way: put back to its examples, or
+    /// changed, a service has not sent them for all that.
+    bounds: Bounds,
 }
 
-#[derive(Clone, Default)]
+/// What bounds the answers of a service, `all` being the bound of those of every service.
+fn sending_of(service: &Service, bounds: &mut Bounds, all: &Arc<Semaphore>) -> Sending {
+    let bound = (bounds.entry((service.group_name.clone(), service.name.clone()))).or_default();
+    let own = bound.upgrade().unwrap_or_else(|| {
+        let new = Arc::new(Semaphore::new(MAX_SENT_OF_SERVICE));
+        *bound = Arc::downgrade(&new);
+        new
+    });
+    Sending([own, all.clone()])
+}
+
+#[derive(Clone)]
 pub struct Collections {
     held: Arc<Mutex<Held>>,
-    sending: Sending,
+    all: Arc<Semaphore>,
+}
+
+impl Default for Collections {
+    fn default() -> Self {
+        Self {
+            held: Arc::default(),
+            all: Arc::new(Semaphore::new(MAX_SENT_BYTES)),
+        }
+    }
 }
 
 impl Collections {
@@ -614,19 +626,24 @@ impl Collections {
         let Call(asked) = call;
         let mut held = self.lock();
         if !kept {
+            let sending = sending_of(service, &mut held.bounds, &self.all);
             drop(held);
             let mut examples = examples_of(service);
             let items = &mut examples[asked.at];
-            return answer(items, asked, MAX_ALL_BYTES, &self.sending).unwrap_or_else(|no| no);
+            return answer(items, asked, MAX_ALL_BYTES, &sending).unwrap_or_else(|no| no);
         }
-        let Held { services, bytes } = &mut *held;
+        let Held {
+            services,
+            bytes,
+            bounds,
+        } = &mut *held;
         let of_group = services.entry(service.group_name.clone()).or_default();
         let of_service = of_group.entry(service.name.clone()).or_insert_with(|| {
             let examples = examples_of(service);
             *bytes += examples.iter().map(Items::weight).sum::<usize>();
             OfService {
                 collections: examples,
-                sending: self.sending.of_service(),
+                sending: sending_of(service, bounds, &self.all),
             }
         });
         let items = &mut of_service.collections[asked.at];
@@ -675,6 +692,7 @@ impl Held {
         let all = self.services.values().flat_map(|group| group.values());
         let all = all.flat_map(|of_service| &of_service.collections);
         self.bytes = all.map(Items::weight).sum();
+        self.bounds.retain(|_, bound| bound.strong_count() > 0);
     }
 }
 

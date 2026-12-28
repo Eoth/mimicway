@@ -347,7 +347,8 @@ fn check_collections(collections: &[crate::models::Collection]) -> Result<(), Va
 const MAX_TABLES: usize = 20;
 const MAX_COLUMNS: usize = 50;
 const MAX_ROWS: usize = 10_000;
-/// What the tables of a service weigh together: within the 2 MiB of a call to the API.
+/// What the texts of the tables of a service weigh together. Written in the configuration, a cell weighs some ten bytes
+/// more: many short cells meet its own bound first (MAX_CONFIG_BYTES, src/store/quotas.rs).
 const MAX_TABLE_BYTES: usize = 1024 * 1024;
 
 fn check_tables(tables: &crate::models::Tables) -> Result<(), ValidationError> {

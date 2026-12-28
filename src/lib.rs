@@ -20,12 +20,12 @@ static ALLOCATOR: mimicway_alloc::Counting = mimicway_alloc::Counting;
 //   i18n       server messages in the language of the request
 //   messaging/ Kafka, compiled only with the "messaging-kafka" feature
 //   tcp/       raw TCP mocks, compiled only with the "tcp-mock" feature
-//   fuzzing    entry points of the fuzz targets (fuzz/), compiled by cargo-fuzz only
+//   fuzzing    entry points of the fuzz targets (fuzz/), compiled by cargo-fuzz and the tests only
 //   scale_probe workloads of the scale test (scripts/scale-test.mjs), compiled with the "scale-probe" feature only
 //   test_ports ports that tests hand to a server they do not bind themselves, compiled for tests only
 pub mod auth;
 pub mod engine;
-#[cfg(fuzzing)]
+#[cfg(any(fuzzing, test))]
 pub mod fuzzing;
 pub mod i18n;
 #[cfg(feature = "messaging-kafka")]

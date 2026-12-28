@@ -89,7 +89,7 @@ Example: `{"siret":"{{path.siret}}"}` returns the `siret` path parameter of the 
 | `row.` | A cell of the row that a condition found in a [data table](data-tables.md): `row.name` |
 | `script` | The result of the rule's [Rhai script](rhai-scripts.md), if you wrote one |
 
-In the builder (both levels, JSON and XML), each variable is an option of the **source** menu of each field: "URL parameter {param}", "Query param", "HTTP header", "Script result", and so on. A few deserve a word:
+In the builder (both levels, JSON and XML), the **source** menu of each field offers most of them: "URL parameter {param}", "Query param", "HTTP header", "Script result", and so on; the others are written in a fixed value, by their name in the table above. A few deserve a word:
 
 - **"Echo of the body (JSON pointer)"** (`body.X`) only extracts a value when the request body is **JSON**. On an XML or SOAP body it always gives nothing (the body is simply not valid JSON): an empty value, not an error.
 - **"XPath (XML/SOAP)"** (`xpath.X`) is the equivalent for an **XML or SOAP** body, offered in the **XML** response builder (both levels). The path follows the same simplified syntax as an [XPath condition](matching-rules.md#use-case-one-url-a-different-answer-per-soap-operation): segments separated by `/`, **without namespace prefixes** (`Envelope/Body/recherche/Siret`, not `SOAP-ENV:Body/ns3:recherche`). It covers "take this value from the request and put it back in the response" without a [Rhai script](rhai-scripts.md#use-case-copy-a-value-from-a-soap-request-into-the-response).

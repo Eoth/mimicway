@@ -323,7 +323,7 @@ fn answers_that_are_not_read_are_bounded() {
             201
         );
     }
-    let free = || collections.sending.0[1].available_permits();
+    let free = || collections.all.available_permits();
     assert_eq!(free(), MAX_SENT_BYTES);
     // The same list for all of them.
     let same: Vec<_> = (0..200)
@@ -375,12 +375,22 @@ fn answers_that_are_not_read_are_bounded() {
         }
         waiting.push(made);
     }
+    // Nor does a reset, or a change of the service, make room for what is still on its way.
+    let late = || Call::of(&service, "POST", "/orders", half.as_bytes()).unwrap();
+    assert_eq!(collections.answer(&service, late(), false).status, 503);
+    collections.reset(&service);
+    assert_eq!(ask(&collections, &service, call).status, 503);
+    assert_eq!(ask(&collections, &other, call).status, 201);
     drop(waiting);
     assert_eq!(free(), MAX_SENT_BYTES);
     assert_eq!(
         ask(&collections, &service, ("GET", "/orders", "")).status,
         200
     );
+    // The bound of a service goes with the last of its answers.
+    collections.reset(&service);
+    collections.reset(&other);
+    assert!(collections.lock().bounds.is_empty());
 }
 
 /// The collection itself before an item of another one, and what is no path of a collection.

@@ -9,7 +9,7 @@
 //   request_log.rs   the last 200 requests, in memory, credentials redacted (redaction.rs)
 mod api;
 pub mod automatic;
-#[cfg(fuzzing)]
+#[cfg(any(fuzzing, test))]
 pub(crate) use api::accepted_import;
 pub mod browser_guard;
 pub(crate) mod codegen;

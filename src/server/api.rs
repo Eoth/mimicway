@@ -505,7 +505,7 @@ fn check_imported_config(mut config: MockConfig) -> Result<MockConfig, AppError>
 }
 
 /// What the configuration fuzz target accepts: the import of `PUT /api/config`, without the server around it.
-#[cfg(fuzzing)]
+#[cfg(any(fuzzing, test))]
 pub(crate) fn accepted_import(config: MockConfig) -> Option<MockConfig> {
     check_imported_config(config).ok()
 }
