@@ -32,7 +32,7 @@
 //! that holds one is never compared as a whole. Where the fields read do not say all of a body (`unread`), it is asked
 //! for as a whole beside them, or counted when it holds a credential (`Planned::partly_asked`).
 use super::Entry;
-use super::personal::{self, Held, Kind, Known, Seeds};
+use super::personal::{self, Choices, Held, Kind, Known, Replaced, Seeds};
 use super::secrets::{self, Fields, is_secret_text, names_a_secret};
 use crate::engine::MatchEngine;
 use crate::engine::matcher::{PatternSegment, path_segments};
@@ -185,7 +185,12 @@ struct Part {
 
 /// The fields of one part of a request, each with its value, or its shape or its presence alone when it holds a
 /// credential or a personal value.
-fn said(fields: Vec<(Field, String)>, xml: Option<&str>, known: &Known) -> Part {
+fn said(
+    fields: Vec<(Field, String)>,
+    xml: Option<&str>,
+    known: &Known,
+    replaced: &mut Replaced,
+) -> Part {
     let named = fields.iter().map(|(f, value)| (f.names(), value.as_str()));
     let part = Fields::of(named, xml);
     let secret: Vec<bool> = fields
@@ -196,7 +201,7 @@ fn said(fields: Vec<(Field, String)>, xml: Option<&str>, known: &Known) -> Part 
         .iter()
         .map(|(f, value)| (f.names(), value.as_str()))
         .collect();
-    let held = personal::held(&asked, known);
+    let held = personal::held(&asked, known, replaced);
     let personal = held.iter().any(|held| *held != Held::Nothing);
     let any = part.any_paired() || personal || secret.contains(&true);
     let mut said = BTreeMap::new();
@@ -220,7 +225,12 @@ fn said(fields: Vec<(Field, String)>, xml: Option<&str>, known: &Known) -> Part 
 }
 
 impl<'a> Asked<'a> {
-    fn read(entry: &'a Entry, segments: &[Segment], known: &Known) -> Self {
+    fn read(
+        entry: &'a Entry,
+        segments: &[Segment],
+        known: &Known,
+        replaced: &mut Replaced,
+    ) -> Self {
         type Named = fn(String) -> Field;
         let named =
             |field: Named, (name, value): (&String, &String)| (field(name.clone()), value.clone());
@@ -232,6 +242,7 @@ impl<'a> Asked<'a> {
                 .collect(),
             None,
             known,
+            replaced,
         );
         let headers = entry.negotiation.iter();
         let headers = said(
@@ -240,6 +251,7 @@ impl<'a> Asked<'a> {
                 .collect(),
             None,
             known,
+            replaced,
         );
         let text = std::str::from_utf8(&entry.body)
             .ok()
@@ -287,7 +299,7 @@ impl<'a> Asked<'a> {
             }
         }
         whole &= head_fields.len() + fields.len() < MAX_CONDITIONS;
-        let read = said(fields, xml, known);
+        let read = said(fields, xml, known, replaced);
         whole &= head.whole && read.whole;
         let (mut body_fields, mut secret) = (read.fields, read.holds_secret);
         if let Some(name) = &operation {
@@ -638,12 +650,13 @@ fn read_path<'a>(
     entries: &[&'a Arc<Entry>],
     segments: &[Segment],
     known: &Known,
+    replaced: &mut Replaced,
 ) -> Vec<Asked<'a>> {
     let mut numbers: HashMap<_, usize> = HashMap::new();
     let mut requests = Vec::with_capacity(entries.len());
     for entry in entries {
         let next = numbers.len();
-        let mut asked = Asked::read(entry, segments, known);
+        let mut asked = Asked::read(entry, segments, known, replaced);
         asked.answer = *numbers.entry(entry.answered()).or_insert(next);
         requests.push(asked);
     }
@@ -691,6 +704,8 @@ pub struct Planned {
     /// Distinct requests that say something their rule does not ask for: beside a credential, a body is not compared as
     /// a whole, and what its fields leave out is lost.
     pub partly_asked: usize,
+    /// The fields whose values are replaced.
+    pub replaced: Replaced,
 }
 
 /// A segment of a recorded path, as its rule reads it.
@@ -705,15 +720,19 @@ enum Segment {
 }
 
 /// The segments of the path an entry asked for.
-fn segments_of(entry: &Entry, known: &Known) -> Vec<Segment> {
+fn segments_of(entry: &Entry, known: &Known, replaced: &mut Replaced) -> Vec<Segment> {
     let mut taken: HashSet<String> = entry.path_params.keys().cloned().collect();
     path_segments(&entry.sub_path)
         .into_iter()
         .map(|segment| {
-            let (base, said) = match personal::in_segment(&segment, known) {
+            let Some((held, kind)) = personal::in_segment(&segment, known) else {
+                return Segment::Literal(segment);
+            };
+            let field = (personal::IN_A_PATH.to_string(), kind);
+            *replaced.0.entry(field).or_default() += 1;
+            let (base, said) = match held {
                 Held::Shape(kind) => (kind.word(), Said::Personal(Some(kind))),
-                Held::Value | Held::Name => ("value", Said::Personal(None)),
-                Held::Nothing => return Segment::Literal(segment),
+                _ => ("value", Said::Personal(None)),
             };
             let mut name = base.to_string();
             let mut number = 1;
@@ -750,8 +769,8 @@ fn sub_path_of(path: &str, segments: &[Segment]) -> String {
 
 /// The personal values and the credentials that the answers and the requests of a recording hold, for those that come
 /// back elsewhere in it under a name that says nothing.
-fn known_in(entries: &[Arc<Entry>]) -> Known {
-    let (nothing, mut known) = (Known::default(), Known::default());
+fn known_in(entries: &[Arc<Entry>], choices: &Choices) -> Known {
+    let (nothing, mut known) = (Known::with(choices), Known::with(choices));
     for entry in entries {
         known.learn(&personal::find(
             &entry.answer,
@@ -778,16 +797,19 @@ fn known_in(entries: &[Arc<Entry>]) -> Known {
 
 /// The rules `entries` become, their answers sent to the services of Mimicway that reach the addresses they name, as
 /// those of a suggestion are, and the personal values they hold replaced.
-pub fn plan(entries: &[Arc<Entry>], covers: &Covers, seeds: &Seeds) -> Planned {
-    let known = known_in(entries);
+pub fn plan(entries: &[Arc<Entry>], covers: &Covers, seeds: &Seeds, choices: &Choices) -> Planned {
+    let known = known_in(entries, choices);
+    let mut planned = Planned::default();
     let mut by_path: BTreeMap<(Vec<Segment>, &str), Vec<&Arc<Entry>>> = BTreeMap::new();
     for entry in entries {
         by_path
-            .entry((segments_of(entry, &known), &entry.method))
+            .entry((
+                segments_of(entry, &known, &mut planned.replaced),
+                &entry.method,
+            ))
             .or_default()
             .push(entry);
     }
-    let mut planned = Planned::default();
     // A path with a parameter comes after those written literally, which it could take; of any value, last.
     let mut by_path: Vec<_> = by_path.into_iter().collect();
     by_path.sort_by_key(|((segments, _), _)| {
@@ -803,12 +825,13 @@ pub fn plan(entries: &[Arc<Entry>], covers: &Covers, seeds: &Seeds) -> Planned {
         )
     });
     for ((segments, method), entries) in by_path {
-        let asked = read_path(&entries, &segments, &known);
+        let asked = read_path(&entries, &segments, &known, &mut planned.replaced);
         let (drafts, changed) = endpoint(&asked);
         planned.changed += changed;
         let partly = asked.iter().filter(|a| !a.whole && a.body.is_none());
         planned.partly_asked += partly.count();
         let sub_path = sub_path_of(&entries[0].sub_path, &segments);
+        let replaced = &mut planned.replaced;
         let mut rules: Vec<RecordedRule> = drafts
             .iter()
             .map(|draft| {
@@ -826,12 +849,14 @@ pub fn plan(entries: &[Arc<Entry>], covers: &Covers, seeds: &Seeds) -> Planned {
                 let redirected_to = redirect_response(&mut response, covers, own.as_ref());
                 let media = draft.latest.answer_type();
                 if let Some(template) =
-                    personal::replace_in_body(&response.body, media, seeds, &known)
+                    personal::replace_in_body(&response.body, media, seeds, &known, replaced)
                 {
                     response.body = vec![BodyFragment::Template { template }];
                 }
                 for header in &mut response.headers {
-                    if let Some(value) = personal::replace_in_header(&header.value, seeds, &known) {
+                    if let Some(value) =
+                        personal::replace_in_header(&header.value, seeds, &known, replaced)
+                    {
                         header.value = value;
                     }
                 }

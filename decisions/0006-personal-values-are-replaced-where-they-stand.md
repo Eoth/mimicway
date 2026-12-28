@@ -50,7 +50,7 @@ What a request that held a personal value asks for at replay: the value (it is t
 
 **The addresses that lead to a service of Mimicway are rewritten first** (decision 5): cut by a placeholder, an address would no longer be recognised.
 
-**It is always done**, whatever the recording: who records does not know what the backend will answer. Choosing what is replaced, field by field, is U49.
+**It is always done**, whatever the recording: who records does not know what the backend will answer. The panel lists the fields replaced, by name and kind, never a value; the user keeps one or adds one, by its name, for the whole recording. The choices live and are forgotten with it, and a credential of a request is never written, whatever they say.
 
 **A recorded exchange counts for what it weighs once replaced**: the promise that what was recorded without a word can be saved holds.
 
@@ -61,7 +61,7 @@ The page of the documentation and the panel say it: a name in a sentence, an ima
 ## Consequences
 
 - The proof is a search in the bytes of the saved file, for values drawn under every name and in every format of the table, not a reading of the code.
-- An application that decodes the token it receives (the claims of a JWT) no longer can. It needs a token written by hand in the rule, or the choice of U49.
+- An application that decodes the token it receives (the claims of a JWT) no longer can. It needs a token written by hand in the rule, or that field kept as it is.
 - A placeholder is longer than most values: an answer of 450 kB that lists 3,000 customers may weigh twice as much in the configuration, and a recording holds fewer of them.
 - Two customers looked up by their e-mail address alone get the last answer: the file cannot tell them apart without holding something of the address.
 - The fake e-mail address of a customer does not repeat their fake name.
@@ -73,4 +73,4 @@ The replacement is one step between the recorded exchanges and their rules: with
 ## What would change this
 
 - Users who record look-ups by e-mail address and need each answer: a condition on the fake value itself, which the application sends back once it has read it in an answer.
-- A field replaced by mistake often enough to break the replay of an application (counted by the choices made in U49).
+- A field replaced by mistake often enough to break the replay of an application (users say it by the fields they keep).

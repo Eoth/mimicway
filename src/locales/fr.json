@@ -158,5 +158,6 @@
   "Nothing is recorded yet: there is no rule to save.": "Rien n'est encore enregistré : il n'y a aucune règle à sauvegarder.",
   "This service is not being recorded.": "Ce service n'est pas en cours d'enregistrement.",
   "The recording of this service is being saved: try again in a moment.": "L'enregistrement de ce service est en cours de sauvegarde : réessayez dans un instant.",
-  "Unknown fake data locale. Choose one of {0}.": "Langue des données fictives inconnue. Choisissez parmi {0}."
+  "Unknown fake data locale. Choose one of {0}.": "Langue des données fictives inconnue. Choisissez parmi {0}.",
+  "This name is too long, or this recording already has a choice for too many fields.": "Ce nom est trop long, ou cet enregistrement porte déjà un choix pour trop de champs."
 }

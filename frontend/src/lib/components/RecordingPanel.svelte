@@ -5,7 +5,7 @@
   //
   // The panel shows what the recording would become before it is saved: the rules, the calls left out and why, and the
   // requests that got several answers. It refreshes on a click, never by itself, like the suggestions beside it.
-  import { discardRecording, getRecording, saveRecording, startRecording } from '../api.js';
+  import { chooseRecordedField, discardRecording, getRecording, saveRecording, startRecording } from '../api.js';
   import { conditionLabel } from '../condition-labels.js';
   import { reasonOf, sayCount, t, tCount, textOf } from '../i18n.svelte.js';
 
@@ -28,6 +28,9 @@
   let busy = $state(false);
   let error = $state('');
   let replace = $state(false);
+  // The field the user adds to those replaced, and what its values are.
+  let addedField = $state('');
+  let addedKind = $state('last_name');
   const uid = $props.id();
 
   // `name` and `group` are read by the caller before anything is awaited: the user may open another service meanwhile.
@@ -42,6 +45,7 @@
     view = null;
     error = '';
     replace = false;
+    addedField = '';
     // Not critical: without an answer, the panel offers to record, and the server says what is wrong then.
     load(name, group).catch(() => {});
   });
@@ -88,6 +92,74 @@
       }
       onServicesChanged();
     });
+  }
+
+  function choose(field, becomes) {
+    return run((name, group) => chooseRecordedField(name, group, field, becomes));
+  }
+
+  async function add(event) {
+    event.preventDefault();
+    const field = addedField.trim();
+    if (!field) return;
+    await choose(field, addedKind);
+    if (!error && addedField.trim() === field) addedField = '';
+  }
+
+  // The kinds of src/server/recording/personal.rs, in the order they are offered.
+  const KINDS = [
+    'last_name',
+    'first_name',
+    'full_name',
+    'email',
+    'phone',
+    'birth_date',
+    'address',
+    'street',
+    'city',
+    'postcode',
+    'iban',
+    'card',
+    'national',
+    'credential',
+  ];
+
+  function kindLabel(kind) {
+    switch (kind) {
+      case 'last_name':
+        return t('last name');
+      case 'first_name':
+        return t('first name');
+      case 'full_name':
+        return t('full name');
+      case 'email':
+        return t('e-mail address');
+      case 'phone':
+        return t('phone number');
+      case 'birth_date':
+        return t('birth date');
+      case 'address':
+        return t('full address');
+      case 'street':
+        return t('street');
+      case 'city':
+        return t('city');
+      case 'postcode':
+        return t('postcode');
+      case 'iban':
+        return t('bank account');
+      case 'card':
+        return t('payment card');
+      case 'national':
+        return t('national identifier');
+      default:
+        return t('password or token');
+    }
+  }
+
+  function fieldLabel(field) {
+    if (field === '') return t('a text without a field name');
+    return field === '/' ? t('the paths of the requests') : field;
   }
 
   function leftOutReason(reason) {
@@ -243,11 +315,63 @@
         {#if view.rule_count > SHOWN}
           <p class="hint">{t('And {0} more.', view.rule_count - SHOWN)}</p>
         {/if}
+        <h5>{t('What is replaced')}</h5>
         <p class="hint">
           {t(
-            "A person's details and the tokens found in the requests and in the answers are not saved: names, addresses, phone numbers, account numbers are replaced by fake data, the same everywhere for the same person. Read the rules above before you save them, for what Mimicway did not recognise, and record with test data.",
+            "Mimicway writes fake data in place of a person's details and of the tokens it recognises in the requests and in the answers, the same everywhere for the same person. What this list does not show is written as it is: read the rules above, add the fields that are missing, and record with test data.",
           )}
         </p>
+        {#if view.replaced.length}
+          <ul class="replaced" data-testid="recording-replaced-{serviceName}">
+            {#each view.replaced as { field, kind, values, chosen } (`${kind}:${field}`)}
+              <li>
+                <code>{fieldLabel(field)}</code>
+                {#if kind}
+                  {tCount(values, '{1} ({0} value)', '{1} ({0} values)', kindLabel(kind))}
+                {:else}
+                  {t('kept as it is')}
+                {/if}
+                <button
+                  type="button"
+                  class="btn btn-sm btn-outline"
+                  onclick={() => choose(field, chosen ? 'detected' : 'kept')}
+                  disabled={busy}
+                  aria-label={chosen
+                    ? t('Forget this choice: {0}', fieldLabel(field))
+                    : t('Keep as it is: {0}', fieldLabel(field))}
+                  data-testid="recording-field-{field}"
+                >
+                  {chosen ? t('Forget this choice') : t('Keep as it is')}
+                </button>
+              </li>
+            {/each}
+          </ul>
+        {/if}
+        <form class="actions" onsubmit={add}>
+          <label for="{uid}-field">{t('Field to replace')}</label>
+          <input
+            id="{uid}-field"
+            type="text"
+            bind:value={addedField}
+            maxlength="200"
+            autocomplete="off"
+            data-testid="recording-add-field-{serviceName}"
+          />
+          <label for="{uid}-kind">{t('by a fake')}</label>
+          <select id="{uid}-kind" bind:value={addedKind} data-testid="recording-add-kind-{serviceName}">
+            {#each KINDS as kind (kind)}
+              <option value={kind}>{kindLabel(kind)}</option>
+            {/each}
+          </select>
+          <button
+            type="submit"
+            class="btn btn-sm btn-outline"
+            disabled={busy || !addedField.trim()}
+            data-testid="recording-add-button-{serviceName}"
+          >
+            {t('Replace this field')}
+          </button>
+        </form>
         {#if view.existing_rules > 0}
           <fieldset>
             <legend>{t('This service already has rules')}</legend>
@@ -325,6 +449,10 @@
     gap: var(--space-3);
   }
 
+  form.actions {
+    margin: var(--space-2) 0 var(--space-4);
+  }
+
   .panel-header {
     justify-content: space-between;
   }
@@ -332,6 +460,15 @@
   h4 {
     margin: 0;
     font-size: var(--text-l);
+  }
+
+  h5 {
+    margin: var(--space-4) 0 0;
+    font-size: var(--text-m);
+  }
+
+  .replaced li {
+    margin: var(--space-1) 0;
   }
 
   p,

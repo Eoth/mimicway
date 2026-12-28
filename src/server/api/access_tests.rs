@@ -101,6 +101,7 @@ fn body_of(method: &str, path: &str) -> Option<Value> {
         ("POST", "openapi") => json!({"document": MINIMAL_OPENAPI}),
         ("PUT", "config") => json!({"services": [], "groups": []}),
         ("PUT", "toggle") => json!({"is_mocked": true}),
+        ("PUT", "fields") => json!({"field": "city", "as": "kept"}),
         ("PUT", "reorder") => json!({"order": []}),
         ("PUT", "members") => json!({"admins": ["alice"], "members": []}),
         ("POST", "groups") => {

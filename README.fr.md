@@ -209,6 +209,7 @@ Tout est sous `/api`, en JSON à l'entrée comme à la sortie. Les messages d'er
 | PUT | `…/{name}/rules/reorder` | Réordonner les règles. |
 | POST, DELETE | `…/{name}/observe` | Démarrer, arrêter l'observation de trafic. |
 | GET, POST, DELETE | `…/{name}/recording` | Ce que contient un enregistrement et les règles qu'il deviendrait ; le commencer, l'abandonner. |
+| PUT | `…/{name}/recording/fields` | Ce que deviennent les valeurs d'un champ : un genre de données factices, `kept` (gardées) ou `detected` (Mimicway décide). |
 | POST | `…/{name}/recording/save` | Enregistrer en règles : `replace` remplace celles du service, `mock` répond avec elles. |
 | GET | `…/{name}/suggestions` | Règles suggérées à partir du trafic observé. |
 | GET | `…/{name}/linked-backends` | Backends que désignent les réponses observées, et qui les sert. |

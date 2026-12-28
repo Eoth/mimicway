@@ -120,6 +120,11 @@ pub fn routes() -> Router<AppState> {
                 .post(recordings::start)
                 .delete(recordings::discard),
         )
+        .route("/services/{name}/recording/fields", put(recordings::choose))
+        .route(
+            "/groups/{group}/services/{name}/recording/fields",
+            put(recordings::choose),
+        )
         .route("/services/{name}/recording/save", post(recordings::save))
         .route(
             "/groups/{group}/services/{name}/recording/save",

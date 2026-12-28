@@ -209,6 +209,7 @@ All under `/api`, JSON in and out. Error messages follow the request's `Accept-L
 | PUT | `…/{name}/rules/reorder` | Reorder rules. |
 | POST, DELETE | `…/{name}/observe` | Start, stop traffic observation. |
 | GET, POST, DELETE | `…/{name}/recording` | What a recording holds and the rules it would become; start it, discard it. |
+| PUT | `…/{name}/recording/fields` | What the values of a field become: a kind of fake data, `kept` or `detected`. |
 | POST | `…/{name}/recording/save` | Save a recording as rules: `replace` those of the service, `mock` to answer with them. |
 | GET | `…/{name}/suggestions` | Rules suggested from observed traffic. |
 | GET | `…/{name}/linked-backends` | Backends the observed responses point to, and who serves them. |

@@ -2,10 +2,11 @@ import { render, fireEvent, waitFor } from '@testing-library/svelte';
 import { describe, it, expect, vi, beforeEach } from 'vitest';
 import RecordingPanel from '../lib/components/RecordingPanel.svelte';
 import { notifySpy } from './helpers/notify-spy.js';
-import { discardRecording, getRecording, saveRecording, startRecording } from '../lib/api.js';
+import { chooseRecordedField, discardRecording, getRecording, saveRecording, startRecording } from '../lib/api.js';
 
 vi.mock('../lib/api.js', () => ({
   startRecording: vi.fn(),
+  chooseRecordedField: vi.fn(),
   discardRecording: vi.fn(),
   getRecording: vi.fn(),
   saveRecording: vi.fn(),
@@ -21,6 +22,7 @@ const none = {
   left_out: {},
   rule_count: 0,
   rules: [],
+  replaced: [],
   existing_rules: 0,
   covered_rules: 0,
   refusal: null,
@@ -67,6 +69,41 @@ beforeEach(() => {
 });
 
 describe('RecordingPanel', () => {
+  it('lists the fields replaced, never a value, and sends each choice', async () => {
+    const field = (field, kind, chosen = false, values = 2) => ({ field, kind, values, chosen });
+    getRecording.mockResolvedValue(
+      held({ replaced: [field('note', null, true, 0), field('', 'email', false, 1), field('lastName', 'last_name')] }),
+    );
+    chooseRecordedField.mockResolvedValue(null);
+    const { findByTestId, getByTestId, getByLabelText } = open();
+    const items = [...(await findByTestId('recording-replaced-a')).querySelectorAll('li')];
+    expect(items.map((li) => li.textContent.replace(/\s+/g, ' ').trim())).toEqual([
+      'note kept as it is Forget this choice',
+      'a text without a field name e-mail address (1 value) Keep as it is',
+      'lastName last name (2 values) Keep as it is',
+    ]);
+
+    await fireEvent.click(getByLabelText('Keep as it is: lastName'));
+    expect(chooseRecordedField).toHaveBeenLastCalledWith('a', 'g', 'lastName', 'kept');
+    await waitFor(() => expect(getRecording).toHaveBeenCalledTimes(2));
+    await fireEvent.click(getByLabelText('Forget this choice: note'));
+    expect(chooseRecordedField).toHaveBeenLastCalledWith('a', 'g', 'note', 'detected');
+    await waitFor(() => expect(getRecording).toHaveBeenCalledTimes(3));
+
+    expect(getByTestId('recording-add-button-a').disabled).toBe(true);
+    await fireEvent.input(getByTestId('recording-add-field-a'), { target: { value: ' pseudo ' } });
+    await fireEvent.change(getByTestId('recording-add-kind-a'), { target: { value: 'first_name' } });
+    await fireEvent.submit(getByTestId('recording-add-button-a').closest('form'));
+    expect(chooseRecordedField).toHaveBeenLastCalledWith('a', 'g', 'pseudo', 'first_name');
+    await waitFor(() => expect(getByTestId('recording-add-field-a').value).toBe(''));
+
+    chooseRecordedField.mockRejectedValue(new Error('refused'));
+    await fireEvent.input(getByTestId('recording-add-field-a'), { target: { value: 'x' } });
+    await fireEvent.submit(getByTestId('recording-add-button-a').closest('form'));
+    expect((await findByTestId('recording-error-a')).textContent).toContain('refused');
+    expect(getByTestId('recording-add-field-a').value).toBe('x');
+  });
+
   it('offers to record, and shows what the server holds once it records', async () => {
     const { findByTestId, queryByTestId } = open();
     const start = await findByTestId('recording-start-button-a');

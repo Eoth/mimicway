@@ -132,6 +132,23 @@ export function answerApi(api) {
     requests: 22,
     changed: 1,
     ambiguous: 1,
+    replaced: [
+      'last_name',
+      'first_name',
+      'full_name',
+      'email',
+      'phone',
+      'birth_date',
+      'address',
+      'street',
+      'city',
+      'postcode',
+      'iban',
+      'card',
+      'national',
+      'credential',
+      null,
+    ].map((kind, i) => ({ field: ['', '/', 'f'][i % 3], kind, values: 1 + (i % 2), chosen: !kind })),
     left_out: Object.fromEntries(
       [
         'not_text',

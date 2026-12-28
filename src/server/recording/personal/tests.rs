@@ -244,8 +244,14 @@ fn replaced(text: &str, content_type: &str) -> String {
     let body = [BodyFragment::Literal {
         value: text.to_string(),
     }];
-    replace_in_body(&body, Some(content_type), &seeds(), &Known::default())
-        .unwrap_or_else(|| literal_template(text))
+    replace_in_body(
+        &body,
+        Some(content_type),
+        &seeds(),
+        &Known::default(),
+        &mut Replaced::default(),
+    )
+    .unwrap_or_else(|| literal_template(text))
 }
 
 /// Compares what is read of an answer and of its replay, and searches what is written for the personal values.
@@ -557,7 +563,13 @@ fn what_says_nobody_is_kept_as_it_is() {
             "text/plain",
             "application/x-www-form-urlencoded",
         ] {
-            let read = replace_in_body(&body, Some(media), &seeds(), &Known::default());
+            let read = replace_in_body(
+                &body,
+                Some(media),
+                &seeds(),
+                &Known::default(),
+                &mut Replaced::default(),
+            );
             assert_eq!(read, None, "{text} as {media}");
         }
     }
@@ -645,7 +657,8 @@ fn a_header_is_read_by_shape_and_by_the_parameters_of_its_address() {
         ),
         ("zed@corp.fr", vec!["zed@corp.fr"], ""),
     ] {
-        let template = replace_in_header(value, &seeds(), &known).unwrap();
+        let template =
+            replace_in_header(value, &seeds(), &known, &mut Replaced::default()).unwrap();
         for country in COUNTRIES {
             let rendered = render(&template, country);
             assert!(
@@ -659,7 +672,12 @@ fn a_header_is_read_by_shape_and_by_the_parameters_of_its_address() {
         }
     }
     assert_eq!(
-        replace_in_header("https://a.test/?page=2&q=red%20chair", &seeds(), &known),
+        replace_in_header(
+            "https://a.test/?page=2&q=red%20chair",
+            &seeds(),
+            &known,
+            &mut Replaced::default()
+        ),
         None
     );
 }
@@ -759,9 +777,14 @@ fn any_text_is_read_and_only_what_is_found_changes() {
             }
             prop_assert_eq!(rest, &text[copied..]);
             changed.set(changed.get() + usize::from(!found.is_empty()));
-            let _ = replace_in_header(&literal_template(&text), &seeds(), &Known::default());
+            let _ = replace_in_header(
+                &literal_template(&text),
+                &seeds(),
+                &Known::default(),
+                &mut Replaced::default(),
+            );
             let names = vec![(secrets::names(&text), text.as_str())];
-            let _ = held(&names, &Known::default());
+            let _ = held(&names, &Known::default(), &mut Replaced::default());
         }
         Ok(())
     });

@@ -57,7 +57,12 @@ fn plan_of(entries: &[Arc<Entry>]) -> Planned {
         services: vec![],
         groups: vec![],
     };
-    plan(entries, &Covers::from_config(&empty), &Seeds::drawn())
+    plan(
+        entries,
+        &Covers::from_config(&empty),
+        &Seeds::drawn(),
+        &Choices::default(),
+    )
 }
 
 /// The rules, each as its conditions then its answer.

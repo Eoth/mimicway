@@ -4,7 +4,7 @@
 
 Utilisez votre application une fois à travers Mimicway pendant que le vrai service répond, puis travaillez sans ce service : Mimicway donne les mêmes réponses aux mêmes requêtes. L'enregistrement sert à prendre une copie en une fois ; pour construire quelques règles générales et juger chacune, préférez l'[observation de trafic](traffic-observation.md).
 
-![Le panneau « Enregistrer et rejouer » pendant un enregistrement, avec les règles qu'il deviendrait](screenshots/recording-panel.png)
+![Le panneau « Enregistrer et rejouer » pendant un enregistrement, avec les règles qu'il deviendrait et les champs qu'il remplace](screenshots/recording-panel.png)
 
 ## Enregistrer une session
 
@@ -62,13 +62,17 @@ Ce qui n'est **pas** reconnu, et s'écrit tel quel :
 - un nom de compte, un numéro de client : ils sont gardés, puisque les requêtes suivantes s'en servent ;
 - tout corps qui n'est ni du JSON, ni du XML, ni du HTML, ni un formulaire, sauf les formes de la première ligne du tableau.
 
-Donc **lisez les règles que le panneau montre avant de les sauver**, et enregistrez avec des **données de test** chaque fois que possible. Une application qui lit ce que contient son jeton (les champs d'un JWT) ne le peut plus : écrivez-en un à la main dans la règle.
+Le panneau montre sous **« Ce qui est remplacé »** chaque champ remplacé, avec le genre donné à ses valeurs, jamais une valeur. **« Garder tel quel »** laisse un champ en l'état (une gamme de produits nommée `street`), et **« Remplacer ce champ »** ajoute un champ que Mimicway a manqué, sous son nom : `pseudo`, par un prénom. Un choix vaut pour tous les champs de ce nom dans l'enregistrement, et s'oublie avec lui. Un identifiant de connexion dans une requête n'est jamais écrit, quel que soit le choix.
+
+Donc **lisez les règles que le panneau montre avant de les sauver**, et enregistrez avec des **données de test** chaque fois que possible. Une application qui lit ce que contient son jeton (les champs d'un JWT) ne le peut plus : gardez ce champ tel quel, ou écrivez un jeton à la main dans la règle.
 
 ## Depuis un script
 
 ```bash
 curl -X POST http://localhost:7342/api/services/orders/recording        # commencer
 curl http://localhost:7342/api/services/orders/recording                # ce qu'il contient, les règles qu'il deviendrait
+curl -X PUT http://localhost:7342/api/services/orders/recording/fields \
+  -H 'Content-Type: application/json' -d '{"field": "pseudo", "as": "first_name"}'   # ou "kept" (gardé), ou "detected"
 curl -X POST http://localhost:7342/api/services/orders/recording/save \
   -H 'Content-Type: application/json' -d '{"replace": true, "mock": true}'
 curl -X DELETE http://localhost:7342/api/services/orders/recording      # ou l'oublier

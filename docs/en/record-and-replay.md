@@ -4,7 +4,7 @@
 
 Use your application once through Mimicway while the real service answers, then work without that service: Mimicway gives the same answers to the same requests. Recording is for a snapshot in one go; to build a few general rules and judge each one, use [traffic observation](traffic-observation.md) instead.
 
-![The "Record and replay" panel during a recording, with the rules it would become](screenshots/recording-panel.png)
+![The "Record and replay" panel during a recording, with the rules it would become and the fields it replaces](screenshots/recording-panel.png)
 
 ## Recording a session
 
@@ -62,13 +62,17 @@ What is **not** recognised, and is written as it is:
 - an account name, a customer number: they are kept, since the next requests are made with them;
 - any body that is not JSON, XML, HTML or a form, but for the shapes of the first line of the table.
 
-So **read the rules the panel lists before you save them**, and record with **test data** whenever you can. An application that reads what is inside its token (the claims of a JWT) can no longer do so: write one by hand in the rule.
+The panel lists under **"What is replaced"** each field replaced, with the kind given to its values, never a value. **"Keep as it is"** leaves a field alone (a product line named `street`), and **"Replace this field"** adds one Mimicway missed, under its name: `pseudo`, by a first name. A choice holds for every field of that name in the recording, and is forgotten with it. A credential in a request is never written, whatever is chosen.
+
+So **read the rules the panel lists before you save them**, and record with **test data** whenever you can. An application that reads what is inside its token (the claims of a JWT) can no longer do so: keep that field as it is, or write a token by hand in the rule.
 
 ## From a script
 
 ```bash
 curl -X POST http://localhost:7342/api/services/orders/recording        # start
 curl http://localhost:7342/api/services/orders/recording                # what it holds, the rules it would become
+curl -X PUT http://localhost:7342/api/services/orders/recording/fields \
+  -H 'Content-Type: application/json' -d '{"field": "pseudo", "as": "first_name"}'   # or "kept", or "detected"
 curl -X POST http://localhost:7342/api/services/orders/recording/save \
   -H 'Content-Type: application/json' -d '{"replace": true, "mock": true}'
 curl -X DELETE http://localhost:7342/api/services/orders/recording      # or forget it

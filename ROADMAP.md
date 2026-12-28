@@ -116,27 +116,17 @@ Size M
 
 | Theme | Items, in order | Taken together because |
 |---|---|---|
-| Recorded, without personal data | U24: U49, U50 | what a recording writes, cleaned with the fake data that replaces what it removes |
+| Recorded, without personal data | U24: U50 | what a recording writes, cleaned with the fake data that replaces what it removes |
 | Guided and explained | U18, U19, U28 | the first minute, then the same screens: home, rule list, request log |
 | Shared | U13 | export and packs |
 
 ### U24. Recorded without personal data
 
-Size L, split: U49 then U50. The replacement itself (U48) is done: [decision 6](decisions/0006-personal-values-are-replaced-where-they-stand.md)
+Size L, split. What is left is U50; the replacement in recordings, and the choice of its fields, are done: [decision 6](decisions/0006-personal-values-are-replaced-where-they-stand.md)
 
 **Why.** Traffic recorded from a real backend carries real people: names, e-mail addresses, phone numbers, bank accounts. Recording leaves out the credentials of the requests, not people nor the tokens an answer holds, so a recorded mock spreads personal data to test machines, exports and repositories, which the team's data protection officer has to refuse.
 
 **Done when.** Recording a backend that returns each recognised kind leaves none of the original values in the saved configuration (a test searches its bytes), two recorded responses about the same customer name the same fake customer, and a request recorded with an e-mail address in its query is still answered.
-
-### U49. See and choose what is replaced
-
-Size S
-
-**Why.** A detection by names misses some fields and takes others by mistake; only the person recording knows.
-
-**What.** The recording panel lists the fields replaced, with the kind given to each and never the original value, and lets the user add a field or keep one before saving. The replay then holds for every value the list does not show.
-
-**Done when.** A browser test adds a field the detection missed and keeps one it took, saves, and reads both choices in the saved rules.
 
 ### U50. Suggestions without personal data
 

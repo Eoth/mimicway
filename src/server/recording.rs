@@ -32,7 +32,7 @@ use std::sync::atomic::{AtomicUsize, Ordering};
 use std::sync::{Arc, Mutex, RwLock};
 use std::task::{Context, Poll};
 
-mod personal;
+pub mod personal;
 pub mod rules;
 mod secrets;
 
@@ -208,6 +208,8 @@ struct Recording {
     left_out: BTreeMap<LeftOut, usize>,
     /// What stands for the personal values it holds, drawn for it alone.
     seeds: personal::Seeds,
+    /// What the user chose to replace or to keep.
+    choices: personal::Choices,
     /// Shared with the recorder of each exchange still going by.
     going_by: Arc<()>,
 }
@@ -220,6 +222,7 @@ pub struct Snapshot {
     pub changed: usize,
     pub left_out: BTreeMap<LeftOut, usize>,
     pub seeds: personal::Seeds,
+    pub choices: personal::Choices,
 }
 
 impl Recording {
@@ -231,6 +234,7 @@ impl Recording {
             changed: self.changed,
             left_out: self.left_out.clone(),
             seeds: self.seeds.clone(),
+            choices: self.choices.clone(),
         }
     }
 }
@@ -308,6 +312,7 @@ impl RecordingState {
                 changed: 0,
                 left_out: BTreeMap::new(),
                 seeds: personal::Seeds::drawn(),
+                choices: personal::Choices::default(),
                 going_by: Arc::default(),
             });
         !recording.saving
@@ -358,6 +363,20 @@ impl RecordingState {
             snapshot: recording.snapshot(),
             key,
         })
+    }
+
+    /// Changes what the user chose for the fields of a recording. `None` when there is none, or when it is being saved.
+    pub fn choose<T>(
+        &self,
+        group: Option<&str>,
+        name: &str,
+        change: impl FnOnce(&mut personal::Choices) -> T,
+    ) -> Option<T> {
+        let mut active = self.active.write().unwrap();
+        let recording = active.get_mut(&Self::key(group, name));
+        recording
+            .filter(|r| !r.saving)
+            .map(|recording| change(&mut recording.choices))
     }
 
     /// Bytes held at this moment (tests).

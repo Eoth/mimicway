@@ -31,6 +31,9 @@ function startBackend() {
         const { item } = JSON.parse(Buffer.concat(chunks).toString());
         return send(200, 'application/json', JSON.stringify({ item, price: item.length * 10 }));
       }
+      if (url.pathname === '/customer') {
+        return send(200, 'application/json', '{"pseudo":"Zedzed","lastName":"Dupontel","city":"Sète"}');
+      }
       if (url.pathname === '/logo') {
         res.writeHead(200, { 'content-type': 'image/png' });
         return res.end(Buffer.from([0x89, 0x50, 0x4e, 0x47, 0xff, 0x00]));
@@ -112,7 +115,6 @@ test.describe('Record and replay', () => {
     await page.getByTestId('recording-refresh-button-shop').click();
     await expect(page.getByTestId('recording-rules-shop').locator('li')).toHaveCount(REQUESTS.length);
     await expect(page.getByTestId('recording-left-out-shop')).toHaveText('1 call: the answer is not text');
-    await docsScreenshot(page, 'recording-panel.png', '[data-testid="recording-panel-shop"]');
     await page.getByTestId('recording-mock-button-shop').click();
     // In mock mode, a service has nothing to record.
     await expect(page.getByTestId('recording-panel-shop')).toHaveCount(0);
@@ -124,6 +126,39 @@ test.describe('Record and replay', () => {
     const saved = await (await request.get(`${API}/services/shop`)).json();
     expect(saved.is_mocked).toBe(true);
     expect(saved.rules).toHaveLength(REQUESTS.length);
+  });
+
+  test('the user adds a field to those replaced and keeps another one', async ({ page, request }) => {
+    await openService(page);
+    await page.getByTestId('recording-start-button-shop').click();
+    await expect(page.getByTestId('recording-empty-shop')).toBeVisible();
+    for (const path of ['orders?id=1', 'orders?id=3', 'customer']) await request.get(`${MOCKED}/shop/${path}`);
+    await page.getByTestId('recording-refresh-button-shop').click();
+    const replaced = page.getByTestId('recording-replaced-shop');
+    await expect(replaced.locator('li')).toHaveCount(2);
+    await expect(replaced).not.toContainText('Dupontel');
+
+    await page.getByTestId('recording-add-field-shop').fill('pseudo');
+    await page.getByTestId('recording-add-kind-shop').selectOption('first_name');
+    await page.getByTestId('recording-add-button-shop').click();
+    await expect(page.getByTestId('recording-field-pseudo')).toHaveText('Forget this choice');
+    await page.getByRole('button', { name: 'Keep as it is: city' }).click();
+    await expect(replaced.locator('li').filter({ hasText: 'city' })).toContainText('kept as it is');
+    await docsScreenshot(page, 'recording-panel.png', '[data-testid="recording-panel-shop"]', {
+      // The French texts are longer: the panel is framed again.
+      afterSwitch: () =>
+        page.getByTestId('recording-panel-shop').evaluate((el) => el.scrollIntoView({ block: 'center' })),
+    });
+    await page.getByTestId('recording-mock-button-shop').click();
+    await expect(page.getByTestId('recording-panel-shop')).toHaveCount(0);
+
+    const saved = JSON.stringify(await (await request.get(`${API}/services/shop`)).json());
+    expect(saved).toContain('Sète');
+    expect(saved).toContain('fake(FirstName)');
+    for (const gone of ['Zedzed', 'Dupontel']) expect(saved).not.toContain(gone);
+    const customer = await (await request.get(`${MOCKED}/shop/customer`)).json();
+    expect(Object.keys(customer)).toEqual(['pseudo', 'lastName', 'city']);
+    expect(customer.city).toBe('Sète');
   });
 
   test('a recording discarded from the screen leaves the service as it was', async ({ page, request }) => {

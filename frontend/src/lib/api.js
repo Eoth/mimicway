@@ -175,6 +175,12 @@ export function getRecording(name, groupName = null) {
   return request('GET', servicePath(name, groupName, '/recording'));
 }
 
+// What the fields of one name become in the rules of a recording: a kind of fake data, 'kept' (as they are) or 'detected'
+// (Mimicway decides again).
+export function chooseRecordedField(name, groupName, field, becomes) {
+  return request('PUT', servicePath(name, groupName, '/recording/fields'), { field, as: becomes });
+}
+
 export function saveRecording(name, groupName, { replace = false, mock = false } = {}) {
   return request('POST', servicePath(name, groupName, '/recording/save'), { replace, mock });
 }

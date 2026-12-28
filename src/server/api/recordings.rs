@@ -7,6 +7,7 @@ use super::{
 use crate::i18n::tr;
 use crate::models::{ConditionGroup, MockConfig, Service};
 use crate::server::observation::ObservationMode;
+use crate::server::recording::personal::Kind;
 use crate::server::recording::{LeftOut, Snapshot, rules};
 use crate::server::suggestion::links::{Covers, ServiceRef};
 use crate::store::MockStore;
@@ -42,6 +43,21 @@ pub(super) struct RecordedRuleView {
     redirected_to: Vec<ServiceRef>,
 }
 
+/// Fields `GET …/recording` lists as replaced; past them, none is.
+const MAX_LISTED_FIELDS: usize = 200;
+
+/// The fields of one name whose values are replaced, or kept because the user said so. Never a value.
+#[derive(Debug, PartialEq, serde::Serialize)]
+pub(super) struct ReplacedView {
+    /// Empty for a text without a field, `/` for the segments of the paths.
+    field: String,
+    /// None when the field is kept as it is.
+    kind: Option<Kind>,
+    values: usize,
+    /// The user chose it.
+    chosen: bool,
+}
+
 /// What a recording holds so far, and what saving it would write.
 #[derive(Debug, Default, serde::Serialize)]
 pub(super) struct RecordingView {
@@ -59,6 +75,7 @@ pub(super) struct RecordingView {
     left_out: BTreeMap<LeftOut, usize>,
     rule_count: usize,
     rules: Vec<RecordedRuleView>,
+    replaced: Vec<ReplacedView>,
     /// Rules the service has, and the rules of the recording that would never answer after them.
     existing_rules: usize,
     covered_rules: usize,
@@ -82,7 +99,8 @@ pub(super) struct SaveRequest {
 /// The rules of a recording, computed on a thread for blocking work: it may hold a thousand requests.
 async fn planned(snapshot: &Snapshot, config: Arc<MockConfig>) -> Result<rules::Planned, AppError> {
     let (entries, seeds) = (snapshot.entries.clone(), snapshot.seeds.clone());
-    let plan = move || rules::plan(&entries, &Covers::from_config(&config), &seeds);
+    let choices = snapshot.choices.clone();
+    let plan = move || rules::plan(&entries, &Covers::from_config(&config), &seeds, &choices);
     tokio::task::spawn_blocking(plan)
         .await
         .map_err(|_| AppError::Unavailable)
@@ -169,6 +187,20 @@ pub(super) async fn read(
         ..RecordingView::default()
     };
     let planned = planned(&snapshot, config.clone()).await?;
+    let replaced = planned.replaced.0.iter();
+    let replaced = replaced.map(|((field, kind), values)| ReplacedView {
+        field: field.clone(),
+        kind: Some(*kind),
+        values: *values,
+        chosen: snapshot.choices.is_chosen(field),
+    });
+    let kept = snapshot.choices.kept().map(|field| ReplacedView {
+        field: field.to_string(),
+        kind: None,
+        values: 0,
+        chosen: true,
+    });
+    view.replaced = kept.chain(replaced).take(MAX_LISTED_FIELDS).collect();
     let index = config
         .services
         .iter()
@@ -256,6 +288,50 @@ pub(super) async fn discard(
     readable_service_config(&state, &user, group.as_deref(), &name).await?;
     state.observation.recording.stop(group.as_deref(), &name);
     Ok(StatusCode::NO_CONTENT)
+}
+
+/// The body of `PUT …/recording/fields`: what the values of the fields of one name become.
+#[derive(serde::Deserialize)]
+#[serde(deny_unknown_fields)]
+pub(super) struct FieldChoice {
+    field: String,
+    #[serde(rename = "as")]
+    becomes: Becomes,
+}
+
+#[derive(Clone, Copy, serde::Deserialize)]
+#[serde(rename_all = "snake_case")]
+enum Becomes {
+    /// Mimicway recognises them, or not.
+    Detected,
+    Kept,
+    #[serde(untagged)]
+    Replaced(Kind),
+}
+
+pub(super) async fn choose(
+    State(state): State<AppState>,
+    Extension(user): Extension<AuthUser>,
+    Path(Target { group, name }): Path<Target>,
+    JsonBody(FieldChoice { field, becomes }): JsonBody<FieldChoice>,
+) -> Result<StatusCode, AppError> {
+    readable_service_config(&state, &user, group.as_deref(), &name).await?;
+    let choice = match becomes {
+        Becomes::Detected => None,
+        Becomes::Kept => Some(None),
+        Becomes::Replaced(kind) => Some(Some(kind)),
+    };
+    let recording = &state.observation.recording;
+    let taken = recording.choose(group.as_deref(), &name, |choices| {
+        choices.set(&field, choice)
+    });
+    match taken.ok_or_else(not_recorded)? {
+        true => Ok(StatusCode::NO_CONTENT),
+        false => Err(AppError::Validation(tr(
+            "This name is too long, or this recording already has a choice for too many fields.",
+            &[],
+        ))),
+    }
 }
 
 fn not_recorded() -> AppError {

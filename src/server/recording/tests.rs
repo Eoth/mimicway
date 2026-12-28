@@ -1331,3 +1331,89 @@ async fn nobody_is_written_and_everybody_stays_the_same() {
         assert_ne!(app.get(path).await.0, 200, "{path}");
     }
 }
+
+#[tokio::test]
+async fn the_user_chooses_what_is_replaced() {
+    let answer = |parts: &axum::http::request::Parts, _: &str| match parts.uri.path() {
+        "/me" => (
+            [("content-type", "application/json")],
+            "{\"pseudo\":\"Zedzed\",\"email\":\"zeph@corp.fr\",\"note\":\"to zeph@corp.fr\",\
+              \"extra\":[{\"key\":\"badge\",\"value\":\"B7741\"}],\"lastName\":\"Dupontel\"}",
+        )
+            .into_response(),
+        _ => "found".into_response(),
+    };
+    let (target, _running) = backend(answering(answer)).await;
+    let app = App::recording(&target).await;
+    for path in [
+        "/me",
+        "/s?q=Zedzed",
+        "/s?lastName=Dupontel",
+        "/by/zeph@corp.fr",
+    ] {
+        app.get(path).await;
+    }
+    let listed = |view: &Value| {
+        let fields = view["replaced"].as_array().unwrap().iter();
+        let one = |f: &Value| {
+            format!(
+                "{} {} {} {}",
+                f["field"], f["kind"], f["values"], f["chosen"]
+            )
+        };
+        fields.map(one).collect::<Vec<_>>()
+    };
+    let (_, view) = app.api("GET", "", None).await;
+    assert_eq!(
+        listed(&view),
+        [
+            "\"/\" \"email\" 1 false",
+            "\"email\" \"email\" 1 false",
+            "\"lastName\" \"last_name\" 2 false",
+            "\"note\" \"email\" 1 false",
+        ]
+    );
+    let choose = async |field: &str, becomes: &str| {
+        let body = json!({"field": field, "as": becomes});
+        app.api("PUT", "/fields", Some(body)).await.0
+    };
+    assert_eq!(choose("Pseudo", "first_name").await, 204);
+    assert_eq!(choose("badge", "credential").await, 204);
+    assert_eq!(choose("last_name", "kept").await, 204);
+    assert_eq!(choose("note", "kept").await, 204);
+    assert_eq!(choose("/", "kept").await, 204);
+    assert!(choose("x", "no_such_kind").await >= 400);
+    assert_eq!(choose(&"x".repeat(300), "kept").await, 400);
+    let (_, view) = app.api("GET", "", None).await;
+    assert_eq!(
+        listed(&view),
+        [
+            "\"/\" null 0 true",
+            "\"lastname\" null 0 true",
+            "\"note\" null 0 true",
+            "\"badge\" \"credential\" 1 true",
+            "\"email\" \"email\" 1 false",
+            "\"pseudo\" \"first_name\" 1 true",
+            "\"q\" \"first_name\" 1 false",
+        ]
+    );
+    assert!(!view["replaced"].to_string().contains("Zedzed"));
+    // A choice taken back.
+    assert_eq!(choose("/", "detected").await, 204);
+    let saved = app.api("POST", "/save", Some(json!({"mock": true}))).await;
+    assert_eq!(saved.0, 200, "{}", saved.1);
+    assert_eq!(choose("email", "kept").await, 409);
+    let written = app.saved().await;
+    for gone in ["Zedzed", "B7741", "/by/zeph"] {
+        assert!(!written.contains(gone), "{gone} in {written}");
+    }
+    let (_, me) = app.get("/me").await;
+    let me: Value = serde_json::from_str(&me).unwrap();
+    assert_eq!(
+        (&me["lastName"], &me["note"]),
+        (&json!("Dupontel"), &json!("to zeph@corp.fr"))
+    );
+    assert_ne!(me["email"], "zeph@corp.fr");
+    assert_eq!(app.get("/s?lastName=Dupontel").await.0, 200);
+    assert_ne!(app.get("/s?lastName=Else").await.0, 200);
+}
