@@ -127,6 +127,7 @@
     "chaosDelayMaxInput": "[data-testid=\"rule-form-chaos-delay-max-input\"]",
     "chaosErrorRateInput": "[data-testid=\"rule-form-chaos-error-rate-input\"]",
     "chaosErrorStatusInput": "[data-testid=\"rule-form-chaos-error-status-input\"]",
+    "chaosLimitSecondsInput": "[data-testid=\"rule-form-chaos-limit-seconds-input\"]",
     "submitButton": "[data-testid=\"rule-form-submit-button\"]",
     "cancelButton": "[data-testid=\"rule-form-cancel-button\"]",
     "conflictWarning": "[data-testid=\"rule-form-conflict-warning\"]",

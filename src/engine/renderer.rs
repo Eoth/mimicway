@@ -340,25 +340,16 @@ impl ChaosMode {
     }
 }
 
-pub async fn apply_chaos_and_render(
+pub fn render_response(
     response: &MockResponse,
     path_segments: &[&str],
     ctx: &TemplateContext<'_>,
-) -> Result<(StatusCode, Vec<(String, String)>, String), StatusCode> {
-    if let Some(ref chaos) = response.chaos {
-        ChaosMode::maybe_delay(chaos).await;
-        if ChaosMode::should_inject_error(chaos) {
-            let status = ChaosMode::error_status(chaos);
-            tracing::warn!(status = %status.as_u16(), "chaos: injecting error");
-            return Err(status);
-        }
-    }
-
+) -> (StatusCode, Vec<(String, String)>, String) {
     let status = StatusCode::from_u16(response.status).unwrap_or(StatusCode::OK);
     let headers = TemplateRenderer::render_headers(&response.headers, ctx);
     let body = TemplateRenderer::render_body(&response.body, path_segments, ctx);
 
-    Ok((status, headers, body))
+    (status, headers, body)
 }
 
 #[cfg(test)]
@@ -818,6 +809,9 @@ mod tests {
             delay_max_ms: None,
             error_rate: Some(0.0),
             error_status: 500,
+            fault: None,
+            bytes_per_second: None,
+            limit: None,
         };
         for _ in 0..1000 {
             assert!(!ChaosMode::should_inject_error(&config));
@@ -833,6 +827,9 @@ mod tests {
             delay_max_ms: None,
             error_rate: Some(rate),
             error_status: 500,
+            fault: None,
+            bytes_per_second: None,
+            limit: None,
         };
         for _ in 0..1000 {
             assert!(!ChaosMode::should_inject_error(&config(-0.5)));
@@ -853,6 +850,9 @@ mod tests {
             delay_max_ms,
             error_rate: None,
             error_status: 500,
+            fault: None,
+            bytes_per_second: None,
+            limit: None,
         };
         let drawn: BTreeSet<Option<u64>> = (0..512)
             .map(|_| ChaosMode::delay_ms(&config(Some(1), Some(10), Some(13))))
@@ -886,6 +886,9 @@ mod tests {
             delay_max_ms: None,
             error_rate: Some(1.0),
             error_status: 503,
+            fault: None,
+            bytes_per_second: None,
+            limit: None,
         };
         for _ in 0..100 {
             assert!(ChaosMode::should_inject_error(&config));
@@ -900,6 +903,9 @@ mod tests {
             delay_max_ms: None,
             error_rate: None,
             error_status: 500,
+            fault: None,
+            bytes_per_second: None,
+            limit: None,
         };
         assert!(!ChaosMode::should_inject_error(&config));
     }
@@ -912,6 +918,9 @@ mod tests {
             delay_max_ms: None,
             error_rate: Some(1.0),
             error_status: 429,
+            fault: None,
+            bytes_per_second: None,
+            limit: None,
         };
         assert_eq!(
             ChaosMode::error_status(&config),
@@ -927,14 +936,17 @@ mod tests {
             delay_max_ms: None,
             error_rate: None,
             error_status: 500,
+            fault: None,
+            bytes_per_second: None,
+            limit: None,
         };
         let start = std::time::Instant::now();
         ChaosMode::maybe_delay(&config).await;
         assert!(start.elapsed().as_millis() < 50);
     }
 
-    #[tokio::test]
-    async fn apply_chaos_and_render_nominal() {
+    #[test]
+    fn a_response_is_rendered_with_its_status_and_its_headers() {
         let response = MockResponse {
             status: 201,
             headers: vec![HeaderEntry {
@@ -945,9 +957,7 @@ mod tests {
             chaos: None,
             events: None,
         };
-        let (status, headers, body) = apply_chaos_and_render(&response, &[], &default_ctx())
-            .await
-            .unwrap();
+        let (status, headers, body) = render_response(&response, &[], &default_ctx());
         assert_eq!(status, StatusCode::CREATED);
         assert_eq!(headers.len(), 1);
         assert_eq!(headers[0].0, "X-Custom");
@@ -993,24 +1003,5 @@ mod tests {
                 ),
             ]
         );
-    }
-
-    #[tokio::test]
-    async fn apply_chaos_and_render_with_error_injection() {
-        let response = MockResponse {
-            status: 200,
-            headers: vec![],
-            body: vec![BodyFragment::Literal { value: "ok".into() }],
-            chaos: Some(ChaosConfig {
-                delay_ms: None,
-                delay_min_ms: None,
-                delay_max_ms: None,
-                error_rate: Some(1.0),
-                error_status: 503,
-            }),
-            events: None,
-        };
-        let result = apply_chaos_and_render(&response, &[], &default_ctx()).await;
-        assert_eq!(result.unwrap_err(), StatusCode::SERVICE_UNAVAILABLE);
     }
 }

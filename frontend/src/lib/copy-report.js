@@ -2,6 +2,7 @@
 // (problem-report.js). Shared by the panel "Why this answer" (AnswerExplanation.svelte), which reads every rule, and
 // by the rule tester, which reads the one being edited. Loaded with either, when the user asks for it.
 import { explainAnswer, getGroups, getService, getVersion } from './api.js';
+import { faultText } from './faults.js';
 import { requestOf, writeReport } from './problem-report.js';
 import { rulePath, ruleSentence } from './rule-sentence.js';
 import { t } from './i18n.svelte.js';
@@ -39,7 +40,11 @@ export async function copyReport(log, { request, explanation, path, version }) {
     about: {
       version,
       service: log.group_name ? `${log.group_name}/${log.service_name}` : log.service_name,
-      answer: [`${log.status} (${log.mode})`, log.scenario && t('scenario {0}', log.scenario)]
+      answer: [
+        `${log.status} (${log.mode})`,
+        log.fault && faultText(log.fault),
+        log.scenario && t('scenario {0}', log.scenario),
+      ]
         .filter(Boolean)
         .join(', '),
       sentence: explanation ? ruleSentence(explanation.rule, path) : '',

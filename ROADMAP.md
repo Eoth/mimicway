@@ -120,17 +120,7 @@ Every item of this release is done: see the [changelog](CHANGELOG.md).
 
 | Theme | Items, in order | Taken together because |
 |---|---|---|
-| Real failures and payloads | U11, U12, U7, U25 | the response path: how a body is sent, from where, and what follows it |
-
-### U11. Faults beyond status codes
-
-Size S
-
-**Why.** Real failures are rarely a clean `500`: connections drop, bodies trickle, responses are cut.
-
-**What.** Chaos options for a dropped connection, a reset after headers, a body sent slowly (bytes per second), a truncated body, and a per-rule rate limit answering `429`.
-
-**Done when.** Each fault is reproduced by a test client that sees the expected transport error.
+| Real failures and payloads | U12, U7, U25 | the response path: how a body is sent, from where, and what follows it |
 
 ### U12. Responses from files
 
@@ -158,7 +148,7 @@ Size S
 
 **Why.** The tests of an application that calls a language model pay for each call, wait for it, get a different answer each time, and spend energy on a result nobody reads.
 
-**What.** A ready-to-import pack in `examples/`: a chat endpoint in the request format most providers accept, answers streamed as server-sent events, the same text for the same request and seed, and the usual failures (rate limit, stream cut half-way with U11, slow first token); a guide page shows how to point an application at it.
+**What.** A ready-to-import pack in `examples/`: a chat endpoint in the request format most providers accept, answers streamed as server-sent events, the same text for the same request and seed, and the usual failures (rate limit, stream cut half-way, slow first token); a guide page shows how to point an application at it.
 
 **Done when.** A sample client reads the same streamed answer twice, and sees each failure case as the transport error it expects.
 

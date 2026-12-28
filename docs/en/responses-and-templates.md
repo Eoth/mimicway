@@ -181,11 +181,42 @@ Against `POST /jenkins/job/billing/build` sent to `localhost:7342`, the first ca
 To test how an application copes with an unreliable backend, each mocked response can turn on a "chaos mode":
 
 - **Latency**: a fixed delay, or a random one between a minimum and a maximum, before answering.
-- **Error rate**: a share of requests that get an HTTP error instead of the normal response (configurable status, `500` by default).
+- **Error rate**: a share of requests that get an HTTP error instead of the normal response (configurable status, `500` by default), or a network failure (see below).
+- **Speed of the body**: the response is sent at so many bytes per second, to see a progress bar move or a client give up. A body takes ten minutes at most: a longer one goes faster than asked.
+- **Calls at most**: past so many calls in a given time, the rule answers `429` with a `Retry-After` header, as an API with a quota does. The time starts with the first call. Every client of the rule counts, and a scenario has its own count.
 
 These settings appear when the **Chaos mode** switch of the rule is on. When both a minimum and a maximum latency are set, each delay is drawn between them and the fixed latency is ignored.
 
 ![Chaos mode on: a latency between 200 and 800 ms, and 20% of the requests answered with a 503 error](screenshots/rule-chaos-settings.png)
+
+### Network failures
+
+A real backend does not always fail with a clean `500`. **What the error is** makes the share of requests above end with a closed connection:
+
+| Choice | What the client gets |
+|---|---|
+| Connection closed without a response | Nothing: `curl` says `Empty reply from server`. |
+| Connection closed after the headers | The status and the headers, then a transport error. |
+| Connection closed halfway through the body | Half of the body, under the length of the whole: `curl` says how many bytes are missing. |
+
+Set the error rate to 1 so that every request fails; choosing a failure does it when the rate is 0. In a browser, `fetch` fails as it does when the network is lost. The [request log](request-log.md) says where the connection was closed.
+
+In a configuration file, or through the API, the `chaos` of the response holds these settings:
+
+```json
+"chaos": {
+  "error_rate": 0.2,
+  "fault": "MidBody",
+  "bytes_per_second": 2000,
+  "limit": { "calls": 10, "seconds": 60 }
+}
+```
+
+`fault` is `NoResponse`, `AfterHeaders` or `MidBody`; without it, an error is a response of `error_status`. A [scenario](scenarios.md) has its own chaos mode, set the same way.
+
+- The counts are held in memory: they start again when Mimicway restarts, when the limit changes, or when the rule is renamed.
+- A slow response holds one of the places of `MAX_OPEN_STREAMS`, and one more for each MiB; without a free place, the call gets `503`.
+- Behind a reverse proxy, the client sees what the proxy makes of a closed connection, often a `502`.
 
 ## Server-sent events: a response sent event by event
 
@@ -220,7 +251,7 @@ In a configuration file or through the API, the events sit in the `events` of th
 
 - `Content-Type: text/event-stream` and `Cache-Control: no-cache` are added unless the rule sets them; the status and the other headers are those of the rule, [templates](#templates-in-response-headers) included.
 - The data of every event is rendered when the request arrives: `{{now_iso}}` gives the time of the request, not the time of the event.
-- Chaos mode applies before the first event: its latency delays the whole stream, and an injected error answers instead of it.
+- Chaos mode applies before the first event: its latency delays the whole stream, and an injected error answers instead of it. A network failure closes the connection before the first event, or after half of them. The speed of the body does not apply.
 - The [request log](request-log.md#a-response-sent-as-server-sent-events) records the stream once, and shows the events it has sent and how it ended.
 
 ## Requirements and limits

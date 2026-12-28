@@ -6,6 +6,7 @@
   import { clearLogs, getLogs } from '../api.js';
   import ConfirmDialog from './ConfirmDialog.svelte';
   import { whatWasDone } from '../collections.js';
+  import { faultText } from '../faults.js';
   import { HTTP_METHODS } from '../http-methods.js';
   import { formatDateTimePrecise } from '../format-date.js';
   import { reasonOf, say, t, tCount } from '../i18n.svelte.js';
@@ -272,8 +273,12 @@
               <span>{did}{log.captured?.state ? ` [${log.captured.state}]` : ''}</span>
             </span>
           {/if}
-          <span class="status" class:status-ok={log.status < 400} class:status-err={log.status >= 400}>
-            <span class="sr-only">{t('Status')}</span> <span>{log.status}</span>
+          <span
+            class="status"
+            class:status-ok={log.status < 400 && !log.fault}
+            class:status-err={log.status >= 400 || log.fault}
+          >
+            <span class="sr-only">{t('Status')}</span> <span>{log.status || '—'}</span>
           </span>
           <button
             type="button"
@@ -353,6 +358,12 @@
           <div class="detail-row">
             <dt>{t('Matched rule')}</dt>
             <dd class="dd-mono">{detailLog.rule_matched}</dd>
+          </div>
+        {/if}
+        {#if detailLog.fault}
+          <div class="detail-row">
+            <dt>{t('Chaos mode')}</dt>
+            <dd data-testid="request-log-fault">{faultText(detailLog.fault)}</dd>
           </div>
         {/if}
         {#if detailLog.scenario}

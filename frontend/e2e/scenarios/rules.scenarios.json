@@ -592,7 +592,7 @@
         { "action": "fill", "target": "ruleForm.chaosDelayMaxInput", "value": "800" },
         { "action": "fill", "target": "ruleForm.chaosErrorRateInput", "value": "0.2" },
         { "action": "fill", "target": "ruleForm.chaosErrorStatusInput", "value": "503" },
-        { "action": "screenshot", "file": "rule-chaos-settings.png", "target": ["toggleSwitch.switch", "ruleForm.chaosErrorStatusInput"], "params": { "name": "chaos" } },
+        { "action": "screenshot", "file": "rule-chaos-settings.png", "target": ["toggleSwitch.switch", "ruleForm.chaosLimitSecondsInput"], "params": { "name": "chaos" } },
         { "action": "click", "target": "ruleForm.submitButton" },
         { "action": "assertVisible", "target": "ruleList.item", "params": { "name": "slow-and-flaky" } }
       ]

@@ -181,11 +181,42 @@ Contre `POST /jenkins/job/billing/build` envoyé à `localhost:7342`, le premier
 Pour tester comment une application se comporte face à un backend peu fiable, chaque réponse simulée peut activer un « mode Chaos » :
 
 - **Latence** : un délai fixe, ou aléatoire entre un minimum et un maximum, avant de répondre.
-- **Taux d'erreur** : une part des requêtes reçoit une erreur HTTP au lieu de la réponse normale (statut configurable, `500` par défaut).
+- **Taux d'erreur** : une part des requêtes reçoit une erreur HTTP au lieu de la réponse normale (statut configurable, `500` par défaut), ou une panne de réseau (voir plus bas).
+- **Débit du corps** : la réponse part à tant d'octets par seconde, pour voir avancer une barre de progression ou un client renoncer. Un corps prend dix minutes au plus : un plus long part plus vite que demandé.
+- **Appels au plus** : au-delà de tant d'appels dans un temps donné, la règle répond `429` avec un en-tête `Retry-After`, comme une API à quota. Le temps commence au premier appel. Tous les clients de la règle comptent, et un scénario a son propre compte.
 
 Ces réglages apparaissent quand l'interrupteur **Mode chaos** de la règle est activé. Quand une latence minimale et une latence maximale sont toutes deux renseignées, chaque délai est tiré entre les deux et la latence fixe est ignorée.
 
 ![Mode chaos activé : une latence entre 200 et 800 ms, et 20 % des requêtes reçoivent une erreur 503](screenshots/rule-chaos-settings.png)
+
+### Pannes de réseau
+
+Un vrai backend n'échoue pas toujours par un `500` bien propre. **Nature de l'erreur** termine la part des requêtes ci-dessus par une connexion fermée :
+
+| Choix | Ce que reçoit le client |
+|---|---|
+| Connexion fermée sans réponse | Rien : `curl` dit `Empty reply from server`. |
+| Connexion fermée après les en-têtes | Le statut et les en-têtes, puis une erreur de transport. |
+| Connexion fermée au milieu du corps | La moitié du corps, sous la longueur du tout : `curl` dit combien d'octets manquent. |
+
+Mettez le taux d'erreur à 1 pour que chaque requête échoue ; choisir une panne le fait quand le taux est à 0. Dans un navigateur, `fetch` échoue comme quand le réseau est perdu. Le [journal des requêtes](request-log.md) dit où la connexion a été fermée.
+
+Dans un fichier de configuration, ou par l'API, le `chaos` de la réponse contient ces réglages :
+
+```json
+"chaos": {
+  "error_rate": 0.2,
+  "fault": "MidBody",
+  "bytes_per_second": 2000,
+  "limit": { "calls": 10, "seconds": 60 }
+}
+```
+
+`fault` vaut `NoResponse`, `AfterHeaders` ou `MidBody` ; sans lui, une erreur est une réponse de statut `error_status`. Un [scénario](scenarios.md) a son propre mode chaos, réglé de la même façon.
+
+- Les comptes sont gardés en mémoire : ils repartent quand Mimicway redémarre, quand la limite change, ou quand la règle est renommée.
+- Une réponse lente occupe une des places de `MAX_OPEN_STREAMS`, et une de plus par Mio ; sans place libre, l'appel reçoit `503`.
+- Derrière un reverse proxy, le client voit ce que le proxy fait d'une connexion fermée, souvent un `502`.
 
 ## Server-sent events : une réponse envoyée événement par événement
 
@@ -220,7 +251,7 @@ Dans un fichier de configuration ou par l'API, les événements sont dans les `e
 
 - `Content-Type: text/event-stream` et `Cache-Control: no-cache` sont ajoutés si la règle ne les fixe pas ; le statut et les autres en-têtes sont ceux de la règle, [templates](#templates-dans-les-en-têtes-de-réponse) compris.
 - Les données de chaque événement sont rendues à l'arrivée de la requête : `{{now_iso}}` donne l'heure de la requête, pas celle de l'événement.
-- Le mode Chaos s'applique avant le premier événement : sa latence retarde tout le flux, et une erreur injectée répond à sa place.
+- Le mode Chaos s'applique avant le premier événement : sa latence retarde tout le flux, et une erreur injectée répond à sa place. Une panne de réseau ferme la connexion avant le premier événement, ou après la moitié d'entre eux. Le débit du corps ne s'applique pas.
 - Le [journal des requêtes](request-log.md#une-réponse-envoyée-en-server-sent-events) note le flux une fois, et montre les événements qu'il a envoyés et comment il s'est terminé.
 
 ## Prérequis et limites

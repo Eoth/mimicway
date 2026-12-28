@@ -10,8 +10,8 @@
 //! `MAX_RENDERED_BYTES`, so that the events a stream holds stay bounded. The connection is held only while events
 //! remain, and each stream holds one of the places of `MAX_OPEN_STREAMS` (`server::limits`) until it ends, is cut or
 //! its client leaves.
-use crate::engine::{ChaosMode, TemplateContext, TemplateRenderer};
-use crate::models::{EventStream, Service};
+use crate::engine::{TemplateContext, TemplateRenderer};
+use crate::models::{EventStream, Fault, Service};
 use crate::server::AppState;
 use crate::server::limits::StreamBudget;
 use crate::server::request_log::{CapturedRequest, StreamOutcome, StreamRecord};
@@ -51,20 +51,17 @@ pub(crate) async fn respond(
     budget: Option<&StreamBudget>,
 ) -> Response {
     let (rule, answer) = (answering.rule, answering.response());
+    let cut_at = match answering.fault {
+        Some(Fault::AfterHeaders) => Some(0),
+        Some(Fault::MidBody) => Some(stream.events.len() / 2),
+        Some(Fault::NoResponse) | None => stream.cut_at,
+    };
     let log_refusal = |status: StatusCode, captured| {
         state
             .request_log
             .log_mock(service, method, path, answering, status.as_u16(), captured);
     };
-    if let Some(chaos) = &answer.chaos {
-        ChaosMode::maybe_delay(chaos).await;
-        if ChaosMode::should_inject_error(chaos) {
-            let status = ChaosMode::error_status(chaos);
-            log_refusal(status, captured);
-            return (status, "chaos error injected").into_response();
-        }
-    }
-    let permit = match budget.map(StreamBudget::open) {
+    let permit = match budget.map(|budget| budget.open(1)) {
         Some(None) => {
             log_refusal(StatusCode::SERVICE_UNAVAILABLE, captured);
             return crate::server::limits::busy();
@@ -72,7 +69,7 @@ pub(crate) async fn respond(
         Some(place) => place,
         None => None,
     };
-    let Some((events, cut)) = render(stream, ctx) else {
+    let Some((events, cut)) = render(stream, cut_at, ctx) else {
         tracing::warn!(
             service_key = %service.name, rule = %rule.name,
             "event stream not sent: its events render to more than {MAX_RENDERED_BYTES} bytes"
@@ -127,9 +124,10 @@ pub(crate) async fn respond(
 /// The events sent before the cut, rendered, and the delay before the cut; `None` past `MAX_RENDERED_BYTES`.
 fn render(
     stream: &EventStream,
+    cut_at: Option<usize>,
     ctx: &TemplateContext,
 ) -> Option<(Vec<RenderedEvent>, Option<Duration>)> {
-    let sent = stream.cut_at.unwrap_or(stream.events.len());
+    let sent = cut_at.unwrap_or(stream.events.len());
     let mut total = 0;
     let mut events = Vec::with_capacity(sent.min(stream.events.len()));
     for event in stream.events.iter().take(sent) {
@@ -150,8 +148,7 @@ fn render(
             delay: Duration::from_millis(event.delay_ms),
         });
     }
-    let cut = stream
-        .cut_at
+    let cut = cut_at
         .and_then(|at| stream.events.get(at))
         .map(|event| Duration::from_millis(event.delay_ms));
     Some((events, cut))

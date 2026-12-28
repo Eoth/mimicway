@@ -15,6 +15,7 @@ pub mod browser_guard;
 pub(crate) mod codegen;
 pub mod collections;
 pub(crate) mod event_stream;
+pub mod faults;
 mod intercept;
 pub(crate) mod json_body;
 pub mod limits;
@@ -60,6 +61,7 @@ pub struct AppState {
     pub states: states::ServiceStates,
     pub collections: collections::Collections,
     pub situations: situations::Situations,
+    pub call_limits: faults::CallLimits,
     pub auth_config: AuthConfig,
     pub keycloak: Option<KeycloakClient>,
     pub script_engine: ScriptEngine,
@@ -136,11 +138,13 @@ pub fn build_router_with(
     let states = state.states.clone();
     let collections = state.collections.clone();
     let situations = state.situations.clone();
+    let call_limits = state.call_limits.clone();
     state.store.on_change(move |change| {
         request_log.follow(&change);
         states.follow(&change);
         collections.follow(&change);
         situations.follow(&change);
+        call_limits.follow(&change);
         observation.follow(change);
     });
     let cors = guard.cors_layer();
@@ -258,6 +262,7 @@ mod tests {
             states: Default::default(),
             collections: Default::default(),
             situations: Default::default(),
+            call_limits: Default::default(),
             auth_config,
             keycloak: None,
             script_engine: crate::engine::script::ScriptEngine::new(),

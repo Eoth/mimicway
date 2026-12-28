@@ -25,6 +25,7 @@
     validateTemplateAsXml,
     xmlFieldsToTemplate,
   } from '../tpl-utils.js';
+  import { FAULTS, faultText } from '../faults.js';
   import { validateScript as apiValidateScript } from '../api.js';
   import { RHAI_FUNCTIONS } from '../rhai-functions.js';
   import Sentence from './Sentence.svelte';
@@ -45,6 +46,15 @@
   let chaos = $state(
     init?.response?.chaos ?? { delay_ms: 0, delay_min_ms: null, delay_max_ms: null, error_rate: 0, error_status: 500 },
   );
+  let limit = $state(untrack(() => ({ ...init?.response?.chaos?.limit })));
+  // Both of them: a limit without its time is one of a minute.
+  const limitSaid = () => (limit.calls ? { calls: limit.calls, seconds: limit.seconds || 60 } : null);
+
+  function chooseFault(fault) {
+    chaos.fault = fault || null;
+    // Chosen while no request fails, it would do nothing.
+    if (fault && !chaos.error_rate) chaos.error_rate = 1;
+  }
 
   let responseOpen = $state(true);
 
@@ -642,7 +652,7 @@
         status: finalStatus,
         headers: finalHeaders,
         body: finalBody,
-        chaos: chaosEnabled ? chaos : null,
+        chaos: chaosEnabled ? { ...chaos, limit: limitSaid() ?? undefined } : null,
         events: responseMode === 'events' ? { events: streamEvents, cut_at: cutAt } : null,
       },
       script: scriptEnabled && scriptCode.trim() ? scriptCode.trim() : null,
@@ -1170,13 +1180,52 @@
               />
             </label>
             <label>
-              {t('Error status')}
+              {t('What the error is')}
+              <select
+                value={chaos.fault ?? ''}
+                onchange={(e) => chooseFault(e.currentTarget.value)}
+                data-testid="rule-form-chaos-fault-select"
+              >
+                <option value="">{t('an error status')}</option>
+                {#each FAULTS as fault}
+                  <option value={fault}>{faultText(fault)}</option>
+                {/each}
+              </select>
+            </label>
+            {#if !chaos.fault}
+              <label>
+                {t('Error status')}
+                <input
+                  type="number"
+                  bind:value={chaos.error_status}
+                  min="400"
+                  max="599"
+                  data-testid="rule-form-chaos-error-status-input"
+                />
+              </label>
+            {/if}
+            <label>
+              {t('Speed of the body (bytes per second)')}
               <input
                 type="number"
-                bind:value={chaos.error_status}
-                min="400"
-                max="599"
-                data-testid="rule-form-chaos-error-status-input"
+                bind:value={chaos.bytes_per_second}
+                min="1"
+                data-testid="rule-form-chaos-speed-input"
+              />
+            </label>
+            <label>
+              {t('Calls at most, then 429')}
+              <input type="number" bind:value={limit.calls} min="1" data-testid="rule-form-chaos-limit-calls-input" />
+            </label>
+            <label>
+              {t('Every (seconds)')}
+              <input
+                type="number"
+                bind:value={limit.seconds}
+                min="1"
+                max="86400"
+                placeholder="60"
+                data-testid="rule-form-chaos-limit-seconds-input"
               />
             </label>
           </div>
@@ -1413,7 +1462,7 @@
     font-size: var(--text-m);
     min-width: 8rem;
   }
-  .chaos-fields input {
+  .chaos-fields :is(input, select) {
     padding: var(--space-1-5) var(--space-2);
     border: var(--line-thin) solid var(--color-control);
     border-radius: var(--radius-m);

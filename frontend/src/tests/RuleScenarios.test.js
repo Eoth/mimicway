@@ -3,7 +3,7 @@ import { render, fireEvent, waitFor } from '@testing-library/svelte';
 import { describe, it, expect, vi } from 'vitest';
 import * as fc from 'fast-check';
 import RuleForm from '../lib/components/RuleForm.svelte';
-import { fromCard, toCard } from '../lib/scenarios.js';
+import { chaosText, fromCard, toCard } from '../lib/scenarios.js';
 import { checkRuleConflicts } from '../lib/api.js';
 import { seeded } from './helpers/fast-check-seed.js';
 
@@ -40,6 +40,16 @@ const type = (el, value) => {
   el.value = value;
   return fireEvent.input(el);
 };
+
+describe('what a response says of its failures', () => {
+  it('names the network failure, the speed and the limit', () => {
+    const limit = { calls: 2, seconds: 60 };
+    expect(chaosText({ error_rate: 1, error_status: 500, fault: 'NoResponse', bytes_per_second: 9, limit })).toBe(
+      'fails 100 % of the time with connection closed without a response, sends 9 bytes per second, takes 2 calls every 60 s',
+    );
+    expect(chaosText({ error_rate: 0, fault: 'MidBody' })).toBe('');
+  });
+});
 
 describe('The scenarios of a rule', () => {
   it('come back unchanged from cards that nobody touched, whatever their response holds', () => {

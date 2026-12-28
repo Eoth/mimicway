@@ -2,7 +2,7 @@
 //! else the cookie `mimicway-scenario=timeout`. Read from the request alone, so that two runs of tests on the same
 //! instance get different ones at the same time. A rule without a scenario of that name answers as in the situation of
 //! its group (`server::situations`), else gives its own response.
-use crate::models::{MockResponse, Rule, Scenario, Situation};
+use crate::models::{Fault, MockResponse, Rule, Scenario, Situation};
 use axum::http::HeaderMap;
 use std::collections::HashMap;
 
@@ -60,6 +60,8 @@ pub struct Answering<'a> {
     pub scenario: Option<&'a Scenario>,
     /// The situation that chose the scenario; `None` when the request did.
     pub situation: Option<&'a str>,
+    /// Where the connection is closed, when an error of the chaos mode does it.
+    pub fault: Option<Fault>,
 }
 
 impl<'a> Answering<'a> {
@@ -74,6 +76,7 @@ impl<'a> Answering<'a> {
             rule,
             scenario: None,
             situation: None,
+            fault: None,
         };
         if rule.scenarios.is_empty() {
             return usual;

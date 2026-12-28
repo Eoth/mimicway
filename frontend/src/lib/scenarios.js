@@ -1,5 +1,6 @@
 // A scenario of a rule and its card in the form (components/ScenarioCards.svelte). A card shows the status, the delay,
 // the headers as lines of text and the body as one text; whatever else the response holds is kept as it is.
+import { faultText } from './faults.js';
 import { say, t } from './i18n.svelte.js';
 
 /** The text of a body that is one text, or null: a body in several parts, or a stream of events. */
@@ -14,9 +15,12 @@ export const linesOfHeaders = (headers = []) => headers.map(({ name, value }) =>
 
 /** The failures and the varying delay of a response, which a card shows and does not edit; '' when it has none. */
 export function chaosText(chaos) {
-  const { error_rate, error_status, delay_min_ms: least, delay_max_ms: most } = chaos ?? {};
+  const { error_rate, error_status, delay_min_ms: least, delay_max_ms: most, fault, limit } = chaos ?? {};
+  const error = fault ? faultText(fault) : error_status;
   return [
-    error_rate > 0 && t('fails {0} % of the time with {1}', Math.round(error_rate * 1000) / 10, error_status),
+    error_rate > 0 && t('fails {0} % of the time with {1}', Math.round(error_rate * 1000) / 10, error),
+    chaos?.bytes_per_second && t('sends {0} bytes per second', chaos.bytes_per_second),
+    limit && t('takes {0} calls every {1} s', limit.calls, limit.seconds),
     least != null && most != null && t('waits from {0} to {1} ms', least, most),
   ]
     .filter(Boolean)

@@ -160,6 +160,8 @@
   "This service is not being recorded.": "Ce service n'est pas en cours d'enregistrement.",
   "The recording of this service is being saved: try again in a moment.": "L'enregistrement de ce service est en cours de sauvegarde : réessayez dans un instant.",
   "The time of the service cannot be read. Write a date from 1970 to 9999, such as {0}, or a duration, such as {1} or {2}.": "L'heure du service est illisible. Écrivez une date de 1970 à 9999, comme {0}, ou une durée, comme {1} ou {2}.",
+  "Rule \"{0}\": a response is sent at 1 byte per second at least.": "Règle « {0} » : une réponse part à 1 octet par seconde au moins.",
+  "Rule \"{0}\": a limit is of 1 call at least, over 1 to {1} seconds.": "Règle « {0} » : une limite est d'au moins 1 appel, sur 1 à {1} secondes.",
   "Unknown fake data locale. Choose one of {0}.": "Langue des données fictives inconnue. Choisissez parmi {0}.",
   "This name is too long or has no letter nor digit, or this recording already has a choice for too many fields.": "Ce nom est trop long ou n'a ni lettre ni chiffre, ou cet enregistrement porte déjà un choix pour trop de champs.",
   "Rule \"{0}\": the number of answers before another state is 1 or more, and goes with that state.": "Règle « {0} » : le nombre de réponses avant un autre état est d'au moins 1, et va avec cet état.",

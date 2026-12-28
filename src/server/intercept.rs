@@ -1,10 +1,13 @@
 use crate::engine::clock::{CLOCK, Clock};
 use crate::engine::matcher::match_path;
 use crate::engine::script::{ScriptContext, ScriptEngine, ScriptResult};
-use crate::engine::{MatchEngine, RequestData, TemplateContext, apply_chaos_and_render};
-use crate::models::{Group, MockConfig, RuleAction, START, Service, TablesInReach, WsdlMode};
+use crate::engine::{ChaosMode, MatchEngine, RequestData, TemplateContext, render_response};
+use crate::models::{
+    Fault, Group, MockConfig, RuleAction, START, Service, TablesInReach, WsdlMode,
+};
 use crate::server::AppState;
 use crate::server::collections::{Call, Done, starts_alike};
+use crate::server::faults;
 use crate::server::request_log::CapturedRequest;
 use crate::server::scenarios::{Answering, Asked, TIME};
 use crate::server::states;
@@ -764,22 +767,53 @@ async fn handle_service(
         query: &request_data.query_params,
     };
     let situation = state.situations.of(group, asked);
-    let answering = Answering::new(rule, &service.name, asked, situation);
+    let mut answering = Answering::new(rule, &service.name, asked, situation);
     let answer = answering.response();
+    let log = |answering: Answering, status: u16, captured| {
+        state
+            .request_log
+            .log_mock(service, &method_str, path, answering, status, captured);
+    };
     let Some(clock) = Clock::of(service.clock.as_deref(), asked.name(&TIME)) else {
         let status = StatusCode::BAD_REQUEST;
-        state.request_log.log_mock(
-            service,
-            &method_str,
-            path,
-            answering,
-            status.as_u16(),
-            captured,
-        );
+        log(answering, status.as_u16(), captured);
         return (status, UNREADABLE_TIME).into_response();
     };
 
+    let chaos = answer.chaos.as_ref();
     let respond = async {
+        if let Some(chaos) = chaos {
+            let limit = chaos.limit;
+            let wait = limit.and_then(|limit| {
+                state
+                    .call_limits
+                    .refuses(service, &answering, limit, tokio::time::Instant::now())
+            });
+            if let Some(seconds) = wait {
+                let status = StatusCode::TOO_MANY_REQUESTS;
+                log(answering, status.as_u16(), captured);
+                let after = [(axum::http::header::RETRY_AFTER, seconds.to_string())];
+                return (status, after, "This rule takes no more calls for now.").into_response();
+            }
+            ChaosMode::maybe_delay(chaos).await;
+            if ChaosMode::should_inject_error(chaos) {
+                answering.fault = chaos.fault;
+                match chaos.fault {
+                    None => {
+                        let status = ChaosMode::error_status(chaos);
+                        log(answering, status.as_u16(), captured);
+                        return (status, "chaos error injected").into_response();
+                    }
+                    Some(Fault::NoResponse) => {
+                        log(answering, 0, captured);
+                        return faults::dropped();
+                    }
+                    // Once the response has begun.
+                    Some(Fault::AfterHeaders | Fault::MidBody) => {}
+                }
+            }
+        }
+
         // A failing script is logged and never blocks the response. The body is copied into the context only for a rule
         // that has a script: a copy of a 10 MiB body on every mocked request was memory held for nothing.
         let script_ctx = ScriptContext {
@@ -822,54 +856,47 @@ async fn handle_service(
             .await;
         }
 
-        match apply_chaos_and_render(answer, &path_segments, &ctx).await {
-            Ok((status, resp_headers, body)) => {
-                tracing::info!(
-                    service_key = %service.name,
-                    method = %method_str,
-                    path = %path,
-                    mode = "mock",
-                    rule = %rule.name,
-                    scenario = answering.scenario_name(),
-                    status = %status.as_u16(),
-                    "request handled"
-                );
-                state.request_log.log_mock(
-                    service,
-                    &method_str,
-                    path,
-                    answering,
-                    status.as_u16(),
-                    captured,
-                );
-                let mut response = axum::http::Response::builder().status(status);
-                for (name, value) in &resp_headers {
-                    match HeaderValue::from_str(value) {
-                        Ok(hv) => response = response.header(name.as_str(), hv),
-                        // A rendered value may hold a line break or a control character taken from the request, which no
-                        // header can carry: the header is left out rather than the response failing.
-                        Err(_) => tracing::warn!(
-                            service_key = %service.name, rule = %rule.name, header = %name,
-                            "response header left out: its value is not a valid header value"
-                        ),
-                    }
-                }
-                response
-                    .body(Body::from(body))
-                    .unwrap_or_else(|_| StatusCode::INTERNAL_SERVER_ERROR.into_response())
-            }
-            Err(status) => {
-                state.request_log.log_mock(
-                    service,
-                    &method_str,
-                    path,
-                    answering,
-                    status.as_u16(),
-                    captured,
-                );
-                (status, "chaos error injected").into_response()
+        let (status, resp_headers, body) = render_response(answer, &path_segments, &ctx);
+        let rate = chaos.and_then(|chaos| chaos.bytes_per_second);
+        let sent = faults::body(body, answering.fault, rate, stream_budget.as_ref());
+        let Some((body, length)) = sent else {
+            log(
+                answering,
+                StatusCode::SERVICE_UNAVAILABLE.as_u16(),
+                captured,
+            );
+            return crate::server::limits::busy();
+        };
+        tracing::info!(
+            service_key = %service.name,
+            method = %method_str,
+            path = %path,
+            mode = "mock",
+            rule = %rule.name,
+            scenario = answering.scenario_name(),
+            status = %status.as_u16(),
+            "request handled"
+        );
+        log(answering, status.as_u16(), captured);
+        let mut response = axum::http::Response::builder().status(status);
+        for (name, value) in &resp_headers {
+            match HeaderValue::from_str(value) {
+                Ok(hv) => response = response.header(name.as_str(), hv),
+                // A rendered value may hold a line break or a control character taken from the request, which no
+                // header can carry: the header is left out rather than the response failing.
+                Err(_) => tracing::warn!(
+                    service_key = %service.name, rule = %rule.name, header = %name,
+                    "response header left out: its value is not a valid header value"
+                ),
             }
         }
+        let has_length = |(name, _): &(String, String)| name.eq_ignore_ascii_case("content-length");
+        if let Some(length) = length.filter(|_| !resp_headers.iter().any(has_length)) {
+            response = response.header(axum::http::header::CONTENT_LENGTH, length);
+        }
+        response
+            .body(body)
+            .unwrap_or_else(|_| StatusCode::INTERNAL_SERVER_ERROR.into_response())
     };
     CLOCK.scope(clock, respond).await
 }
@@ -1235,6 +1262,7 @@ mod tests {
             states: Default::default(),
             collections: Default::default(),
             situations: Default::default(),
+            call_limits: Default::default(),
             auth_config: disabled_auth_config(),
             keycloak: None,
             script_engine: ScriptEngine::new(),
@@ -1361,6 +1389,7 @@ mod tests {
             states: Default::default(),
             collections: Default::default(),
             situations: Default::default(),
+            call_limits: Default::default(),
             auth_config: disabled_auth_config(),
             keycloak: None,
             script_engine: ScriptEngine::new(),
@@ -1491,6 +1520,7 @@ mod tests {
             states: Default::default(),
             collections: Default::default(),
             situations: Default::default(),
+            call_limits: Default::default(),
             auth_config: disabled_auth_config(),
             keycloak: None,
             script_engine: ScriptEngine::new(),
@@ -1565,6 +1595,7 @@ mod tests {
             states: Default::default(),
             collections: Default::default(),
             situations: Default::default(),
+            call_limits: Default::default(),
             auth_config: disabled_auth_config(),
             keycloak: None,
             script_engine: ScriptEngine::new(),

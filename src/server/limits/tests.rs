@@ -15,6 +15,9 @@ fn services(delay_ms: u64) -> Vec<Service> {
         delay_max_ms: None,
         error_rate: None,
         error_status: 500,
+        fault: None,
+        bytes_per_second: None,
+        limit: None,
     });
     let mut fast = mock_service("fast", "ok");
     fast.rules[0].method = "POST".into();

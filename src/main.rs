@@ -137,6 +137,7 @@ async fn main() {
         states: Default::default(),
         collections: Default::default(),
         situations: Default::default(),
+        call_limits: Default::default(),
         auth_config,
         keycloak,
         script_engine: ScriptEngine::new(),

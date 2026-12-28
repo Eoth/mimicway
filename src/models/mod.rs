@@ -436,6 +436,28 @@ pub struct ChaosConfig {
     pub error_rate: Option<f64>,
     #[serde(default = "default_chaos_status")]
     pub error_status: u16,
+    /// What an injected error is, in place of an answer of `error_status`.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub fault: Option<Fault>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub bytes_per_second: Option<u32>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub limit: Option<CallLimit>,
+}
+
+/// Where the connection is closed (`server::faults`).
+#[derive(Debug, Clone, Copy, Serialize, Deserialize, PartialEq, Eq)]
+pub enum Fault {
+    NoResponse,
+    AfterHeaders,
+    MidBody,
+}
+
+/// At most `calls` calls every `seconds`; the others get 429.
+#[derive(Debug, Clone, Copy, Serialize, Deserialize, PartialEq, Eq)]
+pub struct CallLimit {
+    pub calls: u32,
+    pub seconds: u32,
 }
 
 fn default_chaos_status() -> u16 {
@@ -568,6 +590,9 @@ mod tests {
                             delay_max_ms: None,
                             error_rate: Some(0.1),
                             error_status: 503,
+                            fault: None,
+                            bytes_per_second: None,
+                            limit: None,
                         }),
                         events: None,
                     },

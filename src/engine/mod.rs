@@ -23,5 +23,5 @@ pub use proxy::{
     ProxyError, REFUSED_TARGET, RelayingService,
 };
 pub(crate) use proxy::{TargetRefusal, target_refusal, target_url};
-pub use renderer::{ChaosMode, TemplateRenderer, apply_chaos_and_render};
+pub use renderer::{ChaosMode, TemplateRenderer, render_response};
 pub use template::TemplateContext;

@@ -94,6 +94,7 @@ pub(crate) async fn test_state(
         states: Default::default(),
         collections: Default::default(),
         situations: Default::default(),
+        call_limits: Default::default(),
         auth_config,
         keycloak: None,
         script_engine: crate::engine::script::ScriptEngine::new(),

@@ -256,6 +256,9 @@ pub fn validate_service(service: &Service) -> Result<(), ValidationError> {
             if let Some(stream) = &response.events {
                 check_event_stream(rn, stream)?;
             }
+            if let Some(chaos) = &response.chaos {
+                check_chaos(rn, chaos)?;
+            }
         }
         if let Some(state) = &rule.state {
             for name in state.only_in.iter().chain(&state.go_to) {
@@ -566,6 +569,33 @@ pub fn check_state_name(name: &str) -> Result<(), ValidationError> {
         ),
     })
 }
+
+fn check_chaos(rule: &str, chaos: &crate::models::ChaosConfig) -> Result<(), ValidationError> {
+    let error = |message| {
+        Err(ValidationError {
+            field: "rules",
+            message,
+        })
+    };
+    if chaos.bytes_per_second == Some(0) {
+        return error(tr(
+            "Rule \"{0}\": a response is sent at 1 byte per second at least.",
+            &[&rule],
+        ));
+    }
+    if let Some(limit) = &chaos.limit
+        && (limit.calls == 0 || !(1..=MAX_LIMIT_SECONDS).contains(&limit.seconds))
+    {
+        return error(tr(
+            "Rule \"{0}\": a limit is of 1 call at least, over 1 to {1} seconds.",
+            &[&rule, &MAX_LIMIT_SECONDS],
+        ));
+    }
+    Ok(())
+}
+
+/// A day.
+const MAX_LIMIT_SECONDS: u32 = 86_400;
 
 /// The bounds of `server::event_stream`, checked when a rule is saved rather than found when it answers. Events are
 /// numbered from 1 in the messages, as the rule form shows them.

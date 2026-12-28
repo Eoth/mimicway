@@ -26,6 +26,7 @@
 //!   events it has rendered, at most 1 MiB (`server::event_stream`).
 //!
 //! How often one client may ask the management API is in `server::rate_limits`.
+use super::faults::Dropped;
 use super::rate_limits::{Peer, RateLimits};
 use super::validation::is_management_api_route;
 use axum::Router;
@@ -237,6 +238,12 @@ pub async fn serve(
                     req.extensions_mut().insert(peer);
                 }
                 req
+            })
+            .map_result(|answered: Result<Response, _>| match answered {
+                Ok(response) if response.extensions().get::<Dropped>().is_some() => {
+                    Err(ConnectionDropped)
+                }
+                answered => answered.map_err(ConnectionDropped::from),
             });
         let service = TowerToHyperService::new(service);
         let builder = builder.clone();
@@ -258,6 +265,24 @@ pub async fn serve(
     drop(drained_rx);
     drop(listener);
     drained_tx.closed().await;
+}
+
+/// What makes hyper close a connection without a response: a rule asks for it (`server::faults`).
+#[derive(Debug)]
+struct ConnectionDropped;
+
+impl std::fmt::Display for ConnectionDropped {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        f.write_str("connection closed by a rule")
+    }
+}
+
+impl std::error::Error for ConnectionDropped {}
+
+impl From<std::convert::Infallible> for ConnectionDropped {
+    fn from(never: std::convert::Infallible) -> Self {
+        match never {}
+    }
 }
 
 /// Completes once shutdown is asked for. The guard `wait_for` returns is dropped here: it is not `Send`, and a
@@ -385,10 +410,10 @@ pub(crate) struct StreamBudget {
 }
 
 impl StreamBudget {
-    /// A place for one more stream, held until the permit is dropped with the stream; `None` when every place is
-    /// taken, to be answered with `busy()`.
-    pub(crate) fn open(&self) -> Option<OwnedSemaphorePermit> {
-        let place = self.streams.clone().try_acquire_owned().ok();
+    /// The places of one more stream, held until the permit is dropped with the stream; `None` when they are not all
+    /// free, to be answered with `busy()`.
+    pub(crate) fn open(&self, places: u32) -> Option<OwnedSemaphorePermit> {
+        let place = self.streams.clone().try_acquire_many_owned(places).ok();
         if place.is_none() {
             self.refusals.note("event streams open");
         }
