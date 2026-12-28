@@ -170,6 +170,10 @@ pub fn build_router_with(
             limits.rates().clone(),
             rate_limits::throttle_sign_ins,
         ))
+        .layer(axum::middleware::from_fn_with_state(
+            state.api_tokens.clone(),
+            crate::auth::middleware::api_token_still_opens,
+        ))
         .layer(axum::middleware::from_fn(limits::buffer_api_body))
         .layer(axum::middleware::from_fn_with_state(
             limits.rates().clone(),

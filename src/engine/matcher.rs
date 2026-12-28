@@ -644,6 +644,27 @@ pub(crate) fn segments_match(pattern: &[PatternSegment], request: &[String]) -> 
     match_segments(pattern, request).is_some()
 }
 
+/// Whether some path is accepted by both patterns.
+pub(crate) fn patterns_meet(one: &str, other: &str) -> bool {
+    let (one, other) = (pattern_segments(one), pattern_segments(other));
+    if one.is_empty() || other.is_empty() {
+        return false;
+    }
+    let (mut one, mut other) = (one.iter(), other.iter());
+    loop {
+        match (one.next(), other.next()) {
+            (Some(PatternSegment::Any), _) | (_, Some(PatternSegment::Any)) | (None, None) => {
+                return true;
+            }
+            (Some(PatternSegment::Literal(a)), Some(PatternSegment::Literal(b))) if a != b => {
+                return false;
+            }
+            (Some(_), Some(_)) => {}
+            (None, _) | (_, None) => return false,
+        }
+    }
+}
+
 /// The parameters a pattern captures from a request and the number of request segments it matched, `None` when it
 /// does not match.
 fn match_segments(
@@ -1236,6 +1257,40 @@ mod tests {
     }
 
     // --- match_path tests ---
+
+    #[test]
+    fn two_patterns_meet_where_one_path_is_accepted_by_both() {
+        let names = ["a", "b", "{x}", "*"];
+        let up_to_three = |names: &[&str]| -> Vec<String> {
+            let mut all: Vec<String> = Vec::new();
+            let mut last = vec![String::new()];
+            for _ in 0..3 {
+                let longer = last.iter().flat_map(|start| {
+                    let named = names.iter();
+                    named.map(move |name| format!("{start}/{name}"))
+                });
+                last = longer.collect();
+                all.extend(last.iter().cloned());
+            }
+            all
+        };
+        let patterns = up_to_three(&names);
+        // `c` is what only a parameter or a wildcard takes; a wildcard may take nothing.
+        let mut paths = up_to_three(&["a", "b", "c"]);
+        paths.push("/".into());
+        for one in &patterns {
+            for other in &patterns {
+                let both = |path: &String| {
+                    match_path(one, path).is_some() && match_path(other, path).is_some()
+                };
+                assert_eq!(
+                    patterns_meet(one, other),
+                    paths.iter().any(both),
+                    "{one} {other}"
+                );
+            }
+        }
+    }
 
     #[test]
     fn match_path_wildcard() {

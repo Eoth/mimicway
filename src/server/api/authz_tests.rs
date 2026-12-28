@@ -4,6 +4,7 @@
 use crate::auth::keycloak::KeycloakClient;
 use crate::auth::test_realm::FakeRealm;
 use crate::models::{Group, MockConfig, Service};
+use crate::server::AppState;
 use crate::server::test_support::{mock_service, serve, temp_data_dir, test_state};
 use reqwest::StatusCode;
 use serde_json::{Value, json};
@@ -38,27 +39,41 @@ pub(super) async fn start() -> App {
 
 /// With `allowed_targets`, the proxy connects only within that `PROXY_ALLOWED_TARGETS` list.
 async fn start_with(allowed_targets: Option<&str>) -> App {
-    let config = MockConfig {
+    start_on(two_teams(), allowed_targets).await
+}
+
+pub(super) async fn start_with_tokens(tokens: crate::auth::tokens::ApiTokens) -> App {
+    start_as(two_teams(), |state| state.api_tokens = tokens).await
+}
+
+fn two_teams() -> MockConfig {
+    MockConfig {
         services: vec![grouped("billing", "team-a"), grouped("stock", "team-b")],
         groups: vec![
             group("team-a", "tmaaa", &["alice"], &["bob"]),
             group("team-b", "tmbbb", &["carol"], &[]),
         ],
-    };
-    start_on(config, allowed_targets).await
+    }
 }
 
 pub(super) async fn start_on(config: MockConfig, allowed_targets: Option<&str>) -> App {
+    let restricted = |state: &mut AppState| {
+        if let Some(list) = allowed_targets {
+            state.proxy = crate::engine::ProxyClient::restricted(
+                crate::engine::AllowedTargets::parse(list).unwrap(),
+            );
+        }
+    };
+    start_as(config, restricted).await
+}
+
+async fn start_as(config: MockConfig, with: impl FnOnce(&mut AppState)) -> App {
     let realm = FakeRealm::start().await;
     let auth_config = realm.auth_config(vec!["root".into()]);
     let data_dir = temp_data_dir("authz");
     let mut state = test_state(&data_dir, config, auth_config.clone()).await;
     state.keycloak = Some(KeycloakClient::new(auth_config));
-    if let Some(list) = allowed_targets {
-        state.proxy = crate::engine::ProxyClient::restricted(
-            crate::engine::AllowedTargets::parse(list).unwrap(),
-        );
-    }
+    with(&mut state);
     let root = serve(crate::server::build_router(state, &data_dir)).await;
     App {
         root,
@@ -375,10 +390,19 @@ async fn the_configuration_and_the_log_only_show_what_the_user_can_access() {
 
     // A check counts the calls its author may see, and a service named must be one of them.
     let check = json!({ "path": "/tmaaa/billing/*" });
-    for (user, found) in [("carol", 0), ("bob", 1), ("root", 1)] {
+    // Of the services of others, it says no more than of an address that does not exist.
+    let refused = app.post("carol", "/verify", check.clone()).await;
+    assert_eq!(refused.0, StatusCode::BAD_REQUEST);
+    let nowhere = app.post("carol", "/verify", json!({ "path": "/nowhere" }));
+    let nowhere = nowhere.await.1["error"].as_str().unwrap().to_string();
+    let said = refused.1["error"].as_str().unwrap();
+    assert_eq!(said.replace("/tmaaa/billing/*", "/nowhere"), nowhere);
+    let any = app.post("carol", "/verify", json!({ "count": 0 })).await;
+    assert_eq!(any.1["verified"], true);
+    for (user, found) in [("bob", 1), ("root", 1)] {
         let (_, verdict) = app.post(user, "/verify", check.clone()).await;
         assert_eq!(verdict["found"], found, "{user}: {verdict}");
-        assert_eq!(verdict["verified"], found == 1);
+        assert_eq!(verdict["verified"], true);
     }
     let named = json!({ "group": "team-a", "service": "billing", "count": 0 });
     let refused = app.post("carol", "/verify", named.clone()).await;

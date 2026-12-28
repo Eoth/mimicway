@@ -72,4 +72,48 @@ describe('ApiTokenManager', () => {
     expect(screen.getByTestId('token-manager-item-lost')).toHaveTextContent('it opens nothing');
     expect(screen.getByTestId('token-manager-item-lost')).not.toHaveTextContent('Expired');
   });
+
+  const create = async (name) => {
+    await type('token-manager-name-input', name);
+    await fireEvent.submit(screen.getByTestId('token-manager-create-button').closest('form'));
+  };
+  const secrets = () => screen.queryAllByTestId('token-manager-secret').map((el) => el.textContent);
+
+  it('keeps the secret of each token created, a second one included', async () => {
+    api.createToken.mockImplementation(async (asked) => ({ ...token(asked.name), secret: `mimicway_${asked.name}` }));
+    render(ApiTokenManager, { groups });
+    await screen.findByTestId('token-manager-empty-message');
+    await create('one');
+    await waitFor(() => expect(secrets()).toEqual(['mimicway_one']));
+    await create('two');
+    await waitFor(() => expect(secrets()).toEqual(['mimicway_two', 'mimicway_one']));
+  });
+
+  it('lists once a token that the list, read meanwhile, already holds', async () => {
+    let listed;
+    api.getTokens.mockReturnValue(new Promise((resolve) => (listed = resolve)));
+    let made;
+    api.createToken.mockReturnValue(new Promise((resolve) => (made = resolve)));
+    render(ApiTokenManager, { groups });
+    await create('ci');
+    listed([token('ci')]);
+    await screen.findByTestId('token-manager-item-ci');
+    made({ ...token('ci'), secret: 'mimicway_ci' });
+    await waitFor(() => expect(secrets()).toEqual(['mimicway_ci']));
+    expect(screen.getAllByTestId('token-manager-item-ci')).toHaveLength(1);
+  });
+
+  it('leaves in the list, to be revoked again, a token the disk of the server still holds', async () => {
+    api.getTokens.mockResolvedValueOnce([token('ci')]).mockResolvedValue([token('ci', { revoked: true })]);
+    api.revokeToken.mockRejectedValue(new Error('refused from now on'));
+    const onNotify = vi.fn();
+    render(ApiTokenManager, { groups, onNotify });
+    await fireEvent.click(await screen.findByTestId('token-manager-revoke-button-ci'));
+    await fireEvent.click(screen.getByTestId('confirm-dialog-confirm-button'));
+    await waitFor(() =>
+      expect(screen.getByTestId('token-manager-item-ci')).toHaveTextContent('Revoked, but still on the disk'),
+    );
+    expect(onNotify).toHaveBeenCalledWith(expect.anything(), 'error');
+    expect(screen.getByTestId('token-manager-revoke-button-ci')).toBeEnabled();
+  });
 });

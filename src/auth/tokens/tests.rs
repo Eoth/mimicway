@@ -82,6 +82,14 @@ impl Model {
     }
 }
 
+/// As the API creates one (`server::api::tokens`).
+fn create(tokens: &ApiTokens, token: ApiToken) -> std::io::Result<Result<String, NotCreated>> {
+    match tokens.add(token) {
+        Ok(secret) => tokens.keep(&secret).map(|()| Ok(secret)),
+        Err(why) => Ok(Err(why)),
+    }
+}
+
 proptest! {
     #![proptest_config(crate::test_seed::config(256, 0x70c3))]
 
@@ -120,7 +128,7 @@ proptest! {
                     on.dedup();
                     let on: Vec<_> = on.iter().filter_map(|at| model.groups.get(*at)).collect();
                     let names: Vec<&str> = on.iter().map(|g| g.1.as_str()).collect();
-                    let made = tokens.create(token(NAMES[*name], Scope::Write, &names)).unwrap();
+                    let made = create(&tokens, token(NAMES[*name], Scope::Write, &names)).unwrap();
                     if model.tokens.iter().any(|t| t.0 == NAMES[*name]) {
                         prop_assert_eq!(made, Err(NotCreated::NameTaken));
                     } else {
@@ -154,12 +162,10 @@ proptest! {
 #[test]
 fn a_secret_opens_its_token_and_no_other_until_its_end() {
     let tokens = ApiTokens::default();
-    let one = tokens
-        .create(token("one", Scope::Read, &["a"]))
+    let one = create(&tokens, token("one", Scope::Read, &["a"]))
         .unwrap()
         .unwrap();
-    let two = tokens
-        .create(token("two", Scope::Admin, &[]))
+    let two = create(&tokens, token("two", Scope::Admin, &[]))
         .unwrap()
         .unwrap();
     assert_ne!(one, two);
@@ -171,7 +177,7 @@ fn a_secret_opens_its_token_and_no_other_until_its_end() {
     }
     let mut old = token("old", Scope::Admin, &[]);
     old.expires_at = now_ms();
-    let old = tokens.create(old).unwrap().unwrap();
+    let old = create(&tokens, old).unwrap().unwrap();
     assert_eq!(tokens.check(&old), Err(Refused::Expired));
 }
 
@@ -186,8 +192,7 @@ fn the_file_never_holds_a_secret_and_only_its_owner_reads_it() {
     let dir = temp_data_dir("tokens-file");
     std::fs::create_dir_all(&dir).unwrap();
     let tokens = ApiTokens::open(&dir, &config(&[])).unwrap();
-    let secret = tokens
-        .create(token("one", Scope::Admin, &[]))
+    let secret = create(&tokens, token("one", Scope::Admin, &[]))
         .unwrap()
         .unwrap();
     let file = dir.join(FILE);
@@ -217,21 +222,28 @@ fn a_file_that_cannot_be_read_stops_the_server_and_stays() {
 }
 
 #[test]
-fn a_token_that_cannot_be_written_is_not_created_and_one_revoked_is_gone_all_the_same() {
+fn a_token_that_cannot_be_written_is_not_created_and_one_revoked_opens_nothing_all_the_same() {
     let dir = temp_data_dir("tokens-unwritable");
     std::fs::create_dir_all(&dir).unwrap();
     let tokens = ApiTokens::open(&dir, &config(&[])).unwrap();
-    let secret = tokens
-        .create(token("one", Scope::Admin, &[]))
+    let secret = create(&tokens, token("one", Scope::Admin, &[]))
         .unwrap()
         .unwrap();
     std::fs::remove_dir_all(&dir).unwrap();
-    assert!(tokens.create(token("two", Scope::Admin, &[])).is_err());
+    assert!(create(&tokens, token("two", Scope::Admin, &[])).is_err());
     assert_eq!(tokens.list().len(), 1);
     assert!(tokens.revoke("one").is_err());
     assert_eq!(tokens.check(&secret), Err(Refused::Unknown));
+    // Still there to be revoked again: the file holds it.
+    let left: Vec<_> = tokens
+        .list()
+        .iter()
+        .map(|t| (t.name.clone(), t.revoked))
+        .collect();
+    assert_eq!(left, [("one".to_string(), true)]);
     std::fs::create_dir_all(&dir).unwrap();
-    // Trying again ends it, though nothing is left to revoke in memory.
+    assert!(tokens.revoke("one").unwrap());
+    assert!(tokens.list().is_empty());
     assert!(!tokens.revoke("one").unwrap());
     let reopened = ApiTokens::open(&dir, &config(&[])).unwrap();
     assert_eq!(reopened.check(&secret), Err(Refused::Unknown));
@@ -241,9 +253,27 @@ fn a_token_that_cannot_be_written_is_not_created_and_one_revoked_is_gone_all_the
 fn there_is_a_most_to_the_number_of_tokens() {
     let tokens = ApiTokens::default();
     for i in 0..MAX_TOKENS {
-        let made = tokens.create(token(&format!("t{i}"), Scope::Admin, &[]));
+        let made = create(&tokens, token(&format!("t{i}"), Scope::Admin, &[]));
         made.unwrap().unwrap();
     }
-    let more = tokens.create(token("more", Scope::Admin, &[])).unwrap();
+    let more = create(&tokens, token("more", Scope::Admin, &[])).unwrap();
     assert_eq!(more, Err(NotCreated::TooMany));
+}
+
+/// Any later change that the disk takes ends the revocation it refused.
+#[test]
+fn a_revocation_the_disk_refused_ends_with_the_next_file_written() {
+    let dir = temp_data_dir("tokens-late");
+    let tokens = ApiTokens::open(&dir, &config(&["a".into()])).unwrap();
+    let secret = create(&tokens, token("one", Scope::Read, &["a"])).unwrap();
+    std::fs::remove_dir_all(&dir).unwrap();
+    assert!(tokens.revoke("one").is_err());
+    std::fs::create_dir_all(&dir).unwrap();
+    create(&tokens, token("two", Scope::Read, &["a"]))
+        .unwrap()
+        .unwrap();
+    let left: Vec<_> = tokens.list().into_iter().map(|t| t.name).collect();
+    assert_eq!(left, ["two"]);
+    let reopened = ApiTokens::open(&dir, &config(&["a".into()])).unwrap();
+    assert_eq!(reopened.check(&secret.unwrap()), Err(Refused::Unknown));
 }

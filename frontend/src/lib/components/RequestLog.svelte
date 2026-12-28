@@ -177,6 +177,8 @@
       <option value="collection">{t('Collection')}</option>
       <option value="callback">{t('Callback')}</option>
       <option value="no-rule">{t('No rule')}</option>
+      <option value="refused">{t('Refused before the rules')}</option>
+      <option value="abandoned">{t('Left without an answer')}</option>
     </select>
 
     <select

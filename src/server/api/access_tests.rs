@@ -182,7 +182,7 @@ async fn allowed(caller: Caller, method: &str, path: &str, body: Option<&Value>)
             _ => vec![group.to_string()],
         };
         let token = ApiToken::new(name.into(), scope, groups, "root".into(), 1);
-        tokens.create(token).unwrap().unwrap()
+        tokens.add(token).unwrap()
     };
     made("ci", Scope::Read, "team-a");
     let root = serve(crate::server::build_router(state, &data_dir)).await;

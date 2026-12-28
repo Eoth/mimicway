@@ -3,7 +3,7 @@ use crate::auth::keycloak::KeycloakClient;
 use crate::auth::tokens::{self, ApiToken, ApiTokens, Scope};
 use crate::i18n::tr;
 use axum::body::Body;
-use axum::extract::Request;
+use axum::extract::{Request, State};
 use axum::http::{Method, StatusCode};
 use axum::middleware::Next;
 use axum::response::{IntoResponse, Response};
@@ -71,6 +71,28 @@ fn refused_token(why: tokens::Refused) -> Response {
     (StatusCode::UNAUTHORIZED, said).into_response()
 }
 
+/// Judges an API token again once the body of its call has come, which takes as long as the caller wants: a token revoked
+/// meanwhile, or that lost a group, does nothing more.
+pub async fn api_token_still_opens(
+    State(api_tokens): State<ApiTokens>,
+    mut req: Request<Body>,
+    next: Next,
+) -> Response {
+    let user = req.extensions().get::<AuthUser>();
+    if user.is_some_and(|user| user.token.is_some()) {
+        match api_tokens.check(&bearer(&req).unwrap_or_default()) {
+            Ok(token) => drop(req.extensions_mut().insert(AuthUser::of_token(token))),
+            Err(why) => return refused_token(why),
+        }
+    }
+    next.run(req).await
+}
+
+fn bearer(req: &Request<Body>) -> Option<String> {
+    let header = req.headers().get("authorization")?.to_str().ok()?;
+    header.strip_prefix("Bearer ").map(String::from)
+}
+
 pub async fn auth_middleware(
     auth_config: AuthConfig,
     keycloak: Option<KeycloakClient>,
@@ -107,14 +129,7 @@ pub async fn auth_middleware(
         None => return StatusCode::INTERNAL_SERVER_ERROR.into_response(),
     };
 
-    let token = req
-        .headers()
-        .get("authorization")
-        .and_then(|v| v.to_str().ok())
-        .and_then(|v| v.strip_prefix("Bearer "))
-        .map(String::from);
-
-    let Some(token) = token else {
+    let Some(token) = bearer(&req) else {
         return (
             StatusCode::UNAUTHORIZED,
             axum::Json(serde_json::json!({"error": tr("Missing token.", &[])})),

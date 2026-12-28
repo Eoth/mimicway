@@ -183,3 +183,62 @@ async fn no_token_is_made_while_everyone_is_a_super_admin() {
     assert_eq!(answer.unwrap().status().as_u16(), 400);
     assert!(tokens.list().is_empty());
 }
+
+/// The body of a call comes as slowly as its sender wants, and the token was judged before it.
+#[tokio::test]
+async fn a_call_begun_before_the_revocation_does_nothing_after_it() {
+    use tokio::io::{AsyncReadExt, AsyncWriteExt};
+    let app = start().await;
+    let (_, made) = app
+        .post("root", "/tokens", asked("ci", "write", &["team-a"]))
+        .await;
+    let secret = made["secret"].as_str().unwrap();
+    let address = app.root().strip_prefix("http://").unwrap();
+    let mut slow = tokio::net::TcpStream::connect(address).await.unwrap();
+    let toggled = r#"{"is_mocked": false}"#;
+    let head = format!(
+        "PUT /api/groups/team-a/services/billing/toggle HTTP/1.1\r\nhost: a\r\nconnection: close\r\n\
+content-type: application/json\r\nauthorization: Bearer {secret}\r\ncontent-length: {}\r\n\r\n",
+        toggled.len()
+    );
+    slow.write_all(head.as_bytes()).await.unwrap();
+    // Long enough for the server to judge the headers; if it is not, the call is refused all the same.
+    tokio::time::sleep(std::time::Duration::from_millis(300)).await;
+    let (status, _) = app.delete("root", "/tokens/ci").await;
+    assert_eq!(status, StatusCode::NO_CONTENT);
+    slow.write_all(toggled.as_bytes()).await.unwrap();
+    let mut answer = String::new();
+    slow.read_to_string(&mut answer).await.unwrap();
+    assert!(answer.starts_with("HTTP/1.1 401"), "{answer}");
+    let (_, service) = app.get("root", "/groups/team-a/services/billing").await;
+    assert_eq!(service["is_mocked"], true);
+}
+
+#[tokio::test]
+async fn a_revocation_the_disk_refuses_is_said_and_stays_to_be_done() {
+    use crate::auth::tokens::{ApiToken, ApiTokens, Scope};
+    let data_dir = crate::server::test_support::temp_data_dir("tokens-disk");
+    let own = data_dir.join("tokens");
+    std::fs::create_dir_all(&own).unwrap();
+    let tokens = ApiTokens::open(&own, &crate::models::MockConfig::empty()).unwrap();
+    let app = crate::server::api::authz_tests::start_with_tokens(tokens.clone()).await;
+    let token = ApiToken::new("ci".into(), Scope::Admin, vec![], "root".into(), 1);
+    let secret = tokens.add(token).unwrap();
+    tokens.keep(&secret).unwrap();
+    std::fs::remove_dir_all(&own).unwrap();
+    let (status, said) = app.delete("root", "/tokens/ci").await;
+    assert_eq!(status, StatusCode::INTERNAL_SERVER_ERROR);
+    let said = said["error"].as_str().unwrap();
+    assert!(said.contains("refused from now on"), "{said}");
+    assert_eq!(
+        app.get(&secret, "/config").await.0,
+        StatusCode::UNAUTHORIZED
+    );
+    assert_eq!(app.get("root", "/tokens").await.1[0]["revoked"], true);
+    std::fs::create_dir_all(&own).unwrap();
+    assert_eq!(
+        app.delete("root", "/tokens/ci").await.0,
+        StatusCode::NO_CONTENT
+    );
+    assert_eq!(app.get("root", "/tokens").await.1, json!([]));
+}

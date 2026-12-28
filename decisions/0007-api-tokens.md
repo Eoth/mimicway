@@ -33,9 +33,14 @@ An admin token can still do lasting harm, as a super-admin can: it names members
 
 **A token holds names of groups, and follows them.** Anyone who signs in may create a group: if a token kept the name of a deleted group, whoever took that name would fall under it. So a group that goes leaves the tokens at once, and one that is renamed is renamed in them. A configuration replaced whole keeps the groups whose names are in the new one.
 
+**A call is judged twice**: when it arrives, and once its body has come, which takes as long as the caller wants. Revoking stops at once what has not begun to act.
+
+**A revocation the disk refuses is said, and stays in the list** until the file no longer holds the token: it is refused meanwhile, but a restart would bring it back.
+
 ## Consequences
 
 - A token does not end with the account of the person who created it: the list says who that was.
+- The groups are in two files. A server killed between a group renamed in the configuration and the same change in the tokens starts with tokens that name a group no longer there: they lose it, and an admin creates them again. They never gain one.
 - Moving an instance means copying `api-tokens.json` too.
 - Nothing yet says who changed what: the audit log to come will name the token (`token:<name>`, as the server log does already).
 

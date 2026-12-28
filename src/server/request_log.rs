@@ -2,7 +2,7 @@ use crate::models::Service;
 use crate::server::scenarios::Answering;
 use crate::store::ConfigChange;
 use serde::Serialize;
-use std::collections::{HashMap, HashSet, VecDeque};
+use std::collections::{BTreeMap, HashMap, HashSet, VecDeque};
 use std::sync::{Arc, Mutex, RwLock};
 
 const DEFAULT_MAX_ENTRIES: usize = 200;
@@ -84,7 +84,7 @@ pub struct LogEntry {
     pub rule_matched: Option<String>,
     pub target_url: Option<String>,
     pub status: u16,
-    pub captured: Option<CapturedRequest>,
+    pub captured: Option<Arc<CapturedRequest>>,
     /// The scenario of the rule that the request asked for (`server::scenarios`).
     #[serde(skip_serializing_if = "Option::is_none")]
     pub scenario: Option<String>,
@@ -205,18 +205,91 @@ type HitsByService = HashMap<Option<String>, HashMap<String, Hits>>;
 #[derive(Default)]
 struct Entries {
     kept: VecDeque<Arc<LogEntry>>,
+    /// The calls that have arrived and are not logged yet, by arrival (`RequestLog::arrived`).
+    in_progress: BTreeMap<u64, Arc<LogEntry>>,
+    arrivals: u64,
     dropped: HashMap<Option<String>, HashMap<String, u64>>,
 }
 
 impl Entries {
     /// Forgets the services `keeps` does not want (their group, their name).
     fn retain(&mut self, keeps: impl Fn(&Option<String>, &str) -> bool) {
+        // The calls in progress stay: `follow` alone forgets those of a service that is gone.
         self.kept
             .retain(|entry| keeps(&entry.group_name, &entry.service_name));
         self.dropped.retain(|group, of_group| {
             of_group.retain(|name, _| keeps(group, name));
             !of_group.is_empty()
         });
+    }
+
+    fn push(&mut self, entry: LogEntry, max_entries: usize) {
+        if self.kept.len() >= max_entries
+            && let Some(oldest) = self.kept.pop_front()
+            // A callback is not a call of the application.
+            && oldest.callback.is_none()
+        {
+            let of_group = self.dropped.entry(oldest.group_name.clone());
+            let of_service = of_group.or_default().entry(oldest.service_name.clone());
+            *of_service.or_default() += 1;
+        }
+        self.kept.push_back(Arc::new(entry));
+    }
+}
+
+tokio::task_local! {
+    /// The call that the current task is answering.
+    static ARRIVED: Arrived;
+}
+
+/// A call of a service between its arrival and its entry in the log, which is written with the answer. Without it, a
+/// check made meanwhile would say that the call was never made, and so would any later one for a call whose client
+/// went away before the answer: its entry is then written when this is dropped.
+pub struct Arrived {
+    log: RequestLog,
+    number: u64,
+}
+
+impl Arrived {
+    /// Answers the call with `answer`, within which every entry of a call written to the log is the one of this call.
+    /// An answer given without an entry (a body over the limit, a body that stops midway) gets one here.
+    pub async fn answer<R>(
+        self,
+        answer: impl Future<Output = axum::http::Response<R>>,
+    ) -> axum::http::Response<R> {
+        let logged = async {
+            let response = answer.await;
+            ARRIVED.with(|arrived| arrived.leave("refused", response.status().as_u16()));
+            response
+        };
+        ARRIVED.scope(self, logged).await
+    }
+
+    pub(super) fn received(&self, captured: &Arc<CapturedRequest>) {
+        let mut entries = self.log.entries.write().unwrap();
+        if let Some(entry) = entries.in_progress.get_mut(&self.number) {
+            Arc::make_mut(entry).captured = Some(captured.clone());
+        }
+    }
+
+    /// Writes the entry of a call that has none yet.
+    fn leave(&self, mode: &str, status: u16) {
+        let mut entries = self.log.entries.write().unwrap();
+        if let Some(entry) = entries.in_progress.remove(&self.number) {
+            let entry = LogEntry {
+                timestamp: RequestLog::now_ms(),
+                mode: mode.into(),
+                status,
+                ..Arc::unwrap_or_clone(entry)
+            };
+            entries.push(entry, self.log.max_entries);
+        }
+    }
+}
+
+impl Drop for Arrived {
+    fn drop(&mut self) {
+        self.leave("abandoned", 0);
     }
 }
 
@@ -288,7 +361,10 @@ impl RequestLog {
     /// second one is created would show.
     pub fn follow(&self, change: &ConfigChange<'_>) {
         let (before, after) = match change {
-            ConfigChange::Replaced(_) => return self.clear(|_, _| true),
+            ConfigChange::Replaced(_) => {
+                self.entries.write().unwrap().in_progress.clear();
+                return self.clear(|_, _| true);
+            }
             ConfigChange::Edited { before, after } => (before, after),
         };
         let known: HashSet<(&Option<String>, &str)> = before
@@ -303,7 +379,10 @@ impl RequestLog {
             .map(|service| ((&service.group_name, service.name.as_str()), service))
             .collect();
         let mut entries = self.entries.write().unwrap();
-        entries.retain(|group, name| services.contains_key(&(group, name)));
+        let stays = |group: &Option<String>, name: &str| services.contains_key(&(group, name));
+        entries.retain(stays);
+        let in_progress = &mut entries.in_progress;
+        in_progress.retain(|_, entry| stays(&entry.group_name, &entry.service_name));
         drop(entries);
         let mut hits = self.hits.lock().unwrap_or_else(|e| e.into_inner());
         hits.retain(|group, of_group| {
@@ -334,16 +413,46 @@ impl RequestLog {
 
     pub fn push(&self, entry: LogEntry) {
         let mut entries = self.entries.write().unwrap();
-        if entries.kept.len() >= self.max_entries
-            && let Some(oldest) = entries.kept.pop_front()
-            // A callback is not a call of the application.
-            && oldest.callback.is_none()
-        {
-            let of_group = entries.dropped.entry(oldest.group_name.clone());
-            let of_service = of_group.or_default().entry(oldest.service_name.clone());
-            *of_service.or_default() += 1;
+        if entry.callback.is_none() {
+            // Outside a call of a service, as in tests, there is none in progress.
+            let _ = ARRIVED.try_with(|arrived| entries.in_progress.remove(&arrived.number));
         }
-        entries.kept.push_back(Arc::new(entry));
+        entries.push(entry, self.max_entries);
+    }
+
+    /// Notes a call of a service as soon as it arrives.
+    pub fn arrived(&self, service: &Service, method: &str, path: &str) -> Arrived {
+        let entry = Arc::new(LogEntry {
+            timestamp: Self::now_ms(),
+            service_name: service.name.clone(),
+            group_name: service.group_name.clone(),
+            method: method.into(),
+            path: path.into(),
+            mode: "in-progress".into(),
+            rule_matched: None,
+            target_url: None,
+            status: 0,
+            captured: None,
+            scenario: None,
+            fault: None,
+            situation: None,
+            stream: None,
+            collection: None,
+            callback: None,
+        });
+        let mut entries = self.entries.write().unwrap();
+        entries.arrivals += 1;
+        let number = entries.arrivals;
+        entries.in_progress.insert(number, entry);
+        Arrived {
+            log: self.clone(),
+            number,
+        }
+    }
+
+    /// Notes what the call being answered holds, once its body has come.
+    pub fn received(&self, captured: &Arc<CapturedRequest>) {
+        let _ = ARRIVED.try_with(|arrived| arrived.received(captured));
     }
 
     pub fn recent(&self, limit: usize) -> Vec<Arc<LogEntry>> {
@@ -351,14 +460,15 @@ impl RequestLog {
         entries.kept.iter().rev().take(limit).cloned().collect()
     }
 
-    /// The entries of the services `chosen` says (their group, their name), the latest first, and how many calls of
-    /// these the log dropped since it was last cleared.
+    /// The entries of the services `chosen` says (their group, their name), the latest first, the calls still in
+    /// progress before them, and how many calls of these the log dropped since it was last cleared.
     pub fn of_services(
         &self,
         chosen: impl Fn(Option<&str>, &str) -> bool,
     ) -> (Vec<Arc<LogEntry>>, u64) {
         let entries = self.entries.read().unwrap();
-        let kept = entries.kept.iter().rev();
+        let kept = entries.in_progress.values().rev();
+        let kept = kept.chain(entries.kept.iter().rev());
         let kept = kept.filter(|e| chosen(e.group_name.as_deref(), &e.service_name));
         let dropped = entries.dropped.iter().flat_map(|(group, of_group)| {
             let of_group = of_group.iter();
@@ -385,7 +495,7 @@ impl RequestLog {
         path: &str,
         answering: Answering<'_>,
         status: u16,
-        captured: Option<CapturedRequest>,
+        captured: Option<Arc<CapturedRequest>>,
     ) {
         self.push(LogEntry {
             timestamp: Self::now_ms(),
@@ -415,7 +525,7 @@ impl RequestLog {
         path: &str,
         done: crate::server::collections::Done,
         status: u16,
-        captured: Option<CapturedRequest>,
+        captured: Option<Arc<CapturedRequest>>,
     ) {
         self.push(LogEntry {
             timestamp: Self::now_ms(),
@@ -476,7 +586,7 @@ impl RequestLog {
         path: &str,
         answering: Answering<'_>,
         status: u16,
-        captured: Option<CapturedRequest>,
+        captured: Option<Arc<CapturedRequest>>,
         planned: usize,
     ) -> StreamRecord {
         let record = StreamRecord::new(planned);
@@ -508,7 +618,7 @@ impl RequestLog {
         path: &str,
         target: &str,
         status: u16,
-        captured: Option<CapturedRequest>,
+        captured: Option<Arc<CapturedRequest>>,
     ) {
         self.push(LogEntry {
             timestamp: Self::now_ms(),
@@ -535,7 +645,7 @@ impl RequestLog {
         service: &crate::models::Service,
         method: &str,
         path: &str,
-        captured: Option<CapturedRequest>,
+        captured: Option<Arc<CapturedRequest>>,
     ) {
         self.push(LogEntry {
             timestamp: Self::now_ms(),
@@ -756,7 +866,7 @@ mod tests {
                 situation: None,
             },
             200,
-            Some(captured),
+            Some(captured.into()),
         );
         let entries = log.recent(1);
         assert!(entries[0].captured.is_some());
@@ -784,7 +894,7 @@ mod tests {
     #[test]
     fn log_no_rule_stores_captured_detail() {
         let log = RequestLog::new();
-        let captured = CapturedRequest::from_request_data(&req_data(b""));
+        let captured = Arc::new(CapturedRequest::from_request_data(&req_data(b"")));
         log.log_no_rule(&svc(), "GET", "/svc/unknown", Some(captured));
         let entries = log.recent(1);
         assert!(entries[0].captured.is_some());

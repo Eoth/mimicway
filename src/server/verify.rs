@@ -2,21 +2,28 @@
 //! an expected number, for a test that asserts them.
 //!
 //! The answer is "verified" only when it is certain. The log does not hold everything: it drops its oldest entries
-//! (`RequestLog::dropped`), cuts the long bodies, hides the credentials, and keeps nothing of a relayed request but its
-//! method and path. A call whose match depends on one of these is counted as `undecided`, and a verdict that they could
+//! (`RequestLog::dropped`), cuts the long bodies, hides the credentials, and keeps nothing but the method and the path
+//! of a request that is relayed, or whose body has not come. A call whose match depends on one of these is counted as `undecided`, and a verdict that they could
 //! change is not a success: a test must never pass on what nobody checked.
-use crate::engine::matcher::{MatchEngine, RequestData};
+use crate::engine::matcher::{MatchEngine, RequestData, patterns_meet};
 use crate::i18n::tr;
 use crate::models::{Condition, ConditionGroup, ConditionSource, Operator};
 use crate::server::redaction::REDACTED;
 use crate::server::request_log::{CapturedRequest, LogEntry};
 use crate::server::validation::VALID_METHODS;
-use serde::{Deserialize, Serialize};
+use serde::de::Error;
+use serde::{Deserialize, Deserializer, Serialize};
+use serde_json::{Value, json};
 use std::collections::HashMap;
 use std::sync::Arc;
+use std::time::{Duration, Instant};
+use tokio::sync::Semaphore;
 
 /// Conditions of a pattern: each may read the body of every entry of the log.
 const MAX_CONDITIONS: usize = 20;
+/// Checks judged at once: each may keep a core busy for `TIME_LIMIT`.
+pub static JUDGES: Semaphore = Semaphore::const_new(2);
+pub const TIME_LIMIT: Duration = Duration::from_secs(5);
 const CALLS_SHOWN: usize = 20;
 const NEAREST_SHOWN: usize = 5;
 
@@ -31,11 +38,91 @@ pub struct Expectation {
     /// The calls of this service only; its group goes with it.
     pub service: Option<String>,
     pub group: Option<String>,
-    #[serde(default)]
+    #[serde(default, deserialize_with = "every_field_known")]
     pub conditions: ConditionGroup,
     pub count: Option<u64>,
     pub at_least: Option<u64>,
     pub at_most: Option<u64>,
+}
+
+/// Reads the conditions as those of a rule, except that a field unknown to them, or given twice, is refused.
+fn every_field_known<'de, D: Deserializer<'de>>(read: D) -> Result<ConditionGroup, D::Error> {
+    #[derive(Deserialize)]
+    #[serde(deny_unknown_fields)]
+    struct Group {
+        #[serde(default)]
+        all_of: Vec<Written>,
+        #[serde(default)]
+        any_of: Vec<Written>,
+    }
+    #[derive(Deserialize)]
+    #[serde(deny_unknown_fields)]
+    struct Written {
+        source: Source,
+        operator: Operation,
+    }
+    #[derive(Deserialize, Serialize)]
+    #[serde(deny_unknown_fields)]
+    struct Source {
+        r#type: String,
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        key: Option<Value>,
+    }
+    #[derive(Deserialize, Serialize)]
+    #[serde(deny_unknown_fields)]
+    struct Operation {
+        r#type: String,
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        value: Option<Value>,
+    }
+    let as_in_a_rule = |written: Vec<Written>| {
+        let each = written.into_iter().map(|condition| {
+            let (source, operator) = (condition.source, condition.operator);
+            serde_json::from_value(json!({ "source": source, "operator": operator }))
+        });
+        each.collect::<Result<_, _>>().map_err(D::Error::custom)
+    };
+    let group = Group::deserialize(read)?;
+    Ok(ConditionGroup {
+        all_of: as_in_a_rule(group.all_of)?,
+        any_of: as_in_a_rule(group.any_of)?,
+    })
+}
+
+/// Why a condition would hold for no call at all, whatever was called, in words.
+fn unreadable(source: &ConditionSource) -> Option<String> {
+    let named = |name: &String| {
+        let missing = name.trim().is_empty();
+        missing.then(|| tr("A condition names what it reads in \"key\".", &[]))
+    };
+    match source {
+        ConditionSource::QueryParam(name)
+        | ConditionSource::Header(name)
+        | ConditionSource::FormField(name)
+        | ConditionSource::PathParam(name) => named(name),
+        ConditionSource::JsonPointer(pointer) => {
+            let wrong = !pointer.is_empty() && !pointer.starts_with('/');
+            wrong.then(|| {
+                tr(
+                    "\"{0}\" is not a JSON pointer, which starts with \"/\", as in \"/order/id\".",
+                    &[pointer],
+                )
+            })
+        }
+        ConditionSource::XPath(path) => {
+            let starts = |c: char| c.is_alphabetic() || c == '_';
+            let goes_on = |c: char| c.is_alphanumeric() || matches!(c, '_' | '-' | '.');
+            let is_name = |name: &str| name.starts_with(starts) && name.chars().all(goes_on);
+            let mut names = path.strip_prefix('/').unwrap_or(path).split('/');
+            (!names.all(is_name)).then(|| {
+                tr(
+                    "\"{0}\" is not a path of element names from the root, without prefix nor index, as in \"Envelope/Body/id\".",
+                    &[path],
+                )
+            })
+        }
+        ConditionSource::BodyRaw => None,
+    }
 }
 
 /// A number of calls: from `min` to `max`, both included.
@@ -106,6 +193,9 @@ impl Expectation {
                 &[&MAX_CONDITIONS],
             ));
         }
+        if let Some(refusal) = conditions().find_map(|condition| unreadable(&condition.source)) {
+            return Some(refusal);
+        }
         conditions().find_map(|condition| match &condition.operator {
             Operator::InTable { .. } => Some(tr(
                 "A check reads the calls, not the tables of a service.",
@@ -122,6 +212,26 @@ impl Expectation {
                     })
             }
             _ => None,
+        })
+    }
+
+    /// Why none of the services in reach (the patterns of their addresses) could have taken a call of this path: the
+    /// path is misspelled, or its service is one the caller may not read, and "never called" would be said of nothing.
+    pub fn out_of_reach(&self, addresses: impl IntoIterator<Item = String>) -> Option<String> {
+        let mut addresses = addresses.into_iter().peekable();
+        if addresses.peek().is_none() {
+            return Some(tr(
+                "There is no service here that this check could read.",
+                &[],
+            ));
+        }
+        let path = self.path.as_deref()?;
+        let meets = |address: String| patterns_meet(path, &address);
+        (!addresses.any(meets)).then(|| {
+            tr(
+                "No service this check reads answers at \"{0}\". The path is the one the application calls, with the code of the group and the name of the service, as in \"/payments/orders/{id}\".",
+                &[&path],
+            )
         })
     }
 
@@ -191,7 +301,7 @@ struct Logged<'a> {
 
 impl<'a> Logged<'a> {
     fn of(entry: &'a LogEntry, params: HashMap<String, String>) -> Self {
-        let captured = entry.captured.as_ref();
+        let captured = entry.captured.as_deref();
         let kept = captured.cloned();
         let kept = kept.map(|kept| RequestData {
             query_params: kept.query_params,
@@ -211,10 +321,13 @@ impl<'a> Logged<'a> {
     /// Whether the condition holds, `None` when what it reads was not kept.
     fn holds(&self, condition: &Condition) -> Option<bool> {
         let kept = match (&condition.source, self.captured) {
-            // The parameters of the path need nothing but the path.
-            (ConditionSource::PathParam(name), None) => self.params.contains_key(name),
+            // A parameter that neither the pattern nor the service names says nothing of the call.
+            (ConditionSource::PathParam(name), captured) => {
+                let of_service = captured.is_some_and(|kept| kept.path_params.contains_key(name));
+                of_service || self.params.contains_key(name)
+            }
             (_, None) => false,
-            (ConditionSource::QueryParam(_) | ConditionSource::PathParam(_), _) => true,
+            (ConditionSource::QueryParam(_), _) => true,
             (ConditionSource::Header(name), Some(captured)) => {
                 let is_hidden = |(key, value): (&String, &String)| {
                     key.eq_ignore_ascii_case(name) && value == REDACTED
@@ -283,14 +396,22 @@ pub struct Verdict {
 }
 
 impl Verdict {
-    /// Judges the entries in reach of the caller, the latest first.
-    pub fn of(expectation: &Expectation, entries: &[Arc<LogEntry>], dropped: u64) -> Self {
+    /// Judges the entries in reach of the caller, the latest first; `None` when that is not done by `until`.
+    pub fn of(
+        expectation: &Expectation,
+        entries: &[Arc<LogEntry>],
+        dropped: u64,
+        until: Instant,
+    ) -> Option<Self> {
         let expected = expectation.expected();
         let (mut found, mut undecided) = (0, 0);
         let mut calls = Vec::new();
         let mut others = Vec::new();
         // A callback is a call of Mimicway, not of the application.
         for entry in entries.iter().filter(|entry| entry.callback.is_none()) {
+            if Instant::now() >= until {
+                return None;
+            }
             match expectation.judge(entry) {
                 (Some(true), _) => {
                     found += 1;
@@ -310,7 +431,7 @@ impl Verdict {
             Vec::new()
         };
         let at_most = |max| dropped == 0 && found + undecided <= max;
-        Self {
+        Some(Self {
             verified: found >= expected.min && expected.max.is_none_or(at_most),
             message: String::new(),
             found,
@@ -319,7 +440,7 @@ impl Verdict {
             calls,
             nearest,
             expected,
-        }
+        })
     }
 
     /// The verdict in one text, for the message of an assertion.
@@ -332,7 +453,7 @@ impl Verdict {
         if !self.verified {
             if self.undecided > 0 {
                 said.push(tr(
-                    "Calls that cannot be checked: {0}. The log cuts long bodies (REQUEST_LOG_MAX_BODY_SIZE), hides credentials, and keeps only the method and the path of a relayed call.",
+                    "Calls that cannot be checked: {0}. The log cuts long bodies (REQUEST_LOG_MAX_BODY_SIZE), hides credentials, and keeps only the method and the path of a call that is relayed or whose body has not come.",
                     &[&self.undecided],
                 ));
             }
@@ -345,7 +466,13 @@ impl Verdict {
             if !self.nearest.is_empty() {
                 let calls = self.nearest.iter();
                 let calls: Vec<String> = calls
-                    .map(|call| format!("{} {} ({})", call.method, call.path, call.status))
+                    .map(|call| {
+                        let answer = match call.status {
+                            0 => tr("no answer", &[]),
+                            status => status.to_string(),
+                        };
+                        format!("{} {} ({answer})", call.method, call.path)
+                    })
                     .collect();
                 said.push(tr("Nearest calls: {0}.", &[&calls.join(", ")]));
             }

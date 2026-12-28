@@ -49,7 +49,7 @@ pub(crate) async fn respond(
     path: &str,
     stream: &EventStream,
     ctx: &TemplateContext<'_>,
-    captured: Option<CapturedRequest>,
+    captured: Option<std::sync::Arc<CapturedRequest>>,
     budget: Option<&StreamBudget>,
     caller: Caller,
 ) -> Result<Response, Box<Response>> {

@@ -45,19 +45,21 @@ test.describe('API tokens', () => {
       await page.getByTestId('token-manager-group-orders').check();
       await page.getByTestId('token-manager-create-button').click();
       await expect(page.getByTestId(`token-manager-item-${name}`)).toBeVisible();
-      await expect(page.getByTestId('token-manager-created')).toContainText(`"${name}"`);
-      return page.getByTestId('token-manager-secret').innerText();
+      await expect(page.getByTestId('token-manager-created').first()).toContainText(`"${name}"`);
+      return page.getByTestId('token-manager-secret').first().innerText();
     };
     // Without a group, the server says what is missing.
     await page.getByTestId('token-manager-name-input').fill('ci-deploy');
     await page.getByTestId('token-manager-create-button').click();
     await expect(page.getByTestId('token-manager-error')).toContainText('at least one group');
 
-    const writer = await create('ci-deploy', 'write');
     const reader = await create('ci-tests', 'read');
-    expect(reader).not.toBe(writer);
     await expect(page.getByTestId('notification')).toBeHidden();
     await docsScreenshot(page, 'api-tokens.png', '.token-form, .token-created');
+    const writer = await create('ci-deploy', 'write');
+    expect(reader).not.toBe(writer);
+    // The first one can still be copied.
+    await expect(page.getByTestId('token-manager-secret').last()).toHaveText(reader);
 
     const as = (token) => ({ headers: { authorization: `Bearer ${token}` } });
     const service = {

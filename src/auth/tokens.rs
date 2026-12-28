@@ -47,6 +47,10 @@ pub struct ApiToken {
     /// In milliseconds since the epoch, like the next one.
     pub created_at: u64,
     pub expires_at: u64,
+    /// Revoked, and refused since, but still in the file that the disk did not let the server change: it would come back
+    /// at the next start. Never written.
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub revoked: bool,
 }
 
 impl ApiToken {
@@ -66,6 +70,7 @@ impl ApiToken {
             created_by,
             created_at,
             expires_at: created_at + life.as_millis() as u64,
+            revoked: false,
         }
     }
 }
@@ -89,6 +94,7 @@ pub enum Refused {
 pub enum NotCreated {
     NameTaken,
     TooMany,
+    NoRandomNumbers,
 }
 
 #[derive(Default)]
@@ -131,45 +137,46 @@ impl ApiTokens {
         kept.iter().map(|one| one.token.clone()).collect()
     }
 
-    /// Adds a token and gives its secret, once it is on the disk.
-    pub fn create(&self, token: ApiToken) -> std::io::Result<Result<String, NotCreated>> {
+    /// Adds a token and gives its secret, to be told once `keep` has written it.
+    pub fn add(&self, token: ApiToken) -> Result<String, NotCreated> {
         let mut secret = [0; SECRET_BYTES];
         ring::rand::SecureRandom::fill(&ring::rand::SystemRandom::new(), &mut secret)
-            .map_err(|_| std::io::Error::other("the system gives no random numbers"))?;
+            .map_err(|_| NotCreated::NoRandomNumbers)?;
         let secret: String = secret.iter().map(|byte| format!("{byte:02x}")).collect();
         let secret = format!("{PREFIX}{secret}");
-        let name = token.name.clone();
-        {
-            let mut kept = self.0.kept.write().unwrap_or_else(|e| e.into_inner());
-            if kept.iter().any(|one| one.token.name == token.name) {
-                return Ok(Err(NotCreated::NameTaken));
-            }
-            if kept.len() >= MAX_TOKENS {
-                return Ok(Err(NotCreated::TooMany));
-            }
-            let sha256 = Digest::of(secret.as_bytes()).to_string();
-            kept.push(Kept { token, sha256 });
+        let mut kept = self.0.kept.write().unwrap_or_else(|e| e.into_inner());
+        if kept.iter().any(|one| one.token.name == token.name) {
+            return Err(NotCreated::NameTaken);
         }
-        if let Err(error) = self.write() {
-            // Nobody has its secret: it goes.
-            let mut kept = self.0.kept.write().unwrap_or_else(|e| e.into_inner());
-            kept.retain(|one| one.token.name != name);
-            return Err(error);
+        if kept.len() >= MAX_TOKENS {
+            return Err(NotCreated::TooMany);
         }
-        Ok(Ok(secret))
+        let sha256 = Digest::of(secret.as_bytes()).to_string();
+        kept.push(Kept { token, sha256 });
+        Ok(secret)
     }
 
-    /// Forgets a token: from now on in memory, and once this returns on the disk too. `false` when there is none.
-    pub fn revoke(&self, name: &str) -> std::io::Result<bool> {
-        let was_there = {
+    /// Writes the token just added, and forgets it when that fails: nobody has its secret.
+    pub fn keep(&self, secret: &str) -> std::io::Result<()> {
+        self.write().inspect_err(|_| {
+            let sha256 = Digest::of(secret.as_bytes()).to_string();
             let mut kept = self.0.kept.write().unwrap_or_else(|e| e.into_inner());
-            let before = kept.len();
-            kept.retain(|one| one.token.name != name);
-            kept.len() < before
-        };
-        // Written even when it was gone from the memory: trying again after an error of the disk ends the revocation.
+            kept.retain(|one| one.sha256 != sha256);
+        })
+    }
+
+    /// Refuses a token from now on, and forgets it once the file no longer holds it. When the disk fails, it stays in the
+    /// list as `revoked`, to be revoked again. `false` when there is none.
+    pub fn revoke(&self, name: &str) -> std::io::Result<bool> {
+        {
+            let mut kept = self.0.kept.write().unwrap_or_else(|e| e.into_inner());
+            let Some(one) = kept.iter_mut().find(|one| one.token.name == name) else {
+                return Ok(false);
+            };
+            one.token.revoked = true;
+        }
         self.write()?;
-        Ok(was_there)
+        Ok(true)
     }
 
     /// The token this secret opens.
@@ -178,7 +185,7 @@ impl ApiTokens {
         let kept = self.0.kept.read().unwrap_or_else(|e| e.into_inner());
         let mut kept = kept.iter();
         let found = kept
-            .find(|one| one.sha256 == sha256)
+            .find(|one| one.sha256 == sha256 && !one.token.revoked)
             .ok_or(Refused::Unknown)?;
         if now_ms() >= found.token.expires_at {
             return Err(Refused::Expired);
@@ -226,22 +233,32 @@ impl ApiTokens {
         }
     }
 
+    /// Writes the tokens that are not revoked, then forgets the others.
     fn write(&self) -> std::io::Result<()> {
-        let Some(file) = &self.0.file else {
-            return Ok(());
-        };
         let _one_at_a_time = self.0.writing.lock().unwrap_or_else(|e| e.into_inner());
-        let json = {
+        let (json, gone) = {
             let kept = self.0.kept.read().unwrap_or_else(|e| e.into_inner());
-            serde_json::to_vec_pretty(&*kept)?
+            let (gone, stay): (Vec<&Kept>, Vec<&Kept>) =
+                kept.iter().partition(|one| one.token.revoked);
+            let gone: HashSet<String> = gone.iter().map(|one| one.sha256.clone()).collect();
+            (serde_json::to_vec_pretty(&stay)?, gone)
         };
+        if let Some(file) = &self.0.file {
+            Self::replace(file, &json)?;
+        }
+        let mut kept = self.0.kept.write().unwrap_or_else(|e| e.into_inner());
+        kept.retain(|one| !gone.contains(&one.sha256));
+        Ok(())
+    }
+
+    fn replace(file: &Path, json: &[u8]) -> std::io::Result<()> {
         let writing = file.with_extension("json.tmp");
         let mut options = std::fs::OpenOptions::new();
         options.write(true).create(true).truncate(true);
         #[cfg(unix)]
         std::os::unix::fs::OpenOptionsExt::mode(&mut options, 0o600);
         let mut new = options.open(&writing)?;
-        new.write_all(&json)?;
+        new.write_all(json)?;
         new.sync_all()?;
         std::fs::rename(&writing, file)?;
         // Without it, a power cut could bring back a token that was revoked.

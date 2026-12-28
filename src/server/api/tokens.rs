@@ -4,10 +4,12 @@ use super::{AppError, JsonBody};
 use crate::auth::middleware::AuthUser;
 use crate::auth::tokens::{ApiToken, MAX_DAYS, MAX_TOKENS, NotCreated, Scope};
 use crate::i18n::tr;
+use crate::models::MockConfig;
 use crate::server::AppState;
-use crate::store::{ConfigChange, StoreError};
+use crate::store::StoreError;
 use axum::extract::{Path, State};
 use axum::http::StatusCode;
+use axum::response::{IntoResponse, Response};
 use axum::{Extension, Json};
 use serde::{Deserialize, Serialize};
 
@@ -60,34 +62,33 @@ pub(super) async fn create(
     JsonBody(asked): JsonBody<Asked>,
 ) -> Result<(StatusCode, Json<Created>), AppError> {
     check_rights(&state, &user)?;
-    let config = state.store.snapshot().await;
-    let groups = check(&asked, |name| config.groups.iter().any(|g| g.name == name))
-        .map_err(AppError::Validation)?;
-    let Asked {
-        name,
-        scope,
-        expires_in_days,
-        ..
-    } = asked;
-    let token = ApiToken::new(name, scope, groups, user.username, expires_in_days);
+    // The token is added while no group can go: from then on it follows them (`ApiTokens::follow`).
+    let add = |config: &MockConfig| {
+        let groups = check(&asked, |name| config.groups.iter().any(|g| g.name == name))
+            .map_err(AppError::Validation)?;
+        let days = asked.expires_in_days;
+        let token = ApiToken::new(asked.name, asked.scope, groups, user.username, days);
+        let secret = state.api_tokens.add(token.clone());
+        let secret = secret.map_err(|why| match why {
+            NotCreated::NameTaken => AppError::Conflict(tr(
+                "An API token named \"{0}\" already exists.",
+                &[&token.name],
+            )),
+            NotCreated::TooMany => AppError::Validation(tr(
+                "There are already {0} API tokens: revoke those that no longer serve.",
+                &[&MAX_TOKENS],
+            )),
+            NotCreated::NoRandomNumbers => {
+                AppError::Store(StoreError::Io("the system gives no random numbers".into()))
+            }
+        })?;
+        Ok((token, secret))
+    };
+    let (token, secret) = state.store.with_current(add).await?;
     let tokens = state.api_tokens.clone();
-    let kept = token.clone();
-    let created = tokio::task::spawn_blocking(move || tokens.create(kept)).await;
-    let created = created.map_err(|_| AppError::Unavailable)?;
-    let created = created.map_err(|e| AppError::Store(StoreError::Io(e.to_string())))?;
-    let secret = created.map_err(|why| match why {
-        NotCreated::NameTaken => AppError::Conflict(tr(
-            "An API token named \"{0}\" already exists.",
-            &[&token.name],
-        )),
-        NotCreated::TooMany => AppError::Validation(tr(
-            "There are already {0} API tokens: revoke those that no longer serve.",
-            &[&MAX_TOKENS],
-        )),
-    })?;
-    // A group that went since it was read above was followed before the token named it.
-    let config = state.store.snapshot().await;
-    state.api_tokens.follow(&ConfigChange::Replaced(&config));
+    let written = tokio::task::spawn_blocking(move || tokens.keep(&secret).map(|()| secret)).await;
+    let written = written.map_err(|_| AppError::Unavailable)?;
+    let secret = written.map_err(|e| AppError::Store(StoreError::Io(e.to_string())))?;
     tracing::info!(user = %token.created_by, token = %token.name, scope = ?token.scope, groups = ?token.groups, "API token created");
     Ok((StatusCode::CREATED, Json(Created { token, secret })))
 }
@@ -96,17 +97,26 @@ pub(super) async fn revoke(
     State(state): State<AppState>,
     Extension(user): Extension<AuthUser>,
     Path(name): Path<String>,
-) -> Result<StatusCode, AppError> {
+) -> Result<Response, AppError> {
     check_rights(&state, &user)?;
     let tokens = state.api_tokens.clone();
     let revoked = name.clone();
     let was_there = tokio::task::spawn_blocking(move || tokens.revoke(&revoked)).await;
-    let was_there = was_there.map_err(|_| AppError::Unavailable)?;
-    if !was_there.map_err(|e| AppError::Store(StoreError::Io(e.to_string())))? {
-        return Err(AppError::NotFound);
+    match was_there.map_err(|_| AppError::Unavailable)? {
+        Ok(true) => {}
+        Ok(false) => return Err(AppError::NotFound),
+        Err(error) => {
+            tracing::error!(%error, token = %name, "the API token revoked is still in the file");
+            let said = tr(
+                "The API token \"{0}\" is refused from now on, but the disk of the server did not let it go: it would open again after a restart. Revoke it once more when the disk is back.",
+                &[&name],
+            );
+            let said = Json(serde_json::json!({ "error": said }));
+            return Ok((StatusCode::INTERNAL_SERVER_ERROR, said).into_response());
+        }
     }
     tracing::info!(user = %user.username, token = %name, "API token revoked");
-    Ok(StatusCode::NO_CONTENT)
+    Ok(StatusCode::NO_CONTENT.into_response())
 }
 
 /// The groups of the token asked for, each once, or what is wrong with it.

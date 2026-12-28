@@ -17,7 +17,8 @@
   let days = $state(90);
   let error = $state('');
   let creating = $state(false);
-  let created = $state(null);
+  // The tokens created since the screen opened, with their secrets, the latest first.
+  let created = $state([]);
   let revokePending = $state(null);
 
   async function load() {
@@ -41,8 +42,9 @@
         groups: scope === 'admin' ? [] : chosen,
         expires_in_days: days,
       });
-      tokens = [...tokens, token];
-      created = { name: token.name, secret };
+      // The list may have been read again meanwhile, with this token in it.
+      tokens = [...tokens.filter((one) => one.name !== token.name), token];
+      created = [{ name: token.name, secret }, ...created];
       name = '';
     } catch (e) {
       error = reasonOf(e);
@@ -51,9 +53,9 @@
     }
   }
 
-  async function copy() {
+  async function copy(secret) {
     try {
-      await navigator.clipboard.writeText(created.secret);
+      await navigator.clipboard.writeText(secret);
       onNotify(say('Token copied'), 'success');
     } catch {
       onNotify(say('The browser does not let this page copy: select the token and copy it.'), 'error');
@@ -63,9 +65,10 @@
   async function revoke() {
     const gone = revokePending;
     revokePending = null;
+    // Refused from now on, even when the disk of the server fails.
+    created = created.filter((one) => one.name !== gone);
     try {
       await revokeToken(gone);
-      if (created?.name === gone) created = null;
       onNotify(say('Token "{0}" revoked', gone), 'success');
     } catch (e) {
       onNotify(say('Error: {0}', reasonOf(e)), 'error');
@@ -158,18 +161,23 @@
   </form>
 
   <div role="status">
-    {#if created}
+    {#each created as one (one.name)}
       <div class="token-created" data-testid="token-manager-created">
         <p>
-          <strong>{t('Copy the token "{0}" now: it is not shown again.', created.name)}</strong>
+          <strong>{t('Copy the token "{0}" now: it is not shown again.', one.name)}</strong>
         </p>
-        <code translate="no" data-testid="token-manager-secret">{created.secret}</code>
+        <code translate="no" data-testid="token-manager-secret">{one.secret}</code>
         <p>{t('The script sends it with each call:')} <code translate="no">Authorization: Bearer mimicway_…</code></p>
-        <button type="button" class="btn btn-outline btn-sm" onclick={copy} data-testid="token-manager-copy-button">
+        <button
+          type="button"
+          class="btn btn-outline btn-sm"
+          onclick={() => copy(one.secret)}
+          data-testid="token-manager-copy-button"
+        >
           {t('Copy the token')}
         </button>
       </div>
-    {/if}
+    {/each}
   </div>
 
   {#if loading}
@@ -190,7 +198,9 @@
             </span>
             <span class="muted">
               {t('Created by {0} on {1}', token.created_by, day(token.created_at))} ·
-              {#if token.expires_at <= Date.now()}
+              {#if token.revoked}
+                <span class="badge badge-expired">{t('Revoked, but still on the disk: revoke it again')}</span>
+              {:else if token.expires_at <= Date.now()}
                 <span class="badge badge-expired">{t('Expired')}</span>
               {:else}
                 {t('ends on {0}', day(token.expires_at))}

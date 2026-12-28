@@ -11,6 +11,7 @@
 - La date et l'heure de la requête, sa méthode et son chemin.
 - Le service, et le mode dans lequel elle a été traitée : simulée, relayée, ou sans règle correspondante.
 - La règle qui a répondu, s'il y en a une, et le statut renvoyé.
+- Une requête qui n'a eu de réponse ni d'une règle ni d'une cible y est aussi : `refused` quand Mimicway a répondu avant de lire ses règles (un corps de plus de 10 Mio), `abandoned`, sans statut, quand le client est parti avant.
 - Un [rappel](callbacks.md) fait par une règle a sa propre ligne : l'adresse appelée, le statut de sa réponse, et dans les détails le corps envoyé, ou pourquoi rien n'a répondu.
 
 Chaque entrée tient sur une ligne, qui passe à la ligne sur un écran étroit, jusqu'à un téléphone tenu droit : un chemin ou une cible trop longs sont coupés sur leur ligne et montrés en entier dans le détail, et le bouton de détail reste visible.

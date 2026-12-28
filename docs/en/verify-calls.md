@@ -116,7 +116,9 @@ test('an order is paid once', async () => {
 | `count` | The exact number of calls, `0` for "never called" |
 | `at_least`, `at_most` | A minimum, a maximum, or both |
 
-Without a number, one call is enough. A field or a service that does not exist, a method misspelled or a path without its `/` is refused with a 400 or a 422: such a mistake would otherwise make "never called" true.
+Without a number, one call is enough. A mistake that would make "never called" true is refused with a 400 or a 422: a field or a service that does not exist, those of a condition included, a method misspelled, a path that no service in reach answers, a JSON pointer without its `/`, an XPath that is more than names of elements.
+
+A condition reads a call as a rule does: of a parameter sent twice it reads the last value, and a header that is not made of ASCII text is absent.
 
 ## Read the answer
 
@@ -136,7 +138,7 @@ The answer is a 200 whether the check holds or not: `verified` says which, and `
 
 **`verified` is true only when it is certain.** The log does not keep everything, and a test must not pass on what nobody checked:
 
-- `undecided` counts the calls of this method and path whose condition cannot be checked: the body was cut in the log, the header is a credential, or the call was relayed without being read.
+- `undecided` counts the calls of this method and path whose condition cannot be checked: the body was cut in the log, the header is a credential, the call was relayed without being read, or its body has not come yet. So is a call read for a path parameter that neither `path` nor the service names.
 - `dropped` counts the calls that left a full log since it was last cleared: "exactly 1" and "at most 1" can then no longer be told, "at least 1" still can.
 
 ## Start again between two tests
@@ -151,6 +153,6 @@ Starting again does it for everybody. When runs share an instance, do not reset:
 
 - No requirement: available in every installation. With authentication on, a user checks the calls of the services they can access.
 - The log holds the 200 latest calls, up to 10,000 with `REQUEST_LOG_MAX_ENTRIES`, and 16 KiB of each body, or more with `REQUEST_LOG_MAX_BODY_SIZE`. Multiply the two for the memory it may take.
-- A call is in the log once Mimicway answers it. An application that calls in the background may not have called yet: wait for the sign that it has finished, or check again.
-- A call that Mimicway refuses before reading its rules (a body over 10 MiB, an unknown service) is not in the log. Nor are Kafka messages, and a [callback](callbacks.md) does not count: Mimicway makes it.
-- A check has at most 20 conditions, and reads no [table](data-tables.md).
+- A call counts as soon as it reaches Mimicway, even while it waits for its answer, and even when the application gives up before it: its status is then 0. An application that calls in the background may not have called yet: wait for the sign that it has finished, or check again.
+- A call that reaches no service (an unknown one, a path with `..`) is not in the log. Nor are Kafka messages, and a [callback](callbacks.md) does not count: Mimicway makes it.
+- A check has at most 20 conditions, reads no [table](data-tables.md), and is given up after 5 seconds; two run at once, the next ones wait.

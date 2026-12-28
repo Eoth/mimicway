@@ -20,6 +20,7 @@ use axum::http::{HeaderValue, StatusCode};
 use axum::middleware::Next;
 use axum::response::{IntoResponse, Response};
 use std::collections::HashMap;
+use std::sync::Arc;
 
 const UNREADABLE_TIME: &str = "This request asks for a time that cannot be read. Write a date from 1970 to 9999, such as 2026-12-31T10:00:00Z, or a duration, such as +2d or -1h30m.";
 
@@ -89,8 +90,12 @@ pub async fn intercept_layer(
 
     match matched {
         Some((service, path_params, remaining, group)) => {
+            let arrived = state
+                .request_log
+                .arrived(service, req.method().as_str(), &path);
             let request =
                 handle_service(&state, service, &path, path_params, remaining, group, req);
+            let request = arrived.answer(request);
             let locale = crate::engine::fake::Locale::of(service.fake_data_locale.as_deref());
             let mut response = crate::engine::fake::LOCALE.scope(locale, request).await;
             response
@@ -103,7 +108,7 @@ pub async fn intercept_layer(
 }
 
 /// What the addresses of the services of a group start with; none for a group that was given no code.
-fn code_of(group: Option<&Group>) -> Option<&str> {
+pub(crate) fn code_of(group: Option<&Group>) -> Option<&str> {
     let code = group.map(|group| group.code.as_str());
     code.filter(|code| !code.trim().is_empty())
 }
@@ -150,7 +155,7 @@ async fn do_proxy(
     context: &str,
     group_code: Option<&str>,
     req: Request<Body>,
-    captured: Option<CapturedRequest>,
+    captured: Option<Arc<CapturedRequest>>,
     observe: Option<ObservedRoute>,
 ) -> Response {
     // A purely mocked service has no target: never try to proxy to an empty URL. Saving refuses a pure proxy without a
@@ -305,7 +310,7 @@ async fn do_proxy_observed(
     proxy_path: &str,
     target: &str,
     req: Request<Body>,
-    captured: Option<CapturedRequest>,
+    captured: Option<Arc<CapturedRequest>>,
     route: ObservedRoute,
 ) -> Response {
     let max_buffer = crate::server::observation::max_buffer_size();
@@ -499,7 +504,7 @@ async fn answer_from_collection(
     (service, path, method): (&Service, &str, &str),
     tables: &TablesInReach,
     call: Call<'_>,
-    captured: Option<CapturedRequest>,
+    captured: Option<Arc<CapturedRequest>>,
 ) -> Response {
     // Its service may have changed while its body came, as above: what it does is then kept nowhere.
     let answer = |now: &MockConfig| {
@@ -731,7 +736,9 @@ async fn handle_service(
 
     // The request is already fully buffered for matching (`request_data`), so keeping its details for the rule tester
     // costs one copy, not a new capture (see CapturedRequest in request_log.rs).
-    let captured = Some(CapturedRequest::from_request_data(&request_data));
+    let captured = Arc::new(CapturedRequest::from_request_data(&request_data));
+    state.request_log.received(&captured);
+    let captured = Some(captured);
 
     if matched.is_none()
         && let Some(call) = Call::of(

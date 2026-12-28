@@ -16,12 +16,13 @@ use crate::models::{
 };
 use crate::server::AppState;
 use crate::server::callbacks::written_origins;
+use crate::server::intercept::{build_effective_pattern, code_of};
 use crate::server::json_body::JsonBody;
 use crate::server::request_log::{Hits, LogEntry};
 use crate::server::validation::{
     check_situations, check_state_name, check_tables, validate_backup_filename, validate_service,
 };
-use crate::server::verify::{Expectation, Verdict};
+use crate::server::verify::{self, Expectation, Verdict};
 use crate::store::ConfigChange;
 use axum::Extension;
 use axum::extract::{Path, Query, State};
@@ -38,6 +39,8 @@ mod recordings;
 #[cfg(test)]
 mod runtime_tests;
 mod tokens;
+#[cfg(test)]
+mod verify_tests;
 
 pub fn routes() -> Router<AppState> {
     let router = Router::new()
@@ -681,7 +684,8 @@ async fn verify_calls(
     if let Some(refusal) = expectation.refusal() {
         return Err(AppError::Validation(refusal));
     }
-    let (entries, dropped) = match &expectation.service {
+    let unrestricted = !state.auth_config.enabled || user.is_super_admin;
+    let config = match &expectation.service {
         Some(name) => {
             let group = expectation.group.as_deref();
             // A name that is wrong is said in words: the reader is the log of a test.
@@ -692,26 +696,46 @@ async fn verify_calls(
                     &[name],
                 )),
                 other => other,
-            })?;
-            let log = &state.request_log;
-            log.of_services(|of_group, service| (of_group, service) == (group, name))
+            })?
         }
-        None if !state.auth_config.enabled || user.is_super_admin => {
-            state.request_log.of_services(|_, _| true)
-        }
-        None => {
-            let config = state.store.snapshot().await;
-            let accessible = accessible_services(&config, &user);
-            let log = &state.request_log;
-            log.of_services(|group, name| accessible.contains(&(group, name)))
-        }
+        None => state.store.snapshot().await,
     };
-    // Each condition may read the body of every entry.
-    let judge = move || Verdict::of(&expectation, &entries, dropped);
-    let verdict = tokio::task::spawn_blocking(judge).await;
-    verdict
-        .map(|verdict| Json(verdict.said()))
-        .map_err(|_| AppError::Unavailable)
+    let in_reach = |service: &&Service| match &expectation.service {
+        Some(name) => service_matches(service, expectation.group.as_deref(), name),
+        None => unrestricted || can_access_service(&user, service, &config.groups),
+    };
+    let in_reach: Vec<&Service> = config.services.iter().filter(in_reach).collect();
+    let addresses = in_reach.iter().map(|service| {
+        let of_service = |group: &&Group| service.group_name.as_ref() == Some(&group.name);
+        let code = code_of(config.groups.iter().find(of_service));
+        build_effective_pattern(code, &service.name, &service.listen_path)
+    });
+    if let Some(refusal) = expectation.out_of_reach(addresses) {
+        return Err(AppError::Validation(refusal));
+    }
+    // Before the log is read, so that a check that waits holds none of it.
+    let judge = verify::JUDGES.acquire().await;
+    let judge = judge.map_err(|_| AppError::Unavailable)?;
+    let read = in_reach.iter();
+    let read = read.map(|service| (service.group_name.as_deref(), service.name.as_str()));
+    let read: std::collections::HashSet<(Option<&str>, &str)> = read.collect();
+    let (entries, dropped) = state
+        .request_log
+        .of_services(|group, name| read.contains(&(group, name)));
+    let verdict = tokio::task::spawn_blocking(move || {
+        // Kept until the end, even when the client goes away.
+        let _judge = judge;
+        let until = std::time::Instant::now() + verify::TIME_LIMIT;
+        Verdict::of(&expectation, &entries, dropped, until)
+    });
+    let verdict = verdict.await.map_err(|_| AppError::Unavailable)?;
+    let verdict = verdict.ok_or_else(|| {
+        AppError::Validation(tr(
+            "This check takes too long. Clear the log before the test (DELETE /api/logs), or name the path of the calls.",
+            &[],
+        ))
+    })?;
+    Ok(Json(verdict.said()))
 }
 
 async fn get_hits_impl(

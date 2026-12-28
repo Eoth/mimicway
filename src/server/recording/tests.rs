@@ -1619,7 +1619,7 @@ fn an_answer_read_late_does_not_take_the_place_of_a_later_one() {
 /// Who saves as soon as they have a long answer saves it.
 #[tokio::test(flavor = "multi_thread")]
 async fn a_long_answer_is_in_the_recording_saved_right_after() {
-    let long = format!("[{}0]", "{\"lastName\":\"Dupontel\"},".repeat(8_000));
+    let long = format!("[{}0]", "{\"lastName\":\"Dupontel\"},".repeat(3_000));
     assert!(long.len() > MAX_READ_AT_ONCE);
     let (target, _backend) = backend(answering(move |_, _| long.clone().into_response())).await;
     let app = App::recording(&target).await;
