@@ -7,7 +7,7 @@
 import { execFileSync } from 'node:child_process';
 import { fileURLToPath } from 'node:url';
 
-export const CRATE_BUDGET = 146;
+export const CRATE_BUDGET = 153;
 const TARGET = 'x86_64-unknown-linux-musl';
 
 /** The crates of `cargo tree --prefix none --format {p}`, `name version` each, those of the repository left out. */

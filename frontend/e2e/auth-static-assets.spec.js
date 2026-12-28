@@ -59,6 +59,7 @@ test.describe('Auth: the files of the interface load without a token (AUTH_ENABL
     // Include both optional features to exercise the longest navigation bar.
     await page.route('**/api/messaging/status', (route) => route.fulfill({ json: { available: true } }));
     await page.route('**/api/tcp/status', (route) => route.fulfill({ json: {} }));
+    await page.route('**/api/config/source', (route) => route.fulfill({ json: { read_only: false } }));
     // Asked once signed in, for the foot of the page.
     await page.route('**/api/version', (route) => route.fulfill({ json: { version: '1.2.3' } }));
 
