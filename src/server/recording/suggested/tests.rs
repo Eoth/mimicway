@@ -236,3 +236,126 @@ async fn an_accepted_suggestion_names_nobody() {
         .unwrap();
     judge_the_mock(&app).await;
 }
+
+/// A backend that puts personal values where a suggestion writes names: of a parameter it repeats, of the items of a
+/// list, of a header; and answers that only the order of the calls would choose between.
+fn echoes() -> axum::Router {
+    answering(|parts, body| {
+        let query = parts.uri.query().unwrap_or_default();
+        let json = [("content-type", "application/json")];
+        match parts.uri.path() {
+            "/echo" => {
+                let value = query.split_once('=').map_or("", |(_, value)| value);
+                (json, json!({ "code": value }).to_string()).into_response()
+            }
+            "/items" => {
+                let asked: Value = serde_json::from_str(body).unwrap();
+                let line = |item: &Value| {
+                    format!(
+                        "<line><ref>{}</ref></line>",
+                        item["zed@corp.fr"].as_str().unwrap()
+                    )
+                };
+                let lines: String = asked["items"]
+                    .as_array()
+                    .unwrap()
+                    .iter()
+                    .map(line)
+                    .collect();
+                (
+                    [("content-type", "text/xml")],
+                    format!("<lines>{lines}</lines>"),
+                )
+                    .into_response()
+            }
+            "/start" => (
+                [
+                    ("content-type", "application/json"),
+                    ("x-next", "/go?lastName=Dupontel"),
+                ],
+                "{\"alias\":\"Dupontel\"}",
+            )
+                .into_response(),
+            "/lookup" if query.contains("a%40") => "yes".into_response(),
+            "/lookup" => "no".into_response(),
+            _ if query.ends_with("one") => "X".into_response(),
+            _ => "Y".into_response(),
+        }
+    })
+}
+
+#[tokio::test]
+async fn a_personal_value_in_a_name_or_a_header_is_written_nowhere() {
+    let (target, _backend) = backend(echoes()).await;
+    let app = App::proxying(&target).await;
+    observe(&app, "automatic").await;
+    for value in ["alpha", "beta", "gamma"] {
+        app.get(&format!("/echo?0612345678={value}")).await;
+        app.get("/start").await;
+    }
+    for refs in [&["a1", "b2"][..], &["c3"], &["d4", "e5", "f6"]] {
+        let items: Vec<Value> = refs.iter().map(|r| json!({"zed@corp.fr": r})).collect();
+        let url = format!("{}/s/items", app.root);
+        let request = app.client.post(url).json(&json!({"items": items}));
+        assert!(request.send().await.unwrap().status().is_success());
+    }
+    app.state.observation.automatic.settled().await;
+    app.state.store.flush().await;
+    let written = String::from_utf8_lossy(&all_bytes(&app.data_dir)).into_owned();
+    assert!(written.contains("/start"), "{written}");
+    for value in ["0612345678", "zed@corp.fr", "Dupontel"] {
+        assert!(!written.contains(value), "{value} is written:\n{written}");
+    }
+}
+
+/// Paths that become one route keep the rules that ask for different things.
+#[tokio::test]
+async fn paths_that_become_one_route_keep_their_rules() {
+    let (target, backend) = backend(echoes()).await;
+    let app = App::proxying(&target).await;
+    observe(&app, "automatic").await;
+    let calls = [
+        "a%40corp.fr?akey=one",
+        "a%40corp.fr?akey=two",
+        "b%40corp.fr?bkey=one",
+        "b%40corp.fr?bkey=two",
+    ];
+    for call in calls.iter().chain(&calls) {
+        assert_eq!(app.get(&format!("/p/{call}")).await.0, 200);
+    }
+    app.state.observation.automatic.settled().await;
+    backend.abort();
+    let mocked = app.state.store.try_update(|config| {
+        config.services[0].is_mocked = true;
+        Ok::<_, ()>(())
+    });
+    mocked.await.unwrap().unwrap();
+    for call in calls {
+        let answer = if call.ends_with("one") { "X" } else { "Y" };
+        assert_eq!(
+            app.get(&format!("/p/{call}")).await,
+            (200, answer.to_string()),
+            "{call}"
+        );
+    }
+}
+
+/// Automatic mode reads the latest calls: which of two answers a personal value told apart is kept follows neither their
+/// order nor their number.
+#[tokio::test]
+async fn the_answer_kept_does_not_change_with_the_calls() {
+    let (target, _backend) = backend(echoes()).await;
+    let app = App::proxying(&target).await;
+    observe(&app, "automatic").await;
+    let mut written = std::collections::BTreeSet::new();
+    for i in 0..60 {
+        let who = if (i % 7) < 4 { "a" } else { "b" };
+        app.get(&format!("/lookup?email={who}%40corp.fr")).await;
+        app.state.observation.automatic.settled().await;
+        let rules = app.state.store.snapshot().await.services[0].rules.clone();
+        if i >= 7 {
+            written.insert(serde_json::to_string(&rules).unwrap());
+        }
+    }
+    assert_eq!(written.len(), 1, "{written:?}");
+}

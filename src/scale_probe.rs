@@ -1087,8 +1087,13 @@ fn record_answers(
     assert_eq!(held.entries.len(), bodies.len(), "every request recorded");
     let covers =
         crate::server::suggestion::links::Covers::from_config(&config(Vec::new(), Vec::new()));
-    let planned =
-        crate::server::recording::rules::plan(&held.entries, &covers, &held.seeds, &held.choices);
+    let planned = crate::server::recording::rules::plan(
+        &held.entries,
+        &held.calls_of,
+        &covers,
+        &held.seeds,
+        &held.choices,
+    );
     assert_eq!(planned.rules.len(), bodies.len(), "a rule per request");
     black_box(planned);
 }
@@ -1109,6 +1114,10 @@ fn recorded_long_names(n: usize) {
         (
             "application/json",
             format!("{{\"{name}\":[{}\"\"]}}", "\"a@b.fr\",".repeat(n / 10)),
+        ),
+        (
+            "application/json",
+            format!("{{\"{name}\":[{}\"\"]}}", "\"To a@b.fr\",".repeat(n / 10)),
         ),
         (
             "text/xml",

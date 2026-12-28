@@ -72,7 +72,10 @@ describe('RecordingPanel', () => {
   it('lists the fields replaced, never a value, and sends each choice', async () => {
     const field = (field, kind, chosen = false, values = 2) => ({ field, kind, values, chosen });
     getRecording.mockResolvedValue(
-      held({ replaced: [field('note', null, true, 0), field('', 'email', false, 1), field('lastName', 'last_name')] }),
+      held({
+        replaced: [field('note', null, true, 0), field('', 'email', false, 1), field('lastName', 'last_name')],
+        replaced_count: 7,
+      }),
     );
     chooseRecordedField.mockResolvedValue(null);
     const { findByTestId, getByTestId, getByLabelText } = open();
@@ -82,6 +85,7 @@ describe('RecordingPanel', () => {
       'a text without a field name e-mail address (1 value) Keep as it is',
       'lastName last name (2 values) Keep as it is',
     ]);
+    expect(getByTestId('recording-replaced-more-a').textContent.trim()).toBe('And 4 more.');
 
     await fireEvent.click(getByLabelText('Keep as it is: lastName'));
     expect(chooseRecordedField).toHaveBeenLastCalledWith('a', 'g', 'lastName', 'kept');

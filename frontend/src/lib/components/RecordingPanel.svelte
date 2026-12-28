@@ -342,6 +342,11 @@
               </li>
             {/each}
           </ul>
+          {#if view.replaced_count > view.replaced.length}
+            <p class="hint" data-testid="recording-replaced-more-{serviceName}">
+              {t('And {0} more.', view.replaced_count - view.replaced.length)}
+            </p>
+          {/if}
         {/if}
         <form class="actions" onsubmit={add}>
           <label for="{uid}-field">{t('Field to replace')}</label>

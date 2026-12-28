@@ -176,8 +176,6 @@ impl Drop for Held {
 pub struct Entry {
     /// The order of its last call: the number its answer took when its caller had the end of it.
     seq: u64,
-    /// Calls that sent this very request.
-    calls: AtomicUsize,
     method: String,
     /// The rest of the path after the service's listen path, as received: what a rule's sub-path is matched against.
     sub_path: String,
@@ -201,6 +199,8 @@ struct Recording {
     /// Its rules are being written: nothing more is recorded, and no other save may start.
     saving: bool,
     entries: Vec<Arc<Entry>>,
+    /// The calls that sent the very request of each entry, in the order of the entries.
+    calls_of: Vec<usize>,
     by_request: HashMap<[u8; 32], usize>,
     /// Bytes its entries hold.
     bytes: usize,
@@ -223,6 +223,8 @@ struct Recording {
 pub struct Snapshot {
     pub generation: u64,
     pub entries: Vec<Arc<Entry>>,
+    /// The calls that sent the very request of each entry, in the order of the entries.
+    pub calls_of: Vec<usize>,
     pub calls: u64,
     pub changed: usize,
     pub left_out: BTreeMap<LeftOut, usize>,
@@ -235,6 +237,7 @@ impl Recording {
         Snapshot {
             generation: self.generation,
             entries: self.entries.clone(),
+            calls_of: self.calls_of.clone(),
             calls: self.calls,
             changed: self.changed,
             left_out: self.left_out.clone(),
@@ -358,6 +361,7 @@ impl RecordingState {
                 generation,
                 saving: false,
                 entries: Vec::new(),
+                calls_of: Vec::new(),
                 by_request: HashMap::new(),
                 bytes: 0,
                 calls: 0,
@@ -470,7 +474,7 @@ impl RecordingState {
         }
     }
 
-    fn keep(&self, key: &ServiceKey, generation: u64, mut entry: Entry) {
+    fn keep(&self, key: &ServiceKey, generation: u64, entry: Entry) {
         let digest = entry.digest();
         let size = entry.held.bytes;
         self.with(key, generation, |recording| {
@@ -495,18 +499,18 @@ impl RecordingState {
                     if before.answered() != entry.answered() {
                         recording.changed += 1;
                     }
-                    let calls = before.calls.fetch_add(1, Ordering::Relaxed) + 1;
+                    recording.calls_of[at] += 1;
                     // A long answer is read after a short one that came later: the last one stays.
                     if before.seq > entry.seq {
                         recording.bytes = recording.bytes - size + replaced;
                         return;
                     }
-                    entry.calls = AtomicUsize::new(calls);
                     recording.entries[at] = Arc::new(entry);
                 }
                 None => {
                     recording.by_request.insert(digest, recording.entries.len());
                     recording.entries.push(Arc::new(entry));
+                    recording.calls_of.push(1);
                 }
             }
         });
@@ -901,7 +905,6 @@ impl Recorder {
         held.absorb(answer_held);
         let entry = Entry {
             seq,
-            calls: AtomicUsize::new(1),
             method: head.method,
             sub_path: std::mem::take(&mut self.sub_path),
             path_params: std::mem::take(&mut self.path_params),

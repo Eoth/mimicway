@@ -18,7 +18,6 @@ fn entry(seq: u64, method: &str, target: &str, body: &str, answer: &str) -> Arc<
     };
     Arc::new(Entry {
         seq,
-        calls: 1.into(),
         method: method.into(),
         sub_path: path.into(),
         path_params: BTreeMap::new(),
@@ -59,6 +58,7 @@ fn plan_of(entries: &[Arc<Entry>]) -> Planned {
     };
     plan(
         entries,
+        &vec![1; entries.len()],
         &Covers::from_config(&empty),
         &Seeds::drawn(),
         &Choices::default(),

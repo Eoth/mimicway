@@ -1013,4 +1013,154 @@ fn the_patterns_of_the_kinds_have_no_value_in_common() {
         }
     }
     assert!(!Kind::Email.accepts("mailto:zed@corp.fr"));
+    // Spaces are no signs of an IBAN: too rare in what the patterns draw below.
+    judge(Kind::National, "AB12  34  56  C");
+}
+
+/// The names under which the values of a text are listed.
+fn names_of(text: &str, choices: &Choices) -> Vec<String> {
+    let found = find(text, None, &Known::with(choices));
+    found.iter().map(|one| one.field.to_string()).collect()
+}
+
+/// The panel lists names of fields, never a value of the traffic: the one written beside a value may say more than a name.
+#[test]
+fn a_name_written_beside_a_value_is_shown_when_it_is_only_a_name() {
+    let none = Choices::default();
+    for (label, shown) in [
+        ("lastName", "lastName"),
+        ("customer_last_name", "customer_last_name"),
+        ("billing.phone-number", "billing.phone-number"),
+        ("Zed Dupontel mobile", "value"),
+        ("Dupontel_phone", "value"),
+    ] {
+        let value = if label.contains("ast") {
+            "Moreau"
+        } else {
+            "0612345678"
+        };
+        let text = json!([{"name": label, "value": value}]).to_string();
+        assert_eq!(names_of(&text, &none), [shown], "{label}");
+    }
+    let text = r#"{"label":"Dupontel's password","value":"hunter2x"}"#;
+    assert_eq!(names_of(text, &none), ["value"]);
+    let text = r#"<form><f name="Zed Dupontel phone">0612345678</f></form>"#;
+    assert_eq!(names_of(text, &none), ["f"]);
+    // Kept, or replaced, by the name it is listed under.
+    let mut choices = Choices::default();
+    assert!(choices.set("value", Some(None)));
+    assert!(names_of(r#"[{"name":"Zed mobile","value":"0612345678"}]"#, &choices).is_empty());
+    // A key that names somebody is not shown, nor told apart from the texts without a field.
+    let text = r#"{"zed@corp.fr":"0612345678"}"#;
+    assert_eq!(names_of(text, &none), ["", ""]);
+    let mut choices = Choices::default();
+    assert!(choices.set("", Some(None)));
+    assert!(names_of(text, &choices).is_empty());
+}
+
+/// A name of a field is written once, however many values are under it.
+#[test]
+fn many_values_under_one_name_share_it() {
+    let name = "x".repeat(150);
+    for value in ["zed@corp.fr", "To zed@corp.fr", "/u/zed@corp.fr"] {
+        let text = json!({ name.as_str(): vec![value; 1000] }).to_string();
+        let found = find(&text, None, &Known::default());
+        assert_eq!(found.len(), 1000);
+        if value.starts_with('/') {
+            assert!(found.iter().all(|one| &*one.field == "/"));
+            continue;
+        }
+        assert_eq!(*found[0].field, *name);
+        assert!(
+            found
+                .iter()
+                .all(|one| Arc::ptr_eq(&one.field, &found[0].field))
+        );
+    }
+    let name = "x".repeat(5000);
+    let text = json!({ name.as_str(): ["To zed@corp.fr"] }).to_string();
+    assert_eq!(names_of(&text, &Choices::default()), [""]);
+}
+
+/// The time after a birth date stays, and nothing else after it.
+#[test]
+fn what_follows_a_birth_date_is_no_way_out() {
+    let seeds = Seeds(ring::hmac::Key::new(ring::hmac::HMAC_SHA256, b"dates"));
+    for (value, kept) in [
+        ("14/07/1985T10:00", "T10:00"),
+        ("1985-07-14T10:00:00.000+02:00", "T10:00:00.000+02:00"),
+        ("14/07/1985 10:30 PM", " 10:30 PM"),
+        ("14/07/1985T10:00\"Zed", ""),
+        ("14/07/1985T10:00{{now}}", ""),
+        ("14/07/1985T10:00 Zed", ""),
+    ] {
+        let body = [BodyFragment::Literal {
+            value: json!({ "birthDate": value }).to_string(),
+        }];
+        let mut replaced = Replaced::default();
+        let after = replace_in_body(&body, None, &seeds, &Known::default(), &mut replaced);
+        let after = render(&after.expect(value), "fr-FR");
+        let after: Value = serde_json::from_str(&after).unwrap_or_else(|e| panic!("{e}: {after}"));
+        let date = after["birthDate"].as_str().unwrap();
+        assert!(!date.contains("Zed") && date != value, "{date}");
+        assert!(date.ends_with(kept), "{date}");
+    }
+}
+
+/// A text about a field is not its value; what was refused is.
+#[test]
+fn a_message_about_a_field_named_beside_it_stays() {
+    let mut known = Known::default();
+    known.learn_body(r#"{"firstName":"Zed"}"#, None, &Known::default());
+    let of = |value: &str| {
+        let text = json!({"errors": [{"field": "firstName", "value": value}]}).to_string();
+        find(&text, None, &known).len()
+    };
+    assert_eq!((of("is required"), of("Zed")), (0, 1));
+}
+
+/// The signs that end an address in a sentence may be in one that stands alone.
+#[test]
+fn a_known_name_is_found_in_a_segment_with_a_quote() {
+    let mut known = Known::default();
+    known.learn_body(r#"{"lastName":"O'Connell"}"#, None, &Known::default());
+    for address in [
+        "/users/O'Connell",
+        "https://api.test/users/O%27Connell?x=1",
+        "see /users/O%27Connell, then",
+    ] {
+        let mut replaced = Replaced::default();
+        let after = replace_in_header(address, &Seeds::drawn(), &known, &mut replaced);
+        let after = after.unwrap_or_else(|| panic!("{address} is not read"));
+        assert!(!after.contains("Connell"), "{after}");
+        assert!(after.contains("/users/"), "{after}");
+    }
+}
+
+const PATTERNED: [Kind; 5] = [
+    Kind::Email,
+    Kind::Phone,
+    Kind::Iban,
+    Kind::Card,
+    Kind::National,
+];
+
+fn of_one_pattern() -> impl Strategy<Value = (Kind, String)> {
+    prop::sample::select(PATTERNED.to_vec()).prop_flat_map(|kind| {
+        let pattern = kind.pattern().unwrap();
+        let pattern = pattern.trim_start_matches('^').trim_end_matches('$');
+        let values = proptest::string::string_regex(pattern).unwrap();
+        values.prop_map(move |value| (kind, value))
+    })
+}
+
+proptest! {
+    #![proptest_config(crate::test_seed::config(2_000, 0x0AF4_71E5))]
+
+    /// The whole of each pattern, with every way to space its groups: no value has two kinds.
+    #[test]
+    fn a_value_drawn_from_a_pattern_has_one_kind((kind, value) in of_one_pattern()) {
+        let takers: Vec<Kind> = PATTERNED.into_iter().filter(|k| k.accepts(&value)).collect();
+        prop_assert_eq!(takers, [kind], "{}", value);
+    }
 }

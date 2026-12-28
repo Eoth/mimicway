@@ -43,7 +43,7 @@ pub(super) struct RecordedRuleView {
     redirected_to: Vec<ServiceRef>,
 }
 
-/// Fields `GET …/recording` lists as replaced; past them, none is.
+/// Fields `GET …/recording` lists as replaced; `replaced_count` counts them all.
 const MAX_LISTED_FIELDS: usize = 200;
 
 /// The fields of one name whose values are replaced, or kept because the user said so. Never a value.
@@ -75,7 +75,9 @@ pub(super) struct RecordingView {
     left_out: BTreeMap<LeftOut, usize>,
     rule_count: usize,
     rules: Vec<RecordedRuleView>,
+    /// The fields replaced or kept, those the user chose first, and how many they are, listed or not.
     replaced: Vec<ReplacedView>,
+    replaced_count: usize,
     /// Rules the service has, and the rules of the recording that would never answer after them.
     existing_rules: usize,
     covered_rules: usize,
@@ -99,8 +101,11 @@ pub(super) struct SaveRequest {
 /// The rules of a recording, computed on a thread for blocking work: it may hold a thousand requests.
 async fn planned(snapshot: &Snapshot, config: Arc<MockConfig>) -> Result<rules::Planned, AppError> {
     let (entries, seeds) = (snapshot.entries.clone(), snapshot.seeds.clone());
-    let choices = snapshot.choices.clone();
-    let plan = move || rules::plan(&entries, &Covers::from_config(&config), &seeds, &choices);
+    let (calls_of, choices) = (snapshot.calls_of.clone(), snapshot.choices.clone());
+    let plan = move || {
+        let covers = Covers::from_config(&config);
+        rules::plan(&entries, &calls_of, &covers, &seeds, &choices)
+    };
     tokio::task::spawn_blocking(plan)
         .await
         .map_err(|_| AppError::Unavailable)
@@ -199,13 +204,19 @@ pub(super) async fn read(
         values: *values,
         chosen: snapshot.choices.is_chosen(field),
     });
-    let kept = snapshot.choices.kept().map(|field| ReplacedView {
+    let listed = planned.replaced.0.keys().map(|(field, _)| field.as_str());
+    let beside = snapshot.choices.beside(listed);
+    let beside = beside.map(|(field, kind)| ReplacedView {
         field: field.to_string(),
-        kind: None,
+        kind,
         values: 0,
         chosen: true,
     });
-    view.replaced = kept.chain(replaced).take(MAX_LISTED_FIELDS).collect();
+    // What the user chose comes first: past the bound, it could be undone nowhere.
+    let (chosen, others): (Vec<_>, Vec<_>) = beside.chain(replaced).partition(|f| f.chosen);
+    view.replaced_count = chosen.len() + others.len();
+    view.replaced = chosen.into_iter().chain(others).collect();
+    view.replaced.truncate(MAX_LISTED_FIELDS);
     let index = config
         .services
         .iter()
@@ -333,7 +344,7 @@ pub(super) async fn choose(
     match taken.ok_or_else(not_recorded)? {
         true => Ok(StatusCode::NO_CONTENT),
         false => Err(AppError::Validation(tr(
-            "This name is too long, or this recording already has a choice for too many fields.",
+            "This name is too long or has no letter nor digit, or this recording already has a choice for too many fields.",
             &[],
         ))),
     }

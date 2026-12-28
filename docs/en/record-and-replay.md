@@ -62,7 +62,7 @@ What is **not** recognised, and is written as it is:
 - an account name, a customer number: they are kept, since the next requests are made with them;
 - any body that is not JSON, XML, HTML or a form, but for the shapes of the first line of the table.
 
-The panel lists under **"What is replaced"** each field replaced, with the kind given to its values, never a value. **"Keep as it is"** leaves a field alone (a product line named `street`), and **"Replace this field"** adds one Mimicway missed, under its name: `pseudo`, by a first name. A choice holds for every field of that name in the recording, and is forgotten with it. A credential in a request is never written, whatever is chosen.
+The panel lists under **"What is replaced"** each field replaced, with the kind given to its values, never a value. **"Keep as it is"** leaves a field alone (a product line named `street`), and **"Replace this field"** adds one Mimicway missed, under its name: `pseudo`, by a first name. A choice holds for every field of that name in the recording, and is forgotten with it. A name in several parts is written as the rules show it (`user.pseudo`, `filter[pseudo]`). A credential in a request is never written, neither in a condition nor in a path, whatever is chosen.
 
 So **read the rules the panel lists before you save them**, and record with **test data** whenever you can. An application that reads what is inside its token (the claims of a JWT) can no longer do so: keep that field as it is, or write a token by hand in the rule.
 

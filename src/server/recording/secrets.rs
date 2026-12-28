@@ -210,7 +210,7 @@ fn says_a_credential_name(value: &str) -> bool {
 }
 
 /// Whether a name is that of a credential and says nothing else: `Password`, where `ResetPassword` is what is asked.
-fn is_bare_credential_name(name: &str) -> bool {
+pub(super) fn is_bare_credential_name(name: &str) -> bool {
     let name = plain(name);
     [NAMES, LAST_WORDS, WORDS, ENDS]
         .iter()

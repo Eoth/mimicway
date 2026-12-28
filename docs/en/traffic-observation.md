@@ -79,7 +79,7 @@ Through the API, `GET /api/services/{name}/suggestions` gives one entry per rout
 
 ![The rule form filled from a suggestion](screenshots/observation-suggestion-prefilled-form.png)
 
-**Personal data.** The names, addresses, phone and account numbers and the tokens Mimicway recognises in the traffic are not in a suggested rule, nor in one automatic mode saves: fake data takes their place, and a rule asks for the shape of such a value, not for the value, as in [a recording](record-and-replay.md#passwords-and-personal-data). The panel names the fields replaced. When only a personal value tells two answers apart (a customer looked up by e-mail address), one rule gives the answer most calls got, and the panel counts the others. What is not recognised is written: read the rule before you save it, and use test data with automatic mode, which saves without asking.
+**Personal data.** The names, addresses, phone and account numbers and the tokens Mimicway recognises in the traffic are not in a suggested rule, nor in one automatic mode saves: fake data takes their place, and a rule asks for the shape of such a value, not for the value, as in [a recording](record-and-replay.md#passwords-and-personal-data). The panel names the fields replaced. When only a personal value tells two answers apart (a customer looked up by e-mail address), one rule gives one of these answers, always the same one (the lowest status, then the longest answer), and the panel counts the others. What is not recognised is written: read the rule before you save it, and use test data with automatic mode, which saves without asking.
 
 ## Following the services a response points to
 

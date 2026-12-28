@@ -1009,7 +1009,6 @@ fn sized(state: &RecordingState, path: &str, size: usize) -> Entry {
     assert!(held.grow(size));
     Entry {
         seq: 0,
-        calls: 1.into(),
         method: "GET".into(),
         sub_path: path.into(),
         path_params: BTreeMap::new(),
@@ -1392,8 +1391,8 @@ async fn the_user_chooses_what_is_replaced() {
             "\"lastname\" null 0 true",
             "\"note\" null 0 true",
             "\"badge\" \"credential\" 1 true",
-            "\"email\" \"email\" 1 false",
             "\"pseudo\" \"first_name\" 1 true",
+            "\"email\" \"email\" 1 false",
             "\"q\" \"first_name\" 1 false",
         ]
     );
@@ -1418,6 +1417,146 @@ async fn the_user_chooses_what_is_replaced() {
     assert_ne!(app.get("/s?lastName=Else").await.0, 200);
 }
 
+/// The user keeps what the answers say; a credential is still written in no condition and in no path.
+#[tokio::test]
+async fn a_field_kept_writes_no_credential_of_a_request() {
+    const JWT: &str = "eyJhbGciOiJIUzI1NiJ9.eyJzdWIiOiJ6ZWQifQ.c2lnbmF0dXJlMTIz";
+    let answer = |parts: &axum::http::request::Parts, _: &str| match parts.uri.path() {
+        "/login" => (
+            [("content-type", "application/json")],
+            r#"{"session_token":"tok8f7d6c5b4a"}"#,
+        )
+            .into_response(),
+        _ => "found".into_response(),
+    };
+    for kept in [&["/", "ref"][..], &["session_token", "/", "ref"]] {
+        let (target, _running) = backend(answering(answer)).await;
+        let app = App::recording(&target).await;
+        let asked = [
+            format!("/reset/{JWT}"),
+            "/session/tok8f7d6c5b4a".to_string(),
+            "/s?ref=tok8f7d6c5b4a".to_string(),
+        ];
+        app.get("/login").await;
+        for path in &asked {
+            app.get(path).await;
+        }
+        for field in kept {
+            let body = json!({"field": field, "as": "kept"});
+            assert_eq!(app.api("PUT", "/fields", Some(body)).await.0, 204);
+        }
+        let (status, saved) = app.api("POST", "/save", Some(json!({"mock": true}))).await;
+        assert_eq!(status, 200, "{saved}");
+        let service = app.state.store.snapshot().await.services[0].clone();
+        for rule in &service.rules {
+            let asks = json!([rule.name, rule.sub_path, rule.conditions]).to_string();
+            for secret in ["eyJ", "tok8f7d6c5b4a"] {
+                assert!(!asks.contains(secret), "{kept:?}: {asks}");
+            }
+        }
+        for path in &asked {
+            assert_eq!(app.get(path).await.0, 200, "{kept:?}: {path}");
+        }
+    }
+}
+
+/// The fields the user adds as the panel and its rules show them, and what they become.
+#[tokio::test]
+async fn a_field_is_added_under_the_name_the_rules_show() {
+    let answer = |parts: &axum::http::request::Parts, _: &str| {
+        match parts.uri.path() {
+        "/me" => (
+            [("content-type", "application/json")],
+            r#"{"salary":1234.50,"debt":-300,"rate":1.5e3,"text":"Zedzed","user":{"content":"Zedzod"}}"#,
+        )
+            .into_response(),
+        _ => "found".into_response(),
+    }
+    };
+    let (target, _running) = backend(answering(answer)).await;
+    let app = App::recording(&target).await;
+    app.get("/me").await;
+    app.get("/s?user.pseudo=Zadzad&filter%5Bnick%5D=Zudzud")
+        .await;
+    for (field, kind) in [
+        ("salary", "national"),
+        ("debt", "phone"),
+        ("rate", "city"),
+        ("text", "first_name"),
+        ("content", "first_name"),
+        ("user.pseudo", "first_name"),
+        ("filter[nick]", "first_name"),
+    ] {
+        let body = json!({"field": field, "as": kind});
+        assert_eq!(
+            app.api("PUT", "/fields", Some(body)).await.0,
+            204,
+            "{field}"
+        );
+    }
+    let saved = app.api("POST", "/save", Some(json!({"mock": true}))).await;
+    assert_eq!(saved.0, 200, "{}", saved.1);
+    let written = app.saved().await;
+    for gone in ["Zedzed", "Zedzod", "Zadzad", "Zudzud"] {
+        assert!(!written.contains(gone), "{gone} in {written}");
+    }
+    let (_, me) = app.get("/me").await;
+    let me: Value = serde_json::from_str(&me).unwrap_or_else(|e| panic!("{e}: {me}"));
+    for (field, before) in [("salary", 1234.5), ("debt", -300.0), ("rate", 1.5e3)] {
+        assert_ne!(me[field].as_f64(), Some(before), "{field}");
+    }
+    assert!(me["salary"].is_f64() && me["debt"].as_i64().unwrap() < 0 && me["rate"].is_f64());
+    assert_eq!(
+        app.get("/s?user.pseudo=Zed&filter%5Bnick%5D=Zud").await.0,
+        200
+    );
+}
+
+/// What the user chose is always listed, or it could be undone nowhere.
+#[tokio::test]
+async fn the_fields_chosen_come_first_in_a_long_list() {
+    let answer = |_: &axum::http::request::Parts, _: &str| {
+        let fields: Vec<String> = (0..300)
+            .map(|i| format!("\"f{i}\":\"z{i}@corp.fr\""))
+            .collect();
+        let body = format!("{{{},\"zz\":\"Zed\"}}", fields.join(","));
+        ([("content-type", "application/json")], body).into_response()
+    };
+    let (target, _running) = backend(answering(answer)).await;
+    let app = App::recording(&target).await;
+    app.get("/me").await;
+    for (field, status) in [("zz", 204), ("not_there", 204), ("_", 400), ("$ -", 400)] {
+        let body = json!({"field": field, "as": "last_name"});
+        assert_eq!(
+            app.api("PUT", "/fields", Some(body)).await.0,
+            status,
+            "{field}"
+        );
+    }
+    let (_, view) = app.api("GET", "", None).await;
+    let listed = view["replaced"].as_array().unwrap();
+    assert_eq!((listed.len(), &view["replaced_count"]), (200, &json!(302)));
+    assert_eq!(
+        (&listed[0]["field"], &listed[0]["values"]),
+        (&json!("notthere"), &json!(0))
+    );
+    assert_eq!(listed[1]["field"], "zz");
+}
+
+/// What is read of a recording does not move while more is recorded.
+#[test]
+fn a_snapshot_keeps_the_calls_it_was_taken_with() {
+    let state = RecordingState::default();
+    let key = RecordingState::key(None, "s");
+    state.start(None, "s");
+    state.keep(&key, 0, sized(&state, "/list", 2));
+    let snapshot = state.snapshot(None, "s").unwrap();
+    state.keep(&key, 0, sized(&state, "/list", 2));
+    assert_eq!((snapshot.calls, &snapshot.calls_of[..]), (1, &[1][..]));
+    let now = state.snapshot(None, "s").unwrap();
+    assert_eq!((now.calls, &now.calls_of[..]), (2, &[2][..]));
+}
+
 /// A long answer is read apart, after a short one that came later: the last answer its caller got is the one kept.
 #[test]
 fn an_answer_read_late_does_not_take_the_place_of_a_later_one() {
@@ -1434,7 +1573,7 @@ fn an_answer_read_late_does_not_take_the_place_of_a_later_one() {
     let snapshot = state.snapshot(None, "s").unwrap();
     assert_eq!(snapshot.entries[0].answer, "[]");
     assert_eq!((snapshot.calls, snapshot.changed), (2, 1));
-    assert_eq!(snapshot.entries[0].calls.load(Ordering::Relaxed), 2);
+    assert_eq!(snapshot.calls_of, [2]);
     drop(snapshot);
     assert_eq!(state.held(), 2);
     state.keep(&key, 0, entry(2, "[4]", 5));

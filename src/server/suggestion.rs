@@ -34,7 +34,7 @@ pub use repeat::RepeatedList;
 
 const DEFAULT_MIN_SAMPLES: usize = 3;
 /// Literal paths listed with a suggestion, as examples of what its pattern covers.
-const MAX_LISTED_PATHS: usize = 10;
+pub(crate) const MAX_LISTED_PATHS: usize = 10;
 
 /// Observations needed for one route (service, method, route pattern) before anything is suggested: one response, or
 /// two identical ones, prove nothing about how stable the route is.
@@ -150,6 +150,41 @@ pub struct EndpointSuggestion {
 }
 
 impl EndpointSuggestion {
+    /// Takes the calls and the rules of another suggestion of the same route.
+    pub(crate) fn join(&mut self, other: Self) {
+        let nothing = Suggestion::Rules { rules: Vec::new() };
+        let mut rules = rules_in(std::mem::replace(&mut self.outcome, nothing));
+        let unexplained = |classes| Suggestion::VarianceUnexplained {
+            response_class_count: classes,
+        };
+        let classes = match (&self.outcome, &other.outcome) {
+            (
+                _,
+                Suggestion::VarianceUnexplained {
+                    response_class_count,
+                },
+            ) => *response_class_count,
+            _ => 0,
+        };
+        rules.extend(rules_in(other.outcome));
+        self.outcome = match rules.is_empty() {
+            true => unexplained(classes),
+            false => Suggestion::Rules { rules },
+        };
+        self.paths.extend(other.paths);
+        self.path_count += other.path_count;
+        self.sample_count += other.sample_count;
+        self.left_out.extend(other.left_out);
+        self.truncated_request_bodies += other.truncated_request_bodies;
+        self.non_utf8_request_bodies += other.non_utf8_request_bodies;
+        self.merged += other.merged;
+        for field in other.replaced {
+            if !self.replaced.contains(&field) {
+                self.replaced.push(field);
+            }
+        }
+    }
+
     /// The suggestion without lists in place of this one, whose script would write what it may not.
     pub(crate) fn give_up_lists(&mut self) {
         match self.without_lists.take() {
@@ -444,6 +479,14 @@ pub(crate) fn rules_of(suggestion: &Suggestion) -> Vec<&SuggestedRule> {
     }
 }
 
+fn rules_in(suggestion: Suggestion) -> Vec<SuggestedRule> {
+    match suggestion {
+        Suggestion::Unconditional { rule } | Suggestion::Echo { rule } => vec![*rule],
+        Suggestion::Conditional { rules } | Suggestion::Rules { rules } => rules,
+        Suggestion::VarianceUnexplained { .. } => Vec::new(),
+    }
+}
+
 /// Keeps the rules of a suggestion that `kept` takes, and returns how many are left out.
 pub(crate) fn retain_rules(
     suggestion: &mut Suggestion,
@@ -641,21 +684,28 @@ fn explain(
 
     let representatives: Vec<&Call> = classes.iter().map(|c| calls[c[c.len() - 1]]).collect();
     let latest_call = calls[calls.len() - 1].exchange();
-    if asked.echo
-        && let Some(repetition) = repeat::infer(
-            &representatives,
-            calls,
-            &suggested_headers(latest_call),
-            asked.renders,
-            lists,
-        )
-    {
+    let headers = suggested_headers(latest_call);
+    let infer = |lists| repeat::infer(&representatives, calls, &headers, asked.renders, lists);
+    let telling = |r: &repeat::Repetition| {
+        asked
+            .cleaner
+            .is_some_and(|cleaner| cleaner.tells(&r.fields, r.list.as_ref()))
+    };
+    let repetition = match asked.echo.then(|| infer(lists)).flatten() {
+        // Only the fields of a list may name somebody.
+        Some(repetition) if telling(&repetition) => lists
+            .then(|| infer(false))
+            .flatten()
+            .filter(|r| !telling(r)),
+        repetition => repetition,
+    };
+    if let Some(repetition) = repetition {
         let mut echo = rule(
             base_group(),
             calls.len(),
             MockResponse {
                 status: latest_call.response_status,
-                headers: suggested_headers(latest_call),
+                headers,
                 body: repetition.body,
                 chaos: None,
                 events: None,

@@ -6,10 +6,12 @@
 //!
 //! - **It chooses the field that tells the answers apart.** Between two that do, one that holds nothing personal wins
 //!   (`Cleaner::is_personal`, read by `suggestion::find_discriminator`): its values can be written.
-//! - **Rules told apart by a personal value alone become the same rule** once the value is not written. One is kept, the
-//!   one that answered the most calls, the first seen of two that answered as many: automatic mode saves after each call,
-//!   and the last answer, which a recording keeps, would change the rule each time. `EndpointSuggestion::merged` counts
-//!   the others.
+//! - **Rules told apart by a personal value alone become the same rule** once the value is not written. One is kept, by what
+//!   it answers alone (`telling_most`): the lowest status, then the longest body. Automatic mode saves after each call,
+//!   over the latest ones: the last answer, which a recording keeps, or the most frequent one would change the rule again
+//!   and again. `EndpointSuggestion::merged` counts the others.
+//! - **It repeats fields of the request by their name**, in a template or in a script: one whose name is personal is not
+//!   repeated (`Cleaner::tells`).
 //! - **A script writes texts of the answers as they are.** When they hold a personal value, the suggestion gives way to the
 //!   one without lists, as for the address of a backend (`links::redirect_suggestions`).
 use super::personal::{self, Choices, Known, Replaced, Seeds};
@@ -18,7 +20,8 @@ use crate::engine::matcher::PatternSegment;
 use crate::models::{BodyFragment, Condition, ConditionGroup, ConditionSource, Operator};
 use crate::server::observation::{ObservationKey, ObservedExchange};
 use crate::server::suggestion::{
-    EndpointSuggestion, SuggestedRule, Suggestion, in_form_of_0_5_0, request_fields, rules_of,
+    EndpointSuggestion, MAX_LISTED_PATHS, RepeatedList, SuggestedRule, Suggestion,
+    in_form_of_0_5_0, request_fields, rules_of,
 };
 use std::collections::{BTreeSet, HashMap, HashSet};
 
@@ -40,14 +43,15 @@ impl<'a> Cleaner<'a> {
         let requests: Vec<[Vec<(Field, String)>; 3]> = exchanges().map(fields_of).collect();
         for (exchange, parts) in exchanges().zip(&requests) {
             let answer = exchange.response_content_type.as_deref();
-            known.learn(&personal::find(&exchange.response_body, answer, &nothing));
+            known.learn_body(&exchange.response_body, answer, &nothing);
+            for value in exchange.response_headers.values() {
+                known.learn_header(value, &nothing);
+            }
             let asked = exchange.request_content_type.as_deref();
-            known.learn(&personal::find(&exchange.request_body, asked, &nothing));
+            known.learn_body(&exchange.request_body, asked, &nothing);
             for part in parts {
                 let asked: Vec<_> = part.iter().map(|(f, v)| (f.names(), v.as_str())).collect();
-                for found in personal::find_asked(&asked, &nothing) {
-                    known.learn(&found);
-                }
+                known.learn_asked(&asked, &nothing);
             }
         }
         let mut asked = HashMap::new();
@@ -95,6 +99,26 @@ impl<'a> Cleaner<'a> {
     /// Whether a condition may not write this value of a field.
     pub fn is_personal(&self, source: &ConditionSource, value: &str) -> bool {
         self.instead(source, value).is_some()
+    }
+
+    /// Whether a rule that repeats these fields, or this list, would write a personal value: their names.
+    pub fn tells(&self, repeated: &[ConditionSource], list: Option<&RepeatedList>) -> bool {
+        let telling = |field: Field| {
+            field.names_somebody()
+                || field
+                    .names()
+                    .iter()
+                    .any(|name| self.known.is_name_of_somebody(name))
+        };
+        let of_items = list.iter().flat_map(|list| {
+            let fields = list.fields.iter().map(|name| Field::Json(name.clone()));
+            fields.chain(Field::of(&list.items))
+        });
+        repeated
+            .iter()
+            .filter_map(Field::of)
+            .chain(of_items)
+            .any(telling)
     }
 
     /// The condition with the shape or the presence of the value it asks for, when that one is personal; `None` when it
@@ -287,8 +311,7 @@ impl<'a> Cleaner<'a> {
 }
 
 /// Cleans the suggestions of a service. When a segment of a path became a parameter, they are put again in the order
-/// their rules answer, a literal segment before a parameter, and one that asks for the same thing as an earlier one, which
-/// would never answer, is left out.
+/// their rules answer, a literal segment before a parameter, and those of the same route are one.
 pub fn clean_all(cleaner: &Cleaner, suggestions: &mut Vec<EndpointSuggestion>) {
     let mut moved = false;
     for suggestion in suggestions.iter_mut() {
@@ -306,16 +329,39 @@ pub fn clean_all(cleaner: &Cleaner, suggestions: &mut Vec<EndpointSuggestion>) {
             .collect()
     };
     suggestions.sort_by_cached_key(parameters);
-    let mut places = HashSet::new();
-    suggestions
-        .retain(|s| places.insert((s.method.clone(), s.sub_path.clone(), s.operation.clone())));
+    let mut places: HashMap<_, usize> = HashMap::new();
+    let mut joined: Vec<EndpointSuggestion> = Vec::with_capacity(suggestions.len());
+    for one in suggestions.drain(..) {
+        let place = (
+            one.method.clone(),
+            one.sub_path.clone(),
+            one.operation.clone(),
+        );
+        match places.get(&place) {
+            Some(at) => joined[*at].join(one),
+            None => {
+                places.insert(place, joined.len());
+                joined.push(one);
+            }
+        }
+    }
+    // Once for each route, however many paths became it.
+    for suggestion in &mut joined {
+        if let Suggestion::Rules { rules } = &mut suggestion.outcome {
+            suggestion.merged += merge(rules);
+        }
+        let paths = std::mem::take(&mut suggestion.paths);
+        let paths: BTreeSet<String> = paths.into_iter().collect();
+        suggestion.paths = paths.into_iter().take(MAX_LISTED_PATHS).collect();
+    }
+    *suggestions = joined;
 }
 
 /// Merges the rules that ask for the same thing, and puts last those that ask for the least. Returns how many answers
 /// are lost.
 fn merge(rules: &mut Vec<SuggestedRule>) -> usize {
     let mut kept: Vec<SuggestedRule> = Vec::with_capacity(rules.len());
-    let mut most: Vec<usize> = Vec::new();
+    let mut told: Vec<Option<Told>> = Vec::new();
     let mut lost = 0;
     // A rule that cannot be written has no calls left.
     for rule in rules.drain(..) {
@@ -330,15 +376,18 @@ fn merge(rules: &mut Vec<SuggestedRule>) -> usize {
         match same.flatten() {
             Some(at) => {
                 let total = kept[at].sample_count + calls;
-                if calls > most[at] {
-                    most[at] = calls;
+                let before = told[at].get_or_insert_with(|| telling_most(&kept[at]));
+                let after = telling_most(&rule);
+                // The same answer to the same thing is no answer lost.
+                lost += usize::from(after != *before);
+                if after < *before {
+                    *before = after;
                     kept[at] = rule;
                 }
                 kept[at].sample_count = total;
-                lost += 1;
             }
             None => {
-                most.push(calls);
+                told.push(None);
                 kept.push(rule);
             }
         }
@@ -346,6 +395,15 @@ fn merge(rules: &mut Vec<SuggestedRule>) -> usize {
     kept.sort_by_key(looseness);
     *rules = kept;
     lost
+}
+
+/// What a rule answers, the one to keep first: the lowest status, then the longest answer.
+type Told = (u16, std::cmp::Reverse<usize>, String);
+
+fn telling_most(rule: &SuggestedRule) -> Told {
+    let response = serde_json::to_string(&rule.response).unwrap_or_default();
+    let length = std::cmp::Reverse(response.len());
+    (rule.response.status, length, response)
 }
 
 /// How little a rule asks for: values (0), the shape of one, or its presence. The element of a SOAP operation, which

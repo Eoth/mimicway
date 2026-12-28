@@ -42,7 +42,7 @@ use crate::models::{
 };
 use crate::server::automatic::{MAX_ROUTE_IN_NAME, cut};
 use crate::server::suggestion::links::{Covers, OwnAddress, ServiceRef, redirect_response};
-use crate::server::suggestion::{literal_headers, min_samples, request_fields};
+use crate::server::suggestion::{is_kept_header, literal_headers, min_samples, request_fields};
 use std::borrow::Cow;
 use std::collections::{BTreeMap, BTreeSet, HashMap, HashSet};
 use std::sync::Arc;
@@ -96,7 +96,7 @@ impl Field {
     }
 
     /// Whether its very name holds a personal value (`{"zed@corp.fr": …}`), which no condition may write.
-    fn names_somebody(&self) -> bool {
+    pub(super) fn names_somebody(&self) -> bool {
         let whole = match self {
             Field::PathParam(name)
             | Field::Query(name)
@@ -353,7 +353,7 @@ impl<'a> Asked<'a> {
         // Searched too in what was not read as a field: a value too long, a field too deep or past the bound.
         secret |= !form && text.is_some_and(|text| is_secret_text(text) || names_a_secret(text));
         let media = entry.content_type.as_deref();
-        secret |= text.is_some_and(|text| !personal::find(text, media, known).is_empty());
+        secret |= text.is_some_and(|text| personal::may_not_be_asked(text, media, known));
         Self {
             entry,
             head: head_fields,
@@ -825,34 +825,42 @@ fn sub_path_of(path: &str, segments: &[Segment]) -> String {
 fn known_in(entries: &[Arc<Entry>], choices: &Choices) -> Known {
     let (nothing, mut known) = (Known::with(choices), Known::with(choices));
     for entry in entries {
-        known.learn(&personal::find(
-            &entry.answer,
-            entry.answer_type(),
-            &nothing,
-        ));
+        known.learn_body(&entry.answer, entry.answer_type(), &nothing);
+        for (_, value) in entry
+            .headers
+            .iter()
+            .filter(|(name, _)| is_kept_header(name))
+        {
+            known.learn_header(value, &nothing);
+        }
         if let Ok(body) = std::str::from_utf8(&entry.body) {
-            known.learn(&personal::find(
-                body,
-                entry.content_type.as_deref(),
-                &nothing,
-            ));
+            known.learn_body(body, entry.content_type.as_deref(), &nothing);
         }
         let head = entry.path_params.iter().chain(&entry.query);
         let head: Vec<_> = head
             .map(|(name, value)| (secrets::names(name), value.as_str()))
             .collect();
-        for found in personal::find_asked(&head, &nothing) {
-            known.learn(&found);
-        }
+        known.learn_asked(&head, &nothing);
     }
     known
 }
 
-/// The rules `entries` become, their answers sent to the services of Mimicway that reach the addresses they name, as
+/// The rules `entries` become, `calls_of` the calls each one stands for, their answers sent to the services of Mimicway that reach the addresses they name, as
 /// those of a suggestion are, and the personal values they hold replaced.
-pub fn plan(entries: &[Arc<Entry>], covers: &Covers, seeds: &Seeds, choices: &Choices) -> Planned {
+pub fn plan(
+    entries: &[Arc<Entry>],
+    calls_of: &[usize],
+    covers: &Covers,
+    seeds: &Seeds,
+    choices: &Choices,
+) -> Planned {
     let known = known_in(entries, choices);
     let mut planned = Planned::default();
+    let calls_of: HashMap<u64, usize> = entries
+        .iter()
+        .zip(calls_of)
+        .map(|(entry, calls)| (entry.seq, *calls))
+        .collect();
     let mut by_path: BTreeMap<(Vec<Segment>, &str), Vec<&Arc<Entry>>> = BTreeMap::new();
     for entry in entries {
         by_path
@@ -944,7 +952,7 @@ pub fn plan(entries: &[Arc<Entry>], covers: &Covers, seeds: &Seeds, choices: &Ch
                 fields.insert(Field::Body, Said::Value(text.to_string()));
             }
             if let Some(at) = tried.first(&fields) {
-                rules[at].calls += entry.calls.load(std::sync::atomic::Ordering::Relaxed);
+                rules[at].calls += calls_of.get(&entry.seq).copied().unwrap_or_default();
                 rules[at].entries.push(Arc::clone(entry));
             }
         }
