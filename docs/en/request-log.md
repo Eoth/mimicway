@@ -46,7 +46,7 @@ A request answered with [server-sent events](responses-and-templates.md#server-s
 ## Requirements and limits
 
 - No requirement: available in every installation, filled as soon as a request arrives.
-- Only the **200 most recent requests** are kept (the log is not a permanent history); older ones are dropped.
+- Only the **200 most recent requests** are kept, or up to 10,000 with `REQUEST_LOG_MAX_ENTRIES` (the log is not a permanent history); older ones are dropped. For a test that asserts a call, see [Check what the application called](verify-calls.md).
 - A large body is truncated in the log beyond a set size (`REQUEST_LOG_MAX_BODY_SIZE`, 16 KiB by default); the other details (method, headers, parameters) are always complete.
 - Credentials are never kept: the values of `Authorization`, `Cookie`, `Set-Cookie`, API-key headers and any header listed in `REDACT_HEADERS` are shown as `[redacted]`.
 - A request relayed by a service in proxy mode (no rule evaluated) has no details kept, so as not to slow that path down: only the fact that the call happened is logged.

@@ -29,9 +29,11 @@ Body
 capitalize
 cdata
 cluster
+count
 CSV
 Ctrl
 dd
+DELETE
 DTD
 else
 Envelope

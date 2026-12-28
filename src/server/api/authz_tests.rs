@@ -365,6 +365,22 @@ async fn the_configuration_and_the_log_only_show_what_the_user_can_access() {
     assert_eq!(bob_log.as_array().unwrap().len(), 1);
     assert_eq!(bob_log[0]["group_name"], "team-a");
 
+    // A check counts the calls its author may see, and a service named must be one of them.
+    let check = json!({ "path": "/tmaaa/billing/*" });
+    for (user, found) in [("carol", 0), ("bob", 1), ("root", 1)] {
+        let (_, verdict) = app.post(user, "/verify", check.clone()).await;
+        assert_eq!(verdict["found"], found, "{user}: {verdict}");
+        assert_eq!(verdict["verified"], found == 1);
+    }
+    let named = json!({ "group": "team-a", "service": "billing", "count": 0 });
+    let refused = app.post("carol", "/verify", named.clone()).await;
+    assert_eq!(refused.0, StatusCode::FORBIDDEN);
+    assert_eq!(app.post("bob", "/verify", named).await.1["found"], 1);
+    let unknown = json!({ "service": "billing", "count": 0 });
+    let refused = app.post("root", "/verify", unknown).await;
+    assert_eq!(refused.0, StatusCode::BAD_REQUEST);
+    assert!(refused.1["error"].as_str().unwrap().contains("billing"));
+
     let hits = "/groups/team-a/services/billing/hits";
     assert_eq!(app.get("carol", hits).await.0, StatusCode::FORBIDDEN);
     let count = async || app.get("bob", hits).await.1["rules"].clone();

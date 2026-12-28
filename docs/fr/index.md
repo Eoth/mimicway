@@ -49,6 +49,7 @@ Il travaille sur un service de démonstration qu'il crée, jamais sur l'un des v
 | Fonctionnalité | En bref |
 |---|---|
 | [Journal des requêtes](request-log.md) | Les dernières requêtes reçues par Mimicway, dans l'interface : comprendre pourquoi une règle a matché, ou pas. |
+| [Vérifier ce que l'application a appelé](verify-calls.md) | Un test affirme que l'application a fait un appel, combien de fois et avec quoi, en Java ou en JavaScript. |
 | [Enregistrer et rejouer](record-and-replay.md) | Pour un service en mode proxy : enregistrer une session avec le vrai service, puis donner les mêmes réponses aux mêmes requêtes sans lui. |
 | [Observation de trafic et suggestions de règles](traffic-observation.md) | Pour un service en mode proxy pur : observer le trafic réel (à la demande) et se voir proposer des règles de mock à partir des appels réellement vus. |
 

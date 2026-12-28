@@ -46,7 +46,7 @@ Une requête qui reçoit des [server-sent events](responses-and-templates.md#ser
 ## Prérequis et limites
 
 - Aucun prérequis : disponible dans toutes les installations, alimenté dès qu'une requête arrive.
-- Seules les **200 requêtes les plus récentes** sont conservées (le journal n'est pas un historique permanent) ; les plus anciennes sont retirées.
+- Seules les **200 requêtes les plus récentes** sont conservées, ou jusqu'à 10 000 avec `REQUEST_LOG_MAX_ENTRIES` (le journal n'est pas un historique permanent) ; les plus anciennes sont retirées. Pour un test qui affirme un appel, voir [Vérifier ce que l'application a appelé](verify-calls.md).
 - Un corps volumineux est tronqué dans le journal au-delà d'une taille fixée (`REQUEST_LOG_MAX_BODY_SIZE`, 16 Kio par défaut) ; les autres informations (méthode, en-têtes, paramètres) sont toujours complètes.
 - Les identifiants ne sont jamais conservés : les valeurs de `Authorization`, `Cookie`, `Set-Cookie`, des en-têtes de clé d'API et de tout en-tête listé dans `REDACT_HEADERS` s'affichent `[redacted]`.
 - Une requête relayée par un service en mode proxy (aucune règle évaluée) n'a pas de détail conservé, pour ne pas ralentir ce chemin : seul le fait que l'appel a eu lieu est journalisé.

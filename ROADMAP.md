@@ -124,20 +124,10 @@ Every item of this release is done: see the [changelog](CHANGELOG.md).
 
 | Theme | Items, in order | Taken together because |
 |---|---|---|
-| Assert and automate | U3, T2, U26 | the management API as tests call it, and the helpers that wrap it |
+| Assert and automate | T2, U26 | the management API as tests call it, and the helpers that wrap it |
 | The saved file | T9, G3 | the configuration file: its form on disk, its version, its size |
 | Shipped | T8, U27 | what the release workflow publishes besides the archives |
 | See what happened | U14, U22 | both read the request log after the fact |
-
-### U3. Verify what the application called
-
-Size M
-
-**Why.** Automated tests need to assert that the application under test called a dependency, how many times and with what: today they can only read the request log by hand.
-
-**What.** `POST /api/verify` with a request pattern (method, path, conditions like a rule's) and an expected count; `DELETE /api/logs` to start a test from a clean journal; a journal size setting for test runs.
-
-**Done when.** A Java and a JavaScript example test use it to assert calls, in the docs.
 
 ### T2. API tokens for automation
 

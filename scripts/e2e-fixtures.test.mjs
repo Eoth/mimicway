@@ -22,8 +22,9 @@ test('only own-instance.mjs starts Mimicway: an instance started elsewhere would
   const starters = readdirSync(e2e).filter(
     (name) => /\.m?js$/.test(name) && readFileSync(new URL(name, e2e), 'utf8').includes('child_process'),
   );
-  // observed-calls.spec.js runs the curl command the interface copies, nothing else.
-  assert.deepEqual(starters.sort(), ['observed-calls.spec.js', 'own-instance.mjs']);
+  // observed-calls.spec.js runs the curl command the interface copies, and verify-calls.spec.js the example tests of the
+  // guide, nothing else.
+  assert.deepEqual(starters.sort(), ['observed-calls.spec.js', 'own-instance.mjs', 'verify-calls.spec.js']);
 });
 
 test('an exception is valid exactly from the day after today to the horizon', () => {

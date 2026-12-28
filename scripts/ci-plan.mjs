@@ -58,6 +58,9 @@ const DOCUMENTATION = [/\.md$/, /^docs\//, /^LICENSE$/, /^\.github\/ISSUE_TEMPLA
 const SECURITY_PAGES = [/^docs\/en\/security\.md$/, /^docs\/[^/]+\/security-review\.md$/];
 const API_TOUR = [/^docs\/[^/]+\/api-tour\.md$/, /^scripts\/check-api-tour\.sh$/];
 
+// Its two example tests are run by the end-to-end suite.
+const EXAMPLE_TESTS = [/^docs\/[^/]+\/verify-calls\.md$/];
+
 const RUST = [
   /^src\//,
   /^alloc\//,
@@ -105,7 +108,7 @@ const RULES = {
     /^frontend\/(\.prettierignore|package(-lock)?\.json)$/,
     /^scripts\/.*\.(js|mjs)$/,
   ],
-  e2e: [...RUST, /^frontend\//, /^scripts\/(traced\.sh|syscall-trace\.mjs)$/],
+  e2e: [...RUST, ...EXAMPLE_TESTS, /^frontend\//, /^scripts\/(traced\.sh|syscall-trace\.mjs)$/],
   // What the Dockerfile copies: the UI (its end-to-end suite aside) and the server.
   docker: [
     /^Dockerfile$/,
@@ -200,7 +203,7 @@ export function planFor(event, files) {
     for (const language of CODEQL_LANGUAGES) codeql.add(language);
   } else {
     for (const file of files) {
-      if (matches(DOCUMENTATION, file) && !matches([...API_TOUR, ...SECURITY_PAGES], file)) continue;
+      if (matches(DOCUMENTATION, file) && !matches([...API_TOUR, ...SECURITY_PAGES, ...EXAMPLE_TESTS], file)) continue;
       let claimed = matches(ALWAYS_ONLY, file);
       for (const [job, patterns] of Object.entries(RULES)) {
         if (matches(patterns, file)) {

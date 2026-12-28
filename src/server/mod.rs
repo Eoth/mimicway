@@ -7,7 +7,8 @@
 //   validation.rs    names, reserved routes and paths, before anything is stored or forwarded
 //   limits.rs        how long a client may take and how much it may hold (connections, requests, bodies)
 //   rate_limits.rs   how often one client may fail to sign in or change something through the management API
-//   request_log.rs   the last 200 requests, in memory, credentials redacted (redaction.rs)
+//   verify.rs        what the application under test called, for a test that asserts it
+//   request_log.rs   the last requests, in memory, credentials redacted (redaction.rs)
 mod api;
 pub mod automatic;
 #[cfg(any(fuzzing, test))]
@@ -34,6 +35,7 @@ pub mod states;
 pub mod suggestion;
 pub mod ui_files;
 pub mod validation;
+mod verify;
 mod write_stall;
 pub mod wsdl;
 

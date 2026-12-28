@@ -19,7 +19,7 @@ pub struct MatchEngine;
 /// nested from 1 to one element per three bytes deep, and fails without a limit (+31 MiB for a condition).
 pub(crate) const XML_DEPTH_LIMIT: usize = 1024;
 
-#[derive(Debug, Clone)]
+#[derive(Debug, Clone, Default)]
 pub struct RequestData {
     pub query_params: HashMap<String, String>,
     pub headers: HashMap<String, String>,

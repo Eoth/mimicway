@@ -5,18 +5,31 @@ use serde::Serialize;
 use std::collections::{HashMap, HashSet, VecDeque};
 use std::sync::{Arc, Mutex, RwLock};
 
-const MAX_ENTRIES: usize = 200;
+const DEFAULT_MAX_ENTRIES: usize = 200;
+/// Each entry may hold a body of `max_body_size()` bytes.
+const MOST_ENTRIES: usize = 10_000;
 const DEFAULT_MAX_BODY_SIZE: usize = 16 * 1024;
 
 /// Largest body kept in `CapturedRequest::body`, in bytes (`REQUEST_LOG_MAX_BODY_SIZE`, 16 KiB by default, like
 /// `messaging::message_log::max_body_size`). Bodies up to 10 MiB are buffered for matching; keeping them whole in
-/// 200 entries would use memory for nothing the rule tester needs.
+/// every entry would use memory for nothing the rule tester needs.
 pub fn max_body_size() -> usize {
     max_body_size_in(crate::settings::env)
 }
 
 fn max_body_size_in(lookup: impl Fn(&str) -> Option<String>) -> usize {
     crate::settings::number(lookup, "REQUEST_LOG_MAX_BODY_SIZE", DEFAULT_MAX_BODY_SIZE)
+}
+
+/// Entries kept, the oldest dropped first (`REQUEST_LOG_MAX_ENTRIES`, 200 by default, from 1 to 10,000): a run of tests
+/// that checks its calls (`server::verify`) may make more of them.
+pub fn max_entries() -> usize {
+    max_entries_in(crate::settings::env)
+}
+
+fn max_entries_in(lookup: impl Fn(&str) -> Option<String>) -> usize {
+    crate::settings::number(lookup, "REQUEST_LOG_MAX_ENTRIES", DEFAULT_MAX_ENTRIES)
+        .clamp(1, MOST_ENTRIES)
 }
 
 /// A request Mimicway really received, kept so that the rule tester can replay a rule being edited against real
@@ -175,7 +188,7 @@ impl Serialize for StreamRecord {
     }
 }
 
-/// How many requests each rule of a service took since the log was last cleared, and how many none took: what the 200
+/// How many requests each rule of a service took since the log was last cleared, and how many none took: what the
 /// entries of the log no longer say once a service is busy. A rule taken is counted, whatever it then did: answered,
 /// relayed or failed.
 #[derive(Debug, Default, PartialEq, Serialize)]
@@ -187,16 +200,42 @@ pub struct Hits {
 /// By group, then by name: what identifies a service, looked up without copying either.
 type HitsByService = HashMap<Option<String>, HashMap<String, Hits>>;
 
+/// The entries, the oldest first, and how many calls of each service were dropped to make room since the log was last
+/// cleared (by group, then by name).
+#[derive(Default)]
+struct Entries {
+    kept: VecDeque<Arc<LogEntry>>,
+    dropped: HashMap<Option<String>, HashMap<String, u64>>,
+}
+
+impl Entries {
+    /// Forgets the services `keeps` does not want (their group, their name).
+    fn retain(&mut self, keeps: impl Fn(&Option<String>, &str) -> bool) {
+        self.kept
+            .retain(|entry| keeps(&entry.group_name, &entry.service_name));
+        self.dropped.retain(|group, of_group| {
+            of_group.retain(|name, _| keeps(group, name));
+            !of_group.is_empty()
+        });
+    }
+}
+
 #[derive(Clone)]
 pub struct RequestLog {
-    entries: Arc<RwLock<VecDeque<LogEntry>>>,
+    entries: Arc<RwLock<Entries>>,
+    max_entries: usize,
     hits: Arc<Mutex<HitsByService>>,
 }
 
 impl RequestLog {
     pub fn new() -> Self {
+        Self::holding(max_entries())
+    }
+
+    pub(super) fn holding(max_entries: usize) -> Self {
         Self {
-            entries: Arc::new(RwLock::new(VecDeque::with_capacity(MAX_ENTRIES))),
+            entries: Arc::default(),
+            max_entries,
             hits: Arc::default(),
         }
     }
@@ -264,7 +303,7 @@ impl RequestLog {
             .map(|service| ((&service.group_name, service.name.as_str()), service))
             .collect();
         let mut entries = self.entries.write().unwrap();
-        entries.retain(|e| services.contains_key(&(&e.group_name, e.service_name.as_str())));
+        entries.retain(|group, name| services.contains_key(&(group, name)));
         drop(entries);
         let mut hits = self.hits.lock().unwrap_or_else(|e| e.into_inner());
         hits.retain(|group, of_group| {
@@ -285,7 +324,7 @@ impl RequestLog {
     /// Forgets the entries and the counts of the services `chosen` says (their group, their name).
     pub fn clear(&self, chosen: impl Fn(Option<&str>, &str) -> bool) {
         let mut entries = self.entries.write().unwrap();
-        entries.retain(|entry| !chosen(entry.group_name.as_deref(), &entry.service_name));
+        entries.retain(|group, name| !chosen(group.as_deref(), name));
         let mut hits = self.hits.lock().unwrap_or_else(|e| e.into_inner());
         hits.retain(|group, of_group| {
             of_group.retain(|name, _| !chosen(group.as_deref(), name));
@@ -295,15 +334,41 @@ impl RequestLog {
 
     pub fn push(&self, entry: LogEntry) {
         let mut entries = self.entries.write().unwrap();
-        if entries.len() >= MAX_ENTRIES {
-            entries.pop_front();
+        if entries.kept.len() >= self.max_entries
+            && let Some(oldest) = entries.kept.pop_front()
+            // A callback is not a call of the application.
+            && oldest.callback.is_none()
+        {
+            let of_group = entries.dropped.entry(oldest.group_name.clone());
+            let of_service = of_group.or_default().entry(oldest.service_name.clone());
+            *of_service.or_default() += 1;
         }
-        entries.push_back(entry);
+        entries.kept.push_back(Arc::new(entry));
     }
 
-    pub fn recent(&self, limit: usize) -> Vec<LogEntry> {
+    pub fn recent(&self, limit: usize) -> Vec<Arc<LogEntry>> {
         let entries = self.entries.read().unwrap();
-        entries.iter().rev().take(limit).cloned().collect()
+        entries.kept.iter().rev().take(limit).cloned().collect()
+    }
+
+    /// The entries of the services `chosen` says (their group, their name), the latest first, and how many calls of
+    /// these the log dropped since it was last cleared.
+    pub fn of_services(
+        &self,
+        chosen: impl Fn(Option<&str>, &str) -> bool,
+    ) -> (Vec<Arc<LogEntry>>, u64) {
+        let entries = self.entries.read().unwrap();
+        let kept = entries.kept.iter().rev();
+        let kept = kept.filter(|e| chosen(e.group_name.as_deref(), &e.service_name));
+        let dropped = entries.dropped.iter().flat_map(|(group, of_group)| {
+            let of_group = of_group.iter();
+            of_group.map(move |(name, count)| (group.as_deref(), name, count))
+        });
+        let dropped = dropped.filter(|(group, name, _)| chosen(*group, name));
+        (
+            kept.cloned().collect(),
+            dropped.map(|(.., count)| count).sum(),
+        )
     }
 
     fn now_ms() -> u64 {
@@ -728,12 +793,15 @@ mod tests {
     #[test]
     fn entry_count_bounded_by_max_entries() {
         let log = RequestLog::new();
-        for i in 0..(MAX_ENTRIES + 20) {
+        for i in 0..(DEFAULT_MAX_ENTRIES + 20) {
             log.log_no_rule(&svc(), "GET", &format!("/svc/{i}"), None);
         }
-        assert_eq!(log.recent(usize::MAX).len(), MAX_ENTRIES);
+        assert_eq!(log.recent(usize::MAX).len(), DEFAULT_MAX_ENTRIES);
         let entries = log.recent(1);
-        assert_eq!(entries[0].path, format!("/svc/{}", MAX_ENTRIES + 19));
+        assert_eq!(
+            entries[0].path,
+            format!("/svc/{}", DEFAULT_MAX_ENTRIES + 19)
+        );
     }
 
     #[test]

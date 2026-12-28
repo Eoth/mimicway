@@ -188,8 +188,13 @@ fn flows(
                 "the addresses its rules call once they have answered, or that the requests give them, {}; now: {}",
                 match allowed {
                     Some(list) => format!("within PROXY_ALLOWED_TARGETS ({})", list.describe()),
-                    None => "wherever they lead but link-local and cloud metadata addresses, PROXY_ALLOWED_TARGETS \
-                             being unset"
+                    None if crate::settings::listens_on_this_machine_only() => {
+                        "wherever they lead but link-local and cloud metadata addresses, PROXY_ALLOWED_TARGETS being \
+                         unset"
+                            .into()
+                    }
+                    None => "wherever they lead but link-local and cloud metadata addresses, and loopback ones when a \
+                             request gives them, PROXY_ALLOWED_TARGETS being unset"
                         .into(),
                 },
                 called_back(config)
@@ -263,6 +268,7 @@ fn limits_in_force(limits: &Limits) -> Vec<(&'static str, String)> {
             "REQUEST_LOG_MAX_BODY_SIZE",
             request_log::max_body_size() as u64,
         ),
+        ("REQUEST_LOG_MAX_ENTRIES", request_log::max_entries() as u64),
         (
             "TRAFFIC_OBSERVATION_MAX_BODY_SIZE",
             observation::max_body_size() as u64,

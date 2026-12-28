@@ -199,5 +199,22 @@
   "Rule \"{0}\": the address of callback {1} starts with http:// or https://, or is a template such as {2}.": "Règle « {0} » : l'adresse du rappel {1} commence par http:// ou https://, ou c'est un modèle comme {2}.",
   "Rule \"{0}\": callback {1} has the method \"{2}\". Choose one of: {3}.": "Règle « {0} » : le rappel {1} a la méthode « {2} ». Choisissez parmi : {3}.",
   "Rule \"{0}\": callback {1} waits {2} ms, more than the {3} ms it may wait.": "Règle « {0} » : le rappel {1} attend {2} ms, plus que les {3} ms permis.",
-  "Rule \"{0}\": callback {1} cannot send the header \"{2}\".": "Règle « {0} » : le rappel {1} ne peut pas envoyer l'en-tête « {2} »."
+  "Rule \"{0}\": callback {1} cannot send the header \"{2}\".": "Règle « {0} » : le rappel {1} ne peut pas envoyer l'en-tête « {2} ».",
+  "at least {0}": "au moins {0}",
+  "exactly {0}": "exactement {0}",
+  "at most {0}": "au plus {0}",
+  "between {0} and {1}": "entre {0} et {1}",
+  "\"count\" is the exact number of calls: it does not go with \"at_least\" nor \"at_most\".": "« count » est le nombre exact d'appels : il ne va ni avec « at_least » ni avec « at_most ».",
+  "\"at_least\" is more than \"at_most\".": "« at_least » est plus grand que « at_most ».",
+  "\"group\" is the group of a \"service\": name both.": "« group » est le groupe d'un « service » : nommez les deux.",
+  "A check has at most {0} conditions.": "Une vérification a au plus {0} conditions.",
+  "A check reads the calls, not the tables of a service.": "Une vérification lit les appels, pas les tables d'un service.",
+  "Invalid regular expression \"{0}\": {1}": "Expression régulière invalide « {0} » : {1}",
+  "Invalid HTTP method \"{0}\". Accepted values: {1}.": "Méthode HTTP invalide « {0} ». Valeurs acceptées : {1}.",
+  "The path starts with \"/\", as in \"/payments/{id}\", without the address of the server nor the parameters after \"?\": those are conditions.": "Le chemin commence par « / », comme « /payments/{id} », sans l'adresse du serveur ni les paramètres après « ? » : ceux-là sont des conditions.",
+  "Calls expected: {0}; found: {1}.": "Appels attendus : {0} ; trouvés : {1}.",
+  "Calls that cannot be checked: {0}. The log cuts long bodies (REQUEST_LOG_MAX_BODY_SIZE), hides credentials, and keeps only the method and the path of a relayed call.": "Appels impossibles à vérifier : {0}. Le journal coupe les longs corps (REQUEST_LOG_MAX_BODY_SIZE), masque les identifiants, et ne garde que la méthode et le chemin d'un appel relayé.",
+  "Calls the log no longer holds: {0}. Clear it before the test (DELETE /api/logs), or let it hold more (REQUEST_LOG_MAX_ENTRIES).": "Appels que le journal n'a plus : {0}. Effacez-le avant le test (DELETE /api/logs), ou laissez-le en garder plus (REQUEST_LOG_MAX_ENTRIES).",
+  "Nearest calls: {0}.": "Appels les plus proches : {0}.",
+  "There is no service \"{0}\" here; one that belongs to a group is named with its \"group\".": "Il n'y a pas de service « {0} » ici ; celui d'un groupe se nomme avec son « group »."
 }

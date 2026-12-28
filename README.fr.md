@@ -129,6 +129,7 @@ La barre du haut garde les boutons Logs et Groupes à portée de main. Ouvrez **
 | Scripts | Un script Rhai en bac à sable par règle, autocomplétion au clavier, valeurs déterministes par graine, dates, aides JSON/XML | [Scripts Rhai](docs/fr/rhai-scripts.md) |
 | Testeur de règle et conflits | Rejouer un brouillon de règle contre une requête capturée avec un verdict par condition ; avertissement quand une nouvelle règle en chevauche une autre | [Testeur de règle](docs/fr/rule-tester-and-conflicts.md) |
 | Journal des requêtes | Les 200 dernières requêtes : mode, règle correspondante (ou aucune), statut, et la requête capturée pour le testeur de règle | [Journal des requêtes](docs/fr/request-log.md) |
+| Appels vérifiés | Un test affirme que l'application a fait un appel, combien de fois et avec quoi, en Java ou en JavaScript | [Vérifier les appels](docs/fr/verify-calls.md) |
 | Enregistrer et rejouer | Enregistrer ce que répond un service relayé, puis répondre aux mêmes requêtes sans lui | [Enregistrer et rejouer](docs/fr/record-and-replay.md) |
 | Observation de trafic | Observer un service relayé et transformer ce qu'il renvoie vraiment en règles | [Observation de trafic](docs/fr/traffic-observation.md) |
 | Test de disponibilité | Un test de connexion TCP vers le backend, jamais une requête HTTP | [Test de disponibilité](docs/fr/availability-check.md) |
@@ -174,6 +175,7 @@ Tout se règle par des variables d'environnement ; aucune n'est obligatoire.
 | `PROXY_READ_TIMEOUT_SECS` | `120` | Plus long silence accepté d'un backend relayé entre deux lectures ; au-delà, le client reçoit 504. |
 | `REDACT_HEADERS` | *(vide)* | Noms d'en-têtes supplémentaires (séparés par des virgules) dont les valeurs sont masquées dans les journaux, l'observation et les suggestions, en plus de `Authorization`, `Proxy-Authorization`, `Cookie`, `Set-Cookie`, `X-Api-Key`, `X-Auth-Token`, `X-Amz-Security-Token`. |
 | `REQUEST_LOG_MAX_BODY_SIZE` | `16384` | Octets de chaque corps conservés dans le journal des requêtes. |
+| `REQUEST_LOG_MAX_ENTRIES` | `200` | Entrées gardées dans le journal des requêtes, 10 000 au plus. |
 | `TRAFFIC_OBSERVATION_MAX_BODY_SIZE` | `16384` | Octets de chaque corps conservés par l'observation de trafic. |
 | `TRAFFIC_OBSERVATION_MAX_BUFFER_SIZE` | `10485760` | Plus grand corps de requête ou de réponse (d'après son `Content-Length`) que l'observation de trafic met en mémoire pour capturer un échange ; les corps plus grands ou sans taille sont transmis au fil de l'eau et non observés. |
 | `TRAFFIC_OBSERVATION_MAX_FAILED_CALLS` | `100` | Relais de services observés qui ont échoué (backend injoignable, délai dépassé, cible refusée) gardés avec leur requête, tous services observés confondus, à part des échanges ; le plus ancien laisse sa place. Un service en garde 20 au plus, son plus ancien laissant sa place, pour que les échecs de l'un ne chassent jamais ceux d'un autre. |
@@ -237,6 +239,7 @@ Tout est sous `/api`, en JSON à l'entrée comme à la sortie. Les messages d'er
 | POST | `/api/script/validate` | Compiler un script Rhai. |
 | GET | `/api/logs` | Journal des requêtes (`?limit=`, filtré selon ce que l'appelant peut voir). |
 | DELETE | `/api/logs` | Vide le journal et les compteurs de `…/hits`, pour les services que l'appelant peut voir. |
+| POST | `/api/verify` | Compare les appels du journal à un nombre attendu, pour un test : [Vérifier ce que l'application a appelé](docs/fr/verify-calls.md). |
 | GET, POST | `/api/groups` | Lister, créer des groupes. |
 | GET, PUT, DELETE | `/api/groups/{name}` | Lire, modifier, supprimer un groupe. Une mise à jour garde ce qu'elle ne dit pas : admins, membres, tables, situations. |
 | PUT | `/api/groups/{name}/members` | Fixer les administrateurs et les membres d'un groupe. |

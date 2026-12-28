@@ -19,6 +19,7 @@ use crate::server::request_log::{Hits, LogEntry};
 use crate::server::validation::{
     check_situations, check_state_name, check_tables, validate_backup_filename, validate_service,
 };
+use crate::server::verify::{Expectation, Verdict};
 use axum::Extension;
 use axum::extract::{Path, Query, State};
 use axum::http::StatusCode;
@@ -78,6 +79,7 @@ pub fn routes() -> Router<AppState> {
         .route("/import/openapi", post(read_openapi))
         .route("/import/wsdl", post(read_wsdl))
         .route("/logs", get(get_logs).delete(clear_logs))
+        .route("/verify", post(verify_calls))
         .route("/services/{name}/hits", get(get_hits))
         .route(
             "/groups/{group}/services/{name}/hits",
@@ -589,24 +591,30 @@ async fn get_logs(
     State(state): State<AppState>,
     Extension(user): Extension<AuthUser>,
     Query(q): Query<LogsQuery>,
-) -> Json<Vec<LogEntry>> {
+) -> Json<Vec<Arc<LogEntry>>> {
     if !state.auth_config.enabled || user.is_super_admin {
         return Json(state.request_log.recent(q.limit));
     }
     let config = state.store.snapshot().await;
-    let entries = state
+    let accessible = accessible_services(&config, &user);
+    let (mut entries, _) = state
         .request_log
-        .recent(usize::MAX)
-        .into_iter()
-        .filter(|entry| {
-            config.services.iter().any(|s| {
-                service_matches(s, entry.group_name.as_deref(), &entry.service_name)
-                    && can_access_service(&user.username, false, s, &config.groups)
-            })
-        })
-        .take(q.limit)
-        .collect();
+        .of_services(|group, name| accessible.contains(&(group, name)));
+    entries.truncate(q.limit);
     Json(entries)
+}
+
+/// The services a user who is not a super-admin may see: their group, their name. Gathered before the log is locked,
+/// since the requests being answered wait for it.
+fn accessible_services<'a>(
+    config: &'a MockConfig,
+    user: &AuthUser,
+) -> std::collections::HashSet<(Option<&'a str>, &'a str)> {
+    let services = config.services.iter();
+    services
+        .filter(|s| can_access_service(&user.username, false, s, &config.groups))
+        .map(|s| (s.group_name.as_deref(), s.name.as_str()))
+        .collect()
 }
 
 /// Clears the log and the counts of the services the user can access: another team keeps its own.
@@ -619,17 +627,54 @@ async fn clear_logs(
         return StatusCode::NO_CONTENT;
     }
     let config = state.store.snapshot().await;
-    // Gathered before the log is locked: the requests being answered wait for it.
-    let accessible: std::collections::HashSet<(Option<&str>, &str)> = config
-        .services
-        .iter()
-        .filter(|s| can_access_service(&user.username, false, s, &config.groups))
-        .map(|s| (s.group_name.as_deref(), s.name.as_str()))
-        .collect();
+    let accessible = accessible_services(&config, &user);
     state
         .request_log
         .clear(|group, name| accessible.contains(&(group, name)));
     StatusCode::NO_CONTENT
+}
+
+/// Compares the logged calls with an expectation (`server::verify`). An expectation that is not met is an answer, with
+/// `verified` at false, not an error: a refusal tells a check that is wrong, or a service that is not there.
+async fn verify_calls(
+    State(state): State<AppState>,
+    Extension(user): Extension<AuthUser>,
+    JsonBody(expectation): JsonBody<Expectation>,
+) -> Result<Json<Verdict>, AppError> {
+    if let Some(refusal) = expectation.refusal() {
+        return Err(AppError::Validation(refusal));
+    }
+    let (entries, dropped) = match &expectation.service {
+        Some(name) => {
+            let group = expectation.group.as_deref();
+            // A name that is wrong is said in words: the reader is the log of a test.
+            let readable = readable_service_config(&state, &user, group, name).await;
+            readable.map_err(|error| match error {
+                AppError::NotFound => AppError::Validation(tr(
+                    "There is no service \"{0}\" here; one that belongs to a group is named with its \"group\".",
+                    &[name],
+                )),
+                other => other,
+            })?;
+            let log = &state.request_log;
+            log.of_services(|of_group, service| (of_group, service) == (group, name))
+        }
+        None if !state.auth_config.enabled || user.is_super_admin => {
+            state.request_log.of_services(|_, _| true)
+        }
+        None => {
+            let config = state.store.snapshot().await;
+            let accessible = accessible_services(&config, &user);
+            let log = &state.request_log;
+            log.of_services(|group, name| accessible.contains(&(group, name)))
+        }
+    };
+    // Each condition may read the body of every entry.
+    let judge = move || Verdict::of(&expectation, &entries, dropped);
+    let verdict = tokio::task::spawn_blocking(judge).await;
+    verdict
+        .map(|verdict| Json(verdict.said()))
+        .map_err(|_| AppError::Unavailable)
 }
 
 async fn get_hits_impl(

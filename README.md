@@ -129,6 +129,7 @@ The top bar keeps Logs and Groups in reach. Open **Configuration** for import, e
 | Scripts | A sandboxed Rhai script per rule, keyboard completion, deterministic values per seed, dates, JSON/XML helpers | [Rhai scripts](docs/en/rhai-scripts.md) |
 | Rule tester and conflicts | Replay a draft rule against a captured request with a per-condition verdict; warning when a new rule overlaps another | [Rule tester](docs/en/rule-tester-and-conflicts.md) |
 | Request log | The last 200 requests: mode, matching rule (or none), status, and the captured request for the rule tester | [Request log](docs/en/request-log.md) |
+| Checked calls | A test asserts that the application made a call, how many times and with what, in Java or JavaScript | [Check the calls](docs/en/verify-calls.md) |
 | Record and replay | Record what a proxied service answers, then answer the same requests without it | [Record and replay](docs/en/record-and-replay.md) |
 | Traffic observation | Watch a proxied service and turn what it really returns into rules | [Traffic observation](docs/en/traffic-observation.md) |
 | Availability check | A TCP connection test to the backend, never an HTTP request | [Availability check](docs/en/availability-check.md) |
@@ -174,6 +175,7 @@ Everything is set through environment variables; none is required.
 | `PROXY_READ_TIMEOUT_SECS` | `120` | Longest silence accepted from a proxied backend between two reads; past it the client gets 504. |
 | `REDACT_HEADERS` | *(empty)* | Extra header names (comma-separated) whose values are hidden in logs, observation and suggestions, on top of `Authorization`, `Proxy-Authorization`, `Cookie`, `Set-Cookie`, `X-Api-Key`, `X-Auth-Token`, `X-Amz-Security-Token`. |
 | `REQUEST_LOG_MAX_BODY_SIZE` | `16384` | Bytes of each body kept in the request log. |
+| `REQUEST_LOG_MAX_ENTRIES` | `200` | Entries kept in the request log, 10,000 at most. |
 | `TRAFFIC_OBSERVATION_MAX_BODY_SIZE` | `16384` | Bytes of each body kept by traffic observation. |
 | `TRAFFIC_OBSERVATION_MAX_BUFFER_SIZE` | `10485760` | Largest request or response body (by its `Content-Length`) that traffic observation buffers to capture an exchange; larger or unsized bodies are streamed and not observed. |
 | `TRAFFIC_OBSERVATION_MAX_FAILED_CALLS` | `100` | Relays of observed services that failed (backend unreachable, timeout, target refused) kept with their request, across all observed services, apart from the exchanges; the oldest makes room. One service keeps 20 of them at most, its oldest making room, so that the failures of one never push out another's. |
@@ -237,6 +239,7 @@ All under `/api`, JSON in and out. Error messages follow the request's `Accept-L
 | POST | `/api/script/validate` | Compile a Rhai script. |
 | GET | `/api/logs` | Request log (`?limit=`, filtered to what the caller may see). |
 | DELETE | `/api/logs` | Clears the log and the counts of `…/hits`, for the services the caller may see. |
+| POST | `/api/verify` | Compares the logged calls with an expected number, for a test: [Check what the application called](docs/en/verify-calls.md). |
 | GET, POST | `/api/groups` | List, create groups. |
 | GET, PUT, DELETE | `/api/groups/{name}` | Read, update, delete a group. An update keeps what it does not say: admins, members, tables, situations. |
 | PUT | `/api/groups/{name}/members` | Set a group's admins and members. |

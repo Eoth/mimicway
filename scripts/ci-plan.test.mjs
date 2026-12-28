@@ -101,6 +101,7 @@ test('a change of the API tour of the guide, or of the check that runs it, runs 
     assert.deepEqual(planFor('push', [file]), { jobs: ['checks', 'secrets', 'rust'], codeql: [] }, file);
   }
   // The check that runs the tour is a shell script, which the workflows job lints.
+  assert.deepEqual(jobsOf('push', ['docs/fr/verify-calls.md']), ['checks', 'secrets', 'e2e']);
   assert.deepEqual(planFor('push', ['scripts/check-api-tour.sh']), {
     jobs: ['checks', 'secrets', 'rust', 'workflows'],
     codeql: [],

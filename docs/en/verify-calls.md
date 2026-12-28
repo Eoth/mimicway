@@ -1,0 +1,152 @@
+[Français](../fr/verify-calls.md)
+
+# Check what the application called
+
+A mock says what the application receives. A test often has to know what the application **sent** as well: was the payment asked for, once, with the right amount? `POST /api/verify` looks for calls in the [request log](request-log.md) and compares their number with the one you expect.
+
+## In a test
+
+Three steps: clear the log, run the application, check. These two examples run as they are against [examples/payment-flow.json](../../examples/payment-flow.json), imported in Mimicway; `placeOrder` is the place of your application.
+
+With Java and JUnit 5:
+
+```java
+import static org.junit.jupiter.api.Assertions.assertTrue;
+
+import java.io.IOException;
+import java.net.URI;
+import java.net.http.HttpClient;
+import java.net.http.HttpRequest;
+import java.net.http.HttpRequest.BodyPublishers;
+import java.net.http.HttpResponse.BodyHandlers;
+import org.junit.jupiter.api.BeforeEach;
+import org.junit.jupiter.api.Test;
+
+class PaymentTest {
+    static final String MIMICWAY = "http://localhost:7342";
+    final HttpClient http = HttpClient.newHttpClient();
+
+    @BeforeEach
+    void forgetEarlierCalls() throws Exception {
+        send("DELETE", "/api/logs", "");
+    }
+
+    @Test
+    void anOrderIsPaidOnce() throws Exception {
+        placeOrder(42);
+
+        verifyCalls("""
+            {
+              "method": "POST",
+              "path": "/payments/payments",
+              "conditions": {"all_of": [
+                {"source": {"type": "JsonPointer", "key": "/amount"}, "operator": {"type": "Eq", "value": "42"}}
+              ]},
+              "count": 1
+            }
+            """);
+    }
+
+    void verifyCalls(String expectation) throws Exception {
+        String verdict = send("POST", "/api/verify", expectation);
+        assertTrue(verdict.contains("\"verified\":true"), verdict);
+    }
+
+    /** Stands for the application under test: it calls the payment API, which Mimicway mocks. */
+    void placeOrder(int amount) throws Exception {
+        send("POST", "/payments/payments", "{\"amount\": " + amount + "}");
+    }
+
+    String send(String method, String path, String json) throws IOException, InterruptedException {
+        var request = HttpRequest.newBuilder(URI.create(MIMICWAY + path))
+            .header("Content-Type", "application/json")
+            .method(method, BodyPublishers.ofString(json));
+        return http.send(request.build(), BodyHandlers.ofString()).body();
+    }
+}
+```
+
+With JavaScript, here with the test runner of Node:
+
+```js
+import assert from 'node:assert/strict';
+import { beforeEach, test } from 'node:test';
+
+const MIMICWAY = 'http://localhost:7342';
+
+const send = (method, path, json) =>
+  fetch(MIMICWAY + path, {
+    method,
+    headers: { 'Content-Type': 'application/json' },
+    body: json && JSON.stringify(json),
+  });
+
+async function verifyCalls(expectation) {
+  const verdict = await (await send('POST', '/api/verify', expectation)).json();
+  assert.ok(verdict.verified, verdict.message ?? verdict.error);
+}
+
+// Stands for the application under test: it calls the payment API, which Mimicway mocks.
+const placeOrder = (amount) => send('POST', '/payments/payments', { amount });
+
+beforeEach(() => send('DELETE', '/api/logs'));
+
+test('an order is paid once', async () => {
+  await placeOrder(42);
+
+  await verifyCalls({
+    method: 'POST',
+    path: '/payments/payments',
+    conditions: {
+      all_of: [{ source: { type: 'JsonPointer', key: '/amount' }, operator: { type: 'Eq', value: '42' } }],
+    },
+    count: 1,
+  });
+});
+```
+
+## What to ask
+
+| Field | Meaning |
+|---|---|
+| `method` | Any method when left out |
+| `path` | The path as the application calls it, name of the service included: `/payments/payments/{id}/capture`. `{id}` stands for one segment, `*` for all the rest. Any path when left out |
+| `service`, `group` | The calls of this service only. The name is needed with its group, when it has one |
+| `conditions` | Those of a [rule](matching-rules.md), all of `all_of` and one of `any_of`: a header, a parameter, a field of the body |
+| `count` | The exact number of calls, `0` for "never called" |
+| `at_least`, `at_most` | A minimum, a maximum, or both |
+
+Without a number, one call is enough. A field or a service that does not exist, a method misspelled or a path without its `/` is refused with a 400 or a 422: such a mistake would otherwise make "never called" true.
+
+## Read the answer
+
+The answer is a 200 whether the check holds or not: `verified` says which, and `message` says it in one sentence, made for the message of your assertion. Too few calls, and it names the nearest ones:
+
+```json
+{
+  "verified": false,
+  "message": "Calls expected: exactly 1; found: 0. Nearest calls: POST /payments/payment (404).",
+  "found": 0,
+  "undecided": 0,
+  "dropped": 0,
+  "calls": [],
+  "nearest": [{ "method": "POST", "path": "/payments/payment", "status": 404, "service_name": "payments", … }]
+}
+```
+
+**`verified` is true only when it is certain.** The log does not keep everything, and a test must not pass on what nobody checked:
+
+- `undecided` counts the calls of this method and path whose condition cannot be checked: the body was cut in the log, the header is a credential, or the call was relayed without being read.
+- `dropped` counts the calls that left a full log since it was last cleared: "exactly 1" and "at most 1" can then no longer be told, "at least 1" still can.
+
+## Several test runs at once
+
+Clearing the log clears it for everybody. When runs share an instance, do not clear: have the application send a header or a parameter of the run, and add it to the conditions.
+
+## Requirements and limits
+
+- No requirement: available in every installation. With authentication on, a user checks the calls of the services they can access.
+- The log holds the 200 latest calls, up to 10,000 with `REQUEST_LOG_MAX_ENTRIES`, and 16 KiB of each body, or more with `REQUEST_LOG_MAX_BODY_SIZE`. Multiply the two for the memory it may take.
+- A call is in the log once Mimicway answers it. An application that calls in the background may not have called yet: wait for the sign that it has finished, or check again.
+- A call that Mimicway refuses before reading its rules (a body over 10 MiB, an unknown service) is not in the log. Nor are Kafka messages, and a [callback](callbacks.md) does not count: Mimicway makes it.
+- A check has at most 20 conditions, and reads no [table](data-tables.md).

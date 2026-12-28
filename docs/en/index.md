@@ -49,6 +49,7 @@ It works on a demo service it creates, never on one of yours, and offers to dele
 | Feature | In short |
 |---|---|
 | [Request log](request-log.md) | The latest requests Mimicway received, in the interface: see why a rule matched, or did not. |
+| [Check what the application called](verify-calls.md) | A test asserts that the application made a call, how many times and with what, in Java or JavaScript. |
 | [Record and replay](record-and-replay.md) | For a service in proxy mode: record a session with the real service, then give the same answers to the same requests without it. |
 | [Traffic observation and rule suggestions](traffic-observation.md) | For a service in pure proxy mode: observe real traffic (on demand) and get mock rules suggested from the calls actually seen. |
 

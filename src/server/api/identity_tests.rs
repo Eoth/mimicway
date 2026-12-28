@@ -180,6 +180,7 @@ fn table() -> Vec<Case> {
             Other,
         ),
         case("DELETE", "/logs", "/logs", N, Other),
+        case("POST", "/verify", "/verify", J(json!({})), Other),
         case(
             "POST",
             "/import/openapi",
