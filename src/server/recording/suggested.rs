@@ -315,9 +315,8 @@ impl<'a> Cleaner<'a> {
     }
 }
 
-/// Cleans the suggestions of a service. When a segment of a path became a parameter, they are put again in the order
-/// their rules answer, a literal segment before a parameter of one shape, and that one before a parameter of any value;
-/// those of the same route are one.
+/// Cleans the suggestions of a service. When a segment of a path became a parameter, those of the same route are one, and
+/// they are put again in the order their rules answer (`order`).
 pub fn clean_all(cleaner: &Cleaner, suggestions: &mut Vec<EndpointSuggestion>) {
     // No rule can ask for an operation without its name.
     suggestions.retain(|suggestion| {
@@ -333,33 +332,6 @@ pub fn clean_all(cleaner: &Cleaner, suggestions: &mut Vec<EndpointSuggestion>) {
     if !moved {
         return;
     }
-    let parameters = |s: &EndpointSuggestion| -> Vec<u8> {
-        // What the rules of the route ask of a parameter, the least one of them does: a value (1), a shape (2) or
-        // nothing that another route could not have (3).
-        let asked = |name: &str| {
-            let of = |c: &Condition| match (&c.source, &c.operator) {
-                (ConditionSource::PathParam(asked), Operator::Eq(_)) if asked == name => 1,
-                (ConditionSource::PathParam(asked), Operator::Regex(_)) if asked == name => 2,
-                _ => 3,
-            };
-            let rules = rules_of(&s.outcome).into_iter();
-            let by_rule = rules.map(|rule| {
-                let ConditionGroup { all_of, any_of } = &rule.conditions;
-                let one_of = any_of.iter().map(of).max();
-                all_of.iter().map(of).chain(one_of).min().unwrap_or(3)
-            });
-            by_rule.max().unwrap_or(3)
-        };
-        let segments = s.sub_path.split('/').filter(|s| !s.is_empty());
-        segments
-            .map(|raw| match PatternSegment::read(raw) {
-                PatternSegment::Literal(_) => 0,
-                PatternSegment::Param(name) => asked(&name),
-                _ => 3,
-            })
-            .collect()
-    };
-    suggestions.sort_by_cached_key(parameters);
     let mut places: HashMap<_, usize> = HashMap::new();
     let mut joined: Vec<EndpointSuggestion> = Vec::with_capacity(suggestions.len());
     for one in suggestions.drain(..) {
@@ -386,6 +358,7 @@ pub fn clean_all(cleaner: &Cleaner, suggestions: &mut Vec<EndpointSuggestion>) {
         suggestion.paths = paths.into_iter().take(MAX_LISTED_PATHS).collect();
     }
     *suggestions = joined;
+    order::put_in_order(suggestions);
 }
 
 /// Merges the rules that ask for the same thing, and puts a rule after every one that asks for all it does and more, or
@@ -510,5 +483,6 @@ fn fields_of(exchange: &ObservedExchange) -> [Vec<(Field, String)>; 3] {
     ]
 }
 
+mod order;
 #[cfg(test)]
 mod tests;

@@ -1240,6 +1240,66 @@ fn a_birth_date_is_one_with_its_time_and_with_nothing_else() {
     }
 }
 
+/// Whatever signs surround a birth date, or stand within it, it is not written; a zone after it is no sign of it.
+#[test]
+fn a_birth_date_is_found_between_any_signs() {
+    let known = Known::default();
+    let signs = [
+        "", "[", "]", "(", ")", "[[", "]]", "[]", "[a]", "<", "\"", " ", ",",
+    ];
+    let after_it = [
+        " TO 1985-07-20]",
+        "[UTC]",
+        "[!Europe/Paris][u-ca=iso8601]",
+        "[07]",
+    ];
+    for date in [
+        "1985-07-14",
+        "14/07/1985",
+        "19850714",
+        "1985[07]14",
+        "14[07]1985",
+        "1985,7,14",
+    ] {
+        for before in signs {
+            for after in signs.iter().chain(&after_it) {
+                let value = format!("{before}{date}{after}");
+                let read = sent(
+                    &json!({"birthDate": value}).to_string(),
+                    "application/json",
+                    &known,
+                );
+                let read: Value = serde_json::from_str(&read).unwrap();
+                let read = read["birthDate"].as_str().unwrap();
+                assert!(!read.contains(date), "{value}: {read}");
+            }
+        }
+    }
+}
+
+/// A credential that is the name of a field hides nothing of it; one that only looks like it is no name.
+#[test]
+fn only_a_credential_written_as_a_name_is_one() {
+    for (credential, is_a_name) in [
+        ("password", true),
+        ("api_key", true),
+        ("Client-Assertion", true),
+        ("Password!", false),
+        ("Password.", false),
+        ("Secret__", false),
+        ("TOKEN----", false),
+        ("hunter2Zed", false),
+    ] {
+        let mut known = Known::default();
+        known.learn_credential(credential);
+        assert_eq!(
+            known.is_name_of_somebody(credential),
+            !is_a_name,
+            "{credential}"
+        );
+    }
+}
+
 /// A date in an address or in a form is read there as the date it is.
 #[test]
 fn a_birth_date_stays_encoded_where_it_was() {

@@ -18,8 +18,8 @@
 //! no longer matches its fingerprint was changed by a user, and automatic mode leaves it alone from then on.
 use crate::engine::matcher::{PatternSegment, pattern_segments};
 use crate::models::{
-    AutomaticMark, MockConfig, ObservationRef, ResponseEditorMode, Rule, RuleAction, Service,
-    WsdlMode,
+    AutomaticMark, Condition, ConditionGroup, ConditionSource, MockConfig, ObservationRef,
+    Operator, ResponseEditorMode, Rule, RuleAction, Service, WsdlMode,
 };
 use crate::server::AppState;
 use crate::server::observation::{ObservationMode, ServiceKey, Watch};
@@ -839,6 +839,15 @@ fn takes((method, own): &Route, (other_method, others): &Route) -> bool {
         })
 }
 
+/// Whether a rule answers every request of its route.
+fn asks_for_no_more(rule: &Rule) -> bool {
+    let ConditionGroup { all_of, any_of } = &rule.conditions;
+    let is_there = |c: &Condition| {
+        matches!(c.source, ConditionSource::PathParam(_)) && c.operator == Operator::Exists
+    };
+    any_of.is_empty() && all_of.iter().all(is_there)
+}
+
 /// What a rule says, its name and mark aside: two rules that say the same are the same rule for automatic mode.
 fn rule_content(rule: &Rule) -> String {
     let mut content = rule.clone();
@@ -848,7 +857,7 @@ fn rule_content(rule: &Rule) -> String {
 }
 
 /// A suggested rule as the rule form would save it (`toRuleDraft`, ObservationSuggestions.svelte).
-fn to_rule(rule: &SuggestedRule) -> Rule {
+pub(crate) fn to_rule(rule: &SuggestedRule) -> Rule {
     Rule {
         name: String::new(),
         method: rule.method.clone(),
@@ -973,8 +982,8 @@ pub(crate) type WantedRule = ((String, String, Option<String>), String, Rule);
 /// operation, `rule_place`): a place where a user wrote or changed a rule is theirs, automatic mode adds nothing there
 /// and removes nothing. Elsewhere, a rule automatic mode wrote and nobody changed stays if it is still wanted, and goes
 /// otherwise; the wanted rules not there yet come last, but those that a rule kept would hide, just before it (the
-/// `wanted` are in the order they answer), unless a rule of the user further down answers their requests: they stay
-/// that rule's. The rules that carry a mark number at most `MAX_RULES_PER_SERVICE`: returns whether that bound left a
+/// `wanted` are in the order they answer), unless a rule of the user further down answers their requests, and no rule
+/// before it takes them all: they stay that rule's. The rules that carry a mark number at most `MAX_RULES_PER_SERVICE`: returns whether that bound left a
 /// wanted rule out.
 pub(crate) fn merged(
     service: &Service,
@@ -1036,10 +1045,15 @@ pub(crate) fn merged(
         let hides = |(order, kept): &(Option<usize>, Route)| {
             order.is_some_and(|order| order > number) && takes(kept, &route)
         };
-        let is_answered_by_the_user =
-            |(order, kept): &(Option<usize>, Route)| order.is_none() && takes(kept, &route);
         let at = order.iter().position(hides);
-        let at = at.filter(|at| !order[*at..].iter().any(is_answered_by_the_user));
+        let at = at.filter(|at| {
+            let mut after = order.iter().zip(&rules).skip(*at);
+            // The first that answers them: a rule of automatic mode does so for them all when it asks for nothing more.
+            let first = after.find(|((order, kept), rule)| {
+                takes(kept, &route) && (order.is_none() || asks_for_no_more(rule))
+            });
+            first.is_none_or(|((order, _), _)| order.is_some())
+        });
         let at = at.unwrap_or(rules.len());
         rules.insert(at, rule);
         order.insert(at, (Some(number), route));

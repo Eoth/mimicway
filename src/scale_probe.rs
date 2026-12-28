@@ -131,6 +131,15 @@ pub const FAMILIES: &[Family] = &[
         env: &[],
         run: suggested_people,
     },
+    // Routes with a segment that a person's value left: each may take the calls of others.
+    Family {
+        name: "suggested-routes",
+        n: 100,
+        growth: Growth::Linear,
+        about: "cleaned suggestions of n kinds of items, each read by number, by name and by e-mail address",
+        env: &[],
+        run: suggested_routes,
+    },
     // Past the 64 fields read from a body: the count follows the reading of each body, not the choice of a field. The
     // limit of an observed body is raised so that 4n is not cut, which would read no field at all.
     // Twenty addresses per origin, all ending in the same segment: each is offered a service named after it, set apart
@@ -786,6 +795,54 @@ fn suggested_people(n: usize) {
         let mut found = crate::server::suggestion::suggest_to_clean(&endpoints, &cleaner);
         suggested::clean_all(&cleaner, &mut found);
         assert_eq!(found[0].merged, n - 1);
+        black_box(found);
+    });
+}
+
+fn suggested_routes(n: usize) {
+    use crate::server::recording::{personal::Seeds, suggested};
+    let word = |i: usize| -> String {
+        let letter = |d: usize| char::from(b'a' + (i / d % 26) as u8);
+        [letter(676), letter(26), letter(1)].iter().collect()
+    };
+    // Each kind has fields of its own, or they would be one route.
+    let observed = |sub_path: String, kind: &str, answer: &str| {
+        let key = ObservationKey {
+            group_name: None,
+            service_name: "svc".into(),
+            method: "GET".into(),
+            sub_path,
+            operation: None,
+        };
+        let exchange = ObservedExchange::new(
+            HashMap::from([("lastName".to_string(), "Dupontel".to_string())]),
+            HashMap::new(),
+            b"",
+            None,
+            200,
+            HashMap::new(),
+            json!({kind: answer}).to_string().as_bytes(),
+            Some("application/json".into()),
+        );
+        (key, vec![exchange; 3])
+    };
+    let endpoints: Vec<_> = (0..n)
+        .flat_map(|i| {
+            let kind = word(i);
+            [
+                observed(format!("/{kind}/Dupontel"), &kind, "name"),
+                observed(format!("/{kind}/zeph@corp.fr"), &kind, "mail"),
+                observed(format!("/{kind}/1"), &kind, "one"),
+                observed(format!("/{kind}/2"), &kind, "two"),
+            ]
+        })
+        .collect();
+    let seeds = Seeds::drawn();
+    warm_then_measure(&mut || {
+        let cleaner = suggested::Cleaner::new(&endpoints, &seeds);
+        let mut found = crate::server::suggestion::suggest_to_clean(&endpoints, &cleaner);
+        suggested::clean_all(&cleaner, &mut found);
+        assert_eq!(found.len(), 3 * n);
         black_box(found);
     });
 }

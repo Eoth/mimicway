@@ -687,7 +687,8 @@ fn a_rule_saved_for_the_root_without_a_sub_path_keeps_its_place() {
     }
 }
 
-/// A new rule goes before one of automatic mode that would hide it, but not before a user's that answers its requests.
+/// A new rule goes before one of automatic mode that would hide it, but not before a user's that answers its requests,
+/// unless that one was already silent.
 #[test]
 fn a_new_rule_takes_no_request_from_a_rule_of_the_user() {
     let root = ObservationRef {
@@ -704,19 +705,28 @@ fn a_new_rule_takes_no_request_from_a_rule_of_the_user() {
         rule.sub_path = Some(sub_path.into());
         (rule_place(&rule), format!("GET {sub_path}"), rule)
     };
-    let (any, mail) = (at("/q/{value}", "any"), at("/q/{email}", "mail"));
-    service.rules = merged(&service, std::slice::from_ref(&any), &root).0;
-    let names = |service: &Service| -> Vec<String> {
-        let (rules, _) = merged(service, &[mail.clone(), any.clone()], &root);
-        rules.into_iter().map(|r| r.name).collect()
-    };
-    assert_eq!(names(&service), ["GET /q/{email}", "GET /q/{value}"]);
-    for (sub_path, last) in [("/q/{id}", "GET /q/{email}"), ("/other", "mine")] {
-        let mut mine = rule("mine", "GET", "mine");
-        mine.sub_path = Some(sub_path.into());
-        let mut service = service.clone();
-        service.rules.push(mine);
-        assert_eq!(names(&service).last().unwrap(), last, "{sub_path}");
+    let mail = at("/q/{email}", "mail");
+    for asks in [false, true] {
+        let mut any = at("/q/{value}", "any");
+        if !asks {
+            any.2.conditions = ConditionGroup::default();
+        }
+        service.rules.clear();
+        service.rules = merged(&service, std::slice::from_ref(&any), &root).0;
+        let names = |service: &Service| -> Vec<String> {
+            let (rules, _) = merged(service, &[mail.clone(), any.clone()], &root);
+            rules.into_iter().map(|r| r.name).collect()
+        };
+        assert_eq!(names(&service), ["GET /q/{email}", "GET /q/{value}"]);
+        // Where the rule of the user is, and whether the new rule comes last, after it.
+        for (sub_path, is_last) in [("/q/{id}", asks), ("/other", false)] {
+            let mut mine = rule("mine", "GET", "mine");
+            mine.sub_path = Some(sub_path.into());
+            let mut service = service.clone();
+            service.rules.push(mine);
+            let last = if is_last { "GET /q/{email}" } else { "mine" };
+            assert_eq!(names(&service).last().unwrap(), last, "{sub_path} {asks}");
+        }
     }
 }
 

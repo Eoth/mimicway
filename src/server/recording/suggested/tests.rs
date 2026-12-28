@@ -565,3 +565,143 @@ fn a_rule_never_hides_one_that_asks_for_more() {
         }
     }
 }
+
+/// The routes of drawn calls, put in every order there is: none answers more of these calls as the backend did than the
+/// one they are given. In a few services three routes or more take calls of each other, as many in both directions, and
+/// another order answers one call more: at most 2 % of them, and one call.
+///
+/// What this does not see: conditions on anything but the path, routes of a service whose paths differ in length (they
+/// never take each other's calls), and more than six routes.
+#[test]
+fn no_other_order_of_the_routes_answers_more_of_the_calls() {
+    use crate::engine::matcher::{MatchEngine, RequestData};
+    const SEGMENTS: [&str; 10] = [
+        "1",
+        "2",
+        "31",
+        "0671829314",
+        "list",
+        "open",
+        "zeta",
+        "Dupontel",
+        "a@corp.fr",
+        "b@corp.fr",
+    ];
+    const ANSWERS: [&str; 5] = ["A", "B", "C", "D", "E"];
+    let answers_right = |suggestions: &[&EndpointSuggestion], calls: &[(String, &str)]| {
+        let rules: Vec<crate::models::Rule> = suggestions
+            .iter()
+            .flat_map(|s| rules_of(&s.outcome))
+            .map(crate::server::automatic::to_rule)
+            .collect();
+        let right = calls.iter().filter(|(path, answer)| {
+            let request = RequestData {
+                query_params: HashMap::new(),
+                headers: HashMap::new(),
+                body: Vec::new(),
+                content_type: None,
+                path_params: HashMap::new(),
+                method: "GET".into(),
+                remaining_path: path.clone(),
+            };
+            let first = MatchEngine::first_match(&rules, &request);
+            first.is_some_and(|(rule, _)| {
+                matches!(rule.response.body.as_slice(), [BodyFragment::Literal { value }] if value == answer)
+            })
+        });
+        right.count()
+    };
+    crate::test_seed::draw_from(0x726f_7574_6573_0001);
+    let seeds = Seeds::drawn();
+    let (mut judged, mut contested, mut worse) = (0, 0, Vec::new());
+    for case in 0..600 {
+        let depth = fastrand::usize(1..=3);
+        let told_by = fastrand::usize(0..=depth);
+        let salt = fastrand::usize(..97);
+        let mut calls: Vec<(String, &str)> = Vec::new();
+        for _ in 0..fastrand::usize(3..14) {
+            let drawn: Vec<usize> = (0..depth)
+                .map(|_| fastrand::usize(..SEGMENTS.len()))
+                .collect();
+            let path: String = drawn.iter().map(|s| format!("/{}", SEGMENTS[*s])).collect();
+            // By one segment, or by the words of them all.
+            let told = match drawn.get(told_by) {
+                Some(segment) => *segment,
+                None => drawn.iter().map(|s| s.saturating_sub(3)).sum(),
+            };
+            if !calls.iter().any(|(known, _)| *known == path) {
+                calls.push((path, ANSWERS[(told * 31 + salt) % 5]));
+            }
+        }
+        let exchange = |answer: &str| {
+            let query = HashMap::from([("lastName".to_string(), "Dupontel".to_string())]);
+            ObservedExchange::new(
+                query,
+                HashMap::new(),
+                b"",
+                None,
+                200,
+                HashMap::new(),
+                answer.as_bytes(),
+                Some("text/plain".into()),
+            )
+        };
+        let observed: Vec<_> = calls
+            .iter()
+            .map(|(path, answer)| {
+                let key = ObservationKey {
+                    group_name: None,
+                    service_name: "s".into(),
+                    method: "GET".into(),
+                    sub_path: path.clone(),
+                    operation: None,
+                };
+                (key, vec![exchange(answer); 3])
+            })
+            .collect();
+        let cleaner = Cleaner::new(&observed, &seeds);
+        let mut suggestions = crate::server::suggestion::suggest_to_clean(&observed, &cleaner);
+        clean_all(&cleaner, &mut suggestions);
+        if !(2..=6).contains(&suggestions.len()) {
+            continue;
+        }
+        judged += 1;
+        let given: Vec<&EndpointSuggestion> = suggestions.iter().collect();
+        let right = answers_right(&given, &calls);
+        // Every order of them (Heap).
+        let (mut order, mut turns, mut at) = (given.clone(), vec![0; given.len()], 1);
+        let (mut best, mut least, mut found) = (right, right, given.clone());
+        while at < order.len() {
+            if turns[at] == at {
+                turns[at] = 0;
+                at += 1;
+                continue;
+            }
+            order.swap(if at % 2 == 0 { 0 } else { turns[at] }, at);
+            turns[at] += 1;
+            at = 1;
+            let there = answers_right(&order, &calls);
+            least = least.min(there);
+            if there > best {
+                (best, found) = (there, order.clone());
+            }
+        }
+        contested += usize::from(least < best);
+        if right < best {
+            let paths = |routes: &[&EndpointSuggestion]| -> Vec<String> {
+                routes.iter().map(|s| s.sub_path.clone()).collect()
+            };
+            let (given, found) = (paths(&given), paths(&found));
+            let said = format!("{case}: {right} of {best} of {calls:?}\n  {given:?}\n  {found:?}");
+            assert_eq!(right + 1, best, "{said}");
+            worse.push(said);
+        }
+    }
+    assert!(judged > 200 && contested > 100, "{judged} {contested}");
+    assert!(
+        worse.len() * 50 <= judged,
+        "{} of {judged}\n{}",
+        worse.len(),
+        worse.join("\n")
+    );
+}

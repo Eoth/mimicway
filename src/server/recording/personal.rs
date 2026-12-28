@@ -806,8 +806,7 @@ fn fits(kind: Kind, value: &str, written: Written) -> bool {
                     .all(|c| c.is_ascii_alphanumeric() || " -".contains(c))
         }
         Kind::BirthDate => {
-            // Its zone aside: `[Europe/Paris]`.
-            let date = value.split('[').next().unwrap_or_default();
+            let date = without_zone(value);
             let letters = date.chars().filter(|c| c.is_alphabetic()).count();
             (6..=40).contains(&date.len()) && value.len() <= 80 && figures >= 4 && letters <= 12
         }
@@ -817,6 +816,22 @@ fn fits(kind: Kind, value: &str, written: Written) -> bool {
         }
         Kind::Email | Kind::Iban | Kind::Card => false,
     }
+}
+
+/// A date without the zone and the calendar written after it (RFC 9557): `[Europe/Paris][u-ca=iso8601]`. Brackets around
+/// the date, or around a part of it, are no zone.
+fn without_zone(date: &str) -> &str {
+    let mut date = date.trim_end();
+    while let Some((before, zone)) = date.strip_suffix(']').and_then(|d| d.rsplit_once('[')) {
+        let named = zone
+            .trim_start_matches('!')
+            .starts_with(char::is_alphabetic);
+        if !named || !before.contains(|c: char| c.is_ascii_digit()) {
+            break;
+        }
+        date = before;
+    }
+    date
 }
 
 /// What is known of what holds fields, once they are all read.
@@ -1887,6 +1902,12 @@ pub(super) struct Known {
     choices: Choices,
 }
 
+/// Words of letters and digits, one sign between two of them: `X-Api-Key`, `access_token`.
+fn is_written_as_a_name(name: &str) -> bool {
+    let mut words = name.split(['-', '_', '.']);
+    words.all(|word| !word.is_empty() && word.chars().all(char::is_alphanumeric))
+}
+
 impl Known {
     pub fn with(choices: &Choices) -> Self {
         Self {
@@ -1907,8 +1928,8 @@ impl Known {
     /// Whether the name of a field, or a part of it, is a value recognised somewhere; the name of somebody, as it was
     /// written there.
     pub fn is_name_of_somebody(&self, name: &str) -> bool {
-        // The password `password` tells nothing where a field has that name.
-        !secrets::is_bare_credential_name(name)
+        // The password `password` tells nothing where a field has that name; `Password!` is nobody's field.
+        !(secrets::is_bare_credential_name(name) && is_written_as_a_name(name))
             && (self.has_credential(name)
                 || self
                     .kind(name, Place::answer())
