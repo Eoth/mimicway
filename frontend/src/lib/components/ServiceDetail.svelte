@@ -5,6 +5,7 @@
   import RuleForm from './RuleForm.svelte';
   import UrlHealthBadge from './UrlHealthBadge.svelte';
   import RecordingPanel from './RecordingPanel.svelte';
+  import ServiceState from './ServiceState.svelte';
   import ObservationSuggestions from './ObservationSuggestions.svelte';
   import ConfirmDialog from './ConfirmDialog.svelte';
   import { getHits, updateService, deleteService, reorderRules } from '../api.js';
@@ -234,6 +235,9 @@
               <dt>{t('Real target URL')}</dt>
               <dd>{t('Purely mocked service (no target)')}</dd>
             </div>
+          {/if}
+          {#if service.rules?.some((rule) => rule.state)}
+            <ServiceState {service} />
           {/if}
         </dl>
         <div class="detail-actions">

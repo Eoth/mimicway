@@ -32,6 +32,7 @@ Il travaille sur un service de démonstration qu'il crée, jamais sur l'un des v
 | Fonctionnalité | En bref |
 |---|---|
 | [Règles de correspondance](matching-rules.md) | Un service peut avoir plusieurs règles : chacune fixe une méthode HTTP, un sous-chemin et des conditions (sur les paramètres, les en-têtes, le corps…) qui décident de la réponse à renvoyer. |
+| [Des réponses qui changent d'un appel à l'autre](service-state.md) | Un service passe d'un état à un autre à mesure qu'il répond : une tâche en cours pendant deux appels, puis terminée. |
 | [Réponses et templates](responses-and-templates.md) | Construire la réponse (JSON ou XML) dans un éditeur visuel, avec des données factices (noms, adresses…) et des pannes et lenteurs simulées (mode Chaos). |
 | [Scripts Rhai](rhai-scripts.md) | Pour les cas avancés : un court script calcule des valeurs (dates, nombres aléatoires ou stables, UUID…) que la réponse reprend. |
 | [Testeur de règle et détection de conflits](rule-tester-and-conflicts.md) | Vérifier qu'une règle fonctionne contre une vraie requête déjà reçue, et être averti quand une nouvelle règle risque d'entrer en conflit avec une règle existante. |

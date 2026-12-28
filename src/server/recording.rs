@@ -594,6 +594,7 @@ impl Entry {
                 .map(|value| ("content-type".to_string(), value.clone())),
         );
         crate::engine::RequestData {
+            state: None,
             query_params: self.query.clone().into_iter().collect(),
             headers,
             body: self.body.clone(),

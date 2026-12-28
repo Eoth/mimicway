@@ -7,11 +7,12 @@ use crate::engine::matcher::{
 };
 use crate::engine::script::ScriptContext;
 use crate::i18n::tr;
+use crate::models::START;
 use crate::models::{ConditionGroup, Group, MockConfig, Rule, RuleAction, Service};
 use crate::server::AppState;
 use crate::server::json_body::JsonBody;
 use crate::server::request_log::{Hits, LogEntry};
-use crate::server::validation::{validate_backup_filename, validate_service};
+use crate::server::validation::{check_state_name, validate_backup_filename, validate_service};
 use axum::Extension;
 use axum::extract::{Path, Query, State};
 use axum::http::StatusCode;
@@ -74,6 +75,11 @@ pub fn routes() -> Router<AppState> {
         .route(
             "/groups/{group}/services/{name}/hits",
             get(get_hits_grouped),
+        )
+        .route("/services/{name}/state", get(get_state).put(set_state))
+        .route(
+            "/groups/{group}/services/{name}/state",
+            get(get_state_grouped).put(set_state_grouped),
         )
         .route("/observation/status", get(get_observation_status))
         .route(
@@ -623,6 +629,84 @@ async fn get_hits_grouped(
     Path((group, name)): Path<(String, String)>,
 ) -> Result<Json<Hits>, AppError> {
     get_hits_impl(state, user, Some(group), name).await
+}
+
+// --------------- State of a service (server::states) ---------------
+// Same access rule as toggle and ping for both: setting it is reversible and changes no stored configuration.
+
+#[derive(serde::Serialize)]
+struct StateResponse {
+    state: String,
+    /// The states the rules name, the one a service starts in first.
+    known: Vec<String>,
+}
+
+#[derive(serde::Deserialize)]
+struct SetState {
+    state: String,
+}
+
+async fn state_impl(
+    state: AppState,
+    user: AuthUser,
+    group: Option<String>,
+    name: String,
+    to: Option<SetState>,
+) -> Result<Json<StateResponse>, AppError> {
+    let config = readable_service_config(&state, &user, group.as_deref(), &name).await?;
+    let mut services = config.services.iter();
+    let service = services
+        .find(|s| service_matches(s, group.as_deref(), &name))
+        .ok_or(AppError::NotFound)?;
+    if let Some(SetState { state: to }) = to {
+        check_state_name(&to).map_err(|e| AppError::Validation(e.message))?;
+        state.states.set(service, &to);
+    }
+    let mut known = vec![START.to_string()];
+    let states = service.rules.iter().filter_map(|rule| rule.state.as_ref());
+    for name in states.flat_map(|state| state.only_in.iter().chain(&state.go_to)) {
+        if !known.contains(name) {
+            known.push(name.clone());
+        }
+    }
+    Ok(Json(StateResponse {
+        state: state.states.current(service),
+        known,
+    }))
+}
+
+async fn get_state(
+    State(state): State<AppState>,
+    Extension(user): Extension<AuthUser>,
+    Path(name): Path<String>,
+) -> Result<Json<StateResponse>, AppError> {
+    state_impl(state, user, None, name, None).await
+}
+
+async fn get_state_grouped(
+    State(state): State<AppState>,
+    Extension(user): Extension<AuthUser>,
+    Path((group, name)): Path<(String, String)>,
+) -> Result<Json<StateResponse>, AppError> {
+    state_impl(state, user, Some(group), name, None).await
+}
+
+async fn set_state(
+    State(state): State<AppState>,
+    Extension(user): Extension<AuthUser>,
+    Path(name): Path<String>,
+    JsonBody(to): JsonBody<SetState>,
+) -> Result<Json<StateResponse>, AppError> {
+    state_impl(state, user, None, name, Some(to)).await
+}
+
+async fn set_state_grouped(
+    State(state): State<AppState>,
+    Extension(user): Extension<AuthUser>,
+    Path((group, name)): Path<(String, String)>,
+    JsonBody(to): JsonBody<SetState>,
+) -> Result<Json<StateResponse>, AppError> {
+    state_impl(state, user, Some(group), name, Some(to)).await
 }
 
 // --------------- Traffic observation (service-level proxy) ---------------
@@ -2244,6 +2328,9 @@ struct RuleTestCapturedRequest {
     body_truncated: bool,
     #[serde(default)]
     content_type: Option<String>,
+    /// The state the service was in, `None` for the one it starts in.
+    #[serde(default)]
+    state: Option<String>,
 }
 
 impl RuleTestCapturedRequest {
@@ -2256,6 +2343,7 @@ impl RuleTestCapturedRequest {
             path_params: self.path_params,
             method: self.method,
             remaining_path: self.remaining_path,
+            state: self.state,
         }
     }
 }
@@ -2266,6 +2354,8 @@ struct RuleTestRequest {
     method: String,
     sub_path: Option<String>,
     conditions: ConditionGroup,
+    #[serde(default)]
+    state: Option<crate::models::RuleState>,
     // Optional, for UIs that do not send them. The script runs under the production conditions (the rule matches and
     // is not a proxy rule, see run_rule_script in intercept.rs) and against the captured request itself, never an empty
     // one, so that a script such as `parse_json(request.body).len()` is not reported as failing for lack of a body.
@@ -2305,6 +2395,8 @@ struct RuleTestResponse {
     method_matches: bool,
     sub_path_matches: bool,
     path_params: HashMap<String, String>,
+    // Whether the service was in the state the rule asks for, when the request came.
+    state_matches: bool,
     overall_matched: bool,
     body_truncated: bool,
     all_of: Vec<ConditionEvaluation>,
@@ -2318,6 +2410,10 @@ struct RuleTestResponse {
     // The response headers rendered as in production, when the rule matches and is not a proxy rule; empty
     // otherwise. `{{seq}}` renders 0: the tester reads no service, so it neither reads nor moves a call counter.
     response_headers: Vec<RenderedHeader>,
+}
+
+fn only_in(state: &Option<crate::models::RuleState>) -> Option<&str> {
+    state.as_ref()?.only_in.as_deref()
 }
 
 async fn test_rule(
@@ -2339,6 +2435,7 @@ fn replay_rule(state: &AppState, payload: RuleTestRequest) -> Json<RuleTestRespo
             method: &payload.method,
             sub_path: &payload.sub_path,
             conditions: &payload.conditions,
+            only_in: only_in(&payload.state),
         },
         &req,
     );
@@ -2372,6 +2469,7 @@ fn replay_rule(state: &AppState, payload: RuleTestRequest) -> Json<RuleTestRespo
 
     let response_headers = if renders {
         let ctx = crate::engine::TemplateContext {
+            state: crate::models::START,
             path_params: &outcome.path_params,
             query_params: &req.query_params,
             headers: &req.headers,
@@ -2392,6 +2490,7 @@ fn replay_rule(state: &AppState, payload: RuleTestRequest) -> Json<RuleTestRespo
         method_matches: outcome.method_matches,
         sub_path_matches: outcome.sub_path_matches,
         path_params: outcome.path_params,
+        state_matches: outcome.state_matches,
         overall_matched: outcome.overall_matched,
         body_truncated,
         all_of: outcome.group.all_of,
@@ -2451,6 +2550,8 @@ struct RuleConflictDraftRequest {
     method: String,
     sub_path: Option<String>,
     conditions: ConditionGroup,
+    #[serde(default)]
+    state: Option<crate::models::RuleState>,
 }
 
 #[derive(serde::Deserialize)]
@@ -2459,6 +2560,8 @@ struct OtherRuleConflictRequest {
     method: String,
     sub_path: Option<String>,
     conditions: ConditionGroup,
+    #[serde(default)]
+    state: Option<crate::models::RuleState>,
 }
 
 #[derive(serde::Deserialize)]
@@ -2487,6 +2590,7 @@ async fn check_rule_conflicts(
         method: &payload.draft.method,
         sub_path: &payload.draft.sub_path,
         conditions: &payload.draft.conditions,
+        only_in: only_in(&payload.draft.state),
     };
     let other_rules: Vec<OtherRuleConflictInput> = payload
         .other_rules
@@ -2496,6 +2600,7 @@ async fn check_rule_conflicts(
             method: &r.method,
             sub_path: &r.sub_path,
             conditions: &r.conditions,
+            only_in: only_in(&r.state),
         })
         .collect();
 
@@ -2708,6 +2813,7 @@ mod tests {
             proxy: crate::engine::ProxyClient::new(),
             seq_counters: Arc::new(std::sync::RwLock::new(std::collections::HashMap::new())),
             request_log: crate::server::request_log::RequestLog::new(),
+            states: Default::default(),
             auth_config: crate::auth::AuthConfig {
                 enabled: false,
                 keycloak_url: String::new(),
@@ -2899,6 +3005,7 @@ mod tests {
             proxy: crate::engine::ProxyClient::new(),
             seq_counters: Arc::new(std::sync::RwLock::new(std::collections::HashMap::new())),
             request_log: crate::server::request_log::RequestLog::new(),
+            states: Default::default(),
             auth_config: crate::auth::AuthConfig {
                 enabled: false,
                 keycloak_url: String::new(),
@@ -2963,6 +3070,7 @@ mod tests {
 
     fn empty_captured(method: &str, remaining_path: &str) -> RuleTestCapturedRequest {
         RuleTestCapturedRequest {
+            state: None,
             method: method.into(),
             remaining_path: remaining_path.into(),
             path: String::new(),
@@ -3369,6 +3477,7 @@ mod tests {
     async fn check_rule_conflicts_reports_identical_conditions() {
         let payload = RuleConflictsRequest {
             draft: RuleConflictDraftRequest {
+                state: None,
                 method: "GET".into(),
                 sub_path: None,
                 conditions: ConditionGroup {
@@ -3377,6 +3486,7 @@ mod tests {
                 },
             },
             other_rules: vec![OtherRuleConflictRequest {
+                state: None,
                 name: "existing-rule".into(),
                 method: "GET".into(),
                 sub_path: None,
@@ -3397,6 +3507,7 @@ mod tests {
     async fn check_rule_conflicts_no_conflict_for_disjoint_conditions() {
         let payload = RuleConflictsRequest {
             draft: RuleConflictDraftRequest {
+                state: None,
                 method: "GET".into(),
                 sub_path: None,
                 conditions: ConditionGroup {
@@ -3405,6 +3516,7 @@ mod tests {
                 },
             },
             other_rules: vec![OtherRuleConflictRequest {
+                state: None,
                 name: "staging-rule".into(),
                 method: "GET".into(),
                 sub_path: None,
@@ -3424,11 +3536,13 @@ mod tests {
         // The draft moves before the other rule (edited in place at index 0), so the draft is the one that would win.
         let payload = RuleConflictsRequest {
             draft: RuleConflictDraftRequest {
+                state: None,
                 method: "POST".into(),
                 sub_path: None,
                 conditions: ConditionGroup::default(),
             },
             other_rules: vec![OtherRuleConflictRequest {
+                state: None,
                 name: "more-specific-rule".into(),
                 method: "POST".into(),
                 sub_path: None,

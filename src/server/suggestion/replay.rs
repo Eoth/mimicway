@@ -10,6 +10,7 @@ use crate::server::observation::{ObservationKey, ObservedExchange};
 /// The rule the form would save from a suggested one.
 pub(crate) fn as_rule(i: usize, suggested: &SuggestedRule) -> Rule {
     Rule {
+        state: None,
         name: format!("suggested-{i}"),
         method: suggested.method.clone(),
         sub_path: Some(suggested.sub_path.clone()),
@@ -31,6 +32,7 @@ pub(crate) fn answer(
     received: &[u8],
 ) -> Option<(u16, String)> {
     let req = RequestData {
+        state: None,
         query_params: exchange.request_query_params.clone(),
         headers: exchange.request_headers.clone(),
         body: received.to_vec(),
@@ -52,6 +54,7 @@ pub(crate) fn answer(
         ScriptEngine::new().execute(code, &ctx).unwrap_or_default()
     });
     let ctx = TemplateContext {
+        state: crate::models::START,
         path_params: &params,
         query_params: &req.query_params,
         headers: &req.headers,

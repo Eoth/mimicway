@@ -13,6 +13,7 @@
   //
   // RuleForm passes the logs of the current service; only the entries with captured details are kept here. A pure
   // proxy service streams its requests without buffering them, so they have none.
+  import { START } from '../rule-state.js';
   import { testRule } from '../api.js';
   import { conditionLabel } from '../condition-labels.js';
   import { formatDateTime } from '../format-date.js';
@@ -30,6 +31,8 @@
   let replaying = $state(null);
   // The line the result is about: the list may change under it.
   let tested = $state.raw(null);
+  // The one state the tested draft answers in, if it asks for one.
+  let testedState = $state('');
   let result = $state(null);
   let errorMessage = $state('');
 
@@ -46,12 +49,14 @@
     errorMessage = '';
     result = null;
     tested = log;
+    testedState = draft.state?.only_in ?? '';
     try {
       result = await testRule({
         method: draft.method,
         fake_data_locale: draft.fakeDataLocale,
         sub_path: draft.subPath || null,
         conditions: { all_of: draft.allOf, any_of: draft.anyOf },
+        state: draft.state,
         action: draft.action ?? 'mock',
         script: draft.script ?? null,
         response_headers: draft.responseHeaders ?? [],
@@ -65,6 +70,7 @@
           body: log.captured.body,
           body_truncated: log.captured.body_truncated,
           content_type: log.captured.content_type,
+          state: log.captured.state,
         },
       });
     } catch (e) {
@@ -138,6 +144,17 @@
         <ul class="result-summary">
           <li>{result.method_matches ? t('✓ HTTP method matches') : t('✗ HTTP method does not match')}</li>
           <li>{result.sub_path_matches ? t('✓ Sub-path matches') : t('✗ Sub-path does not match')}</li>
+          {#if testedState}
+            <li data-testid="rule-tester-state">
+              {result.state_matches
+                ? t('✓ The service was in the state "{0}"', testedState)
+                : t(
+                    '✗ The service was in the state "{0}", and the rule answers in "{1}" only',
+                    tested.captured.state ?? START,
+                    testedState,
+                  )}
+            </li>
+          {/if}
         </ul>
 
         {#if result.script_errors?.length > 0}

@@ -24,6 +24,7 @@ pub fn match_message<'a>(
     headers: &HashMap<String, String>,
 ) -> Option<MatchedMessage<'a>> {
     let req = RequestData {
+        state: None,
         query_params: HashMap::new(),
         headers: headers.clone(),
         body: payload.to_vec(),
@@ -37,9 +38,12 @@ pub fn match_message<'a>(
         if let Some(rule) = service
             .rules
             .iter()
-            // A rule that answers with server-sent events has no single body to send back as a message.
+            // A rule that answers with server-sent events has no single body to send back as a message, and the state of
+            // a service follows its requests alone.
             .find(|r| {
-                r.response.events.is_none() && MatchEngine::matches_group(&r.conditions, &req, None)
+                r.response.events.is_none()
+                    && r.state.is_none()
+                    && MatchEngine::matches_group(&r.conditions, &req, None)
             })
         {
             return Some(MatchedMessage { service, rule });
@@ -64,6 +68,7 @@ mod tests {
             wsdl_mode: WsdlMode::default(),
             fake_data_locale: None,
             rules: vec![Rule {
+                state: None,
                 name: format!("{name}-rule"),
                 method: "ANY".into(),
                 sub_path: None,

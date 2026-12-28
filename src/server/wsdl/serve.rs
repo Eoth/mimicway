@@ -226,6 +226,7 @@ fn rule(file: &Served, template: String) -> Rule {
         },
     };
     Rule {
+        state: None,
         name: match &file.key {
             Some(key) => format!("?{}={key}", file.parameter),
             None => "?wsdl".to_string(),

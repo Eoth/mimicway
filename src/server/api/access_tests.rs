@@ -103,6 +103,7 @@ fn body_of(method: &str, path: &str) -> Option<Value> {
         ("PUT", "config") => json!({"services": [], "groups": []}),
         ("PUT", "toggle") => json!({"is_mocked": true}),
         ("PUT", "fields") => json!({"field": "city", "as": "kept"}),
+        ("PUT", "state") => json!({"state": "start"}),
         ("PUT", "reorder") => json!({"order": []}),
         ("PUT", "members") => json!({"admins": ["alice"], "members": []}),
         ("POST", "groups") => {

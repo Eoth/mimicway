@@ -204,6 +204,20 @@ fn table() -> Vec<Case> {
             Other,
         ),
         case(
+            "PUT",
+            "/services/{name}/state",
+            "/services/orders/state",
+            J(json!({"state": "paid"})),
+            Other,
+        ),
+        case(
+            "PUT",
+            "/groups/{group}/services/{name}/state",
+            "/groups/team-a/services/billing/state",
+            J(json!({"state": "paid"})),
+            Other,
+        ),
+        case(
             "POST",
             "/services/{name}/observe",
             "/services/orders/observe",

@@ -222,6 +222,7 @@ fn seeds() -> Seeds {
 fn render(template: &str, country: &str) -> String {
     let none = HashMap::new();
     let context = TemplateContext {
+        state: crate::models::START,
         path_params: &none,
         query_params: &none,
         headers: &none,

@@ -60,6 +60,7 @@ fn answered<'a>(
     headers: &[(&str, &str)],
 ) -> Option<&'a str> {
     let request = RequestData {
+        state: None,
         query_params: HashMap::new(),
         headers: headers
             .iter()
@@ -237,6 +238,7 @@ fn text_of_the_document_is_never_read_as_a_template_nor_as_code() {
     assert_eq!(rule.script, None);
     let none = HashMap::new();
     let context = crate::engine::template::TemplateContext {
+        state: crate::models::START,
         path_params: &none,
         query_params: &none,
         headers: &HashMap::from([("authorization".to_string(), "secret".to_string())]),

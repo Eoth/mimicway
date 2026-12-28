@@ -74,6 +74,7 @@ fn render(response: &MockResponse, host: &str) -> String {
     let empty = HashMap::new();
     let headers = HashMap::from([("host".to_string(), host.to_string())]);
     let ctx = TemplateContext {
+        state: crate::models::START,
         path_params: &empty,
         query_params: &empty,
         headers: &headers,

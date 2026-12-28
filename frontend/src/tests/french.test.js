@@ -24,7 +24,7 @@ const FRENCH_TEXTS = {
   app: ['+ Ajouter un service', 'Sans groupe', 'Configurer'],
   'service-form': ['Nom du service', 'URL cible réelle'],
   'service-detail-proxied': ['Modifier le service', 'Utiliser cette suggestion'],
-  'service-detail-mocked': ['+ Ajouter une règle', 'Dupliquer'],
+  'service-detail-mocked': ['+ Ajouter une règle', 'Dupliquer', 'Revenir au départ'],
   'rule-form': [
     'Nom de la règle',
     'Tester contre une requête réelle',

@@ -1184,6 +1184,7 @@ fn rule(
         _ => "text/xml; charset=utf-8",
     });
     Rule {
+        state: None,
         name,
         method: "POST".to_string(),
         sub_path: None,

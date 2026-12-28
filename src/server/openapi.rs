@@ -361,6 +361,7 @@ impl<'a> Reader<'a> {
                 .response(method, &place, status, operation, response)
                 .map_err(|spent| spent.message())?;
             rules.push(Rule {
+                state: None,
                 name: self.rule_name(method, &path.written, status),
                 method: method.to_string(),
                 sub_path: Some(path.pattern.clone()),

@@ -134,6 +134,7 @@ fn a_suggested_header_answers_what_the_backend_sent_even_when_it_looks_like_a_te
     };
     let empty = HashMap::new();
     let ctx = crate::engine::TemplateContext {
+        state: crate::models::START,
         path_params: &empty,
         query_params: &empty,
         headers: &empty,

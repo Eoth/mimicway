@@ -120,24 +120,19 @@ Every item of this release is done: see the [changelog](CHANGELOG.md).
 
 | Theme | Items, in order | Taken together because |
 |---|---|---|
-| State and data | U5 a, U5 b, U21 | one in-memory state per service, shown in the request log |
+| State and data | U5 b, U21 | one in-memory state per service, shown in the request log |
 | Situations and time | U4, U20, U6 | all three choose an answer from the context of the request |
 | Real failures and payloads | U11, U12, U7, U25 | the response path: how a body is sent, from where, and what follows it |
 
-### U5. Stateful mocks and instant CRUD
+### U5. Instant CRUD
 
-Size L, in two parts
+Size M
 
-**Why.** Many APIs are "create, then read what was created", or "start, then poll until it is done". Static rules cannot follow, and scripts have no memory. Today the end-to-end tests of a client that polls a build change a rule through the API between two calls to make the mock move on: a build seen "in progress" then finished, a "last build" that still names the previous build right after a replay and the new one at the next call, an import that fails then succeeds once corrected, a stream cut at its first read and whole at the next.
+**Why.** Many APIs are "create, then read what was created". Static rules cannot follow, and scripts have no memory. The [state of a service](docs/en/service-state.md) follows a progress, not data.
 
-**What.** For every part: the state lives in memory, per service, like the call counter; a reset of the configuration, and any change of the service, put it back to its start; the request log shows it for each call; nothing new is written to the configuration file but the rules themselves.
+**What.** Resource services, the part left (its letter, b, is how other items name it): a service type that, from a path such as `/orders/{id}`, answers POST, GET (one and list), PUT, PATCH and DELETE on an in-memory collection, seeded from examples, reset by API. The collection lives in memory, per service, like the state (`src/server/states.rs`): a reset of the configuration, and any change of the service, put it back to its start; the request log shows what each call did; nothing new is written to the configuration file but the service itself.
 
-Parts, in this order:
-
-- **a. A state machine per service** (M): a service is in a named state, `start` until a rule moves it. A rule may require a state (it matches only in that state, beside its conditions) and move the service to another state after it answers, at once or after it has answered a given number of times in that state (a build "in progress" for two polls, then finished). The current state is a template variable (`{{state}}`), readable and settable through the API (`GET` and `PUT …/{name}/state`), and shown and reset from the service page. The rule form edits "only in state" and "then go to state" next to the conditions; the rule tester says whether the state of the service lets the draft rule answer.
-- **b. Resource services** (M): a service type that, from a path such as `/orders/{id}`, answers POST, GET (one and list), PUT, PATCH and DELETE on an in-memory collection, seeded from examples, reset by API.
-
-**Done when.** a: a test polls a build that answers "in progress" twice then "finished", reads a "last build" that changes after a replay, and reads a stream cut once then whole, with no call to the management API between the calls; a reset brings every case back to its start. b: a create-then-read test passes against a resource service with no rule written.
+**Done when.** A create-then-read test passes against a resource service with no rule written.
 
 ### U21. Data tables
 

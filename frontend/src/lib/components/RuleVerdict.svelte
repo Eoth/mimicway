@@ -3,6 +3,7 @@
   // what the log kept (src/engine/explanation.rs). Shared by the panel of a log line and by a report read back in the
   // rule tester.
   import { conditionLabel } from '../condition-labels.js';
+  import { START } from '../rule-state.js';
   import { t } from '../i18n.svelte.js';
 
   // `path`: the path the rule answers. `request`: what was asked.
@@ -30,6 +31,15 @@
       label: t('Path {0}', path),
       detail: explanation.sub_path_matches ? '' : t('the request asks for {0}', request.path),
     },
+    ...(explanation.rule.state?.only_in
+      ? [
+          {
+            verdict: explanation.state_matches ? 'matched' : 'failed',
+            label: t('State "{0}"', explanation.rule.state.only_in),
+            detail: explanation.state_matches ? '' : t('the service was in the state "{0}"', request.state ?? START),
+          },
+        ]
+      : []),
   ]);
   const check = (c) => ({ verdict: c.verdict, label: conditionLabel(c.condition), detail: found(c), hint: c.hint });
 </script>

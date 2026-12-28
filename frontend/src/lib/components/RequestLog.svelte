@@ -266,7 +266,9 @@
           {:else}
             <span class="entry-detail cut" translate="no" title={log.rule_matched || log.target_url || '-'}>
               <span class="sr-only">{t('Rule / target')}</span>
-              <span>{log.rule_matched || log.target_url || '-'}</span>
+              <span>
+                {log.rule_matched || log.target_url || '-'}{log.captured?.state ? ` [${log.captured.state}]` : ''}
+              </span>
             </span>
           {/if}
           <span class="status" class:status-ok={log.status < 400} class:status-err={log.status >= 400}>
@@ -350,6 +352,12 @@
           <div class="detail-row">
             <dt>{t('Matched rule')}</dt>
             <dd class="dd-mono">{detailLog.rule_matched}</dd>
+          </div>
+        {/if}
+        {#if detailLog.captured?.state}
+          <div class="detail-row">
+            <dt>{t('State of the service')}</dt>
+            <dd class="dd-mono" data-testid="request-log-state">{detailLog.captured.state}</dd>
           </div>
         {/if}
         {#if detailLog.target_url}

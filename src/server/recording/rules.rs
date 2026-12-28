@@ -989,6 +989,7 @@ pub fn plan(
                 }
                 RecordedRule {
                     rule: Rule {
+                        state: None,
                         // As the validation of a service reads it: trimmed.
                         name: cut(&format!("{method} {sub_path}"), MAX_ROUTE_IN_NAME)
                             .trim()

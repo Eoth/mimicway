@@ -86,9 +86,37 @@ pub struct Rule {
     pub response_mode: Option<ResponseEditorMode>,
     pub conditions: ConditionGroup,
     pub response: MockResponse,
+    /// The state the service must be in, and the one it goes to; absent from a rule that says neither.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub state: Option<RuleState>,
     /// Set when automatic observation saved this rule (decision 4); absent otherwise.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub automatic: Option<AutomaticMark>,
+}
+
+/// The state of every service until a rule moves it (`server::states`).
+pub const START: &str = "start";
+
+/// What a rule says of the state of its service (`server::states`).
+#[derive(Debug, Clone, Default, Serialize, Deserialize, PartialEq)]
+pub struct RuleState {
+    /// The rule answers in this state only.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub only_in: Option<String>,
+    /// The state the service goes to once the rule has answered `after` times in the state it is in.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub go_to: Option<String>,
+    /// 1 when absent.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub after: Option<u32>,
+}
+
+impl RuleState {
+    /// The state it goes to, and after how many answers.
+    pub fn next(&self) -> Option<(&str, u32)> {
+        let go_to = self.go_to.as_deref()?;
+        Some((go_to, self.after.unwrap_or(1)))
+    }
 }
 
 /// A rule as a configuration file or the API gives it. Earlier versions had two more script blocks, `pre_script` and
@@ -109,6 +137,8 @@ struct RuleInput {
     response_mode: Option<ResponseEditorMode>,
     conditions: ConditionGroup,
     response: MockResponse,
+    #[serde(default)]
+    state: Option<RuleState>,
     #[serde(default)]
     automatic: Option<AutomaticMark>,
 }
@@ -134,6 +164,7 @@ impl TryFrom<RuleInput> for Rule {
             response_mode: input.response_mode,
             conditions: input.conditions,
             response: input.response,
+            state: input.state.filter(|state| *state != RuleState::default()),
             automatic: input.automatic,
         })
     }
@@ -407,6 +438,7 @@ mod tests {
                 wsdl_mode: WsdlMode::default(),
                 fake_data_locale: None,
                 rules: vec![Rule {
+                    state: None,
                     name: "rule-login-ok".into(),
                     method: "GET".into(),
                     sub_path: None,

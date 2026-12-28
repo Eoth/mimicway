@@ -30,6 +30,9 @@
 //! A real regular expression is only compared with itself (`r ∧ ¬r`) and with an invalid pattern (never matched): past
 //! that the procedure answers "not proven", so it may miss a hidden rule, never report one that triggers.
 //!
+//! **State.** A rule that answers in one state of the service only (`Rule::state`) hides none that answers in another one
+//! or in any: the state is one more field, of which a rule asks a value or nothing.
+//!
 //! Pair by pair: a later rule only covered by the union of several earlier rules is not reported.
 //! `matcher/conflict_judge.rs` judges all of this against `first_match` on generated rules.
 use crate::engine::matcher::{MatchEngine, PatternSegment, pattern_segments};
@@ -41,12 +44,18 @@ pub(crate) struct RuleShape<'a> {
     pub method: &'a str,
     pub sub_path: &'a Option<String>,
     pub conditions: &'a ConditionGroup,
+    /// The one state of the service it answers in.
+    pub only_in: Option<&'a str>,
 }
 
 /// True when every request `later` accepts is accepted by `earlier`, and `later` accepts some request: placed after
 /// `earlier`, `later` never triggers.
 pub(crate) fn hides(earlier: &RuleShape, later: &RuleShape) -> bool {
     if !earlier.method.eq_ignore_ascii_case(later.method) {
+        return false;
+    }
+    // In another state than its own, the earlier rule leaves everything to the later one.
+    if earlier.only_in.is_some() && earlier.only_in != later.only_in {
         return false;
     }
     let e_path = PathShape::of(earlier.sub_path);

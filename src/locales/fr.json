@@ -160,5 +160,7 @@
   "This service is not being recorded.": "Ce service n'est pas en cours d'enregistrement.",
   "The recording of this service is being saved: try again in a moment.": "L'enregistrement de ce service est en cours de sauvegarde : réessayez dans un instant.",
   "Unknown fake data locale. Choose one of {0}.": "Langue des données fictives inconnue. Choisissez parmi {0}.",
-  "This name is too long or has no letter nor digit, or this recording already has a choice for too many fields.": "Ce nom est trop long ou n'a ni lettre ni chiffre, ou cet enregistrement porte déjà un choix pour trop de champs."
+  "This name is too long or has no letter nor digit, or this recording already has a choice for too many fields.": "Ce nom est trop long ou n'a ni lettre ni chiffre, ou cet enregistrement porte déjà un choix pour trop de champs.",
+  "Rule \"{0}\": the number of answers before another state is 1 or more, and goes with that state.": "Règle « {0} » : le nombre de réponses avant un autre état est d'au moins 1, et va avec cet état.",
+  "The name of a state is 1 to {0} characters long, without a space at either end.": "Le nom d'un état compte de 1 à {0} caractères, sans espace au début ni à la fin."
 }

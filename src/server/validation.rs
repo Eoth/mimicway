@@ -240,6 +240,23 @@ pub fn validate_service(service: &Service) -> Result<(), ValidationError> {
         if let Some(stream) = &rule.response.events {
             check_event_stream(rn, stream)?;
         }
+        if let Some(state) = &rule.state {
+            for name in state.only_in.iter().chain(&state.go_to) {
+                check_state_name(name)?;
+            }
+            if state
+                .after
+                .is_some_and(|after| state.go_to.is_none() || after == 0)
+            {
+                return error(
+                    "rules",
+                    tr(
+                        "Rule \"{0}\": the number of answers before another state is 1 or more, and goes with that state.",
+                        &[&rn],
+                    ),
+                );
+            }
+        }
         if !seen_rules.insert(rn.to_lowercase()) {
             return error(
                 "rules",
@@ -252,6 +269,26 @@ pub fn validate_service(service: &Service) -> Result<(), ValidationError> {
     }
 
     Ok(())
+}
+
+const MAX_STATE_NAME: usize = 64;
+
+/// A state is compared as it is written: a name that looks like another one is refused.
+pub fn check_state_name(name: &str) -> Result<(), ValidationError> {
+    let length = name.chars().count();
+    if (1..=MAX_STATE_NAME).contains(&length)
+        && name.trim() == name
+        && !name.contains(char::is_control)
+    {
+        return Ok(());
+    }
+    Err(ValidationError {
+        field: "rules",
+        message: tr(
+            "The name of a state is 1 to {0} characters long, without a space at either end.",
+            &[&MAX_STATE_NAME],
+        ),
+    })
 }
 
 /// The bounds of `server::event_stream`, checked when a rule is saved rather than found when it answers. Events are
@@ -373,6 +410,7 @@ mod tests {
         s.rules = rule_names
             .iter()
             .map(|rn| Rule {
+                state: None,
                 name: rn.to_string(),
                 method: "GET".into(),
                 sub_path: None,

@@ -118,6 +118,7 @@ fn refusal(texts: &[(&str, &str)]) -> String {
 /// The name of the rule that answers a request, as the server chooses it.
 fn answered<'a>(service: &'a Service, headers: &[(&str, &str)], element: &str) -> Option<&'a str> {
     let request = RequestData {
+        state: None,
         query_params: HashMap::new(),
         headers: headers
             .iter()
@@ -213,6 +214,7 @@ fn served(service: &Service, query: &str) -> Option<String> {
         .into_owned()
         .collect();
     let request = RequestData {
+        state: None,
         query_params: query_params.clone(),
         headers: headers.clone(),
         body: Vec::new(),
@@ -223,6 +225,7 @@ fn served(service: &Service, query: &str) -> Option<String> {
     };
     let (rule, params) = MatchEngine::first_match(&service.rules, &request)?;
     let ctx = crate::engine::TemplateContext {
+        state: crate::models::START,
         path_params: &params,
         query_params: &query_params,
         headers: &headers,

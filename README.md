@@ -117,6 +117,7 @@ The top bar keeps Logs and Groups in reach. Open **Configuration** for import, e
 | Services and routing | URL namespace per service, REST or SOAP (WSDL requests can bypass the mock) | [Services](docs/en/services.md) |
 | Groups | Shared URL prefix, per-group admins and members | [Groups](docs/en/groups.md) |
 | Matching rules | Method, sub-path, conditions on path, query, headers, JSON, XML/XPath, form; AND/OR | [Matching rules](docs/en/matching-rules.md) |
+| Answers that change from one call to the next | A service in a named state, moved by its rules: "in progress" for two calls, then "finished" | [State of a service](docs/en/service-state.md) |
 | Responses | Templates in bodies and headers, visual JSON/XML builder, fake data, chaos mode (latency, error rate), server-sent events (delays, end marker, cut stream) | [Responses and templates](docs/en/responses-and-templates.md) |
 | Scripts | A sandboxed Rhai script per rule, keyboard completion, deterministic values per seed, dates, JSON/XML helpers | [Rhai scripts](docs/en/rhai-scripts.md) |
 | Rule tester and conflicts | Replay a draft rule against a captured request with a per-condition verdict; warning when a new rule overlaps another | [Rule tester](docs/en/rule-tester-and-conflicts.md) |
@@ -215,6 +216,7 @@ All under `/api`, JSON in and out. Error messages follow the request's `Accept-L
 | GET | `…/{name}/suggestions` | Rules suggested from observed traffic. |
 | GET | `…/{name}/linked-backends` | Backends the observed responses point to, and who serves them. |
 | GET | `…/{name}/hits` | How many requests each rule took, and how many none did, since the log was cleared. |
+| GET, PUT | `…/{name}/state` | The [state](docs/en/service-state.md) the service is in, and those its rules name; set it: `{"state": "start"}`. |
 | GET | `…/{name}/observed-calls` | Calls kept by observation, failed relays included, the most recent first. |
 | GET | `…/{name}/observed-calls/{id}` | One call kept: its request, and its response or why none came. |
 | GET | `/api/observation/status` | Services under observation. |
@@ -247,6 +249,7 @@ A response body is made of fragments. In a `Template` fragment, single braces ar
 | `{{fake.Email}}` | Fake data |
 | `{{uuid}}`, `{{now_ms}}`, `{{now_iso}}`, `{{now_epoch}}`, `{{seq}}` | Generated values |
 | `{{self_url}}` | The address of the request, without its query |
+| `{{state}}` | The [state](docs/en/service-state.md) the service answers in |
 | `{{script.total}}` | A value returned by the rule's script |
 | `{{"2026-12-31T10:00:00Z" \| epoch_seconds}}`, `{{now_iso \| date("yyyy-MM-dd")}}` | `1798711200`, today's date: an ISO date, written in the template or taken from the request, in another unit or format |
 

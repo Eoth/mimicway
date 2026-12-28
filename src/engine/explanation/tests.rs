@@ -27,6 +27,7 @@ fn asked(path: &str, query: &[(&str, &str)], headers: &[(&str, &str)], body: &st
             .collect()
     };
     RequestData {
+        state: None,
         query_params: of(query),
         headers: of(headers),
         body: body.as_bytes().to_vec(),
@@ -302,4 +303,32 @@ fn the_rule_explained_holds_no_credential_of_a_header() {
         .unwrap();
         assert_eq!(json!(again), json!(explained));
     }
+}
+
+/// A rule of another state lacks one thing, like a condition that fails.
+#[test]
+fn the_state_is_one_more_condition() {
+    let mut paid = rule("paid", "GET", Some("/orders"), json!([]), json!([]));
+    paid.state = Some(crate::models::RuleState {
+        only_in: Some("paid".into()),
+        ..Default::default()
+    });
+    let vip = json!([
+        condition("QueryParam", "plan", "vip"),
+        condition("QueryParam", "a", "b")
+    ]);
+    let rules = [rule("vip", "GET", Some("/orders"), vip, json!([])), paid];
+    let mut request = asked("/orders", &[], &[], "");
+    let nearest = explain(&rules, None, &request, true).unwrap();
+    assert_eq!(nearest.rule.name, "paid");
+    assert_eq!(
+        (nearest.outcome, nearest.state_matches),
+        (Verdict::Failed, false)
+    );
+    request.state = Some("paid".into());
+    let answered = explain(&rules, Some("paid"), &request, true).unwrap();
+    assert_eq!(
+        (answered.outcome, answered.state_matches),
+        (Verdict::Matched, true)
+    );
 }

@@ -157,7 +157,7 @@
                   '{0} condition',
                   '{0} conditions',
                 )}
-              {:else}
+              {:else if !rule.state?.only_in}
                 {t('Catch-all')}
               {/if}
             </span>

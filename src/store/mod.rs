@@ -955,6 +955,7 @@ mod tests {
                 wsdl_mode: WsdlMode::default(),
                 fake_data_locale: None,
                 rules: vec![Rule {
+                    state: None,
                     name: "default".into(),
                     method: "GET".into(),
                     sub_path: None,

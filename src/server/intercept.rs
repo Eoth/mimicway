@@ -1,7 +1,7 @@
 use crate::engine::matcher::match_path;
 use crate::engine::script::{ScriptContext, ScriptEngine, ScriptResult};
-use crate::engine::{MatchEngine, RequestData, TemplateContext, apply_chaos_and_render};
-use crate::models::{RuleAction, Service, WsdlMode};
+use crate::engine::{RequestData, TemplateContext, apply_chaos_and_render};
+use crate::models::{RuleAction, START, Service, WsdlMode};
 use crate::server::AppState;
 use crate::server::request_log::CapturedRequest;
 use crate::server::validation::is_internal_route;
@@ -600,7 +600,7 @@ async fn handle_service(
         Err(e) => return e.into_response(),
     };
 
-    let request_data = RequestData {
+    let mut request_data = RequestData {
         query_params,
         headers,
         body: body_bytes,
@@ -608,13 +608,18 @@ async fn handle_service(
         path_params: path_params.clone(),
         method: method_str.clone(),
         remaining_path: remaining,
+        state: None,
     };
+
+    let matched = state.states.take(service, &mut request_data);
+    if request_data.state.is_none() && service.rules.iter().any(|rule| rule.state.is_some()) {
+        request_data.state = Some(START.to_string());
+    }
 
     // The request is already fully buffered for matching (`request_data`), so keeping its details for the rule tester
     // costs one copy, not a new capture (see CapturedRequest in request_log.rs).
     let captured = Some(CapturedRequest::from_request_data(&request_data));
 
-    let matched = MatchEngine::first_match(&service.rules, &request_data);
     let taken_by = matched.as_ref().map(|(rule, _)| rule.name.as_str());
     state.request_log.count(service, taken_by);
 
@@ -686,6 +691,7 @@ async fn handle_service(
         request_body: &request_data.body,
         request_path: path,
         seq_counter: seq,
+        state: request_data.state.as_deref().unwrap_or(START),
         script_result: script_result.as_ref(),
     };
 
@@ -1108,6 +1114,7 @@ mod tests {
             proxy: crate::engine::ProxyClient::new(),
             seq_counters: std::sync::Arc::new(std::sync::RwLock::new(HashMap::new())),
             request_log: crate::server::request_log::RequestLog::new(),
+            states: Default::default(),
             auth_config: disabled_auth_config(),
             keycloak: None,
             script_engine: ScriptEngine::new(),
@@ -1188,6 +1195,7 @@ mod tests {
                     wsdl_mode: WsdlMode::default(),
                     fake_data_locale: None,
                     rules: vec![Rule {
+                        state: None,
                         name: "proxy-rule".into(),
                         method: "POST".into(),
                         sub_path: None,
@@ -1226,6 +1234,7 @@ mod tests {
             proxy: crate::engine::ProxyClient::new(),
             seq_counters: std::sync::Arc::new(std::sync::RwLock::new(HashMap::new())),
             request_log: crate::server::request_log::RequestLog::new(),
+            states: Default::default(),
             auth_config: disabled_auth_config(),
             keycloak: None,
             script_engine: ScriptEngine::new(),
@@ -1310,6 +1319,7 @@ mod tests {
                     wsdl_mode: WsdlMode::default(),
                     fake_data_locale: None,
                     rules: vec![Rule {
+                        state: None,
                         name: "mock-rule".into(),
                         method: "GET".into(),
                         sub_path: None,
@@ -1348,6 +1358,7 @@ mod tests {
             proxy: crate::engine::ProxyClient::new(),
             seq_counters: std::sync::Arc::new(std::sync::RwLock::new(HashMap::new())),
             request_log: crate::server::request_log::RequestLog::new(),
+            states: Default::default(),
             auth_config: disabled_auth_config(),
             keycloak: None,
             script_engine: ScriptEngine::new(),
@@ -1419,6 +1430,7 @@ mod tests {
             proxy: crate::engine::ProxyClient::new(),
             seq_counters: std::sync::Arc::new(std::sync::RwLock::new(HashMap::new())),
             request_log: crate::server::request_log::RequestLog::new(),
+            states: Default::default(),
             auth_config: disabled_auth_config(),
             keycloak: None,
             script_engine: ScriptEngine::new(),
@@ -1458,6 +1470,7 @@ mod tests {
     async fn no_rule_match_message_mentions_purely_mocked_when_target_empty() {
         // A POST-only rule, so that a GET reaches the "no rule matches" path.
         let rule = Rule {
+            state: None,
             name: "post-only".into(),
             method: "POST".into(),
             sub_path: None,
@@ -1501,6 +1514,7 @@ mod tests {
     #[tokio::test]
     async fn a_header_template_gives_each_call_its_host_path_and_counter() {
         let rule = Rule {
+            state: None,
             name: "trigger".into(),
             method: "POST".into(),
             sub_path: Some("/job/{job}/build".into()),
@@ -1560,6 +1574,7 @@ mod tests {
     #[tokio::test]
     async fn no_rule_match_message_is_generic_when_target_configured() {
         let rule = Rule {
+            state: None,
             name: "post-only".into(),
             method: "POST".into(),
             sub_path: None,
@@ -1633,6 +1648,7 @@ mod tests {
         // A service made purely mocked later can still hold a proxy rule (saving only warns): if it matches, the request
         // must never reach a proxy call to an empty URL.
         let rule = Rule {
+            state: None,
             name: "stale-proxy-rule".into(),
             method: "GET".into(),
             sub_path: None,
@@ -1670,6 +1686,7 @@ mod tests {
     // documented example gives the documented result.
     fn json_repetition_rule() -> Rule {
         Rule {
+            state: None,
             name: "calcul-devis".into(),
             method: "POST".into(),
             sub_path: None,
@@ -1780,6 +1797,7 @@ mod tests {
 
     fn xml_repetition_rule() -> Rule {
         Rule {
+state: None,
             name: "calcul-totaux".into(),
             method: "POST".into(),
             sub_path: None,
@@ -1901,6 +1919,7 @@ mod tests {
     // example from docs/en/rhai-scripts.md works.
     fn service_lookup_rule() -> Rule {
         Rule {
+state: None,
             name: "lookup-service".into(),
             method: "GET".into(),
             sub_path: Some("/lookup/{name}".into()),
@@ -1982,6 +2001,7 @@ mod tests {
     fn soap_condition_rules() -> Vec<Rule> {
         vec![
             Rule {
+state: None,
                 name: "operation-recherche".into(),
                 method: "POST".into(),
                 sub_path: None,
@@ -2014,6 +2034,7 @@ mod tests {
                 automatic: None,
             },
             Rule {
+state: None,
                 name: "operation-mode".into(),
                 method: "POST".into(),
                 sub_path: None,

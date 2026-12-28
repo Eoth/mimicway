@@ -131,6 +131,15 @@ pub const FAMILIES: &[Family] = &[
         env: &[],
         run: suggested_people,
     },
+    // Every service with a state of its own: each is found among them, and a change of one keeps the others.
+    Family {
+        name: "service-states",
+        n: 500,
+        growth: Growth::Linear,
+        about: "n services moved to a state by one call each, then the configuration changed once",
+        env: &[],
+        run: service_states,
+    },
     // Routes with a segment that a person's value left: each may take the calls of others.
     Family {
         name: "suggested-routes",
@@ -488,6 +497,7 @@ fn router(rt: &tokio::runtime::Runtime, dir: &Path, config: MockConfig) -> axum:
             proxy: crate::engine::ProxyClient::new(),
             seq_counters: Default::default(),
             request_log: crate::server::request_log::RequestLog::new(),
+            states: Default::default(),
             auth_config: crate::auth::AuthConfig {
                 enabled: false,
                 keycloak_url: String::new(),
@@ -627,6 +637,7 @@ fn conflicts(n: usize) {
     let others: Vec<OtherRuleConflictInput> = rules
         .iter()
         .map(|r| OtherRuleConflictInput {
+            only_in: None,
             name: &r.name,
             method: &r.method,
             sub_path: &r.sub_path,
@@ -637,6 +648,7 @@ fn conflicts(n: usize) {
     let sub_path = Some("/items/:id".to_string());
     let conditions = ConditionGroup::default();
     let draft = RuleConflictDraft {
+        only_in: None,
         method: "GET",
         sub_path: &sub_path,
         conditions: &conditions,
@@ -681,6 +693,7 @@ fn explanations(n: usize) {
         .collect();
     let pairs = || (0..10).map(|i| (format!("f{i}"), format!("v{i}")));
     let req = crate::engine::RequestData {
+        state: None,
         query_params: pairs().collect(),
         headers: pairs().collect(),
         body: b"{}".to_vec(),
@@ -796,6 +809,54 @@ fn suggested_people(n: usize) {
         suggested::clean_all(&cleaner, &mut found);
         assert_eq!(found[0].merged, n - 1);
         black_box(found);
+    });
+}
+
+fn service_states(n: usize) {
+    use crate::engine::RequestData;
+    use crate::models::{MockConfig, Service};
+    use crate::server::states::ServiceStates;
+    use crate::store::ConfigChange;
+    let service = |i: usize| -> Service {
+        serde_json::from_value(json!({
+            "name": format!("s{i}"), "listen_path": "", "real_target_url": "", "is_mocked": true,
+            "group_name": null, "wsdl_mode": "auto",
+            "rules": [{
+                "name": "r", "method": "GET", "sub_path": "/", "action": "mock", "script": null,
+                "state": {"only_in": "start", "go_to": "done"},
+                "conditions": {"all_of": [], "any_of": []},
+                "response": {"status": 200, "headers": [], "body": []}
+            }]
+        }))
+        .unwrap()
+    };
+    let before = MockConfig {
+        services: (0..n).map(service).collect(),
+        groups: vec![],
+    };
+    let mut after = before.clone();
+    after.services[0].fake_data_locale = Some("fr-FR".into());
+    let mut request = RequestData {
+        query_params: HashMap::new(),
+        headers: HashMap::new(),
+        body: Vec::new(),
+        content_type: None,
+        path_params: HashMap::new(),
+        method: "GET".into(),
+        remaining_path: "/".into(),
+        state: None,
+    };
+    warm_then_measure(&mut || {
+        let states = ServiceStates::default();
+        for service in &before.services {
+            assert!(states.take(service, &mut request).is_some());
+        }
+        states.follow(&ConfigChange::Edited {
+            before: &before,
+            after: &after,
+        });
+        assert_eq!(states.current(&after.services[0]), "start");
+        assert_eq!(states.current(&after.services[n - 1]), "done");
     });
 }
 

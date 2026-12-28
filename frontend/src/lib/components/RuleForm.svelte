@@ -11,9 +11,11 @@
   import { keepMark } from '../automatic-marks.js';
   import RuleActionSelector from './RuleActionSelector.svelte';
   import RuleConditionsEditor from './RuleConditionsEditor.svelte';
+  import RuleStateFields from './RuleStateFields.svelte';
   import RuleResponseSection from './RuleResponseSection.svelte';
   import RuleWarnings from './RuleWarnings.svelte';
   import RuleTester from './RuleTester.svelte';
+  import { ruleState, statesOf } from '../rule-state.js';
   import { getLogs, checkRuleConflicts } from '../api.js';
   import { combinePathParamNames } from '../path-params.js';
   import { t, say, textOf } from '../i18n.svelte.js';
@@ -58,6 +60,10 @@
 
   let allOf = $state(init?.conditions?.all_of ?? []);
   let anyOf = $state(init?.conditions?.any_of ?? []);
+  let onlyIn = $state(init?.state?.only_in ?? '');
+  let goTo = $state(init?.state?.go_to ?? '');
+  let after = $state(init?.state?.after ?? 1);
+  let ruleStateSaid = $derived(ruleState({ onlyIn, goTo, after }));
 
   // Input help for conditions: the path parameters of the service's path and of the rule's sub-path (a closed list),
   // and the query parameters seen in the service's traffic, from one load of the logs (no request per field).
@@ -116,6 +122,7 @@
         response_mode,
         conditions: { all_of: allOf, any_of: anyOf },
         response,
+        ...(ruleStateSaid && { state: ruleStateSaid }),
       },
       init,
     );
@@ -168,12 +175,14 @@
           method: builtRule.method,
           sub_path: builtRule.sub_path,
           conditions: builtRule.conditions,
+          state: builtRule.state,
         },
         other_rules: existingRules.map((r) => ({
           name: r.name,
           method: r.method,
           sub_path: r.sub_path,
           conditions: r.conditions,
+          state: r.state,
         })),
         draft_position: effectiveDraftPosition,
       });
@@ -284,6 +293,7 @@
           subPath,
           allOf,
           anyOf,
+          state: ruleStateSaid,
           action: ruleAction,
           script: payload.script ?? null,
           responseHeaders: payload.response?.headers ?? [],
@@ -300,6 +310,8 @@
     onAllOfChange={(v) => (allOf = v)}
     onAnyOfChange={(v) => (anyOf = v)}
   />
+
+  <RuleStateFields bind:onlyIn bind:goTo bind:after known={statesOf(existingRules)} />
 
   <RuleResponseSection bind:this={responseSectionRef} visible={ruleAction === 'mock'} initRule={init} />
 

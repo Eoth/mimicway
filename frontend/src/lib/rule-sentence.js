@@ -26,12 +26,29 @@ function answer({ action, response }) {
   return body ? t('answer {0} with {1}', response.status, body) : t('answer {0} without a body', response.status);
 }
 
+function stateSentences(state) {
+  const said = [];
+  if (state?.only_in) said.push(t('Only in the state "{0}".', state.only_in));
+  if (state?.go_to) {
+    said.push(
+      tCount(
+        state.after ?? 1,
+        'The service then goes to the state "{1}".',
+        'After {0} answers, the service goes to the state "{1}".',
+        state.go_to,
+      ),
+    );
+  }
+  return said;
+}
+
 export function ruleSentence(rule, path) {
   const address = `${rule.method} ${path}`;
   const { all_of = [], any_of = [] } = rule.conditions ?? {};
   const asked = all_of.map(conditionPhrase);
   if (any_of.length) asked.push(list('disjunction', any_of.map(conditionPhrase)));
-  return asked.length
+  const sentence = asked.length
     ? t('When {0} is called with {1}, {2}.', address, list('conjunction', asked), answer(rule))
     : t('When {0} is called, {1}.', address, answer(rule));
+  return [sentence, ...stateSentences(rule.state)].join(' ');
 }

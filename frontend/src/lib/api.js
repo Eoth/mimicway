@@ -305,3 +305,12 @@ export function deleteGroup(name) {
 export function updateGroupMembers(name, members) {
   return request('PUT', `/groups/${encodeURIComponent(name)}/members`, members);
 }
+
+/** The state a service is in, `{ state, known }`: `known` holds those its rules name (src/server/states.rs). */
+export function getState(name, groupName = null) {
+  return request('GET', servicePath(name, groupName, '/state'));
+}
+
+export function setState(name, groupName, state) {
+  return request('PUT', servicePath(name, groupName, '/state'), { state });
+}

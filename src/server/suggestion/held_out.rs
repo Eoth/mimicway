@@ -436,6 +436,7 @@ fn rules_answer_calls_never_seen_with_well_formed_documents_and_as_the_backend()
                     crate::engine::MatchEngine::first_match(
                         std::slice::from_ref(r),
                         &crate::engine::RequestData {
+                            state: None,
                             query_params: HashMap::new(),
                             headers: HashMap::new(),
                             body: body.as_bytes().to_vec(),

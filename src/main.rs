@@ -134,6 +134,7 @@ async fn main() {
         proxy,
         seq_counters: Arc::new(RwLock::new(HashMap::new())),
         request_log: RequestLog::new(),
+        states: Default::default(),
         auth_config,
         keycloak,
         script_engine: ScriptEngine::new(),

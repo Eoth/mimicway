@@ -28,6 +28,16 @@ describe('a rule read as a sentence', () => {
     ['no body', { response: { status: 204, body: [] } }, 'When GET /s/u is called, answer 204 without a body.'],
     ['a relay', { action: 'proxy' }, 'When GET /s/u is called, send the call to the real service.'],
     [
+      'a state',
+      { state: { only_in: 'start', go_to: 'finished', after: 2 } },
+      'When GET /s/u is called, answer 200 with {"a": 1}. Only in the state "start". After 2 answers, the service goes to the state "finished".',
+    ],
+    [
+      'a state it leads to',
+      { state: { go_to: 'finished' } },
+      'When GET /s/u is called, answer 200 with {"a": 1}. The service then goes to the state "finished".',
+    ],
+    [
       'events',
       { response: { status: 200, body: [], events: { events: [{}, {}] } } },
       'When GET /s/u is called, answer 200 with 2 events.',

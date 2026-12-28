@@ -20,6 +20,8 @@ pub struct TemplateContext<'a> {
     /// As the request wrote it, percent-encoded; empty for a message that is no HTTP request.
     pub request_path: &'a str,
     pub seq_counter: u64,
+    /// The state the service answers in (`server::states`).
+    pub state: &'a str,
     pub script_result: Option<&'a ScriptResult>,
 }
 
@@ -145,6 +147,7 @@ fn resolve_variable(name: &str, ctx: &TemplateContext) -> String {
         "now_epoch" => now_secs().to_string(),
         "now_iso" => epoch_to_iso(now_secs()),
         "seq" => ctx.seq_counter.to_string(),
+        "state" => ctx.state.to_string(),
         "self_url" => self_url(ctx),
         _ => String::new(),
     }
@@ -472,6 +475,7 @@ mod tests {
         seq: u64,
     ) -> TemplateContext<'a> {
         TemplateContext {
+            state: crate::models::START,
             path_params: path,
             query_params: query,
             headers,
@@ -500,6 +504,7 @@ mod tests {
         script_result: Option<&'a ScriptResult>,
     ) -> TemplateContext<'a> {
         TemplateContext {
+            state: crate::models::START,
             path_params: path,
             query_params: query,
             headers,
@@ -516,6 +521,7 @@ mod tests {
         let host = |length: usize| HashMap::from([("host".to_string(), "h".repeat(length))]);
         let address = |headers: &HashMap<String, String>, request_path: &str| {
             let ctx = TemplateContext {
+                state: crate::models::START,
                 path_params: &empty,
                 query_params: &empty,
                 headers,

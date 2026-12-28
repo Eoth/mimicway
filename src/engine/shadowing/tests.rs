@@ -18,6 +18,7 @@ fn shape<'a>(
     conditions: &'a ConditionGroup,
 ) -> RuleShape<'a> {
     RuleShape {
+        only_in: None,
         method,
         sub_path,
         conditions,

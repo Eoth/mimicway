@@ -35,6 +35,9 @@ pub struct CapturedRequest {
     pub body: String,
     pub body_truncated: bool,
     pub content_type: Option<String>,
+    /// The state the service was in, when it is not the one it starts in or when a rule reads it (`server::states`).
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub state: Option<String>,
 }
 
 impl CapturedRequest {
@@ -50,6 +53,7 @@ impl CapturedRequest {
             body: String::from_utf8_lossy(slice).into_owned(),
             body_truncated: truncated,
             content_type: req.content_type.clone(),
+            state: req.state.clone(),
         }
     }
 }
@@ -524,6 +528,7 @@ mod tests {
 
     fn req_data(body: &[u8]) -> RequestData {
         RequestData {
+            state: None,
             query_params: HashMap::from([("id".to_string(), "42".to_string())]),
             headers: HashMap::from([("x-env".to_string(), "prod".to_string())]),
             body: body.to_vec(),

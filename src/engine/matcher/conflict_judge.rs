@@ -66,13 +66,36 @@ fn arb_condition(sources: [ConditionSource; 3]) -> impl Strategy<Value = Conditi
         .prop_map(|(source, operator)| Condition { source, operator })
 }
 
+/// The states the service may be in; a rule asks for one of them, or for none.
+const STATES: [Option<&str>; 2] = [None, Some("paid")];
+
 fn arb_pair() -> impl Strategy<Value = (Rule, Rule)> {
-    arb_sources().prop_flat_map(|sources| {
+    let only_in = || {
+        prop_oneof![
+            4 => Just(None),
+            1 => Just(Some(crate::models::START)),
+            1 => Just(Some("paid")),
+        ]
+    };
+    let rules = arb_sources().prop_flat_map(|sources| {
         (
             arb_rule("first", sources.clone()),
             arb_rule("second", sources),
         )
+    });
+    (rules, only_in(), only_in()).prop_map(|((mut first, mut second), one, other)| {
+        for (rule, only_in) in [(&mut first, one), (&mut second, other)] {
+            rule.state = only_in.map(|state| crate::models::RuleState {
+                only_in: Some(state.to_string()),
+                ..Default::default()
+            });
+        }
+        (first, second)
     })
+}
+
+fn only_in(rule: &Rule) -> Option<&str> {
+    rule.state.as_ref()?.only_in.as_deref()
 }
 
 fn arb_rule(name: &'static str, sources: [ConditionSource; 3]) -> impl Strategy<Value = Rule> {
@@ -100,6 +123,7 @@ fn arb_rule(name: &'static str, sources: [ConditionSource; 3]) -> impl Strategy<
         prop::collection::vec(arb_condition(sources), 0..=2),
     )
         .prop_map(move |(method, sub_path, all_of, any_of)| Rule {
+            state: None,
             name: name.into(),
             method: method.into(),
             sub_path,
@@ -154,6 +178,7 @@ fn universe(rules: &[&Rule]) -> Vec<RequestData> {
                             v.iter().map(|v| (key.to_string(), v.to_string())).collect()
                         };
                         out.push(RequestData {
+                            state: None,
                             query_params: map("q", q),
                             headers: map("h", h),
                             body: Vec::new(),
@@ -177,6 +202,19 @@ fn truth(first: &Rule, second: &Rule) -> (bool, bool) {
 }
 
 fn truth_over(first: &Rule, second: &Rule, requests: &[RequestData]) -> (bool, bool) {
+    // Every request in every state, when one of the rules asks for one.
+    let asked = only_in(first).or(only_in(second)).is_some();
+    let states = &STATES[..if asked { 2 } else { 1 }];
+    let requests: Vec<RequestData> = states
+        .iter()
+        .flat_map(|state| {
+            let state = state.map(str::to_string);
+            requests.iter().map(move |request| RequestData {
+                state: state.clone(),
+                ..request.clone()
+            })
+        })
+        .collect();
     let alone = std::slice::from_ref(second);
     let both = [first.clone(), second.clone()];
     let answers_alone = requests
@@ -207,12 +245,14 @@ fn reported(first: &Rule, second: &Rule, draft_is_first: bool) -> Option<Conflic
         method: &draft.method,
         sub_path: &draft.sub_path,
         conditions: &draft.conditions,
+        only_in: only_in(draft),
     };
     let other = OtherRuleConflictInput {
         name: &other.name,
         method: &other.method,
         sub_path: &other.sub_path,
         conditions: &other.conditions,
+        only_in: only_in(other),
     };
     let conflicts = MatchEngine::find_rule_conflicts(&draft, &[other], position);
     conflicts.first().map(|c| c.winner)
@@ -249,6 +289,7 @@ fn rule(
     any_of: Vec<Condition>,
 ) -> Rule {
     Rule {
+        state: None,
         name: name.into(),
         method: "GET".into(),
         sub_path: sub_path.map(String::from),
@@ -318,6 +359,7 @@ fn every_pair_of_single_condition_rules_is_judged() {
     let requests: Vec<RequestData> = std::iter::once(None)
         .chain(VALUES.iter().map(Some))
         .map(|value| RequestData {
+            state: None,
             query_params: value
                 .iter()
                 .map(|v| ("q".to_string(), v.to_string()))
@@ -384,6 +426,7 @@ fn every_pair_of_sub_paths_is_judged() {
         .iter()
         .chain(&odd)
         .map(|path| RequestData {
+            state: None,
             query_params: HashMap::new(),
             headers: HashMap::new(),
             body: Vec::new(),

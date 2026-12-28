@@ -109,6 +109,7 @@ pub async fn process_message(
 
     let empty_params: HashMap<String, String> = HashMap::new();
     let ctx = TemplateContext {
+        state: crate::models::START,
         path_params: &empty_params,
         query_params: &empty_params,
         headers: &headers,
@@ -237,6 +238,7 @@ mod tests {
                 wsdl_mode: WsdlMode::default(),
                 fake_data_locale: None,
                 rules: vec![Rule {
+                    state: None,
                     name: "rule-a".into(),
                     method: "ANY".into(),
                     sub_path: None,

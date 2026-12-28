@@ -1,5 +1,5 @@
 use crate::engine::shadowing::{RuleShape, hides};
-use crate::models::{Condition, ConditionGroup, ConditionSource, Operator, Rule};
+use crate::models::{Condition, ConditionGroup, ConditionSource, Operator, Rule, START};
 use serde::Serialize;
 use std::collections::HashMap;
 
@@ -26,6 +26,8 @@ pub struct RequestData {
     pub path_params: HashMap<String, String>,
     pub method: String,
     pub remaining_path: String,
+    /// The state the service is in (`server::states`), `None` for `START`.
+    pub state: Option<String>,
 }
 
 /// How one condition was judged, for the rule tester only; the production path (`matches_group`) stays a plain
@@ -54,6 +56,8 @@ pub struct RuleTestInput<'a> {
     pub method: &'a str,
     pub sub_path: &'a Option<String>,
     pub conditions: &'a ConditionGroup,
+    /// The one state the rule answers in.
+    pub only_in: Option<&'a str>,
 }
 
 /// Result of the rule tester: method, sub-path and conditions, each with its own verdict, and the detail of each
@@ -64,6 +68,7 @@ pub struct RuleTestOutcome {
     pub sub_path_matches: bool,
     pub path_params: HashMap<String, String>,
     pub group: GroupEvaluation,
+    pub state_matches: bool,
     pub overall_matched: bool,
 }
 
@@ -73,6 +78,8 @@ pub struct RuleConflictDraft<'a> {
     pub method: &'a str,
     pub sub_path: &'a Option<String>,
     pub conditions: &'a ConditionGroup,
+    /// The one state the rule answers in.
+    pub only_in: Option<&'a str>,
 }
 
 /// Another rule of the same service, as stored; its position is its index in the slice given to
@@ -82,6 +89,8 @@ pub struct OtherRuleConflictInput<'a> {
     pub method: &'a str,
     pub sub_path: &'a Option<String>,
     pub conditions: &'a ConditionGroup,
+    /// The one state the rule answers in.
+    pub only_in: Option<&'a str>,
 }
 
 /// Which of two overlapping rules would really apply, given the current order (first match wins). Informative
@@ -108,7 +117,10 @@ impl MatchEngine {
         req: &RequestData,
     ) -> Option<(&'a Rule, HashMap<String, String>)> {
         rules.iter().find_map(|rule| {
-            if !Self::matches_method(&rule.method, &req.method) {
+            let only_in = rule.state.as_ref().and_then(|s| s.only_in.as_deref());
+            if !Self::matches_state(only_in, req)
+                || !Self::matches_method(&rule.method, &req.method)
+            {
                 return None;
             }
             let sub_params = Self::matches_sub_path(&rule.sub_path, &req.remaining_path)?;
@@ -117,6 +129,11 @@ impl MatchEngine {
             }
             Some((rule, sub_params))
         })
+    }
+
+    /// Whether a rule that answers in this state only does so in the one of the service. Shared like `matches_method`.
+    pub(crate) fn matches_state(only_in: Option<&str>, req: &RequestData) -> bool {
+        only_in.is_none_or(|state| state == req.state.as_deref().unwrap_or(START))
     }
 
     /// Shared by the production path (`first_match`) and the rule tester (`evaluate_rule_test`).
@@ -253,6 +270,7 @@ impl MatchEngine {
     /// `matches_sub_path` and `evaluate_group` as `first_match`.
     pub fn evaluate_rule_test(input: RuleTestInput, req: &RequestData) -> RuleTestOutcome {
         let method_matches = Self::matches_method(input.method, &req.method);
+        let state_matches = Self::matches_state(input.only_in, req);
         let sub_params = Self::matches_sub_path(input.sub_path, &req.remaining_path);
         let sub_path_matches = sub_params.is_some();
 
@@ -270,7 +288,8 @@ impl MatchEngine {
         RuleTestOutcome {
             method_matches,
             sub_path_matches,
-            overall_matched: method_matches && sub_path_matches && group.matched,
+            state_matches,
+            overall_matched: state_matches && method_matches && sub_path_matches && group.matched,
             path_params,
             group,
         }
@@ -295,6 +314,7 @@ impl MatchEngine {
             method: draft.method,
             sub_path: draft.sub_path,
             conditions: draft.conditions,
+            only_in: draft.only_in,
         };
         other_rules
             .iter()
@@ -304,6 +324,7 @@ impl MatchEngine {
                     method: other.method,
                     sub_path: other.sub_path,
                     conditions: other.conditions,
+                    only_in: other.only_in,
                 };
                 let winner = if i < draft_position {
                     hides(&other_shape, &draft_shape).then_some(ConflictWinner::Other)
@@ -636,6 +657,7 @@ mod tests {
         ct: Option<&str>,
     ) -> RequestData {
         RequestData {
+            state: None,
             query_params: query
                 .iter()
                 .map(|(k, v)| (k.to_string(), v.to_string()))
@@ -654,6 +676,7 @@ mod tests {
 
     fn simple_rule(name: &str, conditions: ConditionGroup) -> Rule {
         Rule {
+            state: None,
             name: name.into(),
             method: "GET".into(),
             sub_path: None,
@@ -1497,6 +1520,7 @@ mod tests {
 
         let outcome = MatchEngine::evaluate_rule_test(
             RuleTestInput {
+                only_in: None,
                 method: "GET",
                 sub_path: &sub_path,
                 conditions: &conditions,
@@ -1520,6 +1544,7 @@ mod tests {
 
         let outcome = MatchEngine::evaluate_rule_test(
             RuleTestInput {
+                only_in: None,
                 method: "GET",
                 sub_path: &sub_path,
                 conditions: &conditions,
@@ -1546,6 +1571,7 @@ mod tests {
 
         let outcome = MatchEngine::evaluate_rule_test(
             RuleTestInput {
+                only_in: None,
                 method: "GET",
                 sub_path: &sub_path,
                 conditions: &conditions,
@@ -1568,6 +1594,7 @@ mod tests {
 
         let outcome = MatchEngine::evaluate_rule_test(
             RuleTestInput {
+                only_in: None,
                 method: "GET",
                 sub_path: &sub_path,
                 conditions: &conditions,
@@ -1593,11 +1620,13 @@ mod tests {
         let draft_conditions = cg(vec![header_eq("x-env", "prod")], vec![]);
         let other_conditions = cg(vec![header_eq("x-env", "prod")], vec![]);
         let draft = RuleConflictDraft {
+            only_in: None,
             method: "GET",
             sub_path: &None,
             conditions: &draft_conditions,
         };
         let other = OtherRuleConflictInput {
+            only_in: None,
             name: "existing",
             method: "GET",
             sub_path: &None,
@@ -1616,11 +1645,13 @@ mod tests {
         let draft_conditions = ConditionGroup::default();
         let other_conditions = cg(vec![header_eq("x-env", "prod")], vec![]);
         let draft = RuleConflictDraft {
+            only_in: None,
             method: "POST",
             sub_path: &None,
             conditions: &draft_conditions,
         };
         let other = OtherRuleConflictInput {
+            only_in: None,
             name: "specific-rule",
             method: "POST",
             sub_path: &None,
@@ -1635,11 +1666,13 @@ mod tests {
         let draft_conditions = ConditionGroup::default();
         let other_conditions = cg(vec![header_eq("x-env", "prod")], vec![]);
         let draft = RuleConflictDraft {
+            only_in: None,
             method: "POST",
             sub_path: &None,
             conditions: &draft_conditions,
         };
         let other = OtherRuleConflictInput {
+            only_in: None,
             name: "specific-rule",
             method: "POST",
             sub_path: &None,
@@ -1657,11 +1690,13 @@ mod tests {
         let draft_conditions = cg(vec![header_eq("x-env", "prod")], vec![]);
         let other_conditions = cg(vec![header_eq("x-env", "staging")], vec![]);
         let draft = RuleConflictDraft {
+            only_in: None,
             method: "GET",
             sub_path: &None,
             conditions: &draft_conditions,
         };
         let other = OtherRuleConflictInput {
+            only_in: None,
             name: "staging-rule",
             method: "GET",
             sub_path: &None,
@@ -1676,11 +1711,13 @@ mod tests {
     fn find_rule_conflicts_no_conflict_on_different_method() {
         let conditions = ConditionGroup::default();
         let draft = RuleConflictDraft {
+            only_in: None,
             method: "GET",
             sub_path: &None,
             conditions: &conditions,
         };
         let other = OtherRuleConflictInput {
+            only_in: None,
             name: "post-rule",
             method: "POST",
             sub_path: &None,
@@ -1697,11 +1734,13 @@ mod tests {
         let draft_sub = Some("/a/{id}".to_string());
         let other_sub = Some("/b".to_string());
         let draft = RuleConflictDraft {
+            only_in: None,
             method: "GET",
             sub_path: &draft_sub,
             conditions: &conditions,
         };
         let other = OtherRuleConflictInput {
+            only_in: None,
             name: "other-shape",
             method: "GET",
             sub_path: &other_sub,
@@ -1718,11 +1757,13 @@ mod tests {
         let draft_sub = Some("/orders/{id}".to_string());
         let other_sub = Some("/orders/:orderId".to_string());
         let draft = RuleConflictDraft {
+            only_in: None,
             method: "GET",
             sub_path: &draft_sub,
             conditions: &conditions,
         };
         let other = OtherRuleConflictInput {
+            only_in: None,
             name: "colon-syntax-rule",
             method: "GET",
             sub_path: &other_sub,
@@ -1738,11 +1779,13 @@ mod tests {
         let conditions = ConditionGroup::default();
         let other_sub = Some("/x/{id}".to_string());
         let draft = RuleConflictDraft {
+            only_in: None,
             method: "GET",
             sub_path: &None,
             conditions: &conditions,
         };
         let other = OtherRuleConflictInput {
+            only_in: None,
             name: "specific-path-rule",
             method: "GET",
             sub_path: &other_sub,
@@ -1761,11 +1804,13 @@ mod tests {
     fn find_rule_conflicts_winner_other_when_positioned_before_draft() {
         let conditions = ConditionGroup::default();
         let draft = RuleConflictDraft {
+            only_in: None,
             method: "GET",
             sub_path: &None,
             conditions: &conditions,
         };
         let other = OtherRuleConflictInput {
+            only_in: None,
             name: "earlier-rule",
             method: "GET",
             sub_path: &None,
@@ -1781,11 +1826,13 @@ mod tests {
     fn find_rule_conflicts_winner_draft_when_positioned_after_draft() {
         let conditions = ConditionGroup::default();
         let draft = RuleConflictDraft {
+            only_in: None,
             method: "GET",
             sub_path: &None,
             conditions: &conditions,
         };
         let other = OtherRuleConflictInput {
+            only_in: None,
             name: "later-rule",
             method: "GET",
             sub_path: &None,
@@ -1812,11 +1859,13 @@ mod tests {
             ],
         );
         let draft = RuleConflictDraft {
+            only_in: None,
             method: "GET",
             sub_path: &None,
             conditions: &draft_conditions,
         };
         let other = OtherRuleConflictInput {
+            only_in: None,
             name: "any-of-rule",
             method: "GET",
             sub_path: &None,

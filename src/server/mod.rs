@@ -24,6 +24,7 @@ pub(crate) mod rate_limits;
 pub mod recording;
 pub mod redaction;
 pub mod request_log;
+pub mod states;
 pub mod suggestion;
 pub mod ui_files;
 pub mod validation;
@@ -53,6 +54,7 @@ pub struct AppState {
     pub proxy: ProxyClient,
     pub seq_counters: Arc<RwLock<HashMap<String, Arc<AtomicU64>>>>,
     pub request_log: RequestLog,
+    pub states: states::ServiceStates,
     pub auth_config: AuthConfig,
     pub keycloak: Option<KeycloakClient>,
     pub script_engine: ScriptEngine,
@@ -126,8 +128,10 @@ pub fn build_router_with(
     // Observation and the counts of the rules follow every change of the configuration, whatever the route that made it.
     let observation = state.observation.clone();
     let request_log = state.request_log.clone();
+    let states = state.states.clone();
     state.store.on_change(move |change| {
         request_log.follow(&change);
+        states.follow(&change);
         observation.follow(change);
     });
     let cors = guard.cors_layer();
@@ -242,6 +246,7 @@ mod tests {
             proxy: crate::engine::ProxyClient::new(),
             seq_counters: Arc::new(RwLock::new(HashMap::new())),
             request_log: RequestLog::new(),
+            states: Default::default(),
             auth_config,
             keycloak: None,
             script_engine: crate::engine::script::ScriptEngine::new(),

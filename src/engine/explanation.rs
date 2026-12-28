@@ -17,7 +17,7 @@
 //! |-----------------------------------------------------------------------------------------------------|
 //! | the address: method and path taken, then the path alone, then the method alone, then neither        |
 //! | the segments of the path that differ, when it is not taken                                          |
-//! | the conditions that fail (those of `any_of` are one, that fails when none of them holds)            |
+//! | the conditions that fail (those of `any_of` are one, that fails when none of them holds; the state, one) |
 //! | the conditions whose verdict is unknown                                                             |
 //!
 //! What this does not see: the rules are those of now. One changed since the answer gives another verdict than the one
@@ -66,6 +66,8 @@ pub struct Explanation {
     pub outcome: Verdict,
     pub method_matches: bool,
     pub sub_path_matches: bool,
+    /// Whether the service was in the state the rule asks for.
+    pub state_matches: bool,
     pub all_of: Vec<ConditionVerdict>,
     pub any_of: Vec<ConditionVerdict>,
 }
@@ -95,6 +97,7 @@ fn judge(rule: &Rule, req: &RequestData, whole_body: bool) -> (Explanation, Lack
         method: &rule.method,
         sub_path: &rule.sub_path,
         conditions: &rule.conditions,
+        only_in: rule.state.as_ref().and_then(|s| s.only_in.as_deref()),
     };
     let tested = MatchEngine::evaluate_rule_test(input, req);
     let of = |group: Vec<ConditionEvaluation>| -> Vec<ConditionVerdict> {
@@ -106,7 +109,9 @@ fn judge(rule: &Rule, req: &RequestData, whole_body: bool) -> (Explanation, Lack
     let (all_of, any_of) = (of(tested.group.all_of), of(tested.group.any_of));
     let count = |verdict: Verdict| all_of.iter().filter(|c| c.verdict == verdict).count();
     let one_of = one_of(&any_of);
-    let failed = count(Verdict::Failed) + usize::from(one_of == Verdict::Failed);
+    let failed = count(Verdict::Failed)
+        + usize::from(one_of == Verdict::Failed)
+        + usize::from(!tested.state_matches);
     let unknown = count(Verdict::Unknown) + usize::from(one_of == Verdict::Unknown);
     let address = match (tested.sub_path_matches, tested.method_matches) {
         (true, true) => 0,
@@ -128,6 +133,7 @@ fn judge(rule: &Rule, req: &RequestData, whole_body: bool) -> (Explanation, Lack
         outcome,
         method_matches: tested.method_matches,
         sub_path_matches: tested.sub_path_matches,
+        state_matches: tested.state_matches,
         all_of,
         any_of,
     };

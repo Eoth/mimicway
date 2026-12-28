@@ -859,6 +859,7 @@ fn rule_content(rule: &Rule) -> String {
 /// A suggested rule as the rule form would save it (`toRuleDraft`, ObservationSuggestions.svelte).
 pub(crate) fn to_rule(rule: &SuggestedRule) -> Rule {
     Rule {
+        state: None,
         name: String::new(),
         method: rule.method.clone(),
         sub_path: Some(rule.sub_path.clone()),

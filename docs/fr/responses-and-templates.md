@@ -84,6 +84,7 @@ Exemple : `{"siret":"{{path.siret}}"}` renvoie le paramètre de chemin `siret` d
 | `uuid` | Un identifiant unique généré |
 | `now_ms` / `now_iso` / `now_epoch` | La date et l'heure actuelles, dans plusieurs formats |
 | `seq` | Un compteur d'appels du service : 0 au premier appel, puis 1, 2… |
+| `state` | L'[état](service-state.md) dans lequel le service répond : `start` tant qu'aucune règle n'en a changé |
 | `self_url` | L'adresse de la requête, sans ses paramètres : `http://localhost:7342/orders/7`, pour un lien ou un en-tête `Location`. L'hôte est celui que le client a écrit ; `https` quand un proxy placé devant le dit (`X-Forwarded-Proto`). Vide au-delà de 2 000 caractères |
 | `script` | Le résultat du [script Rhai](rhai-scripts.md) de la règle, si vous en avez écrit un |
 

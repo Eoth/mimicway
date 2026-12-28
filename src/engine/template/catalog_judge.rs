@@ -23,6 +23,7 @@ fn render(template: &str, body: &str) -> String {
     let (query, mut headers) = (path.clone(), path.clone());
     headers.insert("host".to_string(), "localhost:7342".to_string());
     let ctx = TemplateContext {
+        state: crate::models::START,
         path_params: &path,
         query_params: &query,
         headers: &headers,

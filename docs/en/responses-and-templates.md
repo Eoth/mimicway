@@ -84,6 +84,7 @@ Example: `{"siret":"{{path.siret}}"}` returns the `siret` path parameter of the 
 | `uuid` | A generated unique identifier |
 | `now_ms` / `now_iso` / `now_epoch` | The current date and time, in several formats |
 | `seq` | A call counter of the service: 0 for the first call, then 1, 2… |
+| `state` | The [state](service-state.md) the service answers in: `start` until a rule moves it |
 | `self_url` | The address of the request, without its query: `http://localhost:7342/orders/7`, for a link or a `Location` header. The host is the one the client wrote; `https` when a proxy in front says so (`X-Forwarded-Proto`). Empty beyond 2,000 characters |
 | `script` | The result of the rule's [Rhai script](rhai-scripts.md), if you wrote one |
 

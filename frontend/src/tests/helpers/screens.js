@@ -21,6 +21,7 @@ export const fullRule = {
   sub_path: '/x1',
   action: 'mock',
   script: '2',
+  state: { only_in: '1', go_to: '2', after: 2 },
   response_mode: 'advanced',
   conditions: {
     all_of: [{ source: { type: 'QueryParam', key: 'q' }, operator: { type: 'Eq', value: '1' } }],
@@ -49,6 +50,7 @@ const captured = {
   body: '{}',
   body_truncated: true,
   content_type: null,
+  state: '2',
 };
 const logs = [
   {
@@ -163,6 +165,7 @@ export function answerApi(api) {
   api.getLogs.mockResolvedValue(logs);
   api.getVersion.mockResolvedValue({ version: '1' });
   api.explainAnswer.mockResolvedValue({ explanation });
+  api.getState.mockResolvedValue({ state: '2', known: ['1', '2'] });
   api.getHits.mockImplementation(async (name) => ({ rules: name === 'b2' ? { r1: 3 } : {}, unmatched: 1 }));
   api.getMessagingLogs.mockResolvedValue([
     {
