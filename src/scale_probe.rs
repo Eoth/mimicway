@@ -140,6 +140,15 @@ pub const FAMILIES: &[Family] = &[
         env: &[],
         run: service_states,
     },
+    // Hostile paths: a route for each way to put an address among words, all of the same length.
+    Family {
+        name: "suggested-shapes",
+        n: 250,
+        growth: Growth::Linear,
+        about: "cleaned suggestions of n paths of 12 segments, each a word or an e-mail address",
+        env: &[],
+        run: suggested_shapes,
+    },
     // Routes with a segment that a person's value left: each may take the calls of others.
     Family {
         name: "suggested-routes",
@@ -806,7 +815,7 @@ fn suggested_people(n: usize) {
     warm_then_measure(&mut || {
         let cleaner = suggested::Cleaner::new(&endpoints, &seeds);
         let mut found = crate::server::suggestion::suggest_to_clean(&endpoints, &cleaner);
-        suggested::clean_all(&cleaner, &mut found);
+        suggested::clean_all(&cleaner, &mut found, &endpoints);
         assert_eq!(found[0].merged, n - 1);
         black_box(found);
     });
@@ -860,6 +869,44 @@ fn service_states(n: usize) {
     });
 }
 
+fn suggested_shapes(n: usize) {
+    use crate::server::recording::{personal::Seeds, suggested};
+    let endpoints: Vec<_> = (0..n)
+        .map(|i| {
+            let segment = |bit: usize| match i >> bit & 1 {
+                0 => "/zeph@corp.fr",
+                _ => "/w",
+            };
+            let key = ObservationKey {
+                group_name: None,
+                service_name: "svc".into(),
+                method: "GET".into(),
+                sub_path: (0..12).map(segment).collect(),
+                operation: None,
+            };
+            let exchange = ObservedExchange::new(
+                HashMap::new(),
+                HashMap::new(),
+                b"",
+                None,
+                200,
+                HashMap::new(),
+                format!("A{i}").as_bytes(),
+                Some("text/plain".into()),
+            );
+            (key, vec![exchange; 3])
+        })
+        .collect();
+    let seeds = Seeds::drawn();
+    warm_then_measure(&mut || {
+        let cleaner = suggested::Cleaner::new(&endpoints, &seeds);
+        let mut found = crate::server::suggestion::suggest_to_clean(&endpoints, &cleaner);
+        suggested::clean_all(&cleaner, &mut found, &endpoints);
+        assert!(found.len() >= n / 2, "{}", found.len());
+        black_box(found);
+    });
+}
+
 fn suggested_routes(n: usize) {
     use crate::server::recording::{personal::Seeds, suggested};
     let word = |i: usize| -> String {
@@ -902,7 +949,7 @@ fn suggested_routes(n: usize) {
     warm_then_measure(&mut || {
         let cleaner = suggested::Cleaner::new(&endpoints, &seeds);
         let mut found = crate::server::suggestion::suggest_to_clean(&endpoints, &cleaner);
-        suggested::clean_all(&cleaner, &mut found);
+        suggested::clean_all(&cleaner, &mut found, &endpoints);
         assert_eq!(found.len(), 3 * n);
         black_box(found);
     });

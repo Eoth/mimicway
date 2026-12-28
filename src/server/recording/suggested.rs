@@ -316,8 +316,12 @@ impl<'a> Cleaner<'a> {
 }
 
 /// Cleans the suggestions of a service. When a segment of a path became a parameter, those of the same route are one, and
-/// they are put again in the order their rules answer (`order`).
-pub fn clean_all(cleaner: &Cleaner, suggestions: &mut Vec<EndpointSuggestion>) {
+/// they are put again in the order that answers the calls observed on `endpoints` (`order`).
+pub fn clean_all(
+    cleaner: &Cleaner,
+    suggestions: &mut Vec<EndpointSuggestion>,
+    endpoints: &[(ObservationKey, Vec<ObservedExchange>)],
+) {
     // No rule can ask for an operation without its name.
     suggestions.retain(|suggestion| {
         let mut operation = suggestion.operation.iter();
@@ -358,7 +362,7 @@ pub fn clean_all(cleaner: &Cleaner, suggestions: &mut Vec<EndpointSuggestion>) {
         suggestion.paths = paths.into_iter().take(MAX_LISTED_PATHS).collect();
     }
     *suggestions = joined;
-    order::put_in_order(suggestions);
+    order::put_in_order(suggestions, endpoints);
 }
 
 /// Merges the rules that ask for the same thing, and puts a rule after every one that asks for all it does and more, or

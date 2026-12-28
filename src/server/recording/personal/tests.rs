@@ -1253,6 +1253,14 @@ fn a_birth_date_is_found_between_any_signs() {
         "[UTC]",
         "[!Europe/Paris][u-ca=iso8601]",
         "[07]",
+        " [39 years old, verified]",
+        "[1 rue des Lilas, Quimper]",
+        "[America/New_York][+02:00]",
+        "[America/New_York] [u-ca=iso8601]",
+        "[America/New_York];",
+        "[America/New_York",
+        "[ America/New_York ]",
+        "[America/New_York]/1990-01-02[America/New_York]",
     ];
     for date in [
         "1985-07-14",

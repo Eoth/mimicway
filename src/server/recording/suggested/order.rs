@@ -2,219 +2,214 @@
 //!
 //! `suggestion::routes` puts a literal segment before a parameter, which is right for the paths as they were called. A
 //! segment that held a personal value then takes other values than its own: its route may answer the calls of one that
-//! comes after it. Between two routes, what decides is what each rule takes whole of the other route:
+//! comes after it. What each route takes of another is not deduced from its conditions: the calls observed are asked of
+//! the rules, by the engine that will answer them.
 //!
-//! | The first takes, of the second | The second takes, of the first | Which comes first |
-//! |---|---|---|
-//! | calls | none | the second |
-//! | calls | as many | as they were |
-//! | calls | fewer | the second |
-//! | none, or only some requests of a rule | the same | as they were |
+//! 1. The routes are ordered by what they ask (`by_what_they_ask`): a literal segment, a value, a shape, anything.
+//! 2. Of two routes that answer each other's calls differently, the one that loses more calls when it comes second is put
+//!    first; as many in both directions, or none, leaves them as they were.
+//! 3. The second order is given only when more calls are answered by their own route than in the first one.
 //!
-//! Only the routes that have such a segment are compared with the others, through the segments they still write: the
-//! cost follows the number of rules, not of pairs of routes.
-use crate::engine::matcher::{PatternSegment, pattern_segments};
-use crate::models::{Condition, ConditionSource, Operator};
-use crate::server::suggestion::{EndpointSuggestion, SuggestedRule, rules_of};
-use std::cmp::Reverse;
-use std::collections::{BTreeSet, BinaryHeap, HashMap, HashSet};
+//! A call is asked only of the routes that write its literal segments, at most `MAX_TAKERS` of them: the cost follows the
+//! number of calls, not the pairs of routes. Past that number, the first order stands.
+use crate::engine::RequestData;
+use crate::engine::matcher::{MatchEngine, PatternSegment, pattern_segments};
+use crate::models::{Condition, ConditionGroup, ConditionSource, Operator, Rule};
+use crate::server::observation::{ObservationKey, ObservedExchange};
+use crate::server::suggestion::{EndpointSuggestion, rules_of};
+use std::collections::{BTreeSet, HashMap};
 
-/// What a rule asks of a segment of the path.
-enum Asked<'s> {
-    /// One of these texts.
-    Among(Vec<&'s str>),
-    /// This shape.
-    Like(&'s str),
-    Anything,
-}
+/// The most routes a call is asked of, beside its own.
+const MAX_TAKERS: usize = 32;
+/// The most places of the literal segments that are looked up for a call: `/{id}/open` and `/list/{id}` have two.
+const MAX_SHAPES: usize = 64;
 
-impl Asked<'_> {
-    /// Whether every segment that `other` takes is taken by this one.
-    fn takes(&self, other: &Self) -> bool {
-        match (self, other) {
-            (Self::Anything, _) => true,
-            (Self::Among(own), Self::Among(others)) => others.iter().all(|o| own.contains(o)),
-            (Self::Like(own), Self::Like(other)) => own == other,
-            (Self::Like(shape), Self::Among(others)) => crate::engine::regex_cache::text(shape)
-                .is_some_and(|shape| others.iter().all(|other| shape.is_match(other))),
-            _ => false,
-        }
-    }
-}
-
-struct Asking<'s> {
-    segments: Vec<Asked<'s>>,
-    /// The conditions on anything but the path.
-    others: Vec<&'s Condition>,
-    calls: usize,
-}
-
-impl<'s> Asking<'s> {
-    fn of(pattern: &'s [PatternSegment], rule: &'s SuggestedRule) -> Self {
-        let on = |name: &str, conditions: &'s [Condition]| -> Vec<&'s Operator> {
-            let asked = conditions.iter().filter(
-                |c| matches!(&c.source, ConditionSource::PathParam(asked) if asked == name),
-            );
-            asked.map(|c| &c.operator).collect()
+/// What a route asks, the one that asks the least last: for each segment, a literal (0), a value (1), a shape (2) or
+/// nothing that another route could not have (3); then whether it takes every SOAP operation.
+fn asks(suggestion: &EndpointSuggestion) -> (Vec<u8>, bool) {
+    // The least that one of its rules asks of a parameter.
+    let of_parameter = |name: &str| {
+        let of = |c: &Condition| match (&c.source, &c.operator) {
+            (ConditionSource::PathParam(asked), Operator::Eq(_)) if asked == name => 1,
+            (ConditionSource::PathParam(asked), Operator::Regex(_)) if asked == name => 2,
+            _ => 3,
         };
-        let conditions = &rule.conditions;
-        let segments = pattern.iter().map(|segment| {
-            let PatternSegment::Param(name) = segment else {
-                return match segment {
-                    PatternSegment::Literal(text) => Asked::Among(vec![text]),
-                    _ => Asked::Anything,
-                };
-            };
-            let mut all_of = on(name, &conditions.all_of).into_iter();
-            let one = all_of.find_map(|operator| match operator {
-                Operator::Eq(value) => Some(Asked::Among(vec![value])),
-                Operator::Regex(shape) => Some(Asked::Like(shape)),
-                _ => None,
-            });
-            one.unwrap_or_else(|| {
-                let one_of = on(name, &conditions.any_of);
-                let values: Option<Vec<&str>> = one_of
-                    .iter()
-                    .map(|operator| match operator {
-                        Operator::Eq(value) => Some(value.as_str()),
-                        _ => None,
-                    })
-                    .collect();
-                match values {
-                    Some(values) if !values.is_empty() => Asked::Among(values),
-                    _ => Asked::Anything,
-                }
-            })
+        let rules = rules_of(&suggestion.outcome).into_iter();
+        let by_rule = rules.map(|rule| {
+            let ConditionGroup { all_of, any_of } = &rule.conditions;
+            let one_of = any_of.iter().map(of).max();
+            all_of.iter().map(of).chain(one_of).min().unwrap_or(3)
         });
-        let others = conditions.all_of.iter().chain(&conditions.any_of);
-        Self {
-            segments: segments.collect(),
-            others: others
-                .filter(|c| !matches!(c.source, ConditionSource::PathParam(_)))
-                .collect(),
-            calls: rule.sample_count,
-        }
-    }
+        by_rule.max().unwrap_or(3)
+    };
+    let segments = pattern_segments(&suggestion.sub_path);
+    let segments = segments.iter().map(|segment| match segment {
+        PatternSegment::Literal(_) => 0,
+        PatternSegment::Param(name) => of_parameter(name),
+        _ => 3,
+    });
+    (segments.collect(), suggestion.operation.is_none())
+}
 
-    /// Whether this rule answers every request of the other one.
-    fn takes(&self, other: &Self) -> bool {
-        self.others.iter().all(|c| other.others.contains(c))
-            && self.segments.len() == other.segments.len()
-            && self
-                .segments
-                .iter()
-                .zip(&other.segments)
-                .all(|(a, b)| a.takes(b))
+fn by_what_they_ask(suggestions: &mut [EndpointSuggestion]) {
+    suggestions.sort_by_cached_key(asks);
+}
+
+/// A call observed: the route its rule comes from, and the others that would answer it, with something else or not.
+struct Call {
+    own: usize,
+    takers: Vec<(usize, bool)>,
+}
+
+impl Call {
+    /// Whether its own route answers it, or another one with the same thing, the routes being at these places.
+    fn is_right(&self, place: &[usize]) -> bool {
+        let first = self.takers.iter().min_by_key(|(at, _)| place[*at]);
+        first.is_none_or(|(at, same)| *same || place[self.own] < place[*at])
     }
 }
 
-/// The calls of a route that another one would answer, coming before it.
-fn taken(by: &[Asking], of: &[Asking]) -> usize {
-    let lost = of
-        .iter()
-        .filter(|rule| by.iter().any(|own| own.takes(rule)));
-    lost.map(|rule| rule.calls).sum()
+fn request_of(key: &ObservationKey, exchange: &ObservedExchange) -> RequestData {
+    RequestData {
+        state: None,
+        query_params: exchange.request_query_params.clone(),
+        headers: exchange.request_headers.clone(),
+        body: exchange.request_body.clone().into_bytes(),
+        content_type: exchange.request_content_type.clone(),
+        path_params: exchange.request_path_params.clone(),
+        method: key.method.clone(),
+        remaining_path: key.sub_path.clone(),
+    }
 }
 
-/// Puts the routes in the order of the table above.
-pub(super) fn put_in_order(suggestions: &mut [EndpointSuggestion]) {
+/// The routes by their method, their length and the literal segments they write, with their places.
+type Writing<'s> = HashMap<(&'s str, usize, Vec<(usize, &'s str)>), Vec<usize>>;
+
+/// The calls that a route answers and another one would.
+fn contested(
+    suggestions: &[EndpointSuggestion],
+    endpoints: &[(ObservationKey, Vec<ObservedExchange>)],
+) -> Vec<Call> {
     let patterns: Vec<Vec<PatternSegment>> = suggestions
         .iter()
         .map(|s| pattern_segments(&s.sub_path))
         .collect();
-    let asking: Vec<Vec<Asking>> = suggestions
+    let rules: Vec<Vec<Rule>> = suggestions
         .iter()
-        .zip(&patterns)
-        .map(|(suggestion, pattern)| {
-            let rules = rules_of(&suggestion.outcome);
-            rules.iter().map(|rule| Asking::of(pattern, rule)).collect()
+        .map(|s| {
+            let rules = rules_of(&s.outcome).into_iter();
+            rules.map(crate::server::automatic::to_rule).collect()
         })
         .collect();
-    // The routes that may take the calls of another one, by what they write: the method, the operation, and the literal
-    // segments with their places.
-    type Written<'s> = (&'s str, Option<&'s str>, usize, Vec<(usize, &'s str)>);
-    let written = |at: usize, kept: &dyn Fn(usize) -> bool| -> Option<Written> {
-        let texts = patterns[at].iter().enumerate().filter(|(i, _)| kept(*i));
-        let texts = texts.map(|(i, segment)| match segment {
-            PatternSegment::Literal(text) => Some((i, text.as_str())),
-            _ => None,
-        });
-        let one = &suggestions[at];
-        let texts: Option<Vec<_>> = texts.collect();
-        Some((
-            &one.method,
-            one.operation.as_deref(),
-            patterns[at].len(),
-            texts?,
-        ))
-    };
-    let is_literal = |at: usize, i: usize| matches!(patterns[at][i], PatternSegment::Literal(_));
-    let mut takers: HashMap<Written, Vec<usize>> = HashMap::new();
-    let mut shapes: BTreeSet<Vec<bool>> = BTreeSet::new();
+    let mut writing: Writing = HashMap::new();
+    // The places of the literal segments in a path of each length.
+    let mut shapes: HashMap<usize, BTreeSet<Vec<usize>>> = HashMap::new();
+    let mut routes_of: HashMap<(&str, &str, Option<&str>), usize> = HashMap::new();
     for (at, suggestion) in suggestions.iter().enumerate() {
-        if suggestion.replaced.iter().any(|name| name == PATH) {
-            shapes.insert((0..patterns[at].len()).map(|i| is_literal(at, i)).collect());
-            if let Some(key) = written(at, &|i| is_literal(at, i)) {
-                takers.entry(key).or_default().push(at);
+        let written: Vec<(usize, &str)> = patterns[at]
+            .iter()
+            .enumerate()
+            .filter_map(|(i, segment)| match segment {
+                PatternSegment::Literal(text) => Some((i, text.as_str())),
+                _ => None,
+            })
+            .collect();
+        let method = suggestion.method.as_str();
+        let length = patterns[at].len();
+        let shape = written.iter().map(|(i, _)| *i).collect();
+        shapes.entry(length).or_default().insert(shape);
+        let key = (method, length, written);
+        writing.entry(key).or_default().push(at);
+        for path in &suggestion.every_path {
+            routes_of.insert((method, path, suggestion.operation.as_deref()), at);
+        }
+    }
+    let mut calls = Vec::new();
+    for (key, exchanges) in endpoints {
+        let (method, path) = (key.method.as_str(), key.sub_path.as_str());
+        let route = |operation| routes_of.get(&(method, path, operation));
+        let Some(&own) = route(key.operation.as_deref()).or_else(|| route(None)) else {
+            continue;
+        };
+        let segments: Vec<&str> = path.split('/').filter(|s| !s.is_empty()).collect();
+        let shapes = shapes.get(&segments.len()).into_iter().flatten();
+        let others: Vec<usize> = shapes
+            .take(MAX_SHAPES)
+            .filter_map(|shape| {
+                let written = shape.iter().map(|&i| (i, segments[i])).collect();
+                writing.get(&(method, segments.len(), written))
+            })
+            .flatten()
+            .copied()
+            .filter(|&at| at != own)
+            .take(MAX_TAKERS)
+            .collect();
+        if others.is_empty() {
+            continue;
+        }
+        for exchange in exchanges {
+            let request = request_of(key, exchange);
+            let answer = |at: usize| {
+                let first = MatchEngine::first_match(&rules[at], &request);
+                first.map(|(rule, _)| (&rule.response, &rule.script))
+            };
+            let Some(observed) = answer(own) else {
+                continue;
+            };
+            let takers = others.iter().filter_map(|&at| Some((at, answer(at)?)));
+            let takers: Vec<_> = takers.map(|(at, said)| (at, said == observed)).collect();
+            if !takers.is_empty() {
+                calls.push(Call { own, takers });
             }
+        }
+    }
+    calls
+}
+
+/// Puts the routes in the order described above.
+pub(super) fn put_in_order(
+    suggestions: &mut [EndpointSuggestion],
+    endpoints: &[(ObservationKey, Vec<ObservedExchange>)],
+) {
+    by_what_they_ask(suggestions);
+    let calls = contested(suggestions, endpoints);
+    // The calls that the first route of a pair loses when it comes after the second.
+    let mut lost: HashMap<(usize, usize), usize> = HashMap::new();
+    for call in &calls {
+        for (taker, _) in call.takers.iter().filter(|(_, same)| !same) {
+            *lost.entry((call.own, *taker)).or_default() += 1;
         }
     }
     let mut after: Vec<Vec<usize>> = vec![Vec::new(); suggestions.len()];
     let mut waits = vec![0_usize; suggestions.len()];
-    let mut said: HashSet<(usize, usize)> = HashSet::new();
-    for at in 0..suggestions.len() {
-        for shape in shapes.iter().filter(|s| s.len() == patterns[at].len()) {
-            // A parameter told by its values may be all that a literal segment takes; no route is written so.
-            let Some(key) = written(at, &|i| shape[i]) else {
-                continue;
-            };
-            for &taker in takers.get(&key).into_iter().flatten() {
-                if taker == at || !said.insert((taker.min(at), taker.max(at))) {
-                    continue;
-                }
-                let of_this = taken(&asking[taker], &asking[at]);
-                let of_taker = taken(&asking[at], &asking[taker]);
-                let (first, then) = match of_this.cmp(&of_taker) {
-                    std::cmp::Ordering::Equal => continue,
-                    std::cmp::Ordering::Greater => (at, taker),
-                    std::cmp::Ordering::Less => (taker, at),
-                };
-                after[first].push(then);
-                waits[then] += 1;
-            }
+    for (&(first, then), &calls) in &lost {
+        if calls > lost.get(&(then, first)).copied().unwrap_or(0) {
+            after[first].push(then);
+            waits[then] += 1;
         }
     }
-    // As they were, each once those that come before it are there.
-    let mut ready: BinaryHeap<Reverse<usize>> = BinaryHeap::new();
-    ready.extend((0..waits.len()).filter(|at| waits[*at] == 0).map(Reverse));
-    let mut place = vec![usize::MAX; waits.len()];
-    let (mut next, mut placed) = (0, 0);
-    while placed < waits.len() {
-        // Three routes may each want to be before the next: the first of them breaks the ring.
-        let at = ready.pop().map_or_else(
-            || {
-                while place[next] != usize::MAX {
-                    next += 1;
-                }
-                next
-            },
-            |Reverse(at)| at,
-        );
-        if place[at] != usize::MAX {
-            continue;
-        }
-        place[at] = placed;
-        placed += 1;
+    // As they were, each once those that come before it are there. Three routes may each want to be before the next: the
+    // first of them breaks the ring.
+    let mut ready: BTreeSet<usize> = (0..waits.len()).filter(|at| waits[*at] == 0).collect();
+    let mut left: BTreeSet<usize> = (0..waits.len()).collect();
+    let mut place = vec![0; waits.len()];
+    for turn in 0..place.len() {
+        let Some(at) = ready.pop_first().or_else(|| left.first().copied()) else {
+            break;
+        };
+        left.remove(&at);
+        place[at] = turn;
         for &then in &after[at] {
             waits[then] -= 1;
-            if waits[then] == 0 {
-                ready.push(Reverse(then));
+            if waits[then] == 0 && left.contains(&then) {
+                ready.insert(then);
             }
         }
     }
-    let mut at = place.into_iter();
-    suggestions.sort_by_cached_key(|_| at.next());
+    let right = |place: &[usize]| calls.iter().filter(|call| call.is_right(place)).count();
+    let as_they_were: Vec<usize> = (0..suggestions.len()).collect();
+    if right(&place) > right(&as_they_were) {
+        let mut at = place.into_iter();
+        suggestions.sort_by_cached_key(|_| at.next());
+    }
 }
-
-/// What `EndpointSuggestion::replaced` says when a segment of the path became a parameter.
-const PATH: &str = "/";

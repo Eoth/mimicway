@@ -806,9 +806,19 @@ fn fits(kind: Kind, value: &str, written: Written) -> bool {
                     .all(|c| c.is_ascii_alphanumeric() || " -".contains(c))
         }
         Kind::BirthDate => {
-            let date = without_zone(value);
-            let letters = date.chars().filter(|c| c.is_alphabetic()).count();
-            (6..=40).contains(&date.len()) && value.len() <= 80 && figures >= 4 && letters <= 12
+            // Whole, before a bracket or between two: a zone, a calendar (RFC 9557) or a remark may follow the date, however
+            // they are written.
+            let is_date = |part: &str| {
+                let letters = part.chars().filter(|c| c.is_alphabetic()).count();
+                (6..=40).contains(&part.len()) && letters <= 12
+            };
+            value.len() <= 80
+                && figures >= 4
+                && (is_date(value)
+                    || value.split('[').any(is_date)
+                    || value
+                        .match_indices('[')
+                        .any(|(at, _)| is_date(&value[..at])))
         }
         Kind::Credential => {
             secrets::is_secret_text(value)
@@ -816,22 +826,6 @@ fn fits(kind: Kind, value: &str, written: Written) -> bool {
         }
         Kind::Email | Kind::Iban | Kind::Card => false,
     }
-}
-
-/// A date without the zone and the calendar written after it (RFC 9557): `[Europe/Paris][u-ca=iso8601]`. Brackets around
-/// the date, or around a part of it, are no zone.
-fn without_zone(date: &str) -> &str {
-    let mut date = date.trim_end();
-    while let Some((before, zone)) = date.strip_suffix(']').and_then(|d| d.rsplit_once('[')) {
-        let named = zone
-            .trim_start_matches('!')
-            .starts_with(char::is_alphabetic);
-        if !named || !before.contains(|c: char| c.is_ascii_digit()) {
-            break;
-        }
-        date = before;
-    }
-    date
 }
 
 /// What is known of what holds fields, once they are all read.

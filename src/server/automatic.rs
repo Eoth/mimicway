@@ -939,7 +939,7 @@ fn wanted(
             suggestion::retain_rules(&mut suggestion.outcome, |rule| !unreached(rule));
         kept.push(suggestion);
     }
-    clean_all(&cleaner, &mut kept);
+    clean_all(&cleaner, &mut kept, endpoints);
     for suggestion in &kept {
         let label = route_label(suggestion);
         for (i, rule) in suggestion::rules_of(&suggestion.outcome)

@@ -1059,7 +1059,7 @@ async fn get_service_suggestions_impl(
             &links::Covers::from_config(&config),
             links::OwnAddress::latest(&endpoints).as_ref(),
         );
-        clean_all(&cleaner, &mut suggestions);
+        clean_all(&cleaner, &mut suggestions, &endpoints);
         suggestions
     })
     .await

@@ -127,6 +127,9 @@ pub struct EndpointSuggestion {
     /// Literal paths observed under the pattern, sorted, at most `MAX_LISTED_PATHS` of them.
     pub paths: Vec<String>,
     pub path_count: usize,
+    /// All of them: which route a call belongs to (`recording::suggested`).
+    #[serde(skip)]
+    pub every_path: Vec<String>,
     pub sample_count: usize,
     /// The SOAP operation the suggestion stands for, when the route's calls name one each (`body_fields`).
     pub operation: Option<String>,
@@ -174,6 +177,7 @@ impl EndpointSuggestion {
         };
         self.paths.extend(other.paths);
         self.path_count += other.path_count;
+        self.every_path.extend(other.every_path);
         self.sample_count += other.sample_count;
         self.left_out.extend(other.left_out);
         self.truncated_request_bodies += other.truncated_request_bodies;
@@ -449,6 +453,7 @@ fn suggest_with(
                     .take(MAX_LISTED_PATHS)
                     .map(|p| p.to_string())
                     .collect(),
+                every_path: route.literal_paths.iter().map(|p| p.to_string()).collect(),
                 sub_path: route.pattern.clone(),
                 sample_count: group.len(),
                 operation: operation.map(str::to_string),
