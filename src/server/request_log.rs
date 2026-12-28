@@ -214,8 +214,8 @@ struct Entries {
 
 /// When the calls of each service were last forgotten, counted in times that some were: a test that started again
 /// learns from it that somebody else did since, and that the calls it is about to check may be gone.
-#[derive(Default)]
 struct Forgotten {
+    /// Counted from the time this server started, so that a number given by an earlier one is older than any of its own.
     times: u64,
     /// The last time those of every service were.
     all: u64,
@@ -224,6 +224,17 @@ struct Forgotten {
 
 /// Services whose time is kept. Past it, all of them are said to have been forgotten: a check is refused, not wrong.
 const MAX_FORGOTTEN: usize = 10_000;
+
+impl Default for Forgotten {
+    fn default() -> Self {
+        let start = RequestLog::now_ms();
+        Self {
+            times: start,
+            all: start,
+            of: HashMap::new(),
+        }
+    }
+}
 
 impl Forgotten {
     fn all(&mut self) {
@@ -245,7 +256,7 @@ impl Forgotten {
 
     /// Whether some calls of these services were forgotten after that time.
     fn since(&self, time: u64, chosen: impl Fn(Option<&str>, &str) -> bool) -> bool {
-        // A time to come is one of the server before it was started again.
+        // A time to come is one of a server whose clock was ahead.
         time > self.times
             || self.all > time
             || self.of.iter().any(|(group, of_group)| {
@@ -986,6 +997,19 @@ mod tests {
             entries[0].path,
             format!("/svc/{}", DEFAULT_MAX_ENTRIES + 19)
         );
+    }
+
+    #[test]
+    fn a_time_given_by_a_server_before_this_one_is_past() {
+        let earlier = RequestLog::new();
+        earlier.clear(None);
+        let given = earlier.time();
+        std::thread::sleep(std::time::Duration::from_millis(5));
+        let log = RequestLog::new();
+        assert!(log.forgotten_since(given, |_, _| true));
+        assert!(!log.forgotten_since(log.time(), |_, _| true));
+        log.clear(None);
+        assert!(!log.forgotten_since(log.time(), |_, _| true));
     }
 
     #[test]

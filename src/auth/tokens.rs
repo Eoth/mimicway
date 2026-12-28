@@ -104,6 +104,9 @@ struct Inner {
     kept: RwLock<Vec<Kept>>,
     /// Held while the file is written, from the reading of what it will hold: the last write holds the last change.
     writing: Mutex<()>,
+    /// The configuration is read from files, which come and go (`MOCKS_DIR`): a token keeps the groups it was given, by
+    /// their names alone, and opens those there are.
+    of_files: bool,
 }
 
 #[derive(Clone, Default)]
@@ -111,8 +114,9 @@ pub struct ApiTokens(Arc<Inner>);
 
 impl ApiTokens {
     /// Reads the tokens of a data directory. A file that cannot be read stops the server: starting without the tokens
-    /// would write that over them at the first change.
-    pub fn open(data_dir: &Path, config: &MockConfig) -> Result<Self, String> {
+    /// would write that over them at the first change. `config`: the groups they follow, none when these are read from
+    /// files.
+    pub fn open(data_dir: &Path, config: Option<&MockConfig>) -> Result<Self, String> {
         let file = data_dir.join(FILE);
         let said = |why: &dyn std::fmt::Display| {
             format!("cannot read the API tokens from {}: {why}", file.display())
@@ -126,9 +130,12 @@ impl ApiTokens {
             file: Some(file),
             kept: RwLock::new(kept),
             writing: Mutex::default(),
+            of_files: config.is_none(),
         }));
         // The configuration may have been changed by hand while the server was stopped.
-        tokens.follow(&ConfigChange::Replaced(config));
+        if let Some(config) = config {
+            tokens.follow(&ConfigChange::Replaced(config));
+        }
         Ok(tokens)
     }
 
@@ -207,6 +214,9 @@ impl ApiTokens {
     /// Follows the groups (`MockStore::on_change`): a group renamed is so in the tokens, and one that is gone leaves
     /// them.
     pub fn follow(&self, change: &ConfigChange<'_>) {
+        if self.0.of_files {
+            return;
+        }
         let (after, renamed) = match change {
             ConfigChange::Replaced(after) => (after, HashMap::new()),
             ConfigChange::Edited { before, after } => (after, renamed(before, after)),

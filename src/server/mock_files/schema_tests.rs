@@ -35,6 +35,18 @@ fn written() -> Value {
     let _ = generator.subschema_for::<Group>();
     let mut kinds = Value::Object(generator.take_definitions(true));
     finished(&mut kinds);
+    for (kind, schema) in kinds.as_object_mut().unwrap() {
+        for (key, value) in given::left_out(kind) {
+            schema["properties"][key]["default"] = value;
+            if let Some(Value::Array(required)) = schema.get_mut("required") {
+                required.retain(|one| one != key);
+            }
+        }
+    }
+    // How a JSON file names its schema to an editor.
+    for kind in ["Configuration", "Service", "Group"] {
+        kinds[kind]["properties"]["$schema"] = json!({ "type": "string" });
+    }
     json!({
         "$schema": "https://json-schema.org/draft/2020-12/schema",
         "title": "Mimicway mocks",

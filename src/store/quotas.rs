@@ -43,6 +43,10 @@ pub struct Quotas {
 }
 
 impl Quotas {
+    pub fn from_env() -> Self {
+        Self::from_lookup(crate::settings::env)
+    }
+
     pub fn from_lookup(lookup: impl Fn(&str) -> Option<String>) -> Self {
         let number = |name, default| crate::settings::number(&lookup, name, default);
         Self {

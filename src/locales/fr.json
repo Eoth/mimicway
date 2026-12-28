@@ -249,5 +249,9 @@
   "There is no .yaml, .yml or .json file here.": "Il n'y a ici aucun fichier .yaml, .yml ou .json.",
   "This Mimicway does not read its mocks from files (MOCKS_DIR).": "Ce Mimicway ne lit pas ses mocks dans des fichiers (MOCKS_DIR).",
   "This file is over {0} bytes.": "Ce fichier dépasse {0} octets.",
-  "Unknown key: {0}.": "Clé inconnue : {0}."
+  "Unknown key: {0}.": "Clé inconnue : {0}.",
+  "The files that rules answer with take {0} bytes, over the limit of {1} (MAX_FILES_BYTES).": "Les fichiers envoyés par les règles prennent {0} octets, au-delà de la limite de {1} (MAX_FILES_BYTES).",
+  "The name of this file is not UTF-8.": "Le nom de ce fichier n'est pas en UTF-8.",
+  "This is not a file.": "Ce n'est pas un fichier.",
+  "the key \"{0}\" is given twice": "la clé « {0} » est donnée deux fois"
 }

@@ -98,7 +98,7 @@ proptest! {
         let dir = temp_data_dir("tokens-model");
         std::fs::create_dir_all(&dir).unwrap();
         let mut model = Model::default();
-        let mut tokens = ApiTokens::open(&dir, &config(&[])).unwrap();
+        let mut tokens = ApiTokens::open(&dir, Some(&config(&[]))).unwrap();
         for op in ops {
             let before = config(&model.names());
             let taken = |name: &str, model: &Model| model.groups.iter().any(|g| g.1 == name);
@@ -144,7 +144,7 @@ proptest! {
                         model.tokens.remove(at);
                     }
                 }
-                Op::Restart => tokens = ApiTokens::open(&dir, &before).unwrap(),
+                Op::Restart => tokens = ApiTokens::open(&dir, Some(&before)).unwrap(),
                 _ => {}
             }
             let after = config(&model.names());
@@ -191,7 +191,7 @@ fn a_token_lasts_the_days_it_was_given() {
 fn the_file_never_holds_a_secret_and_only_its_owner_reads_it() {
     let dir = temp_data_dir("tokens-file");
     std::fs::create_dir_all(&dir).unwrap();
-    let tokens = ApiTokens::open(&dir, &config(&[])).unwrap();
+    let tokens = ApiTokens::open(&dir, Some(&config(&[]))).unwrap();
     let secret = create(&tokens, token("one", Scope::Admin, &[]))
         .unwrap()
         .unwrap();
@@ -204,10 +204,10 @@ fn the_file_never_holds_a_secret_and_only_its_owner_reads_it() {
         let mode = std::os::unix::fs::PermissionsExt::mode(&file.metadata().unwrap().permissions());
         assert_eq!(mode & 0o777, 0o600);
     }
-    let reopened = ApiTokens::open(&dir, &config(&[])).unwrap();
+    let reopened = ApiTokens::open(&dir, Some(&config(&[]))).unwrap();
     assert_eq!(reopened.check(&secret).unwrap().name, "one");
     assert!(reopened.revoke("one").unwrap());
-    let reopened = ApiTokens::open(&dir, &config(&[])).unwrap();
+    let reopened = ApiTokens::open(&dir, Some(&config(&[]))).unwrap();
     assert_eq!(reopened.check(&secret), Err(Refused::Unknown));
 }
 
@@ -216,7 +216,7 @@ fn a_file_that_cannot_be_read_stops_the_server_and_stays() {
     let dir = temp_data_dir("tokens-broken");
     std::fs::create_dir_all(&dir).unwrap();
     std::fs::write(dir.join(FILE), "[{").unwrap();
-    let error = ApiTokens::open(&dir, &config(&[])).err().unwrap();
+    let error = ApiTokens::open(&dir, Some(&config(&[]))).err().unwrap();
     assert!(error.contains(FILE), "{error}");
     assert_eq!(std::fs::read_to_string(dir.join(FILE)).unwrap(), "[{");
 }
@@ -225,7 +225,7 @@ fn a_file_that_cannot_be_read_stops_the_server_and_stays() {
 fn a_token_that_cannot_be_written_is_not_created_and_one_revoked_opens_nothing_all_the_same() {
     let dir = temp_data_dir("tokens-unwritable");
     std::fs::create_dir_all(&dir).unwrap();
-    let tokens = ApiTokens::open(&dir, &config(&[])).unwrap();
+    let tokens = ApiTokens::open(&dir, Some(&config(&[]))).unwrap();
     let secret = create(&tokens, token("one", Scope::Admin, &[]))
         .unwrap()
         .unwrap();
@@ -245,7 +245,7 @@ fn a_token_that_cannot_be_written_is_not_created_and_one_revoked_opens_nothing_a
     assert!(tokens.revoke("one").unwrap());
     assert!(tokens.list().is_empty());
     assert!(!tokens.revoke("one").unwrap());
-    let reopened = ApiTokens::open(&dir, &config(&[])).unwrap();
+    let reopened = ApiTokens::open(&dir, Some(&config(&[]))).unwrap();
     assert_eq!(reopened.check(&secret), Err(Refused::Unknown));
 }
 
@@ -264,7 +264,7 @@ fn there_is_a_most_to_the_number_of_tokens() {
 #[test]
 fn a_revocation_the_disk_refused_ends_with_the_next_file_written() {
     let dir = temp_data_dir("tokens-late");
-    let tokens = ApiTokens::open(&dir, &config(&["a".into()])).unwrap();
+    let tokens = ApiTokens::open(&dir, Some(&config(&["a".into()]))).unwrap();
     let secret = create(&tokens, token("one", Scope::Read, &["a"])).unwrap();
     std::fs::remove_dir_all(&dir).unwrap();
     assert!(tokens.revoke("one").is_err());
@@ -274,6 +274,37 @@ fn a_revocation_the_disk_refused_ends_with_the_next_file_written() {
         .unwrap();
     let left: Vec<_> = tokens.list().into_iter().map(|t| t.name).collect();
     assert_eq!(left, ["two"]);
-    let reopened = ApiTokens::open(&dir, &config(&["a".into()])).unwrap();
+    let reopened = ApiTokens::open(&dir, Some(&config(&["a".into()]))).unwrap();
     assert_eq!(reopened.check(&secret.unwrap()), Err(Refused::Unknown));
+}
+
+/// Files are renamed, and gone for as long as a branch is: no order of the groups and no absence says anything of them.
+#[test]
+fn a_token_keeps_its_groups_while_the_configuration_is_read_from_files() {
+    let dir = temp_data_dir("tokens-files");
+    let named =
+        |names: &[&str]| config(&names.iter().map(|one| one.to_string()).collect::<Vec<_>>());
+    let of_store = ApiTokens::open(&dir, Some(&named(&["pay"]))).unwrap();
+    create(&of_store, token("ci", Scope::Read, &["pay"]))
+        .unwrap()
+        .unwrap();
+    let of_files = ApiTokens::open(&dir, None).unwrap();
+    create(&of_files, token("other", Scope::Read, &["alpha"]))
+        .unwrap()
+        .unwrap();
+    let changes = [
+        (named(&["alpha", "pay"]), named(&["pay", "z"])),
+        (named(&["pay", "z"]), named(&["z", "pay"])),
+        (named(&["z", "pay"]), named(&[])),
+    ];
+    for (before, after) in &changes {
+        of_files.follow(&ConfigChange::Edited { before, after });
+    }
+    let groups = |tokens: &ApiTokens| -> Vec<Vec<String>> {
+        tokens.list().into_iter().map(|one| one.groups).collect()
+    };
+    assert_eq!(groups(&of_files), [["pay"], ["alpha"]]);
+    // Back to its own configuration, which has no group `alpha`.
+    let of_store = ApiTokens::open(&dir, Some(&named(&["pay"]))).unwrap();
+    assert_eq!(groups(&of_store), [vec!["pay".to_string()], vec![]]);
 }

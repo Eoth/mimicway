@@ -31,7 +31,7 @@ An admin token can still do lasting harm, as a super-admin can: it names members
 
 **They are in a file of their own**, outside the configuration: a file someone exports and shares, or a backup restored, neither gives a token away nor brings a revoked one back. A file that cannot be read stops the server, which would otherwise write an empty list over it.
 
-**A token holds names of groups, and follows them.** Anyone who signs in may create a group: if a token kept the name of a deleted group, whoever took that name would fall under it. So a group that goes leaves the tokens at once, and one that is renamed is renamed in them. A configuration replaced whole keeps the groups whose names are in the new one.
+**A token holds names of groups, and follows them.** Anyone who signs in may create a group: if a token kept the name of a deleted group, whoever took that name would fall under it. So a group that goes leaves the tokens at once, and one that is renamed is renamed in them. A configuration replaced whole keeps the groups whose names are in the new one. When the configuration is read from files (`MOCKS_DIR`), nobody who signs in creates a group, and the files come and go with the branches of a repository: a token then keeps the names it was given, and opens the groups that have them.
 
 **A call is judged twice**: when it arrives, and once its body has come, which takes as long as the caller wants. Revoking stops at once what has not begun to act.
 

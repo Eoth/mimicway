@@ -63,9 +63,7 @@ pub enum WsdlMode {
 #[cfg_attr(test, derive(schemars::JsonSchema))]
 pub struct Service {
     pub name: String,
-    #[serde(default)]
     pub listen_path: String,
-    #[serde(default)]
     pub real_target_url: String,
     pub is_mocked: bool,
     // Read by no code: no response is ever rewritten from it (rules suggested from observed traffic are, see
@@ -75,14 +73,12 @@ pub struct Service {
     #[serde(default)]
     pub rewrite_directory_urls: bool,
     pub group_name: Option<String>,
-    #[serde(default)]
     pub wsdl_mode: WsdlMode,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub fake_data_locale: Option<String>,
     /// The time its responses say it is, when that is not the time of the machine (`engine::clock`).
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub clock: Option<String>,
-    #[serde(default)]
     pub rules: Vec<Rule>,
     /// What the service keeps in memory and answers without a rule (`server::collections`).
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
@@ -208,7 +204,6 @@ struct RuleInput {
     name: String,
     method: String,
     sub_path: Option<String>,
-    #[serde(default)]
     action: RuleAction,
     /// Removed: refused when it holds code.
     pre_script: Option<String>,
@@ -217,7 +212,6 @@ struct RuleInput {
     post_script: Option<String>,
     #[serde(default)]
     response_mode: Option<ResponseEditorMode>,
-    #[serde(default)]
     conditions: ConditionGroup,
     response: MockResponse,
     #[serde(default)]
@@ -338,7 +332,6 @@ pub struct MockResponse {
     pub status: u16,
     #[serde(default)]
     pub headers: Vec<HeaderEntry>,
-    #[serde(default)]
     pub body: Vec<BodyFragment>,
     #[serde(default)]
     pub chaos: Option<ChaosConfig>,

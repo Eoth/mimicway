@@ -28,12 +28,12 @@
 mod files;
 mod quotas;
 
-pub use files::{Digest, MAX_FILE_BYTES, PIECE, StoredFile};
+pub use files::{Digest, MAX_FILE_BYTES, PIECE, StoredFile, room_taken};
 pub use quotas::Quotas;
 
-use crate::i18n::tr;
+use crate::i18n::{Language, tr};
 use crate::models::{MockConfig, Service};
-use std::collections::HashMap;
+use std::collections::{BTreeMap, HashMap};
 use std::path::{Path, PathBuf};
 use std::sync::Arc;
 use std::sync::atomic::{AtomicU64, AtomicUsize, Ordering};
@@ -279,11 +279,15 @@ pub struct MockStore {
 pub struct FilesSource {
     pub directory: PathBuf,
     /// Held by whoever reads the directory again, so that an older reading never replaces a newer one.
-    pub reading: tokio::sync::Mutex<()>,
-    pub problems: std::sync::Mutex<Vec<FileProblem>>,
+    /// What sets the watch on the files again, once there is one.
+    pub reading: tokio::sync::Mutex<Option<Watch>>,
+    pub problems: std::sync::Mutex<BTreeMap<Language, Vec<FileProblem>>>,
     /// Whether the system tells when a file changes: it refuses past a number of watched files, which an editor may take.
     pub followed: std::sync::atomic::AtomicBool,
 }
+
+/// Asks the system to tell the changes of the files, or says why it does not.
+pub type Watch = Box<dyn FnMut() -> Result<(), String> + Send>;
 
 /// Why a file cannot be used, its path being the one from the directory.
 #[derive(Debug, Clone, PartialEq, Eq, serde::Serialize)]
@@ -304,7 +308,7 @@ impl MockStore {
             writer: WriterHandle::spawn(),
             backup_min_interval: Self::backup_min_interval_in(crate::settings::env),
             last_backup: Arc::default(),
-            quotas: Quotas::from_lookup(crate::settings::env),
+            quotas: Quotas::from_env(),
             yaml_len: Arc::default(),
             listener: Arc::default(),
             writing: Default::default(),
@@ -436,7 +440,7 @@ impl MockStore {
             ("BACKUP_MAX_COUNT", Self::backup_max_count().to_string()),
             ("BACKUP_MIN_INTERVAL_SECS", interval.to_string()),
         ];
-        let quotas = Quotas::from_lookup(crate::settings::env);
+        let quotas = Quotas::from_env();
         all.extend(
             quotas
                 .in_force()
@@ -489,7 +493,7 @@ impl MockStore {
             writer: WriterHandle::spawn(),
             backup_min_interval: Self::backup_min_interval_in(crate::settings::env),
             last_backup: Arc::default(),
-            quotas: Quotas::from_lookup(crate::settings::env),
+            quotas: Quotas::from_env(),
             yaml_len: Arc::new(AtomicUsize::new(yaml_len)),
             listener: Arc::default(),
             writing: Default::default(),

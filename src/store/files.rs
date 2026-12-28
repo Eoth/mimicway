@@ -22,6 +22,11 @@ pub const MAX_FILE_BYTES: usize = 10 * 1024 * 1024;
 pub const PIECE: usize = 64 * 1024;
 /// The least a file takes on the disk: files of one byte have a bound too.
 const BLOCK: u64 = 4096;
+/// What a file of that length takes of `MAX_FILES_BYTES`.
+pub fn room_taken(length: u64) -> u64 {
+    length.max(BLOCK)
+}
+
 /// How long a file stays that nothing names yet.
 const UNNAMED_FOR: Duration = Duration::from_secs(3600);
 const DIGEST_BYTES: usize = 32;
@@ -113,22 +118,27 @@ impl MockStore {
     /// Keeps a file, on the disk before its name is given.
     pub async fn keep_file(&self, bytes: Bytes) -> Result<Digest, StoreError> {
         self.check_writable()?;
-        self.keep_file_of_mocks(bytes).await
+        self.keep_file_of_mocks(bytes, &HashSet::new()).await
     }
 
-    /// Keeps a file that came with the configuration read from files.
-    pub(crate) async fn keep_file_of_mocks(&self, bytes: Bytes) -> Result<Digest, StoreError> {
+    /// Keeps a file that came with the configuration read from files, and does not take its room from those that the
+    /// same configuration is about to name.
+    pub(crate) async fn keep_file_of_mocks(
+        &self,
+        bytes: Bytes,
+        wanted: &HashSet<Digest>,
+    ) -> Result<Digest, StoreError> {
         let _one_at_a_time = self.writing.0.lock().await;
-        let store = self.clone();
-        let kept = tokio::task::spawn_blocking(move || store.keep_file_now(&bytes));
+        let (store, wanted) = (self.clone(), wanted.clone());
+        let kept = tokio::task::spawn_blocking(move || store.keep_file_now(&bytes, &wanted));
         kept.await.map_err(|e| StoreError::Io(e.to_string()))?
     }
 
-    fn keep_file_now(&self, bytes: &[u8]) -> Result<Digest, StoreError> {
+    fn keep_file_now(&self, bytes: &[u8], wanted: &HashSet<Digest>) -> Result<Digest, StoreError> {
         let io = |e: std::io::Error| StoreError::Io(e.to_string());
         let digest = Digest::of(bytes);
         let dir = BackupDirs::created_under(&self.root, self.files_dir())?;
-        self.make_room(&dir, digest, bytes.len() as u64)?;
+        self.make_room(&dir, digest, bytes.len() as u64, wanted)?;
         // Written again when it is already here: its hour starts anew.
         let writing = dir.join(".writing");
         let mut file = std::fs::File::create(&writing).map_err(io)?;
@@ -138,7 +148,13 @@ impl MockStore {
         Ok(digest)
     }
 
-    fn make_room(&self, dir: &Path, digest: Digest, length: u64) -> Result<(), StoreError> {
+    fn make_room(
+        &self,
+        dir: &Path,
+        digest: Digest,
+        length: u64,
+        wanted: &HashSet<Digest>,
+    ) -> Result<(), StoreError> {
         let io = |e: std::io::Error| StoreError::Io(e.to_string());
         let mut others = Vec::new();
         for entry in std::fs::read_dir(dir).map_err(io)?.flatten() {
@@ -150,8 +166,11 @@ impl MockStore {
             }
         }
         let room = self.quotas.files_bytes as u64;
-        let taken = |length: u64| length.max(BLOCK);
-        let mut total = taken(length) + others.iter().map(|one| taken(one.2.len())).sum::<u64>();
+        let mut total = room_taken(length)
+            + others
+                .iter()
+                .map(|one| room_taken(one.2.len()))
+                .sum::<u64>();
         if total <= room {
             return Ok(());
         }
@@ -159,6 +178,7 @@ impl MockStore {
         // disk refuses it.
         let config = self.config.blocking_read();
         let mut named = self.named_files()?;
+        named.extend(wanted);
         let rules = config.services.iter().flat_map(|service| &service.rules);
         let responses = rules.flat_map(|rule| {
             let others = rule.scenarios.iter().map(|one| &one.response);
@@ -175,7 +195,7 @@ impl MockStore {
             }
             std::fs::remove_file(&path).map_err(io)?;
             tracing::info!(file = %other, "file removed: no rule and no backup names it");
-            total -= taken(about.len());
+            total -= room_taken(about.len());
         }
         drop(config);
         if total <= room {

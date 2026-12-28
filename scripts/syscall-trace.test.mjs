@@ -158,7 +158,16 @@ test('the Keycloak given to the server is a target, no other is', () => {
 test('a server whose mocks are files writes no configuration and reaches nothing', () => {
   const read = MAIN.filter((line) => !line.includes('mock-config.yaml'));
   assert.deepEqual(judged({ main: read, relay: [], mocks: '/mocks' }), []);
-  assert.equal(judged({ main: MAIN, relay: [], mocks: '/mocks' }).length, 1);
+  for (const changed of [
+    'openat(AT_FDCWD</work>, "/data/mock-config.yaml", O_WRONLY|O_TRUNC) = 9</data/mock-config.yaml>',
+    'unlink("/data/backups/1.yaml") = 0',
+    'rename("/data/.mock-config.yaml.tmp", "/data/mock-config.yaml") = 0',
+    'unlink("/data/mocks/a.yaml") = 0',
+  ]) {
+    assert.equal(judged({ main: [...read, changed], relay: [], mocks: '/data/mocks' }).length, 1, changed);
+  }
+  const kept = 'rename("/data/files/.writing", "/data/files/0a") = 0';
+  assert.deepEqual(judged({ main: [...read, kept], relay: [], mocks: '/mocks' }), []);
   assert.equal(judged({ main: read, relay: [connectTo('127.0.0.1', 9)], mocks: '/mocks' }).length, 1);
 });
 

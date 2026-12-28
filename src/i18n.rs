@@ -10,7 +10,7 @@ use std::collections::HashMap;
 use std::fmt::Display;
 use std::sync::LazyLock;
 
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+#[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord)]
 pub enum Language {
     English,
     French,
@@ -24,6 +24,8 @@ tokio::task_local! {
 }
 
 impl Language {
+    pub const ALL: [Self; 2] = [Self::English, Self::French];
+
     /// The supported language with the highest preference in an `Accept-Language` value (`fr-FR,fr;q=0.9,en;q=0.8`).
     pub fn from_accept_language(header: Option<&str>) -> Self {
         let mut best = (Language::English, -1.0_f32);
@@ -86,7 +88,7 @@ pub fn work_in_language<T>(language: Language, work: impl FnOnce() -> T) -> T {
     LANGUAGE.sync_scope(language, work)
 }
 
-#[cfg(test)]
+/// Runs `f` in `language`, in a task of its own for instance, which does not have the one of the request.
 pub async fn in_language<F: std::future::Future>(language: Language, f: F) -> F::Output {
     LANGUAGE.scope(language, f).await
 }

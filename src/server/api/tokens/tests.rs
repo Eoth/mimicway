@@ -220,7 +220,7 @@ async fn a_revocation_the_disk_refuses_is_said_and_stays_to_be_done() {
     let data_dir = crate::server::test_support::temp_data_dir("tokens-disk");
     let own = data_dir.join("tokens");
     std::fs::create_dir_all(&own).unwrap();
-    let tokens = ApiTokens::open(&own, &crate::models::MockConfig::empty()).unwrap();
+    let tokens = ApiTokens::open(&own, Some(&crate::models::MockConfig::empty())).unwrap();
     let app = crate::server::api::authz_tests::start_with_tokens(tokens.clone()).await;
     let token = ApiToken::new("ci".into(), Scope::Admin, vec![], "root".into(), 1);
     let secret = tokens.add(token).unwrap();

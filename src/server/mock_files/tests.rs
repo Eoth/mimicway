@@ -4,6 +4,13 @@ use super::*;
 use crate::server::test_support::temp_data_dir;
 use serde_json::{Value, json};
 
+/// The room of `MAX_FILES_BYTES`, wide.
+const ROOM: usize = 20 << 20;
+
+fn read(directory: &Path) -> Result<Mocks, Vec<FileProblem>> {
+    super::read(directory, ROOM)
+}
+
 fn write(directory: &Path, files: &[(&str, &str)]) {
     for (name, text) in files {
         let path = directory.join(name);
@@ -72,7 +79,7 @@ fn every_shipped_configuration_is_read_as_its_import_whole_or_in_parts() {
         whole["groups"] = json!([]);
         // The files that the rules answer with, if any.
         write(&parts, &[("whole.json", &whole.to_string())]);
-        let parts = super::read(&parts).unwrap_or_else(|why| panic!("{name}: {}", listed(&why)));
+        let parts = self::read(&parts).unwrap_or_else(|why| panic!("{name}: {}", listed(&why)));
         assert_eq!(parts.config, config, "{name}");
     }
 }
@@ -292,4 +299,160 @@ async fn wrong_files_change_nothing_and_right_ones_everything() {
             .is_err()
     );
     assert_eq!(names().await, ["new", "shop"]);
+}
+
+#[test]
+fn a_file_may_leave_out_what_the_api_asks_for() {
+    let whole = json!({
+        "name": "a", "listen_path": "", "real_target_url": "", "is_mocked": true, "wsdl_mode": "auto",
+        "rules": [{
+            "name": "r", "method": "GET", "action": "mock", "conditions": {"all_of": [], "any_of": []},
+            "response": {"body": []},
+            "scenarios": [{"name": "s", "response": {"body": []}}],
+        }],
+    });
+    let written = |service: &Value| self::read(&dir(&[("a.json", &service.to_string())]));
+    let full = written(&whole).unwrap().config;
+    let places = [
+        ("Service", ""),
+        ("Rule", "/rules/0"),
+        ("MockResponse", "/rules/0/response"),
+        ("MockResponse", "/rules/0/scenarios/0/response"),
+    ];
+    for (kind, place) in places {
+        assert!(!given::left_out(kind).is_empty());
+        for (key, value) in given::left_out(kind) {
+            let mut short = whole.clone();
+            let object = short.pointer_mut(place).unwrap().as_object_mut().unwrap();
+            let usual = object.remove(key).unwrap() == value;
+            let read = written(&short).unwrap().config;
+            assert_eq!(read == full, usual, "{place} {key}");
+            let said = serde_json::from_value::<Service>(short).unwrap_err();
+            assert!(said.to_string().contains(key), "{said}");
+        }
+    }
+}
+
+#[test]
+fn a_file_is_read_as_it_is_written_by_hand() {
+    let service = "name: a\nis_mocked: true\n";
+    let schema = include_str!("schema.json");
+    let named = r#"{"$schema": "./mimicway.schema.json", "name": "b", "is_mocked": true}"#;
+    let mocks = read(&dir(&[
+        ("bom.yaml", &format!("\u{feff}{service}")),
+        ("mimicway.schema.json", schema),
+        ("named.json", named),
+    ]));
+    assert_eq!(mocks.unwrap().read, 2);
+
+    let said = |name: &str, text: &str| {
+        let found = problems(&[(name, text)]);
+        assert_eq!(found.len(), 1, "{found:?}");
+        found[0].1.clone()
+    };
+    for (name, text) in [
+        ("a.yaml", "name: a\nis_mocked: true\nname: b\n"),
+        ("a.json", r#"{"name": "a", "is_mocked": true, "name": "b"}"#),
+    ] {
+        let said = said(name, text);
+        assert!(said.contains("the key \"name\" is given twice"), "{said}");
+    }
+    let group = said("a.yaml", "name: g\nadmins: [ann]\n");
+    assert_eq!(group, "The field \"code\" is missing.");
+    let rule = said(
+        "a.yaml",
+        &format!("{service}rules: [{{name: r, response: {{}}}}]"),
+    );
+    assert_eq!(rule, "The field \"rules[0].method\" is missing.");
+    let status = "rules: [{name: r, method: GET, response: {status: ok}}]";
+    let status = said("a.yaml", &format!("{service}{status}"));
+    assert!(
+        status.starts_with("rules[0].response.status: invalid type"),
+        "{status}"
+    );
+}
+
+#[cfg(unix)]
+#[test]
+fn what_is_not_a_file_is_said_and_not_waited_for() {
+    use std::os::unix::ffi::OsStrExt;
+    let directory = dir(&[("shop.yaml", SHOP)]);
+    let pipe = directory.join("pipe.yaml");
+    let made = std::process::Command::new("mkfifo").arg(&pipe).status();
+    assert!(made.unwrap().success());
+    std::os::unix::fs::symlink("/dev/zero", directory.join("zero.json")).unwrap();
+    let odd = std::ffi::OsStr::from_bytes(b"\xff.yaml");
+    std::fs::write(directory.join(odd), SHOP).unwrap();
+    let found = listed(&read(&directory).unwrap_err());
+    let mut lines: Vec<&str> = found.lines().collect();
+    lines.sort();
+    let expected = [
+        "pipe.yaml: This is not a file.",
+        "zero.json: This is not a file.",
+        "\u{fffd}.yaml: The name of this file is not UTF-8.",
+    ];
+    assert_eq!(lines, expected);
+}
+
+#[tokio::test]
+async fn the_files_of_the_rules_have_the_room_of_the_setting() {
+    let (one, two) = ("1".repeat(60_000), "2".repeat(60_000));
+    let digest = |text: &str| Digest::of(text.as_bytes()).to_string();
+    let directory = dir(&[
+        ("files/one", &one),
+        ("files/two", &two),
+        ("a.json", &answering_with("a", &digest(&one))),
+        ("b.json", &answering_with("b", &digest(&two))),
+    ]);
+    assert!(super::read(&directory, 120_000).is_ok());
+    let said = listed(&super::read(&directory, 119_999).unwrap_err());
+    assert!(said.contains("MAX_FILES_BYTES"), "{said}");
+
+    // What the new configuration names stays, though nothing in force names it yet.
+    let data = temp_data_dir("mock-files-data");
+    let mut quotas = Quotas::from_env();
+    quotas.files_bytes = 125_000;
+    let store = MockStore::of_files(&data, directory.clone(), MockConfig::empty()).unwrap();
+    let store = store.with_quotas(quotas);
+    store
+        .keep_file_of_mocks(one.clone().into(), &HashSet::new())
+        .await
+        .unwrap();
+    let unnamed = store
+        .keep_file_of_mocks("3".repeat(9_000).into(), &HashSet::new())
+        .await
+        .unwrap();
+    let long_ago = std::time::SystemTime::now() - Duration::from_secs(7_200);
+    for name in [digest(&one), unnamed.to_string()] {
+        let file = std::fs::File::open(data.join("files").join(name)).unwrap();
+        file.set_modified(long_ago).unwrap();
+    }
+    assert_eq!(reload(&store).await, Some(Vec::new()));
+    for (text, kept) in [(&one, true), (&two, true), (&"3".repeat(9_000), false)] {
+        let found = store.stored_file(Digest::of(text.as_bytes())).await;
+        assert_eq!(found.is_some(), kept, "{}", &text[..1]);
+    }
+}
+
+#[tokio::test]
+async fn problems_are_told_in_the_language_of_whoever_asks() {
+    let directory = dir(&[("shop.yaml", SHOP)]);
+    let store = open(&temp_data_dir("mock-files-data"), directory.clone())
+        .await
+        .unwrap();
+    write(
+        &directory,
+        &[("shop.yaml", "name: a\nis_mocked: true\nmock: 1\n")],
+    );
+    // Seen by the follower, which has no language.
+    let english = reload(&store).await.unwrap();
+    assert_eq!(english[0].message, "Unknown key: mock.");
+    let source = store.source().unwrap();
+    let french = in_language(Language::French, async { problems_of(source) }).await;
+    assert_ne!(french, english);
+    assert!(french[0].message.ends_with("mock."), "{french:?}");
+    assert_eq!(
+        in_language(Language::French, reload(&store)).await,
+        Some(french)
+    );
 }

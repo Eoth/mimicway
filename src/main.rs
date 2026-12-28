@@ -18,7 +18,7 @@ use std::io::Write;
 // (engine/script_budget.rs). The system allocator underneath, unchanged.
 #[global_allocator]
 static ALLOCATOR: mimicway_alloc::Counting = mimicway_alloc::Counting;
-use mimicway::store::MockStore;
+use mimicway::store::{MockStore, Quotas};
 
 // Reads the configuration from the environment, loads the stored mocks, builds the proxy, the Keycloak client (when
 // authentication is on) and the script engine, then serves HTTP until SIGTERM or Ctrl+C.
@@ -33,20 +33,23 @@ async fn main() {
             }
             return;
         }
-        Ok(Command::Validate(directory)) => match mock_files::read(&directory) {
-            Ok(mocks) => {
-                let (services, groups) = (mocks.config.services.len(), mocks.config.groups.len());
-                println!(
-                    "Valid. Files: {}; services: {services}; groups: {groups}.",
-                    mocks.read
-                );
-                return;
+        Ok(Command::Validate(directory)) => {
+            match mock_files::read(&directory, Quotas::from_env().files_bytes) {
+                Ok(mocks) => {
+                    let (services, groups) =
+                        (mocks.config.services.len(), mocks.config.groups.len());
+                    println!(
+                        "Valid. Files: {}; services: {services}; groups: {groups}.",
+                        mocks.read
+                    );
+                    return;
+                }
+                Err(problems) => {
+                    eprintln!("{}", mock_files::listed(&problems));
+                    std::process::exit(1)
+                }
             }
-            Err(problems) => {
-                eprintln!("{}", mock_files::listed(&problems));
-                std::process::exit(1)
-            }
-        },
+        }
         Ok(Command::Schema) => {
             print!("{}", mock_files::SCHEMA);
             return;
@@ -129,7 +132,8 @@ async fn main() {
     };
     // Read with authentication off too: the tokens follow the groups that change meanwhile.
     let config = store.snapshot().await;
-    let api_tokens = ApiTokens::open(&data_dir, &config).unwrap_or_else(|why| exit_with(&why));
+    let api_tokens = ApiTokens::open(&data_dir, store.source().is_none().then_some(&config))
+        .unwrap_or_else(|why| exit_with(&why));
 
     #[cfg(feature = "messaging-kafka")]
     let messaging = {

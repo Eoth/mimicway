@@ -125,6 +125,9 @@ export function judge({ threads, cwd = '/', data, listen, keycloak, mocks, resol
   let bound = false;
   let configured = false;
   const inside = (file) => file === data || file.startsWith(`${data}/`);
+  // What a server whose mocks are files leaves as it is: them, and the configuration it had without them.
+  const ofMocks = (file) =>
+    file === mocks || file.startsWith(`${mocks}/`) || /^\/(\.?mock-config\.|backups)/.test(file.slice(data.length));
 
   for (const [thread, text] of Object.entries(threads)) {
     const lines = text.split('\n').filter((line) => line !== '');
@@ -173,6 +176,8 @@ export function judge({ threads, cwd = '/', data, listen, keycloak, mocks, resol
         if (files.length === 0 || !files.every(inside)) {
           findings.add(`a file changed outside ${data}: ${shown}`);
         }
+        if (mocks && files.some((file) => ofMocks(file)))
+          findings.add(`the mocks, or a configuration, changed: ${shown}`);
         if (name.startsWith('rename') && files.at(-1) === `${data}/mock-config.yaml`)
           configured ||= rest.endsWith(' = 0');
       } else if ((name === 'write' || name === 'writev') && asking.has(socket)) {
@@ -238,7 +243,6 @@ export function judge({ threads, cwd = '/', data, listen, keycloak, mocks, resol
   }
   if (programs === 0) findings.add('the start of the server is not in the trace');
   if (!bound) findings.add(`the trace does not show the server listening on ${listen}: it proves nothing`);
-  if (mocks && configured) findings.add(`a configuration written in ${data}, by a server whose mocks are files`);
   if (!mocks && !configured)
     findings.add(`the trace does not show the configuration written in ${data}: it proves nothing`);
   return {

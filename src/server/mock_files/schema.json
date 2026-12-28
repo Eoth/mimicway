@@ -472,6 +472,9 @@
       "additionalProperties": false,
       "description": "A whole configuration, as the interface exports it.",
       "properties": {
+        "$schema": {
+          "type": "string"
+        },
         "files": {
           "additionalProperties": {
             "type": "string"
@@ -860,6 +863,9 @@
     "Group": {
       "additionalProperties": false,
       "properties": {
+        "$schema": {
+          "type": "string"
+        },
         "admins": {
           "default": [],
           "items": {
@@ -979,6 +985,7 @@
           "type": "integer"
         }
       },
+      "required": [],
       "type": "object"
     },
     "ObservationRef": {
@@ -1279,6 +1286,9 @@
     "Service": {
       "additionalProperties": false,
       "properties": {
+        "$schema": {
+          "type": "string"
+        },
         "automatic": {
           "anyOf": [
             {

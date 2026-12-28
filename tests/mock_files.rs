@@ -69,7 +69,7 @@ impl App {
     async fn told(&self) {
         let source = self.get("api/config/source").await;
         if source.contains("\"followed\":false") && std::env::var_os("GITHUB_ACTIONS").is_none() {
-            eprintln!("no watch left on this machine: the files are read again on demand");
+            eprintln!("NO WATCH left on this machine: the files are read again on demand");
             let reload = self.client.post(format!("{}api/config/reload", self.url));
             reload.send().await.unwrap();
         }
@@ -170,6 +170,41 @@ async fn a_link_turned_to_other_files_is_followed() {
     }
 }
 
+/// Every name on the way to what is read is watched, wherever it is and even while nothing is there.
+#[tokio::test]
+async fn a_change_is_seen_on_the_way_to_the_files_as_well() {
+    let root = empty_dir();
+    let mocks = root.join("app/mocks");
+    std::fs::create_dir_all(&mocks).unwrap();
+    // Two links one after the other, to a file in a directory of its own.
+    let away = root.join("away");
+    std::fs::create_dir_all(away.join("one")).unwrap();
+    std::fs::create_dir_all(away.join("two")).unwrap();
+    std::fs::write(away.join("one/pay.yaml"), service("pay", "one")).unwrap();
+    std::fs::write(away.join("two/pay.yaml"), service("pay", "two")).unwrap();
+    symlink("one", away.join("stable")).unwrap();
+    symlink("../../away/stable/pay.yaml", mocks.join("pay.yaml")).unwrap();
+    let app = App::reading(&mocks).await;
+    app.answers("pay", "one").await;
+    std::fs::write(away.join("one/pay.yaml"), service("pay", "more")).unwrap();
+    app.answers("pay", "more").await;
+    symlink("two", away.join("turning")).unwrap();
+    std::fs::rename(away.join("turning"), away.join("stable")).unwrap();
+    app.answers("pay", "two").await;
+
+    // The directory is gone for longer than a change is waited for, with the one that holds it, then back.
+    std::fs::rename(root.join("app"), root.join("gone")).unwrap();
+    sleep(Duration::from_millis(700)).await;
+    assert_eq!(app.get("pay").await, "two");
+    std::fs::create_dir(root.join("app")).unwrap();
+    sleep(Duration::from_millis(300)).await;
+    std::fs::create_dir(&mocks).unwrap();
+    std::fs::write(mocks.join("pay.yaml"), service("pay", "back")).unwrap();
+    app.answers("pay", "back").await;
+    std::fs::write(mocks.join("pay.yaml"), service("pay", "again")).unwrap();
+    app.answers("pay", "again").await;
+}
+
 fn run(args: &[&str]) -> (Option<i32>, String, String) {
     let run = std::process::Command::new(env!("CARGO_BIN_EXE_mimicway"))
         .args(args)
@@ -191,7 +226,8 @@ async fn validate_fails_with_the_words_of_the_interface_where_the_server_would()
         (Some(0), "Valid. Files: 1; services: 1; groups: 0.\n")
     );
 
-    let wrong = r#"{"services": [{"name": "a b", "is_mocked": true}], "groups": []}"#;
+    let wrong = r#"{"services": [{"name": "a b", "listen_path": "", "real_target_url": "", "is_mocked": true,
+        "wsdl_mode": "auto", "rules": []}], "groups": []}"#;
     std::fs::write(mocks.join("wrong.json"), wrong).unwrap();
     let app = App::reading(&{
         let good = empty_dir();
@@ -257,6 +293,8 @@ async fn the_examples_of_the_page_answer_as_it_says() {
     for (file, text) in english {
         std::fs::write(mocks.join(file), text).unwrap();
     }
+    // Where the page has the schema kept.
+    std::fs::write(mocks.join("mimicway.schema.json"), run(&["schema"]).1).unwrap();
     let app = App::reading(&mocks).await;
     let answer = app.get("shop1/orders/orders/42").await;
     assert_eq!(answer, r#"{"id": "42", "status": "paid"}"#);

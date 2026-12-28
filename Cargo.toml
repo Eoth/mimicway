@@ -96,6 +96,8 @@ notify = "9"
 # The files that an exported configuration holds (src/server/mock_files.rs); the tests also encode the signing keys of the
 # fake Keycloak realm with it. Already in the graph through the HTTP stack (same version): nothing new to build.
 base64 = "0.22"
+# Names the field that is wrong in a file of mocks, as the API does through axum: in the graph with it already.
+serde_path_to_error = "0.1"
 
 [dev-dependencies]
 # Writes the JSON Schema of the mock files from the types that read them (src/server/mock_files/schema_tests.rs).

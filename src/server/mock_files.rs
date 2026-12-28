@@ -8,16 +8,18 @@
 //! one would otherwise be dropped in silence. The keys are those of the JSON Schema given to editors (`SCHEMA`), which a
 //! test writes from the types that read the files.
 //!
-//! The system tells when a file changes. Not seen: a change made on another machine of a network file system, for which
+//! The system tells when a file changes (`watch`). Not seen: a change made on another machine of a network file system, for which
 //! `POST /api/config/reload` reads the files again.
-use crate::i18n::tr;
+use crate::i18n::{Language, current, in_language, tr, work_in_language};
 use crate::models::{Group, MockConfig, Service};
 use crate::server::api::{Entry, check_entries, reason_of};
-use crate::store::{Digest, FileProblem, FilesSource, MAX_FILE_BYTES, MockStore, StoreError};
+use crate::store::{
+    Digest, FileProblem, FilesSource, MAX_FILE_BYTES, MockStore, Quotas, StoreError, room_taken,
+};
 use base64::Engine;
-use notify::{EventKind, RecommendedWatcher, RecursiveMode, Watcher};
 use serde::Deserialize;
-use std::collections::BTreeMap;
+use std::collections::{BTreeMap, HashSet};
+use std::io::Read as _;
 use std::path::{Path, PathBuf};
 use std::sync::atomic::Ordering;
 use std::time::Duration;
@@ -63,11 +65,22 @@ pub struct Mocks {
 #[derive(Debug)]
 enum Bytes {
     Here(Vec<u8>),
-    In(PathBuf),
+    /// How many they are, and where.
+    In(u64, PathBuf),
 }
 
-/// What the files of `directory` hold, or everything that keeps them from being used.
-pub fn read(directory: &Path) -> Result<Mocks, Vec<FileProblem>> {
+impl Bytes {
+    fn length(&self) -> u64 {
+        match self {
+            Bytes::Here(bytes) => bytes.len() as u64,
+            Bytes::In(length, _) => *length,
+        }
+    }
+}
+
+/// What the files of `directory` hold, or everything that keeps them from being used. The files that rules answer with
+/// have to hold in `room` bytes (`MAX_FILES_BYTES`).
+pub fn read(directory: &Path, room: usize) -> Result<Mocks, Vec<FileProblem>> {
     let mut problems = Vec::new();
     let mut found = Vec::new();
     find(directory, "", 0, &mut found, &mut problems);
@@ -155,6 +168,14 @@ pub fn read(directory: &Path) -> Result<Mocks, Vec<FileProblem>> {
         .map(|file| file.sha256.as_str())
         .collect();
     files.retain(|name, _| named.contains(&name.as_str()));
+    let taken: u64 = files.values().map(|one| room_taken(one.length())).sum();
+    if taken > room as u64 {
+        let message = tr(
+            "The files that rules answer with take {0} bytes, over the limit of {1} (MAX_FILES_BYTES).",
+            &[&taken, &room],
+        );
+        return Err(vec![problem(FILES, message)]);
+    }
     Ok(Mocks {
         config,
         read: found.len(),
@@ -187,8 +208,49 @@ fn files_named(service: &Service) -> impl Iterator<Item = &crate::models::BodyFi
     responses.filter_map(|response| response.file.as_ref())
 }
 
-/// The files of mocks under `directory`, by their paths from the first one. A name that starts with a dot is passed over
-/// (`.git`, the directories Kubernetes keeps behind a mounted ConfigMap), and so is a link to a directory.
+enum Kind {
+    File,
+    Directory,
+    Link,
+}
+
+/// What a directory holds under a name.
+struct Found {
+    name: std::ffi::OsString,
+    kind: Kind,
+}
+
+/// The entries of a directory that are looked at: a name that starts with a dot is passed over (`.git`, the directories
+/// Kubernetes keeps behind a mounted ConfigMap).
+fn entries_of(directory: &Path) -> std::io::Result<Vec<Found>> {
+    let mut entries = Vec::new();
+    for entry in std::fs::read_dir(directory)? {
+        let entry = entry?;
+        let name = entry.file_name();
+        if name.as_encoded_bytes().starts_with(b".") {
+            continue;
+        }
+        let kind = entry.file_type()?;
+        let kind = match kind {
+            _ if kind.is_symlink() => Kind::Link,
+            _ if kind.is_dir() => Kind::Directory,
+            _ => Kind::File,
+        };
+        entries.push(Found { name, kind });
+    }
+    Ok(entries)
+}
+
+impl Found {
+    /// By its name. A JSON Schema kept for the editors (`mimicway.schema.json`) is none.
+    fn is_of_mocks(&self) -> bool {
+        let extension = Path::new(&self.name).extension();
+        extension.is_some_and(|one| one == "yaml" || one == "yml" || one == "json")
+            && !self.name.as_encoded_bytes().ends_with(b".schema.json")
+    }
+}
+
+/// The files of mocks under `directory`, by their paths from the first one. A link to a directory is passed over.
 fn find(
     directory: &Path,
     from: &str,
@@ -196,7 +258,7 @@ fn find(
     found: &mut Vec<String>,
     problems: &mut Vec<FileProblem>,
 ) {
-    let entries = match std::fs::read_dir(directory) {
+    let entries = match entries_of(directory) {
         Ok(entries) => entries,
         Err(e) => {
             let shown = match from {
@@ -207,26 +269,27 @@ fn find(
             return;
         }
     };
-    for entry in entries.flatten() {
-        let Ok(name) = entry.file_name().into_string() else {
-            continue;
-        };
-        if name.starts_with('.') {
-            continue;
-        }
+    for one in entries {
+        let name = one.name.to_string_lossy();
         let shown = match from {
-            "" => name.clone(),
+            "" => name.to_string(),
             _ => format!("{from}/{name}"),
         };
-        if entry.file_type().is_ok_and(|kind| kind.is_dir()) {
-            if depth < MAX_DEPTH && shown != FILES {
-                find(&entry.path(), &shown, depth + 1, found, problems);
+        let path = directory.join(&one.name);
+        match one.kind {
+            Kind::Directory if depth < MAX_DEPTH && shown != FILES => {
+                find(&path, &shown, depth + 1, found, problems);
             }
-            continue;
-        }
-        let extension = Path::new(&name).extension().and_then(|one| one.to_str());
-        if matches!(extension, Some("yaml" | "yml" | "json")) {
-            found.push(shown);
+            Kind::Directory => {}
+            Kind::Link if path.is_dir() => {}
+            _ if !one.is_of_mocks() => {}
+            _ if one.name.to_str().is_none() => {
+                problems.push(problem(
+                    &shown,
+                    tr("The name of this file is not UTF-8.", &[]),
+                ));
+            }
+            _ => found.push(shown),
         }
     }
 }
@@ -237,64 +300,69 @@ fn find_files(
     files: &mut BTreeMap<String, Bytes>,
     problems: &mut Vec<FileProblem>,
 ) {
-    let entries = std::fs::read_dir(directory).into_iter().flatten().flatten();
-    for path in entries
-        .map(|entry| entry.path())
-        .filter(|one| one.is_file())
-    {
-        let shown = || {
-            let name = path.file_name().unwrap_or_default().to_string_lossy();
-            format!("{FILES}/{name}")
-        };
-        match std::fs::read(&path) {
-            Ok(bytes) if bytes.len() > MAX_FILE_BYTES => problems.push(problem(
-                &shown(),
-                tr("This file is over {0} bytes.", &[&MAX_FILE_BYTES]),
-            )),
+    let entries = match entries_of(directory) {
+        Ok(entries) => entries,
+        Err(e) if e.kind() == std::io::ErrorKind::NotFound => return,
+        Err(e) => {
+            problems.push(problem(FILES, e.to_string()));
+            return;
+        }
+    };
+    for one in entries {
+        let path = directory.join(&one.name);
+        if path.is_dir() {
+            continue;
+        }
+        match bytes_of(&path, MAX_FILE_BYTES as u64) {
             Ok(bytes) => {
-                files.insert(Digest::of(&bytes).to_string(), Bytes::In(path));
+                let length = bytes.len() as u64;
+                files.insert(Digest::of(&bytes).to_string(), Bytes::In(length, path));
             }
-            Err(e) => problems.push(problem(&shown(), e.to_string())),
+            Err(message) => {
+                let shown = format!("{FILES}/{}", one.name.to_string_lossy());
+                problems.push(problem(&shown, message));
+            }
         }
     }
 }
 
+/// The bytes of a file, `most` at most. Anything else than a file is refused before it is opened: a pipe would keep
+/// whoever reads it waiting.
+fn bytes_of(path: &Path, most: u64) -> Result<Vec<u8>, String> {
+    let about = std::fs::metadata(path).map_err(|e| e.to_string())?;
+    if !about.is_file() {
+        return Err(tr("This is not a file.", &[]));
+    }
+    let file = std::fs::File::open(path).map_err(|e| e.to_string())?;
+    let mut bytes = Vec::new();
+    let read = file.take(most + 1).read_to_end(&mut bytes);
+    read.map_err(|e| e.to_string())?;
+    if bytes.len() as u64 > most {
+        return Err(tr("This file is over {0} bytes.", &[&most]));
+    }
+    Ok(bytes)
+}
+
 fn read_one(path: &Path) -> Result<Whole, Vec<String>> {
     let one = |message: String| vec![message];
-    let length = std::fs::metadata(path)
-        .map_err(|e| one(e.to_string()))?
-        .len();
-    if length > MAX_BYTES {
-        return Err(one(tr("This file is over {0} bytes.", &[&MAX_BYTES])));
-    }
-    let text = std::fs::read_to_string(path).map_err(|e| one(e.to_string()))?;
+    let bytes = bytes_of(path, MAX_BYTES).map_err(one)?;
+    let text = std::str::from_utf8(&bytes).map_err(|e| one(e.to_string()))?;
+    let text = text.strip_prefix('\u{feff}').unwrap_or(text);
     let json = path.extension().is_some_and(|one| one == "json");
-    let given: serde_json::Value = parsed(&text, json).map_err(one)?;
+    let given::Given(mut given) = parsed(text, json).map_err(one)?;
     let Some(keys) = given.as_object() else {
         return Err(one(tr(
             "A file of mocks holds a service, a group, or a configuration with its \"services\" and its \"groups\".",
             &[],
         )));
     };
-    let has = |key: &str| keys.contains_key(key);
-    let (kind, whole) = if has("services") || has("groups") {
-        ("Configuration", parsed::<Whole>(&text, json))
-    } else if has("code") {
-        let group = parsed::<Group>(&text, json);
-        let whole = group.map(|group| Whole {
-            services: Vec::new(),
-            groups: vec![group],
-            files: BTreeMap::new(),
-        });
-        ("Group", whole)
+    let has = |one: &[&str]| one.iter().any(|key| keys.contains_key(*key));
+    let kind = if has(&["services", "groups"]) {
+        "Configuration"
+    } else if has(&["code", "admins", "members", "situations"]) {
+        "Group"
     } else {
-        let service = parsed::<Service>(&text, json);
-        let whole = service.map(|service| Whole {
-            services: vec![service],
-            groups: Vec::new(),
-            files: BTreeMap::new(),
-        });
-        ("Service", whole)
+        "Service"
     };
     // Before what the reading says: a misspelt key is often why another one is said to be missing.
     let unknown = keys::unknown(kind, &given);
@@ -302,6 +370,23 @@ fn read_one(path: &Path) -> Result<Whole, Vec<String>> {
         let said = unknown.iter().map(|at| tr("Unknown key: {0}.", &[at]));
         return Err(said.collect());
     }
+    given::complete(kind, &mut given);
+    let none = || Whole {
+        services: Vec::new(),
+        groups: Vec::new(),
+        files: BTreeMap::new(),
+    };
+    let whole = match kind {
+        "Configuration" => given::typed(given),
+        "Group" => given::typed(given).map(|group| Whole {
+            groups: vec![group],
+            ..none()
+        }),
+        _ => given::typed(given).map(|service| Whole {
+            services: vec![service],
+            ..none()
+        }),
+    };
     whole.map_err(one)
 }
 
@@ -314,8 +399,8 @@ fn parsed<T: serde::de::DeserializeOwned>(text: &str, json: bool) -> Result<T, S
 
 /// The server's store when `MOCKS_DIR` names a directory.
 pub async fn open(data_dir: &Path, directory: PathBuf) -> Result<MockStore, String> {
-    let from = directory.clone();
-    let mocks = tokio::task::spawn_blocking(move || read(&from));
+    let (from, room) = (directory.clone(), Quotas::from_env().files_bytes);
+    let mocks = tokio::task::spawn_blocking(move || read(&from, room));
     let mocks = mocks.await.map_err(|e| e.to_string())?;
     let mocks = mocks.map_err(|problems| listed(&problems))?;
     let store =
@@ -332,6 +417,8 @@ pub fn directory() -> Option<PathBuf> {
 
 /// Puts the files that rules answer with where the rules find them.
 async fn keep(store: &MockStore, files: BTreeMap<String, Bytes>) -> Result<(), StoreError> {
+    // The room of a new file is not taken from another one of these, which no rule names yet.
+    let wanted: HashSet<Digest> = files.keys().filter_map(|one| Digest::parse(one)).collect();
     for (name, bytes) in files {
         if let Some(digest) = Digest::parse(&name)
             && store.stored_file(digest).await.is_some()
@@ -340,10 +427,15 @@ async fn keep(store: &MockStore, files: BTreeMap<String, Bytes>) -> Result<(), S
         }
         let bytes = match bytes {
             Bytes::Here(bytes) => bytes,
-            Bytes::In(path) => std::fs::read(path).map_err(|e| StoreError::Io(e.to_string()))?,
+            Bytes::In(_, path) => {
+                let read = move || bytes_of(&path, MAX_FILE_BYTES as u64);
+                let read = tokio::task::spawn_blocking(read).await;
+                let read = read.map_err(|e| StoreError::Io(e.to_string()))?;
+                read.map_err(StoreError::Io)?
+            }
         };
-        let kept = store.keep_file_of_mocks(bytes.into()).await?.to_string();
-        if kept != name {
+        let kept = store.keep_file_of_mocks(bytes.into(), &wanted).await?;
+        if kept.to_string() != name {
             let message = tr("The file {0} changed while it was read.", &[&name]);
             return Err(StoreError::Io(message));
         }
@@ -351,23 +443,62 @@ async fn keep(store: &MockStore, files: BTreeMap<String, Bytes>) -> Result<(), S
     Ok(())
 }
 
+/// What is wrong with the files, in the language of the request.
 pub fn problems_of(source: &FilesSource) -> Vec<FileProblem> {
     let problems = source.problems.lock().unwrap_or_else(|e| e.into_inner());
-    problems.clone()
+    problems.get(&current()).cloned().unwrap_or_default()
 }
 
 /// Reads the files again and gives what is wrong with them, in which case nothing changes. None when the configuration
 /// does not come from files.
 pub async fn reload(store: &MockStore) -> Option<Vec<FileProblem>> {
-    let source = store.source()?;
-    let _one_at_a_time = source.reading.lock().await;
-    let directory = source.directory.clone();
-    let read = tokio::task::spawn_blocking(move || read(&directory)).await;
-    let read = read.unwrap_or_else(|e| Err(vec![problem("", e.to_string())]));
+    store.source()?;
+    // To its end, even when whoever asks for it leaves.
+    let again = tokio::spawn(in_language(current(), read_again(store.clone())));
+    match again.await {
+        Ok(problems) => Some(problems),
+        Err(e) => Some(vec![problem("", e.to_string())]),
+    }
+}
+
+async fn read_again(store: MockStore) -> Vec<FileProblem> {
+    let Some(source) = store.source() else {
+        return Vec::new();
+    };
+    let mut watching = source.reading.lock().await;
+    let (directory, room) = (source.directory.clone(), store.quotas().files_bytes);
+    let mut watch = watching.take();
+    let read = tokio::task::spawn_blocking(move || {
+        let watched = watch.as_mut().map(|watch| watch());
+        // Whoever asks what is wrong reads it in their own language.
+        let read = read(&directory, room).map_err(|problems| {
+            let each = Language::ALL.map(|language| {
+                let said = work_in_language(language, || self::read(&directory, room));
+                (language, said.err().unwrap_or_else(|| problems.clone()))
+            });
+            BTreeMap::from(each)
+        });
+        (watch, watched, read)
+    });
+    let in_every = |problems: Vec<FileProblem>| {
+        BTreeMap::from(Language::ALL.map(|language| (language, problems.clone())))
+    };
+    let (watched, read) = match read.await {
+        Ok((watch, watched, read)) => {
+            *watching = watch;
+            (watched, read)
+        }
+        Err(e) => (None, Err(in_every(vec![problem("", e.to_string())]))),
+    };
+    let followed = matches!(watched, Some(Ok(())));
+    if let Some(Err(reason)) = &watched {
+        tracing::warn!(%reason, "changes of the mock files are not all seen: POST /api/config/reload reads them again");
+    }
+    source.followed.store(followed, Ordering::Relaxed);
     let problems = match read {
         Err(problems) => problems,
-        Ok(mocks) => match keep(store, mocks.files).await {
-            Err(e) => vec![problem(FILES, e.to_string())],
+        Ok(mocks) => match keep(&store, mocks.files).await {
+            Err(e) => in_every(vec![problem(FILES, e.to_string())]),
             Ok(()) => {
                 tracing::info!(
                     files = mocks.read,
@@ -375,15 +506,15 @@ pub async fn reload(store: &MockStore) -> Option<Vec<FileProblem>> {
                     "mocks read from their files"
                 );
                 store.follow(mocks.config).await;
-                Vec::new()
+                BTreeMap::new()
             }
         },
     };
-    for one in &problems {
+    for one in problems.get(&Language::English).into_iter().flatten() {
         tracing::error!(file = %one.file, reason = %one.message, "mocks not read again: the ones of the last good reading stay");
     }
-    *source.problems.lock().unwrap_or_else(|e| e.into_inner()) = problems.clone();
-    Some(problems)
+    *source.problems.lock().unwrap_or_else(|e| e.into_inner()) = problems;
+    problems_of(source)
 }
 
 /// Follows the files of `store` until the process ends.
@@ -392,25 +523,20 @@ pub async fn follow(store: MockStore) {
         return;
     };
     let (told, mut changes) = tokio::sync::mpsc::unbounded_channel();
-    let mut watcher = notify::recommended_watcher(move |event: notify::Result<notify::Event>| {
-        // Reading a file is an event as well: ours would never end.
-        if !event.is_ok_and(|one| matches!(one.kind, EventKind::Access(_))) {
-            let _ = told.send(());
+    let tell = move || {
+        let _ = told.send(());
+    };
+    match watch::Watching::new(tell) {
+        Ok(mut watching) => {
+            let directory = source.directory.clone();
+            let again: crate::store::Watch = Box::new(move || watching.again(&directory));
+            *source.reading.lock().await = Some(again);
         }
-    });
-    let mut watched = Vec::new();
-    loop {
-        // Set again after each change: what is watched is a directory, not its name, and the one of that name may be
-        // another one by now.
-        let watching = watcher.as_mut().map_err(|e| e.to_string());
-        let watching = watching.and_then(|watcher| {
-            watch(watcher, &source.directory, &mut watched).map_err(|e| e.to_string())
-        });
-        if let Err(reason) = &watching {
+        Err(reason) => {
             tracing::warn!(%reason, "changes of the mock files are not seen: POST /api/config/reload reads them again");
         }
-        source.followed.store(watching.is_ok(), Ordering::Relaxed);
-        // Read after the watch is set, so that no change falls between the two.
+    }
+    loop {
         reload(&store).await;
         if changes.recv().await.is_none() {
             return;
@@ -424,29 +550,10 @@ pub async fn follow(store: MockStore) {
     }
 }
 
-/// Watches `directory` in place of what is `watched`.
-fn watch(
-    watcher: &mut RecommendedWatcher,
-    directory: &Path,
-    watched: &mut Vec<PathBuf>,
-) -> notify::Result<()> {
-    for path in watched.drain(..) {
-        // Gone already, when its directory is.
-        let _ = watcher.unwatch(&path);
-    }
-    let whole = std::path::absolute(directory)?;
-    // A link on the way to the directory may be turned to another one (git-sync does so at each revision).
-    let links = whole.ancestors().filter(|part| part.is_symlink());
-    for holder in links.filter_map(Path::parent) {
-        watched.push(holder.to_path_buf());
-        watcher.watch(holder, RecursiveMode::NonRecursive)?;
-    }
-    watched.push(whole.clone());
-    watcher.watch(&whole, RecursiveMode::Recursive)
-}
-
+mod given;
 mod keys;
 #[cfg(test)]
 mod schema_tests;
 #[cfg(test)]
 mod tests;
+mod watch;
