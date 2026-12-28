@@ -125,6 +125,19 @@ async fn room_is_made_from_the_old_files_that_neither_the_configuration_nor_a_ba
     store.keep_file(file(b'g')).await.unwrap_err();
 }
 
+/// The configuration in memory is the one that answers: while the disk refuses it, its file names other files.
+#[tokio::test]
+async fn a_file_that_only_the_configuration_in_memory_names_stays() {
+    let (store, dir) = store_of(200 * KIB);
+    let named = store.keep_file(vec![b'a'; 100 * KIB].into()).await.unwrap();
+    age(&dir);
+    std::fs::create_dir(dir.join(".mock-config.yaml.tmp")).unwrap();
+    store.replace(config_naming(&[named])).await.unwrap();
+    let other = vec![b'b'; 150 * KIB];
+    store.keep_file(other.into()).await.unwrap_err();
+    assert!(bytes_of(&store, named).await.is_some());
+}
+
 #[tokio::test]
 async fn a_small_file_counts_for_what_it_takes_on_the_disk() {
     let (store, _) = store_of(3 * BLOCK as usize);

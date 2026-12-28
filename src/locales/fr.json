@@ -194,5 +194,5 @@
   "Rule \"{0}\": a file has a name, of at most {1} bytes.": "Règle « {0} » : un fichier a un nom, de {1} octets au plus.",
   "Rule \"{0}\": a response is a file or an event stream, not both.": "Règle « {0} » : une réponse est un fichier ou un flux d'événements, pas les deux.",
   "Rule \"{0}\": a response with the status {1} has no body, and so no file.": "Règle « {0} » : une réponse au statut {1} n'a pas de corps, donc pas de fichier.",
-  "With this file, the files of the rules would take {0} bytes, over the limit of {1} (MAX_FILES_BYTES).": "Avec ce fichier, les fichiers des règles prendraient {0} octets, au-delà de la limite de {1} (MAX_FILES_BYTES)."
+  "With this file, the files of the rules would take {0} bytes, over the limit of {1} (MAX_FILES_BYTES). A file that was replaced goes an hour after it was sent, once no backup names it.": "Avec ce fichier, les fichiers des règles prendraient {0} octets, au-delà de la limite de {1} (MAX_FILES_BYTES). Un fichier remplacé part une heure après son envoi, quand plus aucune sauvegarde ne le nomme."
 }

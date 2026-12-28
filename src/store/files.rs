@@ -113,8 +113,6 @@ impl MockStore {
     /// Keeps a file, on the disk before its name is given.
     pub async fn keep_file(&self, bytes: Bytes) -> Result<Digest, StoreError> {
         let _one_at_a_time = self.writing.0.lock().await;
-        // The file of the configuration is read for the names it holds: it has to be the last one.
-        self.flush().await;
         let store = self.clone();
         let kept = tokio::task::spawn_blocking(move || store.keep_file_now(&bytes));
         kept.await.map_err(|e| StoreError::Io(e.to_string()))?
@@ -151,7 +149,17 @@ impl MockStore {
         if total <= room {
             return Ok(());
         }
-        let named = self.named_files()?;
+        // No rule can name a file while it goes. The configuration in memory may be ahead of its file, for as long as the
+        // disk refuses it.
+        let config = self.config.blocking_read();
+        let mut named = self.named_files()?;
+        let rules = config.services.iter().flat_map(|service| &service.rules);
+        let responses = rules.flat_map(|rule| {
+            let others = rule.scenarios.iter().map(|one| &one.response);
+            others.chain([&rule.response])
+        });
+        let files = responses.filter_map(|response| response.file.as_ref());
+        named.extend(files.filter_map(|file| Digest::parse(&file.sha256)));
         for (other, path, about) in others {
             let recent = about
                 .modified()
@@ -163,11 +171,12 @@ impl MockStore {
             tracing::info!(file = %other, "file removed: no rule and no backup names it");
             total -= taken(about.len());
         }
+        drop(config);
         if total <= room {
             return Ok(());
         }
         Err(StoreError::OverQuota(tr(
-            "With this file, the files of the rules would take {0} bytes, over the limit of {1} (MAX_FILES_BYTES).",
+            "With this file, the files of the rules would take {0} bytes, over the limit of {1} (MAX_FILES_BYTES). A file that was replaced goes an hour after it was sent, once no backup names it.",
             &[&total, &room],
         )))
     }

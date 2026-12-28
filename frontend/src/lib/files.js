@@ -30,10 +30,10 @@ function fromBase64(text) {
   }
 }
 
-/** Sends the files of these names, those that the configuration file holds. */
-export async function sendFiles(files, names) {
+/** Sends the files of these names, those that the configuration file holds, but the ones `isThere` says are there. */
+export async function sendFiles(files, names, isThere = () => false) {
   for (const name of names) {
-    if (!files || !Object.hasOwn(files, name)) continue;
+    if (!files || !Object.hasOwn(files, name) || (await isThere(name))) continue;
     const file = fromBase64(files[name]);
     const sent = file && (await sendFile(file));
     if (sent?.sha256 !== name) throw new SaidError(say('a file of the rules is damaged in the configuration file'));

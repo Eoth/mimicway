@@ -74,6 +74,9 @@ rhai = { version = "1", features = ["sync"] }
 # URL parsing (form_urlencoded for condition extraction)
 url = "2"
 
+# The size of what the system holds for a client (server::limits). Already in the graph through tokio.
+socket2 = "0.6"
+
 # SHA-256 fingerprint of what automatic observation writes (src/server/automatic.rs); the tests also sign tokens with it
 # for the fake Keycloak realm. Already in the dependency graph through rustls (same version): nothing new to build.
 ring = "0.17"

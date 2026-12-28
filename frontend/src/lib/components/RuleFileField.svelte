@@ -14,6 +14,8 @@
   // The file on its way: the last one chosen is the one kept, and the form is not saved before it is there.
   let sending = $state.raw(null);
   let input = $state(null);
+  // Another format chosen meanwhile: the response is no file any more.
+  $effect(() => () => (sending = null));
   $effect(() => input?.setCustomValidity(sending ? t('Sending {0}…', sending.name) : ''));
   let refused = $state(null);
   // The name of a file the server does not have.

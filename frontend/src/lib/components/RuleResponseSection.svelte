@@ -322,8 +322,23 @@
     if (convResult?.xmlRootAttributes !== undefined) xmlRootAttributes = convResult.xmlRootAttributes;
     if (convResult?.textContent !== undefined) textContent = convResult.textContent;
     if (convResult?.fragments) fragments = convResult.fragments;
+    if (newMode === 'file') setContentType(typeOfFile);
+    else if (responseMode === 'file') typeOfFile = setContentType(null);
     responseMode = newMode;
     modeKey++;
+  }
+
+  // The type of a file goes and comes back with it.
+  let typeOfFile = null;
+  function setContentType(type) {
+    const isType = (h) => h.name.toLowerCase() === 'content-type';
+    const before = respHeaders.find(isType)?.value ?? null;
+    if (file)
+      respHeaders = [
+        ...(type ? [{ name: 'Content-Type', value: type }] : []),
+        ...respHeaders.filter((h) => !isType(h)),
+      ];
+    return before;
   }
 
   // "Edit in detail": from the by-example view (json-paste, xml-paste) to the detailed one (json-guided, xml-guided),
@@ -617,8 +632,7 @@
 
   function chooseFile(chosen, type) {
     file = chosen;
-    const others = respHeaders.filter((h) => h.name.toLowerCase() !== 'content-type');
-    respHeaders = [{ name: 'Content-Type', value: type }, ...others];
+    setContentType(type);
   }
 
   export function validate() {

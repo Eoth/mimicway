@@ -3,7 +3,7 @@
   // here, different or refused, as the server compared them (src/server/api/comparison.rs). What is here stays unless
   // the user asks to replace it, service by service; a user who may replace the whole configuration can still do so.
   // Loaded when a file is chosen.
-  import { createGroup, createService, updateService } from '../api.js';
+  import { createGroup, createService, isFileHere, updateService } from '../api.js';
   import { filesNamed } from '../export-file.js';
   import { sendFiles } from '../files.js';
   import { t, tCount } from '../i18n.svelte.js';
@@ -53,11 +53,13 @@
     const chosen = { ...replaced };
     let [added, addedGroups, updated] = [0, 0, 0];
     try {
-      const taken = services.filter((_, i) => {
+      const taken = (one) => (_, i) => {
         const { state } = said.services[i];
-        return state === 'new' || (state === 'different' && chosen[i]);
-      });
-      await sendFiles(files, filesNamed({ services: taken }));
+        return state === one || (one === 'new' && state === 'different' && chosen[i]);
+      };
+      await sendFiles(files, filesNamed({ services: services.filter(taken('new')) }));
+      // A service that is here already may have lost its files, in a configuration copied without them.
+      await sendFiles(files, filesNamed({ services: services.filter(taken('same')) }), isFileHere);
       for (const [i, { state, code }] of said.groups.entries()) {
         if (state !== 'new') continue;
         await createGroup({ admins: [], members: [], ...groups[i], code });

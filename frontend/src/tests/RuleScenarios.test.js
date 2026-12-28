@@ -133,6 +133,16 @@ describe('The scenarios of a rule', () => {
     expect(saved.scenarios.map(({ response }) => response.chaos)).toEqual([delayed, null]);
   });
 
+  it('answer with the text that replaces their file or their events', () => {
+    const events = { events: [{ event: null, data: 'x', delay_ms: 0 }], cut_at: null };
+    for (const held of [{ file: { sha256: 'ab'.repeat(32), name: 'a.pdf' } }, { events }]) {
+      const card = toCard({ name: 'a', response: { ...usual, body: [], ...held } });
+      expect(card.body).toBeNull();
+      const { response } = fromCard({ ...card, body: 'text' });
+      expect(response).toEqual({ ...usual, body: template('text') });
+    }
+  });
+
   it('never keep a rule that relays from being saved', async () => {
     const onSave = vi.fn();
     const scenarios = [{ name: 'a', response: usual }];

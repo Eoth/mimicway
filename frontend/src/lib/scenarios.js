@@ -65,9 +65,9 @@ function chaosOf(kept, delay) {
 }
 
 function bodyOf(kept, text) {
-  if (text === null) return { body: kept.body ?? [], events: kept.events ?? null };
-  if (text === textOfBody(kept)) return { body: kept.body ?? [], events: null };
-  return { body: text ? [{ type: 'Template', template: text }] : [], events: null };
+  if (text === null) return {};
+  const body = text ? [{ type: 'Template', template: text }] : [];
+  return { body: text === textOfBody(kept) ? (kept.body ?? []) : body, events: null, file: null };
 }
 
 export function fromCard({ name, kept, status, delay, headers, body }) {

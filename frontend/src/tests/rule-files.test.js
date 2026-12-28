@@ -78,6 +78,33 @@ describe('the file of a rule, in its form', () => {
     expect((await saved()).response.file).toBeNull();
   });
 
+  it('takes its type with it when another format is chosen, and brings it back', async () => {
+    const headers = [
+      { name: 'Content-Type', value: 'application/pdf' },
+      { name: 'X-A', value: '1' },
+    ];
+    const { saved, getByTestId } = await opened({ file, headers });
+    const goTo = async (format) => {
+      await fireEvent.click(getByTestId(`rule-form-mode-button-${format}`));
+      await fireEvent.click(getByTestId('rule-form-mode-switch-confirm-button'));
+    };
+    await goTo('text');
+    expect((await saved()).response).toMatchObject({ file: null, headers: [headers[1]] });
+    await fireEvent.click(getByTestId('rule-form-mode-button-file'));
+    expect((await saved()).response).toMatchObject({ file, headers });
+  });
+
+  it('is forgotten when another format is chosen while it is on its way', async () => {
+    let answer;
+    api.sendFile.mockImplementation(() => new Promise((resolve) => (answer = resolve)));
+    const { input, saved, getByTestId } = await opened({});
+    await choose(input, pdf());
+    await fireEvent.click(getByTestId('rule-form-mode-button-text'));
+    answer({ sha256: SHA });
+    await new Promise((resolve) => setTimeout(resolve));
+    expect((await saved()).response).toMatchObject({ file: null, headers: [] });
+  });
+
   it('keeps the rule from being saved while it is on its way, and the last one chosen wins', async () => {
     const answers = [];
     api.sendFile.mockImplementation(() => new Promise((resolve) => answers.push(resolve)));
@@ -179,6 +206,18 @@ describe('the files of a configuration', () => {
     await waitFor(() => expect(props.onImported).toHaveBeenCalledWith(1, 0, 0));
     expect(order).toEqual(['file', 'service']);
     unmount();
+
+    // The service that is here already has lost its file.
+    api.isFileHere.mockResolvedValue(false);
+    const sent = api.sendFile.mock.calls.length;
+    api.sendFile.mockImplementation(async (blob) => ({ sha256: blob.size === 4 ? SHA : OTHER }));
+    const lost = render(ConfigImport, { props });
+    await fireEvent.click(lost.getByTestId('app-import-merge-button'));
+    await waitFor(() => expect(props.onImported).toHaveBeenCalledTimes(2));
+    expect(api.sendFile.mock.calls.length).toBe(sent + 2);
+    order.length = 0;
+    order.push('file', 'service');
+    lost.unmount();
 
     for (const damaged of [btoa('changed'), 'not base64 !', 7]) {
       api.sendFile.mockResolvedValue({ sha256: OTHER });

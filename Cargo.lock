@@ -1008,6 +1008,7 @@ dependencies = [
  "ring",
  "serde",
  "serde_json",
+ "socket2",
  "tokio",
  "tower",
  "tower-http 0.7.1",

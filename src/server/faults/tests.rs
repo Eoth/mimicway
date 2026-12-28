@@ -250,6 +250,35 @@ async fn a_client_that_reads_nothing_gives_its_places_back() {
     assert!(started.elapsed() > stall);
 }
 
+/// A client that reads slowly all the time, far less in the time a write may wait than what the system would hold for it.
+#[tokio::test]
+async fn a_client_that_reads_slowly_without_a_pause_is_not_taken_for_a_silent_one() {
+    let large = "x".repeat(12 << 20);
+    let stall = Duration::from_millis(1000);
+    let limits = Limits::default().with_patience(stall, stall);
+    let (address, _) = start(vec![mock_service("large", &large)], limits).await;
+    let socket = tokio::net::TcpSocket::new_v4().unwrap();
+    socket.set_recv_buffer_size(16 * 1024).unwrap();
+    let mut reader = socket.connect(address.parse().unwrap()).await.unwrap();
+    let request = b"GET /large HTTP/1.1\r\nhost: localhost\r\n\r\n";
+    reader.write_all(request).await.unwrap();
+    let started = Instant::now();
+    let mut piece = vec![0; 16 * 1024];
+    while started.elapsed() < 4 * stall {
+        tokio::time::sleep(stall / 50).await;
+        reader.read_exact(&mut piece).await.expect("not closed");
+    }
+}
+
+#[tokio::test]
+async fn a_slow_body_larger_than_all_the_places_takes_them_all() {
+    let large = "x".repeat(1 << 20);
+    let limits = Limits::new(16, 1 << 20).with_streams(2);
+    let slow = service("slow", &large, json!({"bytes_per_second": u32::MAX}));
+    let (address, _) = start(vec![slow], limits).await;
+    assert_eq!(call(&address, "/slow").await, (Some(200), Some(large)));
+}
+
 #[tokio::test]
 async fn a_server_that_stops_does_not_wait_for_a_slow_response_to_end() {
     let slow = service("slow", "0123456789", json!({"bytes_per_second": 1}));

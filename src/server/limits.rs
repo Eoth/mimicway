@@ -22,7 +22,8 @@
 //!   body, and counts nothing.
 //! - **60 seconds without a client taking anything more** of what is written to it: past them, its connection is closed
 //!   (`server::write_stall`). One that stopped reading held its response, and a place among the streams, for as long as
-//!   it liked. Reverse proxies cut such a client after the same time.
+//!   it liked. Reverse proxies cut such a client after the same time. One that reads 2 KB/s or more is never taken for
+//!   such a client: the system holds little of what is on its way to it (`SEND_BUFFER`).
 //! - **256 event streams open at once** (`MAX_OPEN_STREAMS`): a rule that answers with server-sent events keeps its
 //!   connection until its last event, up to ten minutes, after its request has left the count of requests in
 //!   flight. The next stream is answered 503 at once, with `Retry-After`. A stream holds its connection and the
@@ -52,6 +53,9 @@ const HEADER_READ_TIMEOUT: Duration = Duration::from_secs(10);
 const BODY_GRACE: Duration = Duration::from_secs(10);
 const BODY_MIN_RATE: u64 = 16 * 1024;
 const WRITE_STALL: Duration = Duration::from_secs(60);
+/// What the system keeps of what is on its way to a client, in bytes; Linux takes twice that. It tells when a third of it
+/// has left: some 85 KB, for a client that `WRITE_STALL` is not to take for a silent one.
+const SEND_BUFFER: usize = 128 * 1024;
 /// How long the requests in progress have to end once the server is asked to stop, which leaves time to write the
 /// configuration: orchestrators kill it 10 seconds after they asked.
 const SHUTDOWN_GRACE: Duration = Duration::from_secs(8);
@@ -72,6 +76,8 @@ pub struct Limits {
     requests: Arc<Semaphore>,
     body_bytes: Arc<Semaphore>,
     streams: Arc<Semaphore>,
+    /// The places of `streams`, taken or free.
+    places: u32,
     header_timeout: Duration,
     body_grace: Duration,
     body_min_rate: u64,
@@ -132,6 +138,7 @@ impl Limits {
             requests: Arc::new(Semaphore::new(permits(requests))),
             body_bytes: Arc::new(Semaphore::new(permits(body_bytes))),
             streams: Arc::new(Semaphore::new(DEFAULT_MAX_OPEN_STREAMS)),
+            places: DEFAULT_MAX_OPEN_STREAMS as u32,
             header_timeout: HEADER_READ_TIMEOUT,
             body_grace: BODY_GRACE,
             body_min_rate: BODY_MIN_RATE,
@@ -154,7 +161,9 @@ impl Limits {
 
     /// Zero reads as one, as for the other limits.
     pub(crate) fn with_streams(mut self, streams: usize) -> Self {
-        self.streams = Arc::new(Semaphore::new(streams.clamp(1, Semaphore::MAX_PERMITS)));
+        let streams = streams.clamp(1, Semaphore::MAX_PERMITS);
+        self.streams = Arc::new(Semaphore::new(streams));
+        self.places = u32::try_from(streams).unwrap_or(u32::MAX);
         self
     }
 
@@ -267,6 +276,9 @@ pub async fn serve(
             });
         let service = TowerToHyperService::new(service);
         let builder = builder.clone();
+        // Without it, the system keeps megabytes for a slow client and says there is room again once a third has left,
+        // which takes that client longer than a write may wait. A refusal of the system leaves that size to it.
+        let _ = socket2::SockRef::from(&stream).set_send_buffer_size(SEND_BUFFER);
         let stream = WriteStall::new(stream, limits.write_stall);
         let mut stop = stop_rx.clone();
         let drained = drained_rx.clone();
@@ -351,6 +363,7 @@ pub async fn admit(State(limits): State<Limits>, mut req: Request, next: Next) -
     });
     req.extensions_mut().insert(StreamBudget {
         streams: limits.streams.clone(),
+        places: limits.places,
         refusals: limits.refusals.clone(),
     });
     let req = req.map(|body| {
@@ -437,6 +450,8 @@ impl Refusals {
 #[derive(Clone)]
 pub(crate) struct StreamBudget {
     streams: Arc<Semaphore>,
+    /// How many there are, taken or free.
+    places: u32,
     refusals: Arc<Refusals>,
 }
 
@@ -444,6 +459,8 @@ impl StreamBudget {
     /// The places of one more stream, held until the permit is dropped with the stream; `None` when they are not all
     /// free, to be answered with `busy()`.
     pub(crate) fn open(&self, places: u32) -> Option<OwnedSemaphorePermit> {
+        // A body that asks for more than there are takes them all.
+        let places = places.min(self.places);
         let place = self.streams.clone().try_acquire_many_owned(places).ok();
         if place.is_none() {
             self.refusals.note("event streams open");
