@@ -411,6 +411,7 @@ Size M. **Decision needed** (whether to offer it at all; never installed by Mimi
 
 ## Engineering backlog
 
+| Memory and time bounds | E90 | the first theme that touches the imports |
 Defects and debts found on the way. They are taken by bundle: the items of a bundle open the same files, and a bundle goes with the theme named beside it, or before it when it unblocks it.
 
 | Bundle | Items | Goes with |
@@ -563,6 +564,24 @@ Size S
 **What.** A rule on an element without text comes after those that ask for an element inside it, or the whole body is asked for beside it.
 
 **Done when.** The two bodies recorded together get their own answers, in a test of their own, and seeds 1 to 60 of the property are green.
+
+### E90. The memory of a configuration is bounded before it is read whole
+
+Size M
+
+**Why.** `MAX_CONFIG_BYTES` and the bounds of the examples judge a configuration once it is read. A hostile `PUT /api/config` of 1.8 MB, all objects in objects, takes 201 MiB while it is read, then is refused; three at once take 573 MiB, over the 256 MiB of the reference deployment. Only somebody who may change mocks can send one.
+
+**What.** The examples of the collections are counted as they are read, and the reading stops at the bound; or the bodies of the management API that hold many objects take their turn, as `BodyBudget` does for the length of the bodies. Measure first which of the two bounds the peak.
+
+**Done when.** Twenty such requests at once keep the resident memory under 200 MiB, in a test that sends them, and an ordinary import of 2 MiB is no slower.
+
+### E91. A JSON number or character that the reader refuses, in a comparison with the real service
+
+Size XS
+
+**Why.** `1e400` and a lone surrogate (`"\ud83d"`) are JSON that some services send, and `serde_json` refuses: the comparison with the real service (`src/server/drift.rs`) then says that the body is of another format than the mock's.
+
+**Done when.** Such a body is compared, or said to be unreadable rather than of another format.
 
 ### E89. Automatic mode adds its rules one by one in an order that no call chose
 

@@ -265,7 +265,8 @@ pub struct MockStore {
     /// When this process last backed up the file; None until the first change, which always backs up.
     last_backup: Arc<std::sync::Mutex<Option<Instant>>>,
     quotas: Quotas,
-    /// Bytes of the configuration in memory (`saved::length`), against which MAX_CONFIG_BYTES tells a change that grows it.
+    /// Bytes of the configuration in memory as the API gives it (`saved::length`), against which MAX_CONFIG_BYTES tells a
+    /// change that grows it.
     length: Arc<AtomicUsize>,
     /// Told of every change applied, whatever the route that made it: the one place where state kept beside the
     /// configuration (traffic observation) follows it, rather than a call each handler would have to remember.
@@ -568,7 +569,7 @@ impl MockStore {
             self.check_quotas(&guard, &config)?;
         }
         let yaml = self
-            .prepare_and_backup(&config, BackupWhen::Always, capped)
+            .prepare_and_backup(&guard, &config, BackupWhen::Always, capped)
             .await?;
         *guard = Arc::new(config);
         self.tell(ConfigChange::Replaced(&guard));
@@ -617,8 +618,30 @@ impl MockStore {
     /// without writing anything. Serializes `after`: to be called on a thread for blocking work.
     pub fn refusal(&self, before: &MockConfig, after: &MockConfig) -> Option<String> {
         self.quotas.refusal(before, after).or_else(|| {
-            let before = self.length.load(Ordering::Relaxed);
-            self.quotas.size_refusal(before, saved::length(after))
+            let length = self.length.load(Ordering::Relaxed);
+            let refused = self.quotas.size_refusal(length, saved::length(after));
+            refused.or_else(|| match self.capped_text(before, after) {
+                Err(StoreError::OverQuota(refusal)) => Some(refusal),
+                _ => None,
+            })
+        })
+    }
+
+    /// The text to save in the place of the one of `before`: within the cap, or no longer than that one.
+    fn capped_text(&self, before: &MockConfig, after: &MockConfig) -> Result<String, StoreError> {
+        let within =
+            |most| saved::text_within(after, most).map_err(|e| StoreError::Yaml(e.to_string()));
+        let cap = self.quotas.config_bytes;
+        if let Some(text) = within(cap)? {
+            return Ok(text);
+        }
+        let had = Self::text(before)?.len();
+        let text = if had > cap { within(had)? } else { None };
+        text.ok_or_else(|| {
+            StoreError::OverQuota(tr(
+                "This change would make the file of the configuration longer than the limit of {0} bytes (MAX_CONFIG_BYTES): each of its lines has its indent, long for lists in lists.",
+                &[&cap],
+            ))
         })
     }
 
@@ -635,7 +658,7 @@ impl MockStore {
         }
         self.check_quotas(&guard, &cfg)?;
         let yaml = self
-            .prepare_and_backup(&cfg, BackupWhen::OncePerBurst, Capped::Yes)
+            .prepare_and_backup(&guard, &cfg, BackupWhen::OncePerBurst, Capped::Yes)
             .await?;
         let before = std::mem::replace(&mut *guard, Arc::new(cfg));
         self.tell(ConfigChange::Edited {
@@ -683,7 +706,9 @@ impl MockStore {
             return Ok(Ok(guard.clone()));
         }
         self.check_quotas(&guard, &cfg)?;
-        let yaml = self.prepare_and_backup(&cfg, when, Capped::Yes).await?;
+        let yaml = self
+            .prepare_and_backup(&guard, &cfg, when, Capped::Yes)
+            .await?;
         let before = std::mem::replace(&mut *guard, Arc::new(cfg));
         self.tell(ConfigChange::Edited {
             before: &before,
@@ -816,6 +841,7 @@ impl MockStore {
     /// restore's backup held the state before it.
     async fn prepare_and_backup(
         &self,
+        before: &MockConfig,
         config: &MockConfig,
         when: BackupWhen,
         capped: Capped,
@@ -828,7 +854,10 @@ impl MockStore {
         {
             return Err(StoreError::OverQuota(refusal));
         }
-        let yaml = Self::text(config)?;
+        let yaml = match capped {
+            Capped::Yes => self.capped_text(before, config)?,
+            Capped::No => Self::text(config)?,
+        };
 
         let dirs = BackupDirs::open(&self.root, &self.path)?;
         Self::purge_expired_protected_backups(&dirs.protected)?;

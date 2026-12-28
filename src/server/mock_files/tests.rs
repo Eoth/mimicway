@@ -465,6 +465,31 @@ async fn the_files_of_the_rules_have_the_room_of_the_setting() {
     assert!(kept(b"own").await);
 }
 
+/// `MOCKS_DIR` and `DATA_PATH` name one directory, or lead to one: nothing there is the server's to remove.
+#[tokio::test]
+async fn the_files_beside_the_mocks_are_never_removed() {
+    let digest = |text: &str| Digest::of(text.as_bytes()).to_string();
+    let directory = dir(&[
+        ("files/used", "used"),
+        ("a.json", &answering_with("a", &digest("used"))),
+    ]);
+    let others = [digest("an answer kept for later"), digest("another")];
+    for name in &others {
+        std::fs::write(directory.join("files").join(name), "theirs").unwrap();
+    }
+    let linked = temp_data_dir("mock-files-linked");
+    std::fs::create_dir_all(&linked).unwrap();
+    let data = linked.join("data");
+    std::os::unix::fs::symlink(&directory, &data).unwrap();
+    for data in [&directory, &data] {
+        let store = open(data, directory.clone()).await.unwrap();
+        assert!(store.stored_file(Digest::of(b"used")).await.is_some());
+        for name in &others {
+            assert!(directory.join("files").join(name).exists(), "{name}");
+        }
+    }
+}
+
 /// `MOCKS_DIR=.` where the server was started: its data are beside the mocks.
 #[test]
 fn the_data_of_the_server_are_no_mocks() {

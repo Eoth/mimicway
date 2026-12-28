@@ -159,7 +159,7 @@ Tout se règle par des variables d'environnement ; aucune n'est obligatoire.
 | `RUST_LOG` | `mimicway=info` | Filtre des journaux, par exemple `mimicway=debug`. |
 | `BACKUP_MAX_COUNT` | `5` | Sauvegardes conservées dans `{DATA_PATH}/backups/` avant rotation. |
 | `BACKUP_MIN_INTERVAL_SECS` | `60` | Les changements qui arrivent moins de ce nombre de secondes après la dernière sauvegarde la partagent ; `0` sauvegarde chaque changement. |
-| `MAX_CONFIG_BYTES` | `2097152` | Octets jusqu'où la configuration peut grandir, telle que l'API la donne (2 Mio) : 17 copies de ce qui est enregistré, qui est plus court (le fichier, sa copie temporaire, 5 sauvegardes, 10 protégées) tiennent dans le volume de 64 Mio des manifestes Kubernetes, et un export revient en un seul import, dont l'API borne le corps à 2 Mio. |
+| `MAX_CONFIG_BYTES` | `2097152` | Octets jusqu'où la configuration peut grandir, dans son fichier comme telle que l'API la donne (2 Mio) : 17 copies de ce fichier (lui-même, sa copie temporaire, 5 sauvegardes, 10 protégées) tiennent dans le volume de 64 Mio des manifestes Kubernetes, et un export revient en un seul import, dont l'API borne le corps à 2 Mio. |
 | `MAX_SERVICES_PER_GROUP` | `100` | Services qu'un groupe peut contenir ; les services hors de tout groupe comptent ensemble. |
 | `MAX_RULES_PER_GROUP` | `1000` | Règles de tous les services d'un groupe réunis (environ 400 Ko, un cinquième de `MAX_CONFIG_BYTES`). |
 | `MAX_GROUPS_PER_USER` | `20` | Groupes qu'un même utilisateur peut administrer ; qui crée un groupe en est le premier administrateur. |

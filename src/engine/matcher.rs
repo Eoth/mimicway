@@ -1273,7 +1273,9 @@ mod tests {
             }
             all
         };
-        let patterns = up_to_three(&names);
+        let mut patterns = up_to_three(&names);
+        // It accepts nothing, not even what a lone wildcard does.
+        patterns.push(String::new());
         // `c` is what only a parameter or a wildcard takes; a wildcard may take nothing.
         let mut paths = up_to_three(&["a", "b", "c"]);
         paths.push("/".into());

@@ -1,6 +1,7 @@
 use super::*;
 use crate::models::{Group, Rule, Service};
 use crate::store::{MockStore, StoreError};
+use serde_json::json;
 use std::path::{Path, PathBuf};
 
 fn rule(name: &str) -> Rule {
@@ -202,6 +203,28 @@ fn a_configuration_already_over_a_cap_can_be_edited_and_shrunk_but_not_grown() {
 }
 
 #[test]
+fn the_objects_of_the_examples_are_counted_together() {
+    let with_objects = |objects: usize| {
+        let mut service = service("deep", None, 0);
+        // An example, its list, and what the list holds.
+        let items = json!([{"id": 1, "all": vec![json!({"a": 0}); objects - 2]}]);
+        service.collections =
+            serde_json::from_value(json!([{"path": "/deep/{id}", "items": items}])).unwrap();
+        config(vec![service], vec![])
+    };
+    let quotas = Quotas::from_lookup(|_| None);
+    let (most, over) = (MAX_EXAMPLE_OBJECTS, MAX_EXAMPLE_OBJECTS + 1);
+    let none = config(vec![], vec![]);
+    assert_eq!(quotas.refusal(&none, &with_objects(most)), None);
+    let refusal = quotas.refusal(&none, &with_objects(over)).unwrap();
+    assert!(refusal.contains("50001 lists and objects"), "{refusal}");
+    assert_eq!(
+        quotas.refusal(&with_objects(over + 1), &with_objects(over)),
+        None
+    );
+}
+
+#[test]
 fn the_size_is_refused_one_byte_past_the_cap_unless_it_shrinks() {
     let quotas = Quotas {
         config_bytes: 100,
@@ -303,6 +326,57 @@ async fn the_store_refuses_a_change_one_byte_past_the_size_cap() {
         .update(|cfg| cfg.services[0].listen_path.truncate(2))
         .await
         .unwrap();
+}
+
+/// Short in JSON and long in the file: lists in lists, where each line has the indent of all those around it.
+fn deep_lists(lists: usize) -> MockConfig {
+    let deep = (0..50).fold(json!(vec![0; 40]), |inside, _| json!([inside]));
+    let items = json!([{"id": 1, "lists": vec![deep; lists]}]);
+    let mut service = service("deep", None, 0);
+    service.collections =
+        serde_json::from_value(json!([{"path": "/deep/{id}", "items": items}])).unwrap();
+    config(vec![service], vec![])
+}
+
+#[tokio::test]
+async fn the_file_saved_is_held_to_the_size_cap_as_well() {
+    let config_bytes = 50_000;
+    let quotas = Quotas {
+        config_bytes,
+        ..Quotas::from_lookup(|_| None)
+    };
+    let dir = temp_dir();
+    let store = store_with(&dir, quotas).await;
+    let on_disk = || {
+        std::fs::metadata(dir.join("mock-config.yaml"))
+            .unwrap()
+            .len() as usize
+    };
+    let mut refused = 0;
+    for lists in 1..60 {
+        let given = deep_lists(lists);
+        assert!(serde_json::to_string(&given).unwrap().len() < config_bytes);
+        let foreseen = store.refusal(&store.snapshot().await.as_ref().clone(), &given);
+        let answer = store.update(|cfg| *cfg = given).await;
+        assert_eq!(foreseen.is_some(), answer.is_err(), "{lists}");
+        if let Err(why) = answer {
+            assert!(
+                matches!(why, StoreError::OverQuota(ref m) if m.contains("MAX_CONFIG_BYTES")),
+                "{why:?}"
+            );
+            refused += 1;
+        }
+        store.flush().await;
+        assert!(on_disk() <= config_bytes, "{lists}: {}", on_disk());
+    }
+    assert!((1..58).contains(&refused), "{refused}");
+
+    // Restored over the cap: it can shrink, and not grow.
+    store.replace(deep_lists(60)).await.unwrap();
+    store.flush().await;
+    assert!(on_disk() > config_bytes);
+    store.update(|cfg| *cfg = deep_lists(59)).await.unwrap();
+    assert!(store.update(|cfg| *cfg = deep_lists(60)).await.is_err());
 }
 
 #[tokio::test]

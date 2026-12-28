@@ -8,13 +8,18 @@
 use crate::i18n::tr;
 use crate::models::MockConfig;
 use crate::store::Digest;
-use std::collections::HashMap;
+use std::collections::{HashMap, HashSet};
 use yaml_serde::{Mapping, Value};
 
 /// The version of the format written. The files saved before there was one are of version 1.
 const VERSION: u64 = 2;
 /// A shorter body costs less than its anchor and the names of it.
-const WORTH_SHARING: usize = 60;
+const WORTH_SHARING: usize = 80;
+
+/// The name of an anchor: this, then the first digits of the SHA-256 of the body, enough that no two bodies made for it
+/// have the same.
+const NAME: &str = "body-";
+const NAME_DIGITS: usize = 32;
 
 /// What is left out of an object: the key, and the value that a reader gives it then, in YAML.
 type Usual = &'static [(&'static str, &'static str)];
@@ -31,8 +36,9 @@ const CHAOS: Usual = &[
     ("error_status", "500"),
 ];
 
-/// How many bytes the configuration is, as the API gives and takes it: what `MAX_CONFIG_BYTES` bounds, so that an
-/// export comes back in one import. What is saved is shorter.
+/// How many bytes the configuration is, as the API gives and takes it: one of the two lengths that `MAX_CONFIG_BYTES`
+/// bounds, so that an export comes back in one import. The other is the one of the text saved: most often shorter, but
+/// many times longer for lists in lists, where each line has its indent.
 pub(super) fn length(config: &MockConfig) -> usize {
     struct Counted(usize);
     impl std::io::Write for Counted {
@@ -50,6 +56,15 @@ pub(super) fn length(config: &MockConfig) -> usize {
 }
 
 pub fn text(config: &MockConfig) -> Result<String, yaml_serde::Error> {
+    text_within(config, usize::MAX).map(Option::unwrap_or_default)
+}
+
+/// The text of `config`, none when it is longer than `most` bytes: the writing stops there, whatever the length would
+/// have been.
+pub(super) fn text_within(
+    config: &MockConfig,
+    most: usize,
+) -> Result<Option<String>, yaml_serde::Error> {
     let mut whole = yaml_serde::to_value(config)?;
     each(&mut whole, "groups", |group| leave_out(group, GROUP));
     let mut bodies = HashMap::new();
@@ -73,35 +88,84 @@ pub fn text(config: &MockConfig) -> Result<String, yaml_serde::Error> {
         });
     });
     let mut names = HashMap::new();
+    let mut left = most;
     for (body, _) in bodies.into_iter().filter(|(_, times)| *times > 1) {
-        let written = yaml_serde::to_string(&body)?;
+        // Each is written once in the text too, further in.
+        let Some(written) = written_within(&body, left)? else {
+            return Ok(None);
+        };
+        left -= written.len();
         if written.len() >= WORTH_SHARING {
             let digest = Digest::of(written.as_bytes()).to_string();
-            names.insert(body, format!("body-{}", &digest[..16]));
+            names.insert(body, format!("{NAME}{}", &digest[..NAME_DIGITS]));
         }
     }
-    let text = with_anchors(whole, &names)?;
-    Ok(format!("version: {VERSION}\n{text}"))
+    let version = format!("version: {VERSION}\n");
+    let Some(most) = most.checked_sub(version.len()) else {
+        return Ok(None);
+    };
+    Ok(with_anchors(whole, &names, most)?.map(|text| version + text.as_str()))
+}
+
+/// The YAML of `value`, none when it is longer than `most` bytes.
+fn written_within(value: &Value, most: usize) -> Result<Option<String>, yaml_serde::Error> {
+    struct Bounded<'a> {
+        text: &'a mut Vec<u8>,
+        most: usize,
+        full: &'a mut bool,
+    }
+    impl std::io::Write for Bounded<'_> {
+        fn write(&mut self, bytes: &[u8]) -> std::io::Result<usize> {
+            if bytes.len() > self.most - self.text.len() {
+                *self.full = true;
+                return Err(std::io::ErrorKind::StorageFull.into());
+            }
+            self.text.extend_from_slice(bytes);
+            Ok(bytes.len())
+        }
+        fn flush(&mut self) -> std::io::Result<()> {
+            Ok(())
+        }
+    }
+    let (mut text, mut full) = (Vec::new(), false);
+    let bounded = Bounded {
+        text: &mut text,
+        most,
+        full: &mut full,
+    };
+    let written = yaml_serde::to_writer(bounded, value);
+    if full {
+        return Ok(None);
+    }
+    written?;
+    String::from_utf8(text)
+        .map(Some)
+        .map_err(serde::ser::Error::custom)
 }
 
 /// The YAML of `whole`, where each body of `names` is written once. The writer of YAML has no anchors: it is given
-/// marks, which the text then has replaced. Nobody can write such a mark in a mock beforehand: it is drawn here.
+/// marks, which the text then has replaced, all in one reading. Nobody can write such a mark in a mock beforehand: it is
+/// drawn here.
 fn with_anchors(
     mut whole: Value,
     names: &HashMap<Value, String>,
-) -> Result<String, yaml_serde::Error> {
+    most: usize,
+) -> Result<Option<String>, yaml_serde::Error> {
     if names.is_empty() {
-        return yaml_serde::to_string(&whole);
+        return written_within(&whole, most);
     }
     let mark = format!("shared{:016x}{:016x}", fastrand::u64(..), fastrand::u64(..));
-    let mut written: HashMap<&str, ()> = HashMap::new();
+    let (first, again) = (format!("{mark}first-"), format!("{mark}again-"));
+    let mut written = HashSet::new();
+    let mut marked = 0;
     each(&mut whole, "services", |service| {
         each(service, "rules", |rule| {
             each_response(rule, |response| {
                 let Some(name) = response.get("body").and_then(|body| names.get(body)) else {
                     return;
                 };
-                let first = written.insert(name, ()).is_none();
+                marked += 1;
+                let is_first = written.insert(name);
                 let Value::Mapping(members) = response else {
                     return;
                 };
@@ -109,38 +173,69 @@ fn with_anchors(
                 *members = old
                     .into_iter()
                     .map(|(key, value)| match key.as_str() {
-                        Some("body") if first => (format!("{mark}first-{name}").into(), value),
-                        Some("body") => (key, format!("{mark}again-{name}").into()),
+                        Some("body") if is_first => (format!("{first}{name}").into(), value),
+                        Some("body") => (key, format!("{again}{name}").into()),
                         _ => (key, value),
                     })
                     .collect::<Mapping>();
             });
         });
     });
-    let mut text = yaml_serde::to_string(&whole)?;
-    drop(written);
-    for name in names.values() {
-        text = text.replace(&format!("{mark}first-{name}:"), &format!("body: &{name}"));
+    // A mark is longer than what takes its place, by less than itself.
+    let room = most.saturating_add(marked * first.len());
+    let Some(text) = written_within(&whole, room)? else {
+        return Ok(None);
+    };
+    let mut anchored = String::with_capacity(text.len());
+    let mut pieces = text.split(mark.as_str());
+    anchored.extend(pieces.next());
+    for piece in pieces {
+        if let Some(rest) = piece.strip_prefix("again-") {
+            anchored.push('*');
+            anchored.push_str(rest);
+        } else if let Some((name, rest)) = piece
+            .strip_prefix("first-")
+            .and_then(|piece| piece.split_once(':'))
+        {
+            anchored.push_str("body: &");
+            anchored.push_str(name);
+            anchored.push_str(rest);
+        }
     }
-    Ok(text.replace(&format!("{mark}again-"), "*"))
+    Ok((anchored.len() <= most).then_some(anchored))
 }
 
 /// Reads a text saved by any release so far, or written by hand.
 pub fn read(text: &str) -> Result<MockConfig, String> {
     newer(text).map_or(Ok(()), Err)?;
-    yaml_serde::from_str(text).map_err(|e| e.to_string())
+    yaml_serde::from_str(unmarked(text)).map_err(|e| e.to_string())
+}
+
+/// Without the mark that some editors put at the start of a file, which would be read as a part of its first key.
+fn unmarked(text: &str) -> &str {
+    text.strip_prefix('\u{feff}').unwrap_or(text)
 }
 
 /// Why a text of a later format is not read: what it leaves out may not be what it is here.
 pub fn newer(text: &str) -> Option<String> {
-    // A line that starts with a key is one of the document itself: everything inside it is further in.
-    let version = text
-        .lines()
-        .find_map(|line| line.strip_prefix("version:"))?;
-    let version = version.split('#').next().unwrap_or_default().trim();
+    #[derive(serde::Deserialize)]
+    struct Versioned {
+        version: Option<String>,
+    }
+    // What is no YAML is said by who reads it whole.
+    newer_version(
+        &yaml_serde::from_str::<Versioned>(unmarked(text))
+            .ok()?
+            .version?,
+    )
+}
+
+/// `newer`, of the version alone.
+pub fn newer_version(version: &str) -> Option<String> {
+    let version = version.trim();
     // Anything but a number is a key somebody added, which nothing reads.
-    let newer = version.parse().is_ok_and(|version: u64| version > VERSION);
-    newer.then(|| {
+    let number = version.parse::<f64>().ok().filter(|one| one.is_finite())?;
+    (number > VERSION as f64).then(|| {
         tr(
             "this configuration is of version {0} of the format, and this Mimicway reads up to version {1}: use the release that saved it, or a later one",
             &[&version, &VERSION],

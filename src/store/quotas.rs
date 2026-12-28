@@ -8,9 +8,9 @@
 // setting.
 //
 // Defaults, from the reference deployment (k8s/base: a 64 MiB volume, 256 MiB of memory):
-// - MAX_CONFIG_BYTES, 2 MiB of the JSON that the API gives, which is longer than what is saved: the volume holds up to 17 copies of the file (the file, its temporary copy
-//   during a write, 5 backups, 10 protected ones), 34 MiB, with room left; and an export comes back in one import,
-//   whose request body the management API bounds at 2 MiB as well (server::limits).
+// - MAX_CONFIG_BYTES, 2 MiB, of the file saved and of the JSON that the API gives: the volume holds up to 17 copies of
+//   the file (the file, its temporary copy during a write, 5 backups, 10 protected ones), 34 MiB, with room left; and
+//   an export comes back in one import, whose request body the management API bounds at 2 MiB as well (server::limits).
 // - MAX_SERVICES_PER_GROUP, 100, and MAX_RULES_PER_GROUP, 1,000: a group, or the services outside any group, is one
 //   team's mocks. A rule of the guide's examples takes about 400 bytes of YAML, so 1,000 of them hold 400 KB, a fifth
 //   of MAX_CONFIG_BYTES: no group alone fills the configuration, and the size cap still binds the sum.
@@ -19,6 +19,9 @@
 // - PROTECTED_BACKUP_MAX_COUNT, 10: the copies kept by full resets, the oldest removed first, on top of their 30-day
 //   expiry; ten resets back is more than anyone undoes, and a test suite that resets before each test no longer
 //   leaves thousands of files.
+// - MAX_EXAMPLE_OBJECTS, 50,000, without a setting: the lists and objects that the examples of all the collections hold.
+//   Each takes some hundreds of bytes of memory, several times over while a change is made, whatever it holds: 2 MiB of
+//   objects in objects would take more than the 256 MiB there are. In examples of usual size, 2 MiB hold fewer.
 // - MAX_FILES_BYTES, 20 MiB: the files the rules answer with (files.rs), in what the copies of the configuration leave
 //   of the volume.
 use crate::i18n::tr;
@@ -31,6 +34,8 @@ const DEFAULT_RULES_PER_GROUP: usize = 1_000;
 const DEFAULT_GROUPS_PER_USER: usize = 20;
 const DEFAULT_PROTECTED_BACKUPS: usize = 10;
 const DEFAULT_FILES_BYTES: usize = 20 * 1024 * 1024;
+
+const MAX_EXAMPLE_OBJECTS: usize = 50_000;
 
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub struct Quotas {
@@ -72,6 +77,13 @@ impl Quotas {
 
     /// Why `after` may not replace `before`: the first count it takes past its cap while making it grow.
     pub fn refusal(&self, before: &MockConfig, after: &MockConfig) -> Option<String> {
+        let objects = example_objects(after);
+        if objects > MAX_EXAMPLE_OBJECTS && objects > example_objects(before) {
+            return Some(tr(
+                "This change would make the examples of the collections hold {0} lists and objects, over the limit of {1}.",
+                &[&objects, &MAX_EXAMPLE_OBJECTS],
+            ));
+        }
         let (services, rules) = per_group(after);
         let admins = groups_per_admin(after);
         if !over(&services, self.services_per_group)
@@ -110,6 +122,22 @@ impl Quotas {
             )
         })
     }
+}
+
+/// The lists and objects in the examples of the collections, the examples included.
+fn example_objects(config: &MockConfig) -> usize {
+    fn within(value: &serde_json::Value) -> usize {
+        match value {
+            serde_json::Value::Array(items) => 1 + items.iter().map(within).sum::<usize>(),
+            serde_json::Value::Object(fields) => 1 + fields.values().map(within).sum::<usize>(),
+            _ => 0,
+        }
+    }
+    let collections = config.services.iter().flat_map(|one| &one.collections);
+    let examples = collections.flat_map(|one| &one.items);
+    examples
+        .map(|example| 1 + example.values().map(within).sum::<usize>())
+        .sum()
 }
 
 fn over<K>(counts: &BTreeMap<K, usize>, cap: usize) -> bool {

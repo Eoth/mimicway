@@ -381,6 +381,20 @@ fn check_scenarios(
 }
 
 const MAX_COLLECTIONS: usize = 50;
+/// How deep the values of an example go. The file of the configuration, where they are further in, is read down to 128.
+const MAX_ITEM_DEPTH: usize = 64;
+
+/// Whether `value` holds lists and objects at most `depth` deep.
+fn is_within(value: &serde_json::Value, depth: usize) -> bool {
+    use serde_json::Value;
+    match value {
+        Value::Array(items) => depth > 0 && items.iter().all(|item| is_within(item, depth - 1)),
+        Value::Object(members) => {
+            depth > 0 && members.values().all(|item| is_within(item, depth - 1))
+        }
+        _ => true,
+    }
+}
 
 /// What `server::collections` can answer: a path that ends with its only parameter, one collection at a path, and
 /// examples that each have an identifier of their own or none.
@@ -429,6 +443,12 @@ fn check_collections(collections: &[crate::models::Collection]) -> Result<(), Va
         let mut ids = std::collections::HashSet::new();
         let mut bytes = 0;
         for item in &collection.items {
+            if item.values().any(|value| !is_within(value, MAX_ITEM_DEPTH)) {
+                return error(tr(
+                    "An example of {0} holds lists or objects in one another more than {1} deep.",
+                    &[path, &MAX_ITEM_DEPTH],
+                ));
+            }
             let id = item.get(&field).filter(|id| !id.is_null());
             let text = id.map(|id| id_text(id).ok_or(id)).transpose();
             match text {
@@ -840,6 +860,35 @@ mod tests {
             })
             .collect();
         s
+    }
+
+    /// What is accepted is read back from the file it is saved in.
+    #[test]
+    fn an_example_is_as_deep_as_its_file_can_hold() {
+        let with_depth = |depth: usize| {
+            let deep = (0..depth).fold(serde_json::json!("end"), |inside, at| {
+                if at % 2 == 0 {
+                    serde_json::json!([inside])
+                } else {
+                    serde_json::json!({"in": inside})
+                }
+            });
+            let items = serde_json::json!([{"id": 1, "deep": deep}]);
+            let mut service = svc("deep", "");
+            service.collections =
+                serde_json::from_value(serde_json::json!([{"path": "/deep/{id}", "items": items}]))
+                    .unwrap();
+            service
+        };
+        assert!(validate_service(&with_depth(MAX_ITEM_DEPTH + 1)).is_err());
+        let deepest = with_depth(MAX_ITEM_DEPTH);
+        validate_service(&deepest).unwrap();
+        let config = crate::models::MockConfig {
+            services: vec![deepest],
+            groups: vec![],
+        };
+        let saved = crate::store::saved::text(&config).unwrap();
+        assert_eq!(crate::store::saved::read(&saved).unwrap(), config);
     }
 
     #[test]

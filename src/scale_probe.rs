@@ -115,6 +115,14 @@ pub const FAMILIES: &[Family] = &[
         run: save,
     },
     Family {
+        name: "save-shared",
+        n: 100,
+        growth: Growth::Linear,
+        about: "saving one change to a configuration of n services, where each of 2n long bodies is the one of two rules",
+        env: &[],
+        run: save_shared,
+    },
+    Family {
         name: "suggestions",
         n: 200,
         growth: Growth::Linear,
@@ -764,12 +772,29 @@ fn load(n: usize) {
 }
 
 fn save(n: usize) {
+    save_one_change(&config_of_services(n));
+}
+
+fn save_shared(n: usize) {
+    let mut config = config_of_services(n);
+    for (at, service) in config.services.iter_mut().enumerate() {
+        for (place, rule) in service.rules.iter_mut().enumerate() {
+            let body = format!("body {at} {} ", place / 2).repeat(20);
+            rule.response.body =
+                serde_json::from_value(json!([{"type": "Literal", "value": body}]))
+                    .expect("a body");
+        }
+    }
+    save_one_change(&config);
+}
+
+fn save_one_change(config: &MockConfig) {
     let dir = DataDir::new();
     let rt = runtime();
     let store = rt.block_on(async {
         std::fs::write(
             MockStore::config_file(dir.path()),
-            yaml_serde::to_string(&config_of_services(n)).expect("yaml"),
+            yaml_serde::to_string(config).expect("yaml"),
         )
         .expect("configuration file");
         MockStore::load_or_init(dir.path()).await.expect("load")

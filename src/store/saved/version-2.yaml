@@ -79,7 +79,7 @@ services:
       headers:
       - name: Content-Type
         value: application/json
-      body: &body-5eee5dd9a1c67201
+      body: &body-5eee5dd9a1c672017121d6dfc73ddfe5
       - type: Literal
         value: |-
           {
@@ -95,7 +95,7 @@ services:
       headers:
       - name: Content-Type
         value: application/json
-      body: *body-5eee5dd9a1c67201
+      body: *body-5eee5dd9a1c672017121d6dfc73ddfe5
   - name: Slow
     method: DELETE
     action: mock

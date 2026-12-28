@@ -145,12 +145,18 @@ impl MockStore {
         let store = self.clone();
         let kept = tokio::task::spawn_blocking(move || {
             let dir = store.own_files_dir()?;
-            let mut named = store.named_files()?;
-            named.extend(wanted);
-            named.extend(named_by(&in_force));
-            for (other, path, _) in files_in(&dir)? {
-                if !named.contains(&other) {
-                    std::fs::remove_file(path).map_err(io)?;
+            // `MOCKS_DIR` may be the data directory, or lead to it: these files are then those that the user wrote.
+            let theirs = store.source.as_ref().is_some_and(|source| {
+                std::fs::canonicalize(source.directory.join("files")).is_ok_and(|one| one == dir)
+            });
+            if !theirs {
+                let mut named = store.named_files()?;
+                named.extend(wanted);
+                named.extend(named_by(&in_force));
+                for (other, path, _) in files_in(&dir)? {
+                    if !named.contains(&other) {
+                        std::fs::remove_file(path).map_err(io)?;
+                    }
                 }
             }
             for bytes in new {
@@ -225,7 +231,9 @@ impl MockStore {
         }
         let mut named = HashSet::new();
         for text in texts {
-            digests_in(&std::fs::read(text).map_err(io)?, &mut named);
+            let read = std::fs::read(&text)
+                .map_err(|e| StoreError::Io(format!("{} cannot be read: {e}", text.display())))?;
+            digests_in(&read, &mut named);
         }
         Ok(named)
     }

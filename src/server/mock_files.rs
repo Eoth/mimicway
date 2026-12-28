@@ -391,10 +391,14 @@ fn read_one(path: &Path) -> Result<Whole, Vec<String>> {
     let text = std::str::from_utf8(&bytes).map_err(|e| one(e.to_string()))?;
     let text = text.strip_prefix('\u{feff}').unwrap_or(text);
     let json = path.extension().is_some_and(|one| one == "json");
-    if let Some(newer) = saved::newer(text).filter(|_| !json) {
+    let given::Given(mut given) = parsed(text, json).map_err(one)?;
+    let version = given.get("version").map(|version| match version {
+        Value::String(text) => text.clone(),
+        other => other.to_string(),
+    });
+    if let Some(newer) = version.and_then(|version| saved::newer_version(&version)) {
         return Err(one(newer));
     }
-    let given::Given(mut given) = parsed(text, json).map_err(one)?;
     let Some(keys) = given.as_object() else {
         return Err(one(tr(
             "A file of mocks holds a service, a group, or a configuration with its \"services\" and its \"groups\".",

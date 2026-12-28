@@ -61,6 +61,29 @@ fn a_file_of_a_later_format_is_refused_in_words() {
     }
 }
 
+#[test]
+fn the_version_is_read_however_it_is_written() {
+    let rest = "services: []\ngroups: []\n";
+    for later in [
+        "\"version\": 3\n",
+        "version : 3\n",
+        "version: '3'\n",
+        "version: 2.1\n",
+        "version: 99999999999999999999999999\n",
+        "\u{feff}version: 3\n",
+    ] {
+        let why = read(&format!("{later}{rest}")).expect_err(later);
+        assert!(why.contains("up to version 2"), "{later}: {why}");
+    }
+    let marked = format!("\u{feff}{rest}");
+    assert_eq!(read(&marked).unwrap(), MockConfig::empty());
+    let json = r#"{"services": [], "groups": [], "version": 3}"#;
+    assert!(newer(json).is_some());
+    // A text of several lines may have one that looks like the key.
+    let inside = "services: []\ngroups: []\nnote: \"a\nversion: 3\nb\"\n";
+    assert_eq!(read(inside).unwrap(), MockConfig::empty());
+}
+
 fn answering(name: &str, bodies: &[String]) -> Service {
     let rules = bodies.iter().enumerate().map(|(at, body)| {
         json!({
@@ -156,5 +179,19 @@ proptest! {
         let whole = yaml_serde::to_string(&config).unwrap();
         prop_assert!(written.len() <= whole.len() + "version: 2\n".len());
         prop_assert_eq!(length(&config), serde_json::to_vec(&config).unwrap().len());
+    }
+
+    #[test]
+    fn a_text_is_given_when_it_fits_and_only_then(
+        services in (a_service("a"), a_service("b")),
+        share in 0..100_usize,
+    ) {
+        let config = MockConfig { services: vec![services.0, services.1], groups: vec![] };
+        let written = text(&config).unwrap();
+        let long = written.len();
+        prop_assert_eq!(text_within(&config, long).unwrap(), Some(written));
+        for most in [long - 1, long * share / 100] {
+            prop_assert_eq!(text_within(&config, most).unwrap(), None, "{} of {}", most, long);
+        }
     }
 }

@@ -2,9 +2,18 @@
 
 Most versions upgrade in place: stop the old one, start the new one on the same data directory. This page lists the changes that need something from you, newest first.
 
+- [After 0.5.3: the size limit counts what the API gives](#after-053-the-size-limit-counts-what-the-api-gives)
 - [After 0.4.0: parse_xml_items reads its path from the root](#after-040-parse_xml_items-reads-its-path-from-the-root)
 - [After 0.3.0: one script per rule](#after-030-one-script-per-rule)
 - [From lightMock to Mimicway](#from-lightmock-to-mimicway)
+
+## After 0.5.3: the size limit counts what the API gives
+
+`MAX_CONFIG_BYTES` (2 MiB unless you set it) used to bound the file `mock-config.yaml` alone. It now bounds the configuration as the API gives it too, in JSON, which is what an import sends back. Each quote and each line end of a body takes two bytes there: a configuration full of JSON bodies can be longer in JSON than its file was.
+
+**What changes for you.** Nothing, unless your configuration was close to the limit. One that is over it still loads and still answers, but a change that makes it longer is refused with the status 409 and a message that names `MAX_CONFIG_BYTES`; a change that shortens it is accepted.
+
+**What to do.** Look at the size of an export (the interface, or `GET /api/config`): over 2,097,152 bytes, set `MAX_CONFIG_BYTES` above it, or move mocks to another instance. The API still takes an import of 2 MiB at most.
 
 ## After 0.4.0: parse_xml_items reads its path from the root
 
