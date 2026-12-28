@@ -807,12 +807,12 @@ fn fits(kind: Kind, value: &str, written: Written) -> bool {
         }
         Kind::BirthDate => {
             // Whole, before a bracket or between two: a zone, a calendar (RFC 9557) or a remark may follow the date, however
-            // they are written.
+            // they are written. A field of a fixed width pads it with blanks.
             let is_date = |part: &str| {
                 let letters = part.chars().filter(|c| c.is_alphabetic()).count();
-                (6..=40).contains(&part.len()) && letters <= 12
+                part.len() >= 6 && part.trim().len() <= 40 && letters <= 12
             };
-            value.len() <= 80
+            value.trim().len() <= 80
                 && figures >= 4
                 && (is_date(value)
                     || value.split('[').any(is_date)

@@ -10,17 +10,22 @@
 //!    first; as many in both directions, or none, leaves them as they were.
 //! 3. The second order is given only when more calls are answered by their own route than in the first one.
 //!
-//! A call is asked only of the routes that write its literal segments, at most `MAX_TAKERS` of them: the cost follows the
-//! number of calls, not the pairs of routes. Past that number, the first order stands.
+//! **What it costs.** A call is asked only of the routes that write its literal segments and take its operation, at most
+//! `MAX_TAKERS` of them: past that number, the others keep the place that the first order gives them. A route has as many
+//! rules as the calls it was drawn from, so each call on each rule would be a square: at most `MAX_ASKED` rules are asked
+//! in all, shared among the routes, and each call asked counts for those of its route that are not.
 use crate::engine::RequestData;
 use crate::engine::matcher::{MatchEngine, PatternSegment, pattern_segments};
 use crate::models::{Condition, ConditionGroup, ConditionSource, Operator, Rule};
 use crate::server::observation::{ObservationKey, ObservedExchange};
 use crate::server::suggestion::{EndpointSuggestion, rules_of};
 use std::collections::{BTreeSet, HashMap};
+use std::rc::Rc;
 
 /// The most routes a call is asked of, beside its own.
 const MAX_TAKERS: usize = 32;
+/// The most rules asked, all calls together.
+const MAX_ASKED: usize = 100_000;
 /// The most places of the literal segments that are looked up for a call: `/{id}/open` and `/list/{id}` have two.
 const MAX_SHAPES: usize = 64;
 
@@ -58,6 +63,8 @@ fn by_what_they_ask(suggestions: &mut [EndpointSuggestion]) {
 /// A call observed: the route its rule comes from, and the others that would answer it, with something else or not.
 struct Call {
     own: usize,
+    /// How many calls of its route it stands for.
+    counts: usize,
     takers: Vec<(usize, bool)>,
 }
 
@@ -84,6 +91,9 @@ fn request_of(key: &ObservationKey, exchange: &ObservedExchange) -> RequestData 
 
 /// The routes by their method, their length and the literal segments they write, with their places.
 type Writing<'s> = HashMap<(&'s str, usize, Vec<(usize, &'s str)>), Vec<usize>>;
+
+/// A call observed, and the routes that may take it from its own.
+type Met<'e> = (&'e ObservationKey, &'e ObservedExchange, Rc<[usize]>);
 
 /// The calls that a route answers and another one would.
 fn contested(
@@ -124,7 +134,8 @@ fn contested(
             routes_of.insert((method, path, suggestion.operation.as_deref()), at);
         }
     }
-    let mut calls = Vec::new();
+    // The calls of each route that others may take, with those others.
+    let mut met: Vec<Vec<Met>> = vec![Vec::new(); suggestions.len()];
     for (key, exchanges) in endpoints {
         let (method, path) = (key.method.as_str(), key.sub_path.as_str());
         let route = |operation| routes_of.get(&(method, path, operation));
@@ -133,7 +144,11 @@ fn contested(
         };
         let segments: Vec<&str> = path.split('/').filter(|s| !s.is_empty()).collect();
         let shapes = shapes.get(&segments.len()).into_iter().flatten();
-        let others: Vec<usize> = shapes
+        let takes = |at: usize| match (&suggestions[at].operation, &key.operation) {
+            (Some(asked), Some(called)) => asked == called,
+            _ => true,
+        };
+        let others: Rc<[usize]> = shapes
             .take(MAX_SHAPES)
             .filter_map(|shape| {
                 let written = shape.iter().map(|&i| (i, segments[i])).collect();
@@ -141,13 +156,37 @@ fn contested(
             })
             .flatten()
             .copied()
-            .filter(|&at| at != own)
+            .filter(|&at| at != own && takes(at))
             .take(MAX_TAKERS)
             .collect();
-        if others.is_empty() {
-            continue;
+        if !others.is_empty() {
+            met[own].extend(exchanges.iter().map(|e| (key, e, others.clone())));
         }
-        for exchange in exchanges {
+    }
+    let asked_of = |own: usize, others: &[usize]| -> usize {
+        rules[own].len() + others.iter().map(|&at| rules[at].len()).sum::<usize>()
+    };
+    // The rules to ask for all the calls of a route; the route that has the fewest first, which leaves its share to others.
+    let mut whole: Vec<(usize, usize)> = (0..met.len())
+        .filter(|&own| !met[own].is_empty())
+        .map(|own| {
+            let of_calls = met[own].iter().map(|(_, _, others)| asked_of(own, others));
+            (of_calls.sum(), own)
+        })
+        .collect();
+    whole.sort_unstable();
+    let mut calls = Vec::new();
+    let mut left = MAX_ASKED;
+    for (turn, &(cost, own)) in whole.iter().enumerate() {
+        let share = left / (whole.len() - turn);
+        let of_route = &met[own];
+        let asked = match cost <= share {
+            true => of_route.len(),
+            false => of_route.len() * share / cost,
+        };
+        // Spread over the calls of the route, as they were observed.
+        for (key, exchange, others) in (0..asked).map(|i| &of_route[i * of_route.len() / asked]) {
+            left = left.saturating_sub(asked_of(own, others));
             let request = request_of(key, exchange);
             let answer = |at: usize| {
                 let first = MatchEngine::first_match(&rules[at], &request);
@@ -159,7 +198,12 @@ fn contested(
             let takers = others.iter().filter_map(|&at| Some((at, answer(at)?)));
             let takers: Vec<_> = takers.map(|(at, said)| (at, said == observed)).collect();
             if !takers.is_empty() {
-                calls.push(Call { own, takers });
+                let counts = of_route.len() / asked;
+                calls.push(Call {
+                    own,
+                    counts,
+                    takers,
+                });
             }
         }
     }
@@ -177,7 +221,7 @@ pub(super) fn put_in_order(
     let mut lost: HashMap<(usize, usize), usize> = HashMap::new();
     for call in &calls {
         for (taker, _) in call.takers.iter().filter(|(_, same)| !same) {
-            *lost.entry((call.own, *taker)).or_default() += 1;
+            *lost.entry((call.own, *taker)).or_default() += call.counts;
         }
     }
     let mut after: Vec<Vec<usize>> = vec![Vec::new(); suggestions.len()];
@@ -206,7 +250,10 @@ pub(super) fn put_in_order(
             }
         }
     }
-    let right = |place: &[usize]| calls.iter().filter(|call| call.is_right(place)).count();
+    let right = |place: &[usize]| -> usize {
+        let right = calls.iter().filter(|call| call.is_right(place));
+        right.map(|call| call.counts).sum()
+    };
     let as_they_were: Vec<usize> = (0..suggestions.len()).collect();
     if right(&place) > right(&as_they_were) {
         let mut at = place.into_iter();

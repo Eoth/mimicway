@@ -166,6 +166,15 @@ pub const FAMILIES: &[Family] = &[
         env: &[],
         run: suggested_routes,
     },
+    // One route with a rule for each of its calls, which another route may take: past the rules asked in all, whatever n.
+    Family {
+        name: "suggested-rules",
+        n: 200,
+        growth: Growth::Linear,
+        about: "cleaned suggestions of n customers with 8 answers each, beside a route that would answer them",
+        env: &[],
+        run: suggested_rules,
+    },
     // Past the 64 fields read from a body: the count follows the reading of each body, not the choice of a field. The
     // limit of an observed body is raised so that 4n is not cut, which would read no field at all.
     // Twenty addresses per origin, all ending in the same segment: each is offered a service named after it, set apart
@@ -985,6 +994,47 @@ fn suggested_routes(n: usize) {
         let mut found = crate::server::suggestion::suggest_to_clean(&endpoints, &cleaner);
         suggested::clean_all(&cleaner, &mut found, &endpoints);
         assert_eq!(found.len(), 3 * n);
+        black_box(found);
+    });
+}
+
+fn suggested_rules(n: usize) {
+    use crate::server::recording::{personal::Seeds, suggested};
+    let observed = |sub_path: String, kinds: std::ops::Range<usize>| {
+        let key = ObservationKey {
+            group_name: None,
+            service_name: "svc".into(),
+            method: "POST".into(),
+            sub_path,
+            operation: None,
+        };
+        let exchange = |kind| {
+            ObservedExchange::new(
+                HashMap::from([("lastName".to_string(), "Dupontel".to_string())]),
+                HashMap::new(),
+                json!({"kind": format!("k{kind}")}).to_string().as_bytes(),
+                Some("application/json".into()),
+                200,
+                HashMap::new(),
+                format!("answer {kind}").as_bytes(),
+                Some("text/plain".into()),
+            )
+        };
+        (key, kinds.map(exchange).collect::<Vec<_>>())
+    };
+    let mut endpoints: Vec<_> = (0..n)
+        .map(|i| observed(format!("/customers/p{i}@corp.fr"), 8 * i..8 * i + 8))
+        .collect();
+    let (person, mut calls) = observed("/Dupontel/q@corp.fr".into(), 8 * n..8 * n + 1);
+    calls.extend([calls[0].clone(), calls[0].clone()]);
+    endpoints.push((person, calls));
+    let seeds = Seeds::drawn();
+    warm_then_measure(&mut || {
+        let cleaner = suggested::Cleaner::new(&endpoints, &seeds);
+        let mut found = crate::server::suggestion::suggest_to_clean(&endpoints, &cleaner);
+        suggested::clean_all(&cleaner, &mut found, &endpoints);
+        let routes: Vec<_> = found.iter().map(|s| &s.sub_path).collect();
+        assert_eq!(found.len(), 2, "{routes:?}");
         black_box(found);
     });
 }

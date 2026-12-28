@@ -731,6 +731,34 @@ fn a_route_of_anybody_leaves_the_others_their_calls() {
     }
 }
 
+/// The operations of a path never take each other's calls: however many there are, each is answered as if it were alone.
+#[test]
+fn the_operations_of_a_path_are_no_rivals() {
+    crate::test_seed::draw_from(0x726f_7574_6573_0003);
+    let seeds = Seeds::drawn();
+    for count in [2_u8, 40, 40, 40] {
+        let by_operation: Vec<Vec<Call>> = (0..count)
+            .map(|i| {
+                let [tens, units] = [i / 26, i % 26].map(|d| char::from(b'a' + d));
+                let operation: &'static str = format!("Op{tens}{units}").leak();
+                let calls = ["/31", "/Dupontel", "/zeta"].map(|path| {
+                    let answer = ["A", "B", "C", "D", "E"][fastrand::usize(..5)];
+                    let mut call = Call::new(Beside::Operation, path, operation, answer);
+                    call.times = fastrand::usize(1..9);
+                    call
+                });
+                calls.to_vec()
+            })
+            .collect();
+        let right = |calls: &[Call]| {
+            let suggestions = suggested(calls, &seeds);
+            answered_right(&suggestions.iter().collect::<Vec<_>>(), calls)
+        };
+        let alone: usize = by_operation.iter().map(|calls| right(calls)).sum();
+        assert_eq!(right(&by_operation.concat()), alone, "{count}");
+    }
+}
+
 /// The routes of drawn calls, put in every order there is: the one they are given has as many of these calls
 /// answered by their own route, or nearly. When three routes or more take calls of each other, another order may answer more: in at most
 /// 2 % of the services. It never answers fewer than the order that reads the conditions alone (a literal segment, a

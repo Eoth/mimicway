@@ -1258,6 +1258,8 @@ fn a_birth_date_is_found_between_any_signs() {
         "[America/New_York][+02:00]",
         "[America/New_York] [u-ca=iso8601]",
         "[America/New_York];",
+        // A field of a fixed width.
+        "                                                                      ",
         "[America/New_York",
         "[ America/New_York ]",
         "[America/New_York]/1990-01-02[America/New_York]",
