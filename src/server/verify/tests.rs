@@ -67,7 +67,7 @@ fn log_with_calls_in_progress(calls: &[Made], capacity: usize) -> (RequestLog, V
             log.log_no_rule(&service, method, call.path, Some(captured));
             continue;
         };
-        let arrived = log.arrived(&service, method, call.path);
+        let arrived = log.arrived(&service, method, call.path, None);
         if read {
             arrived.received(&captured);
         }

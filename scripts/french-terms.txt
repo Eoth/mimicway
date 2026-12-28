@@ -114,3 +114,4 @@ mocks
 groups
 yaml
 yml
+traceparent

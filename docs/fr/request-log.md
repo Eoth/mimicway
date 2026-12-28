@@ -20,6 +20,16 @@ Le bouton de détail ouvre ces mêmes informations pour une entrée. En coulisse
 
 ![Détail d'une entrée du journal : méthode, chemin, mode et règle correspondante](screenshots/request-log-detail.png)
 
+## Les appels d'une action, dessinés
+
+Un clic dans l'application testée appelle souvent plusieurs services de suite. **« Dessiner les appels »** les met dans l'ordre : une ligne verticale pour l'application et une par service appelé, une flèche par appel avec sa requête, son statut et le temps que la réponse a pris. La réponse d'un mock est dessinée en tirets, celle d'un vrai service en trait plein, et un appel qu'aucune règle n'a pris en rouge. Le tableau sous le dessin dit la même chose.
+
+- **Ce qui fait une action.** Les appels qui portent le même identifiant de trace font une action, où qu'ils soient dans le journal : une application instrumentée avec OpenTelemetry l'envoie dans l'en-tête `traceparent`, aux services mockés comme à ceux relayés. Les autres font une action tant qu'ils se suivent de près ; choisissez après combien de temps sans appel une nouvelle commence.
+- Le dessin suit les filtres du journal, un service ou une période par exemple.
+- **« Enregistrer le dessin »** donne un fichier SVG, **« Enregistrer en texte »** une ligne par appel, pour un ticket ou un document. Les deux contiennent les adresses appelées, telles que le journal les montre.
+
+Le temps d'un appel relayé est celui que le vrai service a mis à commencer sa réponse.
+
 ## Pourquoi cette réponse
 
 Dans le détail d'une entrée, **« Pourquoi cette réponse »** le dit avec des mots : la règle qui a répondu, sous forme de phrase, et ce que chacune de ses conditions a trouvé dans la requête. Quand aucune règle n'a répondu, il nomme **la plus proche** et montre ce qui l'a empêchée de répondre, avec la valeur que portait la requête : un paramètre `plan` à `free` là où la règle demande `vip`, par exemple.

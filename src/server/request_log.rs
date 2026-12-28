@@ -109,6 +109,22 @@ pub struct LogEntry {
     /// the target are its own; without an answer, the status is 0.
     #[serde(skip_serializing_if = "Option::is_none")]
     pub callback: Option<crate::server::callbacks::Sent>,
+    /// From the arrival of the call to its answer; `timestamp` is when it was answered.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub duration_ms: Option<u64>,
+    /// The trace the application says this call is part of (`trace_of`): that of the other calls of one action.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub trace: Option<String>,
+}
+
+/// The trace identifier of a `traceparent` header (W3C Trace Context): 32 hexadecimal digits, not all zero.
+pub fn trace_of(traceparent: &str) -> Option<&str> {
+    let (version, rest) = traceparent.trim().split_once('-')?;
+    let (trace, _) = rest.split_once('-')?;
+    let is_hex = |text: &str| text.bytes().all(|b| matches!(b, b'0'..=b'9' | b'a'..=b'f'));
+    (version.len() == 2 && is_hex(version) && version != "ff")
+        .then_some(trace)
+        .filter(|trace| trace.len() == 32 && is_hex(trace) && trace.bytes().any(|b| b != b'0'))
 }
 
 /// The part of a log entry that a stream of events fills while it runs: the entry is written once, when the stream
@@ -337,8 +353,10 @@ impl Arrived {
     fn leave(&self, mode: &str, status: u16) {
         let mut entries = self.log.entries.write().unwrap();
         if let Some(entry) = entries.in_progress.remove(&self.number) {
+            let now = RequestLog::now_ms();
             let entry = LogEntry {
-                timestamp: RequestLog::now_ms(),
+                timestamp: now,
+                duration_ms: Some(now.saturating_sub(entry.timestamp)),
                 mode: mode.into(),
                 status,
                 ..Arc::unwrap_or_clone(entry)
@@ -486,7 +504,7 @@ impl RequestLog {
         });
     }
 
-    pub fn push(&self, entry: LogEntry) {
+    pub fn push(&self, mut entry: LogEntry) {
         let mut entries = self.entries.write().unwrap();
         if entry.callback.is_none() {
             let known = ARRIVED.try_with(|arrived| entries.in_progress.remove(&arrived.number));
@@ -495,12 +513,22 @@ impl RequestLog {
             if matches!(known, Ok(None)) {
                 return;
             }
+            if let Ok(Some(arrived)) = known {
+                entry.duration_ms = Some(entry.timestamp.saturating_sub(arrived.timestamp));
+                entry.trace = arrived.trace.clone();
+            }
         }
         entries.push(entry, self.max_entries);
     }
 
     /// Notes a call of a service as soon as it arrives.
-    pub fn arrived(&self, service: &Service, method: &str, path: &str) -> Arrived {
+    pub fn arrived(
+        &self,
+        service: &Service,
+        method: &str,
+        path: &str,
+        trace: Option<&str>,
+    ) -> Arrived {
         let entry = Arc::new(LogEntry {
             timestamp: Self::now_ms(),
             service_name: service.name.clone(),
@@ -518,6 +546,8 @@ impl RequestLog {
             stream: None,
             collection: None,
             callback: None,
+            duration_ms: None,
+            trace: trace.map(String::from),
         });
         let mut entries = self.entries.write().unwrap();
         entries.arrivals += 1;
@@ -604,6 +634,8 @@ impl RequestLog {
             stream: None,
             collection: None,
             callback: None,
+            duration_ms: None,
+            trace: None,
         });
     }
 
@@ -634,6 +666,8 @@ impl RequestLog {
             stream: None,
             collection: Some(done),
             callback: None,
+            duration_ms: None,
+            trace: None,
         });
     }
 
@@ -664,6 +698,8 @@ impl RequestLog {
             stream: None,
             collection: None,
             callback: Some(sent),
+            duration_ms: None,
+            trace: None,
         });
     }
 
@@ -683,6 +719,8 @@ impl RequestLog {
         self.push(LogEntry {
             collection: None,
             callback: None,
+            duration_ms: None,
+            trace: None,
             timestamp: Self::now_ms(),
             service_name: service.name.clone(),
             group_name: service.group_name.clone(),
@@ -727,6 +765,8 @@ impl RequestLog {
             stream: None,
             collection: None,
             callback: None,
+            duration_ms: None,
+            trace: None,
         });
     }
 
@@ -754,6 +794,8 @@ impl RequestLog {
             stream: None,
             collection: None,
             callback: None,
+            duration_ms: None,
+            trace: None,
         });
     }
 }
@@ -792,6 +834,28 @@ mod tests {
         let mut rules: Vec<_> = hits.rules.into_iter().collect();
         rules.sort();
         (rules, hits.unmatched)
+    }
+
+    #[test]
+    fn a_trace_is_read_from_a_header_that_is_well_formed_and_from_no_other() {
+        let trace = "4bf92f3577b34da6a3ce929d0e0e4736";
+        let parent = |version: &str, trace: &str| format!("{version}-{trace}-00f067aa0ba902b7-01");
+        assert_eq!(trace_of(&parent("00", trace)), Some(trace));
+        // A later version may add fields.
+        assert_eq!(trace_of(&(parent("01", trace) + "-more")), Some(trace));
+        for wrong in [
+            parent("ff", trace),
+            parent("0", trace),
+            parent("00", &"0".repeat(32)),
+            parent("00", &trace[1..]),
+            parent("00", &trace.to_uppercase()),
+            parent("00", "alice@example.com"),
+            trace.to_string(),
+            format!("00-{trace}"),
+            String::new(),
+        ] {
+            assert_eq!(trace_of(&wrong), None, "{wrong}");
+        }
     }
 
     #[test]

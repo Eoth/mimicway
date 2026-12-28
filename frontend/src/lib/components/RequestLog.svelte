@@ -22,6 +22,8 @@
   let clearing = $state(false);
   let loading = $state(true);
   let detailLog = $state(null);
+  // The drawing of the calls of one action, loaded when it is asked for.
+  let sequence = $state(null);
 
   async function refresh() {
     loading = true;
@@ -136,6 +138,15 @@
   <div class="log-header">
     <h2>{t('Request log')}</h2>
     <div class="log-controls">
+      <button
+        type="button"
+        class="btn btn-sm btn-outline"
+        aria-expanded={!!sequence}
+        onclick={() => (sequence = sequence ? null : import('./CallSequence.svelte'))}
+        data-testid="request-log-sequence-button"
+      >
+        {t('Draw the calls')}
+      </button>
       <button type="button" class="btn btn-sm btn-outline" onclick={refresh} data-testid="request-log-refresh-button">
         {t('Refresh')}
       </button>
@@ -245,6 +256,13 @@
         ? tCount(filteredLogs().length, '{0} request (filtered)', '{0} requests (filtered)')
         : tCount(filteredLogs().length, '{0} request', '{0} requests')}
     </p>
+    {#if sequence}
+      {#await sequence then { default: CallSequence }}
+        <CallSequence logs={filteredLogs()} nameOf={(log) => serviceLabel(log.group_name, log.service_name)} />
+      {:catch e}
+        <p class="form-error" role="alert">{t('Error: {0}', e.message)}</p>
+      {/await}
+    {/if}
     <ul class="log-list" aria-label={t('Latest requests')}>
       {#each filteredLogs() as log, idx}
         <li class="log-entry" data-testid="request-log-row-{idx}">

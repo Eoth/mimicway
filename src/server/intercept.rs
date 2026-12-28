@@ -9,7 +9,7 @@ use crate::server::AppState;
 use crate::server::callbacks::{self, Scheduled};
 use crate::server::collections::{Call, Done, starts_alike};
 use crate::server::faults;
-use crate::server::request_log::CapturedRequest;
+use crate::server::request_log::{CapturedRequest, trace_of};
 use crate::server::scenarios::{Answering, Asked, TIME};
 use crate::server::states;
 use crate::server::validation::{is_internal_route, is_management_api_route};
@@ -90,9 +90,10 @@ pub async fn intercept_layer(
 
     match matched {
         Some((service, path_params, remaining, group)) => {
-            let arrived = state
-                .request_log
-                .arrived(service, req.method().as_str(), &path);
+            let parent = req.headers().get("traceparent");
+            let trace = parent.and_then(|value| trace_of(value.to_str().ok()?));
+            let method = req.method().as_str();
+            let arrived = state.request_log.arrived(service, method, &path, trace);
             let request =
                 handle_service(&state, service, &path, path_params, remaining, group, req);
             let request = arrived.answer(request);

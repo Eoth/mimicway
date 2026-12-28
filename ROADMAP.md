@@ -125,7 +125,6 @@ Every item of this release is done: see the [changelog](CHANGELOG.md).
 | Theme | Items, in order | Taken together because |
 |---|---|---|
 | Shipped | U27 | what the release workflow publishes besides the archives |
-| See what happened | U22 | it reads the request log after the fact |
 
 ### U27. Install channels
 
@@ -136,16 +135,6 @@ Size S
 **What.** The release workflow writes a Homebrew formula, a Scoop manifest, a winget manifest and a mirror of the image on Docker Hub, in jobs apart from the signing one, and its rehearsal installs with the first two. What remains is the maintainer's: create the repositories, the accounts and their tokens ([CONTRIBUTING.md](CONTRIBUTING.md#releasing)); then write the two commands in the README, once a release has gone through them.
 
 **Done when.** `brew install` and `scoop install` give a binary whose hash is in `SHA256SUMS`.
-
-### U22. The flow of a user action, drawn
-
-Size M
-
-**Why.** One click in the application under test calls several services in a row. The request log shows them as lines among others; nobody sees the sequence, nor where it stopped.
-
-**What.** From the request log, the calls of one action (the same trace identifier in `traceparent` when the application sends one, otherwise a time window chosen on screen) are drawn as a sequence: who was called, in which order, answered by a mock or relayed (the dashed and solid lines of the design system), with its status and duration. A table gives the same content to a screen reader. The drawing is made in the browser, on demand, with no dependency, and exports as SVG and as text.
-
-**Done when.** An end-to-end test sends three calls with one trace identifier and finds them in order with their mode, in the drawing and in its table.
 
 ## Release 1.0: shared across a company
 
@@ -371,7 +360,7 @@ Size M
 
 **Why.** A client shows the answer; a mock server shows what was called. Only a tool that is both can show, for one request, the calls it caused behind it.
 
-**What.** A request sent from the interface shows the calls its target made to the services Mimicway mocks or relays (the flow of U22). "Make a mock of this response" turns the answer into a rule, and "Make a request of this rule" turns a rule into a request of the collection, one click each.
+**What.** A request sent from the interface shows the calls its target made to the services Mimicway mocks or relays (as the request log draws them). "Make a mock of this response" turns the answer into a rule, and "Make a request of this rule" turns a rule into a request of the collection, one click each.
 
 **Done when.** An end-to-end test goes from a sent request to a rule that answers the same, and back, in two clicks each way.
 

@@ -20,6 +20,16 @@ The details button opens the same information for one entry. Behind it, Mimicway
 
 ![Details of a log entry: method, path, mode and matching rule](screenshots/request-log-detail.png)
 
+## The calls of one action, drawn
+
+One click in the application under test often calls several services in a row. **"Draw the calls"** puts them in order: a line down for the application and one for each service it called, an arrow for each call with its request, its status and how long the answer took. An answer of a mock is drawn dashed, one of a real service solid, and a call no rule took in red. The table under the drawing says the same.
+
+- **What makes one action.** Calls that carry the same trace identifier are one action, wherever they are in the log: an application instrumented with OpenTelemetry sends it in the `traceparent` header, to services mocked and proxied alike. The others are one action as long as they follow one another closely; choose after how long without a call a new one starts.
+- The drawing follows the filters of the log, a service or a period for instance.
+- **"Save the drawing"** gives an SVG file, **"Save as text"** one line per call, for a ticket or a document. Both hold the addresses called, as the log shows them.
+
+The time of a proxied call is the one the real service took to start its answer.
+
 ## Why this answer
 
 In the details of an entry, **"Why this answer"** says it in words: the rule that answered, as a sentence, and what each of its conditions found in the request. When no rule answered, it names **the nearest one** and shows what kept it from answering, with the value the request held: a parameter `plan` at `free` where the rule asks for `vip`, for instance.
