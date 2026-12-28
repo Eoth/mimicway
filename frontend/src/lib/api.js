@@ -196,6 +196,12 @@ export function getObservedCall(name, groupName, id) {
   return request('GET', servicePath(name, groupName, `/observed-calls/${encodeURIComponent(id)}`));
 }
 
+// Sends the last requests the rules answered to the real service, and compares its answers with theirs. `methods`: those
+// sent besides GET and HEAD; `authorization`: the header of that name, for this comparison only.
+export function compareWithReal(name, groupName, { methods = [], authorization = '' } = {}) {
+  return request('POST', servicePath(name, groupName, '/drift'), { methods, authorization });
+}
+
 // Recording of a service in proxy mode: every exchange it relays, kept in memory by the server until it is saved as rules
 // (`replace`: instead of the rules the service has; `mock`: the service then answers with its rules) or discarded.
 // getRecording() says what it holds and the rules it would become; `recording` is false when there is none.

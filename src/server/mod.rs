@@ -17,6 +17,7 @@ pub mod browser_guard;
 pub mod callbacks;
 pub(crate) mod codegen;
 pub mod collections;
+pub(crate) mod drift;
 pub(crate) mod event_stream;
 pub mod faults;
 mod intercept;

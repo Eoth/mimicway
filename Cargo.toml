@@ -145,6 +145,8 @@ unexpected_cfgs = { level = "warn", check-cfg = ["cfg(fuzzing)"] }
 [profile.release]
 opt-level = 3
 lto = true
+# 6 % off the weight of the binary, for a longer build.
+codegen-units = 1
 strip = true
 
 # The scale test's build: optimised like the release, with the symbols Callgrind finds `measured` by, and without
@@ -152,4 +154,5 @@ strip = true
 [profile.scale]
 inherits = "release"
 lto = false
+codegen-units = 16
 strip = false

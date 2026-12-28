@@ -227,6 +227,7 @@ Tout est sous `/api`, en JSON à l'entrée comme à la sortie. Les messages d'er
 | GET, POST, DELETE | `…/{name}/recording` | Ce que contient un enregistrement et les règles qu'il deviendrait ; le commencer, l'abandonner. |
 | PUT | `…/{name}/recording/fields` | Ce que deviennent les valeurs d'un champ : un genre de données factices, `kept` (gardées) ou `detected` (Mimicway décide). |
 | POST | `…/{name}/recording/save` | Enregistrer en règles : `replace` remplace celles du service, `mock` répond avec elles. |
+| POST | `…/{name}/drift` | Comparer ses règles avec [son vrai service](docs/fr/request-log.md#les-règles-sont-elles-encore-justes-) : statut, champs, types. |
 | GET | `…/{name}/suggestions` | Règles suggérées à partir du trafic observé. |
 | GET | `…/{name}/linked-backends` | Backends que désignent les réponses observées, et qui les sert. |
 | GET | `…/{name}/hits` | Combien de requêtes chaque règle a prises, et combien aucune, depuis que le journal a été vidé. |

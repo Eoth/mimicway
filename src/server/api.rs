@@ -35,6 +35,7 @@ use std::sync::Arc;
 
 mod comparison;
 pub(super) use comparison::reason_of;
+mod drift;
 mod files;
 mod recordings;
 #[cfg(test)]
@@ -174,6 +175,11 @@ pub fn routes() -> Router<AppState> {
             put(recordings::choose),
         )
         .route("/services/{name}/recording/save", post(recordings::save))
+        .route("/services/{name}/drift", post(drift::compare))
+        .route(
+            "/groups/{group}/services/{name}/drift",
+            post(drift::compare),
+        )
         .route(
             "/groups/{group}/services/{name}/recording/save",
             post(recordings::save),

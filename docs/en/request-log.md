@@ -36,6 +36,21 @@ A request that no rule took is marked "no-rule", and its line has a button **"Cr
 
 The page of a service says **how many requests each of its rules took**, so that a rule that never answers is seen, and how many found no rule, with a button that opens the log on them. The counts go on past the 200 entries of the log. They start when Mimicway does, or when the configuration is replaced as a whole (import, restored backup, reset); a rule that changes name, or whose service changes name or group, starts again at zero. **"Clear the log"** sets them all back to zero with the entries, for every service you can access and everyone who uses them, whatever the filters: clear it, replay the application's tests, and the rules left at "No request yet" are those the tests do not need.
 
+## Are the rules still right?
+
+A mock says nothing when the real API changes. On the page of a mocked service that has a target, **"Compare with the real service"** sends the last requests that its rules answered again, to the real service this time, and compares the two answers of each: the status, the content type, and in JSON or XML the fields and the type of their values. A field renamed in the real service shows as one that only the real service has, and one that only the mock has, under the name of its rule.
+
+- **No value is shown**: `customer.vat`, never what it holds. Two answers differ by their dates and identifiers without the mock being wrong, and the real ones hold real people. The names of the fields are shown. One that is itself a value (an e-mail address, a number, a date), or that looks like one, reads `{*}`, and more than twenty that one side has alone are one line; but nothing tells a user name written in the place of a field from the name of a field.
+- **Nothing is changed on the way**: only `GET` and `HEAD` requests are sent. The panel lists the other methods the log has; tick one when the real service may carry it out again, as a search sent by `POST`, or most SOAP calls.
+- **The credentials of the application are not sent**, since the log does not keep them. When the real service asks for some, write the `Authorization` it expects: it serves for this comparison only, and is not kept.
+- A place where one side has `null`, an empty list or an empty element is no difference: another answer would tell.
+- A comparison sends three different requests for each rule and twenty in all, the latest ones, within 30 seconds, and only where [`PROXY_ALLOWED_TARGETS`](../../README.md#configuration) lets a proxy go. It is no call of the application: the log, the counts and the states do not move.
+
+```bash
+curl -X POST http://localhost:7342/api/services/orders/drift \
+  -H 'Content-Type: application/json' -d '{"methods": ["POST"], "authorization": "Bearer …"}'   # or {}
+```
+
 ## Filters
 
 Above the list, the entries can be narrowed by service, mode, status, period (the last minute, five minutes or hour) and a text the path holds. The button "Clear" says how many filters are set and removes them all. The filters stay set while the page is open: leaving the log, to change the rule of the service it shows for instance, and coming back keeps them. They are never written to the browser's storage, since a path can hold an identifier, and a reload of the page forgets them. The Kafka message log keeps its own filters the same way.

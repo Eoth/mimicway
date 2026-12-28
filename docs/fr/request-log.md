@@ -36,6 +36,21 @@ Une requête qu'aucune règle n'a prise est marquée « no-rule », et sa ligne 
 
 La page d'un service dit **combien de requêtes chacune de ses règles a prises**, pour qu'une règle qui ne répond jamais se voie, et combien n'ont trouvé aucune règle, avec un bouton qui ouvre le journal sur elles. Les compteurs vont au-delà des 200 entrées du journal. Ils partent du démarrage de Mimicway, ou du remplacement de toute la configuration (import, sauvegarde restaurée, réinitialisation) ; une règle qui change de nom, ou dont le service change de nom ou de groupe, repart de zéro. **« Vider le journal »** les remet tous à zéro avec les entrées, pour tous les services auxquels vous avez accès et tous ceux qui les utilisent, quels que soient les filtres : videz-le, rejouez les tests de l'application, et les règles restées à « Aucune requête » sont celles dont les tests n'ont pas besoin.
 
+## Les règles sont-elles encore justes ?
+
+Un mock ne dit rien quand la vraie API change. Sur la page d'un service mocké qui a une cible, **« Comparer avec le vrai service »** renvoie les dernières requêtes auxquelles ses règles ont répondu, cette fois au vrai service, et compare les deux réponses de chacune : le statut, le type de contenu, et en JSON ou en XML les champs et le type de leurs valeurs. Un champ renommé dans le vrai service apparaît comme un champ que seul le vrai service a, et un que seul le mock a, sous le nom de sa règle.
+
+- **Aucune valeur n'est affichée** : `customer.vat`, jamais ce qu'il contient. Deux réponses diffèrent par leurs dates et leurs identifiants sans que le mock ait tort, et les vraies parlent de vraies personnes. Les noms des champs sont affichés. Celui qui est lui-même une valeur (une adresse e-mail, un numéro, une date), ou qui y ressemble, se lit `{*}`, et plus de vingt qu'un seul côté possède font une ligne ; mais rien ne distingue un nom d'utilisateur écrit à la place d'un champ du nom d'un champ.
+- **Rien n'est modifié au passage** : seules les requêtes `GET` et `HEAD` partent. Le panneau liste les autres méthodes que contient le journal ; cochez-en une quand le vrai service peut l'exécuter à nouveau, comme une recherche envoyée en `POST`, ou la plupart des appels SOAP.
+- **Les identifiants de l'application ne sont pas envoyés**, puisque le journal ne les garde pas. Quand le vrai service en demande, écrivez l'`Authorization` qu'il attend : elle ne sert qu'à cette comparaison, et n'est pas gardée.
+- Un endroit où l'un des côtés a `null`, une liste vide ou un élément vide n'est pas une différence : une autre réponse le dirait.
+- Une comparaison envoie trois requêtes différentes par règle et vingt en tout, les plus récentes, en 30 secondes, et seulement là où [`PROXY_ALLOWED_TARGETS`](../../README.fr.md#configuration) laisse aller un proxy. Elle n'est pas un appel de l'application : le journal, les comptes et les états ne bougent pas.
+
+```bash
+curl -X POST http://localhost:7342/api/services/orders/drift \
+  -H 'Content-Type: application/json' -d '{"methods": ["POST"], "authorization": "Bearer …"}'   # ou {}
+```
+
 ## Filtres
 
 Au-dessus de la liste, les entrées se restreignent par service, mode, statut, période (la dernière minute, les cinq dernières minutes ou la dernière heure) et par un texte que contient le chemin. Le bouton « Effacer » dit combien de filtres sont posés et les retire tous. Les filtres restent posés tant que la page est ouverte : quitter le journal, par exemple pour changer la règle du service qu'il montre, puis y revenir les garde. Ils ne sont jamais écrits dans le stockage du navigateur, puisqu'un chemin peut contenir un identifiant, et un rechargement de la page les oublie. Le journal des messages Kafka garde ses propres filtres de la même façon.

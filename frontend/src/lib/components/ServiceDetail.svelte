@@ -340,6 +340,11 @@
           clonedRule = null;
         }}
       />
+      {#if service.is_mocked && service.rules?.length && service.real_target_url?.trim()}
+        {#await import('./DriftPanel.svelte') then { default: DriftPanel }}
+          <DriftPanel serviceName={service.name} groupName={service.group_name} />
+        {/await}
+      {/if}
       <RecordingPanel
         serviceName={service.name}
         groupName={service.group_name}

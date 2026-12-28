@@ -259,5 +259,7 @@
   "the key \"{0}\" is given twice": "la clé « {0} » est donnée deux fois",
   "this configuration is of version {0} of the format, and this Mimicway reads up to version {1}: use the release that saved it, or a later one": "cette configuration est en version {0} du format, et ce Mimicway lit jusqu'à la version {1} : utilisez la version de Mimicway qui l'a enregistrée, ou une plus récente",
   "A service says \"is_mocked\" and a group its \"code\": this file says neither.": "Un service dit « is_mocked » et un groupe son « code » : ce fichier ne dit ni l'un ni l'autre.",
-  "{0} is not a number of JSON": "{0} n'est pas un nombre en JSON"
+  "{0} is not a number of JSON": "{0} n'est pas un nombre en JSON",
+  "This service has no target: write the address of the real service in it, then compare.": "Ce service n'a pas de cible : écrivez-y l'adresse du vrai service, puis comparez.",
+  "The authorization holds a character that no header can carry.": "L'autorisation contient un caractère qu'aucun en-tête ne peut porter."
 }

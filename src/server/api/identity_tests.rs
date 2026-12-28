@@ -287,6 +287,20 @@ fn table() -> Vec<Case> {
         ),
         case(
             "POST",
+            "/services/{name}/drift",
+            "/services/orders/drift",
+            J(json!({})),
+            Other,
+        ),
+        case(
+            "POST",
+            "/groups/{group}/services/{name}/drift",
+            "/groups/team-a/services/billing/drift",
+            J(json!({})),
+            Other,
+        ),
+        case(
+            "POST",
             "/services/{name}/recording",
             "/services/orders/recording",
             N,

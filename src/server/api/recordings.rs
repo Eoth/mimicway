@@ -25,8 +25,8 @@ const MAX_LISTED_RULES: usize = 200;
 #[derive(serde::Deserialize)]
 pub(super) struct Target {
     #[serde(default)]
-    group: Option<String>,
-    name: String,
+    pub(super) group: Option<String>,
+    pub(super) name: String,
 }
 
 /// A rule the recording would add.

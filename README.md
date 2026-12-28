@@ -227,6 +227,7 @@ All under `/api`, JSON in and out. Error messages follow the request's `Accept-L
 | GET, POST, DELETE | `…/{name}/recording` | What a recording holds and the rules it would become; start it, discard it. |
 | PUT | `…/{name}/recording/fields` | What the values of a field become: a kind of fake data, `kept` or `detected`. |
 | POST | `…/{name}/recording/save` | Save a recording as rules: `replace` those of the service, `mock` to answer with them. |
+| POST | `…/{name}/drift` | Compare its rules with [its real service](docs/en/request-log.md#are-the-rules-still-right): status, fields, types. |
 | GET | `…/{name}/suggestions` | Rules suggested from observed traffic. |
 | GET | `…/{name}/linked-backends` | Backends the observed responses point to, and who serves them. |
 | GET | `…/{name}/hits` | How many requests each rule took, and how many none did, since the log was cleared. |

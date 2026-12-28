@@ -736,7 +736,10 @@ async fn handle_service(
 
     // The request is already fully buffered for matching (`request_data`), so keeping its details for the rule tester
     // costs one copy, not a new capture (see CapturedRequest in request_log.rs).
-    let captured = Arc::new(CapturedRequest::from_request_data(&request_data));
+    let captured = Arc::new(CapturedRequest {
+        query: parts.uri.query().map(str::to_string),
+        ..CapturedRequest::from_request_data(&request_data)
+    });
     state.request_log.received(&captured);
     let captured = Some(captured);
 

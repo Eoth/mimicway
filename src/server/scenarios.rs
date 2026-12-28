@@ -8,11 +8,11 @@ use std::collections::HashMap;
 
 /// Where a request says a name: a header, else a query parameter, else a cookie that has the name of the parameter.
 pub struct Place {
-    header: &'static str,
-    parameter: &'static str,
+    pub(super) header: &'static str,
+    pub(super) parameter: &'static str,
 }
 
-const SCENARIO: Place = Place {
+pub const SCENARIO: Place = Place {
     header: "x-mimicway-scenario",
     parameter: "mimicway-scenario",
 };

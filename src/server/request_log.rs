@@ -45,6 +45,10 @@ pub struct CapturedRequest {
     pub remaining_path: String,
     pub path_params: HashMap<String, String>,
     pub query_params: HashMap<String, String>,
+    /// The query as it was written, for a request sent again (`server::api::drift`): `query_params` holds one value for
+    /// each name.
+    #[serde(skip)]
+    pub query: Option<String>,
     pub headers: HashMap<String, String>,
     pub body: String,
     pub body_truncated: bool,
@@ -63,6 +67,7 @@ impl CapturedRequest {
             remaining_path: req.remaining_path.clone(),
             path_params: req.path_params.clone(),
             query_params: req.query_params.clone(),
+            query: None,
             headers: crate::server::redaction::redact_headers(&req.headers),
             body: String::from_utf8_lossy(slice).into_owned(),
             body_truncated: truncated,

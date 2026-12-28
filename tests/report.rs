@@ -58,7 +58,7 @@ fn the_flows_are_those_of_the_security_model_and_no_other() {
         .into_iter()
         .map(|(flow, _)| flow)
         .collect();
-    assert_eq!(documented.len(), 6, "{documented:?}");
+    assert_eq!(documented.len(), 7, "{documented:?}");
     let data = empty_dir();
     let (text, code) = report(&[("DATA_PATH", data.to_str().unwrap())]);
     assert_eq!(code, Some(0), "{text}");
@@ -66,7 +66,7 @@ fn the_flows_are_those_of_the_security_model_and_no_other() {
         .into_iter()
         .map(|(flow, _)| flow)
         .collect();
-    assert_eq!(flows.len(), 6, "{text}");
+    assert_eq!(flows.len(), 7, "{text}");
     flows.sort();
     let mut documented = documented;
     documented.sort();

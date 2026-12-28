@@ -825,7 +825,7 @@ pub(crate) enum TargetRefusal {
 
 impl TargetRefusal {
     /// For people, in the language of the request: the sentences with which saving refuses the same targets.
-    fn message(&self) -> String {
+    pub(crate) fn message(&self) -> String {
         use crate::i18n::tr;
         match self {
             TargetRefusal::NoHost => tr(

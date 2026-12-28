@@ -208,6 +208,12 @@ fn flows(
             leads_to: format!("the targets of its services, {within}{through}; now: {targets}"),
         },
         Flow {
+            name: "Comparison",
+            leads_to: format!(
+                "the targets of its mocked services, when someone asks to compare, {within}{through}; now: {targets}"
+            ),
+        },
+        Flow {
             name: "Callbacks",
             leads_to: format!(
                 "the addresses its rules call once they have answered, or that the requests give them, {}; now: {}",
