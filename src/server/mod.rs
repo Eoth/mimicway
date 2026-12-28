@@ -22,6 +22,7 @@ pub mod faults;
 mod intercept;
 pub(crate) mod json_body;
 pub mod limits;
+pub mod mock_files;
 pub mod observation;
 pub mod openapi;
 pub mod ping;

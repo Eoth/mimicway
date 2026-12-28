@@ -90,7 +90,16 @@ rdkafka = { version = "0.39", features = ["cmake-build"], optional = true }
 # for the scale test. Already in the graph through axum, with this feature: nothing new to build.
 tower = { version = "0.5", features = ["util"] }
 
+# Tells when a file of MOCKS_DIR changes, from the events of the system on each platform (src/server/mock_files.rs).
+notify = "9"
+
+# The files that an exported configuration holds (src/server/mock_files.rs); the tests also encode the signing keys of the
+# fake Keycloak realm with it. Already in the graph through the HTTP stack (same version): nothing new to build.
+base64 = "0.22"
+
 [dev-dependencies]
+# Writes the JSON Schema of the mock files from the types that read them (src/server/mock_files/schema_tests.rs).
+schemars = "1"
 # Read the startup line of the running binary and stop it even if the test fails.
 tokio = { version = "1", features = ["process", "io-util"] }
 # The judge of the values made from an API description (src/server/openapi/judge.rs): a JSON Schema validator written by
@@ -99,9 +108,6 @@ jsonschema = { version = "0.66", default-features = false }
 # Property-based tests of the code that reads untrusted backend responses (rule suggestions). Pure Rust, runs on
 # stable toolchains on every platform, never part of the shipped binary.
 proptest = "1"
-# Encode the signing keys of the fake Keycloak realm of the authentication tests. Already in the dependency graph
-# through the HTTP stack (same version), so it adds nothing to build.
-base64 = "0.22"
 # The judge of the browser guard's cross-site write rule (src/server/browser_guard/csrf_judge.rs) runs tower-http's
 # CSRF layer, an implementation of the same scheme written by others, as a tower service. The crate is already in
 # the dependency graph through axum; the feature is built for the tests only.

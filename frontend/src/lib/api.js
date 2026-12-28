@@ -57,6 +57,15 @@ export function getVersion() {
   return request('GET', '/version');
 }
 
+// Where the mocks come from, and what is wrong with their files.
+export function getConfigSource() {
+  return request('GET', '/config/source');
+}
+
+export function reloadConfig() {
+  return request('POST', '/config/reload');
+}
+
 // Auth
 export function getAuthStatus() {
   return request('GET', '/auth/status');

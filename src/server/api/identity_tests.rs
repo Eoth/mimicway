@@ -181,6 +181,7 @@ fn table() -> Vec<Case> {
             J(json!({"services": [], "groups": []})),
             Other,
         ),
+        case("POST", "/config/reload", "/config/reload", N, Other),
         case(
             "POST",
             "/rule-explanation",

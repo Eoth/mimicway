@@ -9,12 +9,14 @@ mod tables;
 pub use tables::{Row, Table, Tables, TablesInReach};
 
 #[derive(Debug, Clone, Serialize, Deserialize, PartialEq)]
+#[cfg_attr(test, derive(schemars::JsonSchema))]
 pub struct MockConfig {
     pub services: Vec<Service>,
     pub groups: Vec<Group>,
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize, PartialEq)]
+#[cfg_attr(test, derive(schemars::JsonSchema))]
 pub struct Group {
     pub name: String,
     pub code: String,
@@ -32,6 +34,7 @@ pub struct Group {
 
 /// Several rules answer with a scenario of theirs at the same time: "the bank is down".
 #[derive(Debug, Clone, Serialize, Deserialize, PartialEq)]
+#[cfg_attr(test, derive(schemars::JsonSchema))]
 pub struct Situation {
     pub name: String,
     #[serde(default)]
@@ -39,6 +42,7 @@ pub struct Situation {
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize, PartialEq)]
+#[cfg_attr(test, derive(schemars::JsonSchema))]
 pub struct SituationAnswer {
     pub service: String,
     pub rule: String,
@@ -46,6 +50,7 @@ pub struct SituationAnswer {
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize, PartialEq, Default)]
+#[cfg_attr(test, derive(schemars::JsonSchema))]
 #[serde(rename_all = "lowercase")]
 pub enum WsdlMode {
     #[default]
@@ -55,9 +60,12 @@ pub enum WsdlMode {
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize, PartialEq)]
+#[cfg_attr(test, derive(schemars::JsonSchema))]
 pub struct Service {
     pub name: String,
+    #[serde(default)]
     pub listen_path: String,
+    #[serde(default)]
     pub real_target_url: String,
     pub is_mocked: bool,
     // Read by no code: no response is ever rewritten from it (rules suggested from observed traffic are, see
@@ -67,12 +75,14 @@ pub struct Service {
     #[serde(default)]
     pub rewrite_directory_urls: bool,
     pub group_name: Option<String>,
+    #[serde(default)]
     pub wsdl_mode: WsdlMode,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub fake_data_locale: Option<String>,
     /// The time its responses say it is, when that is not the time of the machine (`engine::clock`).
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub clock: Option<String>,
+    #[serde(default)]
     pub rules: Vec<Rule>,
     /// What the service keeps in memory and answers without a rule (`server::collections`).
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
@@ -88,6 +98,7 @@ pub struct Service {
 
 /// Items that calls create, read, change and delete: at `/orders/{id}`, their identifier is in the field `id`.
 #[derive(Debug, Clone, Serialize, Deserialize, PartialEq)]
+#[cfg_attr(test, derive(schemars::JsonSchema))]
 pub struct Collection {
     pub path: String,
     /// A table in reach of the service, each row of which is an item the collection starts with.
@@ -102,6 +113,7 @@ pub struct Collection {
 /// fingerprint of what it wrote. Once the service or the rule differs from that fingerprint, a user changed it: automatic
 /// mode never replaces it again, and undoing automatic mode keeps it.
 #[derive(Debug, Clone, Serialize, Deserialize, PartialEq, Eq)]
+#[cfg_attr(test, derive(schemars::JsonSchema))]
 pub struct AutomaticMark {
     pub observation: ObservationRef,
     pub fingerprint: String,
@@ -109,6 +121,7 @@ pub struct AutomaticMark {
 
 /// A service by its identity (group name, name), as the API names it.
 #[derive(Debug, Clone, Serialize, Deserialize, PartialEq, Eq, PartialOrd, Ord, Hash)]
+#[cfg_attr(test, derive(schemars::JsonSchema))]
 pub struct ObservationRef {
     pub name: String,
     pub group_name: Option<String>,
@@ -116,6 +129,7 @@ pub struct ObservationRef {
 
 // Read through `RuleInput`, which also accepts the `pre_script` and `post_script` keys of earlier versions (see there).
 #[derive(Debug, Clone, Serialize, Deserialize, PartialEq)]
+#[cfg_attr(test, derive(schemars::JsonSchema))]
 #[serde(try_from = "RuleInput")]
 pub struct Rule {
     pub name: String,
@@ -144,6 +158,7 @@ pub struct Rule {
 
 /// An answer of a rule under a name: a refusal, a slow answer.
 #[derive(Debug, Clone, Serialize, Deserialize, PartialEq)]
+#[cfg_attr(test, derive(schemars::JsonSchema))]
 pub struct Scenario {
     pub name: String,
     pub response: MockResponse,
@@ -154,6 +169,7 @@ pub const START: &str = "start";
 
 /// What a rule says of the state of its service (`server::states`).
 #[derive(Debug, Clone, Default, Serialize, Deserialize, PartialEq)]
+#[cfg_attr(test, derive(schemars::JsonSchema))]
 pub struct RuleState {
     /// The rule answers in this state only.
     #[serde(default, skip_serializing_if = "Option::is_none")]
@@ -187,16 +203,21 @@ impl Rule {
 /// names it, because dropping it would change what the mock returns without anyone seeing it. The other fields are
 /// those of `Rule`, with the same defaults.
 #[derive(Deserialize)]
+#[cfg_attr(test, derive(schemars::JsonSchema))]
 struct RuleInput {
     name: String,
     method: String,
     sub_path: Option<String>,
+    #[serde(default)]
     action: RuleAction,
+    /// Removed: refused when it holds code.
     pre_script: Option<String>,
     script: Option<String>,
+    /// Removed: refused when it holds code.
     post_script: Option<String>,
     #[serde(default)]
     response_mode: Option<ResponseEditorMode>,
+    #[serde(default)]
     conditions: ConditionGroup,
     response: MockResponse,
     #[serde(default)]
@@ -243,6 +264,7 @@ fn removed_block_message(rule: &str, block: &str) -> String {
 }
 
 #[derive(Debug, Clone, Copy, Serialize, Deserialize, PartialEq)]
+#[cfg_attr(test, derive(schemars::JsonSchema))]
 #[serde(rename_all = "kebab-case")]
 pub enum ResponseEditorMode {
     JsonPaste,
@@ -257,6 +279,7 @@ pub enum ResponseEditorMode {
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize, PartialEq, Default)]
+#[cfg_attr(test, derive(schemars::JsonSchema))]
 #[serde(rename_all = "lowercase")]
 pub enum RuleAction {
     #[default]
@@ -265,6 +288,7 @@ pub enum RuleAction {
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize, PartialEq, Default)]
+#[cfg_attr(test, derive(schemars::JsonSchema))]
 pub struct ConditionGroup {
     #[serde(default)]
     pub all_of: Vec<Condition>,
@@ -273,12 +297,14 @@ pub struct ConditionGroup {
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize, PartialEq)]
+#[cfg_attr(test, derive(schemars::JsonSchema))]
 pub struct Condition {
     pub source: ConditionSource,
     pub operator: Operator,
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize, PartialEq)]
+#[cfg_attr(test, derive(schemars::JsonSchema))]
 #[serde(tag = "type", content = "key")]
 pub enum ConditionSource {
     QueryParam(String),
@@ -291,6 +317,7 @@ pub enum ConditionSource {
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize, PartialEq)]
+#[cfg_attr(test, derive(schemars::JsonSchema))]
 #[serde(tag = "type", content = "value")]
 pub enum Operator {
     Eq(String),
@@ -305,11 +332,13 @@ pub enum Operator {
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize, PartialEq)]
+#[cfg_attr(test, derive(schemars::JsonSchema))]
 pub struct MockResponse {
     #[serde(default = "default_status")]
     pub status: u16,
     #[serde(default)]
     pub headers: Vec<HeaderEntry>,
+    #[serde(default)]
     pub body: Vec<BodyFragment>,
     #[serde(default)]
     pub chaos: Option<ChaosConfig>,
@@ -327,6 +356,7 @@ pub struct MockResponse {
 /// A call that a rule makes once it has answered, as the server it stands for would: a webhook. Its address, the values
 /// of its headers and its body are templates, rendered with the request that was answered.
 #[derive(Debug, Clone, Serialize, Deserialize, PartialEq)]
+#[cfg_attr(test, derive(schemars::JsonSchema))]
 pub struct Callback {
     pub url: String,
     #[serde(default = "default_callback_method")]
@@ -346,6 +376,7 @@ fn default_callback_method() -> String {
 
 /// A file kept by `store::files`, sent byte for byte. Its content type is the header of the response.
 #[derive(Debug, Clone, Serialize, Deserialize, PartialEq)]
+#[cfg_attr(test, derive(schemars::JsonSchema))]
 pub struct BodyFile {
     /// What the file is found by: the SHA-256 of its bytes, in lower-case hexadecimal.
     pub sha256: String,
@@ -356,6 +387,7 @@ pub struct BodyFile {
 /// A response sent as server-sent events (`text/event-stream`): each event after its delay, then the end of the
 /// response, or the connection dropped at `cut_at` for a client that must survive a stream cut in the middle.
 #[derive(Debug, Clone, Serialize, Deserialize, PartialEq)]
+#[cfg_attr(test, derive(schemars::JsonSchema))]
 pub struct EventStream {
     pub events: Vec<StreamEvent>,
     /// Index of the event replaced by the cut: the events before it are sent, then, after its delay, the connection
@@ -365,6 +397,7 @@ pub struct EventStream {
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize, PartialEq)]
+#[cfg_attr(test, derive(schemars::JsonSchema))]
 pub struct StreamEvent {
     /// The `event:` field; none sends a plain message.
     #[serde(default, skip_serializing_if = "Option::is_none")]
@@ -383,12 +416,14 @@ fn default_status() -> u16 {
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize, PartialEq)]
+#[cfg_attr(test, derive(schemars::JsonSchema))]
 pub struct HeaderEntry {
     pub name: String,
     pub value: String,
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize, PartialEq)]
+#[cfg_attr(test, derive(schemars::JsonSchema))]
 #[serde(tag = "type")]
 pub enum BodyFragment {
     Literal {
@@ -405,6 +440,7 @@ pub enum BodyFragment {
             deserialize_with = "seed_text",
             skip_serializing_if = "Option::is_none"
         )]
+        #[cfg_attr(test, schemars(with = "Option<SeedAsWritten>"))]
         seed: Option<String>,
     },
     Uuid,
@@ -419,19 +455,24 @@ pub enum BodyFragment {
 /// A seed written by hand as a number (`seed: 42`) is the text of that number, as in a script: refused, it would have
 /// the whole configuration refused with it.
 fn seed_text<'de, D: serde::Deserializer<'de>>(from: D) -> Result<Option<String>, D::Error> {
-    #[derive(Deserialize)]
-    #[serde(untagged)]
-    enum Seed {
-        Text(String),
-        Number(i64),
-    }
-    Ok(Option::<Seed>::deserialize(from)?.map(|seed| match seed {
-        Seed::Text(text) => text,
-        Seed::Number(number) => number.to_string(),
-    }))
+    Ok(
+        Option::<SeedAsWritten>::deserialize(from)?.map(|seed| match seed {
+            SeedAsWritten::Text(text) => text,
+            SeedAsWritten::Number(number) => number.to_string(),
+        }),
+    )
+}
+
+#[derive(Deserialize)]
+#[cfg_attr(test, derive(schemars::JsonSchema))]
+#[serde(untagged)]
+enum SeedAsWritten {
+    Text(String),
+    Number(i64),
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize, PartialEq)]
+#[cfg_attr(test, derive(schemars::JsonSchema))]
 #[serde(tag = "type")]
 pub enum FakeKind {
     FirstName,
@@ -461,6 +502,7 @@ pub enum FakeKind {
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize, PartialEq)]
+#[cfg_attr(test, derive(schemars::JsonSchema))]
 pub struct ChaosConfig {
     #[serde(default)]
     pub delay_ms: Option<u64>,
@@ -483,6 +525,7 @@ pub struct ChaosConfig {
 
 /// Where the connection is closed (`server::faults`).
 #[derive(Debug, Clone, Copy, Serialize, Deserialize, PartialEq, Eq)]
+#[cfg_attr(test, derive(schemars::JsonSchema))]
 pub enum Fault {
     NoResponse,
     AfterHeaders,
@@ -491,6 +534,7 @@ pub enum Fault {
 
 /// At most `calls` calls every `seconds`; the others get 429.
 #[derive(Debug, Clone, Copy, Serialize, Deserialize, PartialEq, Eq)]
+#[cfg_attr(test, derive(schemars::JsonSchema))]
 pub struct CallLimit {
     pub calls: u32,
     pub seconds: u32,
@@ -510,6 +554,7 @@ impl MockConfig {
 
     /// `(service, group)` for every service whose `group_name` names no group of the configuration. Such a
     /// service has no group code, so its URL and its permissions silently fall back to the ungrouped ones.
+    #[cfg(test)]
     pub fn unknown_group_references(&self) -> Vec<(&str, &str)> {
         self.services
             .iter()

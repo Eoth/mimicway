@@ -48,10 +48,19 @@ const RELAY = [
   'sendto(11<socket:[10]>, "GET / HTTP/1.1\\r\\n\\r\\n", 18, MSG_NOSIGNAL, NULL, 0) = 18',
 ];
 
-function judged({ main = MAIN, relay = RELAY } = {}) {
-  const threads = { 'thread.1': [...main, END, ''].join('\n'), 'thread.2': [...relay, END, ''].join('\n') };
-  return judge({ threads, data: '/data', listen: '127.0.0.1:7342', resolvers: ['127.0.0.53'], search: ['home'] })
-    .findings;
+function judged({ main = MAIN, relay = RELAY, ...instance } = {}) {
+  const threads = {
+    'thread.1': [...main, END, ''].join('\n'),
+    'thread.2': [...relay, END, ''].join('\n'),
+  };
+  return judge({
+    threads,
+    data: '/data',
+    listen: '127.0.0.1:7342',
+    resolvers: ['127.0.0.53'],
+    search: ['home'],
+    ...instance,
+  }).findings;
 }
 
 test('what the server does for its services is no finding', () => {
@@ -133,15 +142,34 @@ test('each thing the server never does is one finding', () => {
 });
 
 test('the Keycloak given to the server is a target, no other is', () => {
-  const lines = (port) => ({ 'thread.1': [...MAIN, connectTo('127.0.0.1', port), END].join('\n') });
-  const settings = { data: '/data', listen: '127.0.0.1:7342', keycloak: 'http://127.0.0.1:8081/auth', resolvers: [] };
+  const lines = (port) => ({
+    'thread.1': [...MAIN, connectTo('127.0.0.1', port), END].join('\n'),
+  });
+  const settings = {
+    data: '/data',
+    listen: '127.0.0.1:7342',
+    keycloak: 'http://127.0.0.1:8081/auth',
+    resolvers: [],
+  };
   assert.deepEqual(judge({ ...settings, threads: lines(8081) }).findings, []);
   assert.equal(judge({ ...settings, threads: lines(8082) }).findings.length, 1);
 });
 
+test('a server whose mocks are files writes no configuration and reaches nothing', () => {
+  const read = MAIN.filter((line) => !line.includes('mock-config.yaml'));
+  assert.deepEqual(judged({ main: read, relay: [], mocks: '/mocks' }), []);
+  assert.equal(judged({ main: MAIN, relay: [], mocks: '/mocks' }).length, 1);
+  assert.equal(judged({ main: read, relay: [connectTo('127.0.0.1', 9)], mocks: '/mocks' }).length, 1);
+});
+
 test('a relative name starts from the directory the server was started in', () => {
   const thread = [...MAIN, 'mkdir("data/backups", 0777) = 0', END].join('\n');
-  const settings = { threads: { 'thread.1': thread }, data: '/data', listen: '127.0.0.1:7342', resolvers: [] };
+  const settings = {
+    threads: { 'thread.1': thread },
+    data: '/data',
+    listen: '127.0.0.1:7342',
+    resolvers: [],
+  };
   assert.deepEqual(judge({ ...settings, cwd: '/' }).findings, []);
   assert.equal(judge({ ...settings, cwd: '/work' }).findings.length, 1);
 });
@@ -156,7 +184,14 @@ test('a trace that lacks what must be there proves nothing', () => {
     const main = MAIN.map((line) => (line.startsWith(failed) ? line.replace(/= 0$/, '= -1 EACCES (denied)') : line));
     assert.equal(judged({ main }).length, failed === 'bind(' ? 2 : 1, failed);
   }
-  assert.ok(judge({ threads: {}, data: '/data', listen: '127.0.0.1:7342', resolvers: [] }).findings.length >= 3);
+  assert.ok(
+    judge({
+      threads: {},
+      data: '/data',
+      listen: '127.0.0.1:7342',
+      resolvers: [],
+    }).findings.length >= 3,
+  );
   const cut = judge({
     threads: { 'thread.1': MAIN.join('\n') },
     data: '/data',

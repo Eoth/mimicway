@@ -58,6 +58,7 @@ Il travaille sur un service de démonstration qu'il crée, jamais sur l'un des v
 | Fonctionnalité | En bref |
 |---|---|
 | [Sauvegardes et restauration](backups-and-restore.md) | La configuration est sauvegardée avant chaque changement ; un état antérieur se restaure en un clic. |
+| [Des mocks écrits dans des fichiers](mocks-as-files.md) | Des mocks relus et versionnés avec l'application : Mimicway les lit dans un dossier, suit ses changements, et une commande les vérifie en CI. |
 | [Administration (import, export, réinitialisation, mode sombre, langue)](administration.md) | Exporter ou importer toute la configuration sous forme de fichier, tout réinitialiser, changer de thème et de langue. |
 
 ## Sécurité et intégrations

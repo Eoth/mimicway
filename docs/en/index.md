@@ -58,6 +58,7 @@ It works on a demo service it creates, never on one of yours, and offers to dele
 | Feature | In short |
 |---|---|
 | [Backups and restore](backups-and-restore.md) | The configuration is backed up before each change; an earlier state is restored in one click. |
+| [Mocks written as files](mocks-as-files.md) | Mocks reviewed and versioned with the application: Mimicway reads them from a directory, follows its changes, and a command checks them in CI. |
 | [Administration (import, export, reset, dark mode, language)](administration.md) | Export or import the whole configuration as a file, reset everything, switch theme and language. |
 
 ## Security and integrations

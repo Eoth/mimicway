@@ -124,19 +124,9 @@ Every item of this release is done: see the [changelog](CHANGELOG.md).
 
 | Theme | Items, in order | Taken together because |
 |---|---|---|
-| The saved file | T9, G3 | the configuration file: its form on disk, its version, its size |
+| The saved file | G3 | the configuration file: its version, its size |
 | Shipped | T8, U27 | what the release workflow publishes besides the archives |
 | See what happened | U14, U22 | both read the request log after the fact |
-
-### T9. Configuration as code
-
-Size M
-
-**Why.** Teams want mocks reviewed and versioned with the application, and the same mocks in every environment.
-
-**What.** A read-only mode that loads services from files in a directory (one file per service or group, YAML or JSON), reloads on change, and refuses changes through the API; a `mimicway validate <dir>` command that checks files in CI; a JSON Schema of the configuration for editor completion.
-
-**Done when.** A mock committed in a repository reaches a running instance without the UI, and an invalid file fails the CI command with the same message the UI would show.
 
 ### G3. The smallest saved file
 

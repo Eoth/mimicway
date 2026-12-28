@@ -240,5 +240,14 @@
   "An admin token opens every group: it names none.": "Un jeton qui peut tout ouvre tous les groupes : il n'en nomme aucun.",
   "Choose at least one group: this API token would open nothing.": "Choisissez au moins un groupe : ce jeton d'API n'ouvrirait rien.",
   "Automatic mode outlasts an API token: only a person turns it on, or an admin token.": "Le mode automatique survit à un jeton d'API : seule une personne l'active, ou un jeton qui peut tout.",
-  "Mimicway was started again since this test did it, by another test, an import or a cleared log: the calls made before are gone, and this check would mean nothing. Run the test files that share an instance one at a time.": "Mimicway a été remis à zéro depuis que ce test l'a fait, par un autre test, un import ou un journal effacé : les appels faits avant ont disparu, et cette vérification ne voudrait rien dire. Lancez un par un les fichiers de tests qui partagent une instance."
+  "Mimicway was started again since this test did it, by another test, an import or a cleared log: the calls made before are gone, and this check would mean nothing. Run the test files that share an instance one at a time.": "Mimicway a été remis à zéro depuis que ce test l'a fait, par un autre test, un import ou un journal effacé : les appels faits avant ont disparu, et cette vérification ne voudrait rien dire. Lancez un par un les fichiers de tests qui partagent une instance.",
+  "A file of mocks holds a service, a group, or a configuration with its \"services\" and its \"groups\".": "Un fichier de mocks contient un service, un groupe, ou une configuration avec ses « services » et ses « groups ».",
+  "The bytes given for the file {0} are not its bytes.": "Les octets donnés pour le fichier {0} ne sont pas les siens.",
+  "The file {0} changed while it was read.": "Le fichier {0} a changé pendant sa lecture.",
+  "The mocks of this Mimicway are read from files: change them in the files, not here.": "Les mocks de ce Mimicway sont lus dans des fichiers : modifiez-les dans les fichiers, pas ici.",
+  "The service \"{0}\" answers with the file \"{1}\" ({2}), which is not here: put it in the directory \"{3}\".": "Le service « {0} » répond avec le fichier « {1} » ({2}), qui n'est pas là : mettez-le dans le dossier « {3} ».",
+  "There is no .yaml, .yml or .json file here.": "Il n'y a ici aucun fichier .yaml, .yml ou .json.",
+  "This Mimicway does not read its mocks from files (MOCKS_DIR).": "Ce Mimicway ne lit pas ses mocks dans des fichiers (MOCKS_DIR).",
+  "This file is over {0} bytes.": "Ce fichier dépasse {0} octets.",
+  "Unknown key: {0}.": "Clé inconnue : {0}."
 }

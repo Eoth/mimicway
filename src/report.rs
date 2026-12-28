@@ -11,7 +11,7 @@ use crate::auth::AuthConfig;
 use crate::engine::{AllowedTargets, ProxyClient};
 use crate::models::MockConfig;
 use crate::server::callbacks::written_origins;
-use crate::server::{limits::Limits, observation, request_log, suggestion};
+use crate::server::{limits::Limits, mock_files, observation, request_log, suggestion};
 use crate::store::MockStore;
 use std::collections::BTreeSet;
 use std::fmt::Write;
@@ -34,7 +34,11 @@ pub fn report(bind_ip: IpAddr) -> Result<String, String> {
     let allowed = AllowedTargets::from_setting(|name| std::env::var(name))?;
     let limits = Limits::from_env()?;
     let data_dir = MockStore::data_path();
-    let config = stored(&data_dir)?;
+    let mocks_dir = mock_files::directory();
+    let config = match &mocks_dir {
+        Some(directory) => Some(of_files(directory)?),
+        None => stored(&data_dir)?,
+    };
     let shown_dir = std::path::absolute(&data_dir).unwrap_or_else(|_| data_dir.clone());
 
     let mut out = String::new();
@@ -60,6 +64,13 @@ pub fn report(bind_ip: IpAddr) -> Result<String, String> {
         line(format!(
             "Listens on: {address} (raw TCP mock {})",
             service.name
+        ));
+    }
+    if let Some(directory) = &mocks_dir {
+        let shown = std::path::absolute(directory).unwrap_or_else(|_| directory.clone());
+        line(format!(
+            "Reads its mocks from the files of: {}",
+            shown.display()
         ));
     }
     line(format!("Writes under: {}", shown_dir.display()));
@@ -97,6 +108,16 @@ fn features() -> String {
     } else {
         compiled.join(", ")
     }
+}
+
+/// The configuration of the files of `MOCKS_DIR`. What is wrong with them is for `mimicway validate` to say: it quotes
+/// what they hold.
+fn of_files(directory: &Path) -> Result<MockConfig, String> {
+    let read = mock_files::read(directory).map_err(|_| {
+        let shown = directory.display();
+        format!("the mocks of {shown} (MOCKS_DIR) cannot be used, `mimicway validate` says why")
+    });
+    read.map(|mocks| mocks.config)
 }
 
 /// The stored configuration, or none. A file that cannot be read stops the server at start: the report says so, and

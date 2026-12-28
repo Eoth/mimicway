@@ -40,11 +40,22 @@ fn log_filter_reads_the_former_name_as_the_new_one() {
 }
 
 #[test]
-fn the_only_argument_is_report() {
+fn any_other_argument_than_a_command_is_refused() {
     let asked = |args: &[&str]| command(args.iter().map(std::ffi::OsString::from));
     assert_eq!(asked(&[]), Ok(Command::Serve));
     assert_eq!(asked(&["report"]), Ok(Command::Report));
-    for refused in [&["reprot"][..], &["--help"], &["report", "x"], &[""]] {
+    assert_eq!(asked(&["schema"]), Ok(Command::Schema));
+    assert_eq!(asked(&["validate", "a"]), Ok(Command::Validate("a".into())));
+    for refused in [
+        &["reprot"][..],
+        &["--help"],
+        &["report", "x"],
+        &[""],
+        &["schema", "x"],
+        &["validate"],
+        &["validate", ""],
+        &["validate", "a", "b"],
+    ] {
         assert!(asked(refused).is_err(), "{refused:?}");
     }
 }

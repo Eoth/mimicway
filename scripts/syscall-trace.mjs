@@ -12,7 +12,8 @@
 // finding.
 //
 // An empty trace proves nothing: the listening address must have been bound and the configuration written, by a trace
-// whose every thread was followed to its end.
+// whose every thread was followed to its end. A server whose mocks are files (MOCKS_DIR) is held to the reverse: it
+// writes no configuration, and no target is known of it, so that any connection is a finding.
 //
 // Not seen: other systems than Linux; what the suite does not reach (Keycloak, Kafka, raw TCP mocks, the settings it
 // does not change); what the process reads; what it answers to those who call it; the standard output and error, which
@@ -115,7 +116,7 @@ const OPEN_CALLS = new Set(['open', 'openat', 'openat2']);
 const WRITES = /\bO_(WRONLY|RDWR|CREAT|TRUNC|APPEND|TMPFILE)\b/;
 
 // The findings of a trace: `threads` maps a file name to its text; `resolvers` are the machine's DNS servers.
-export function judge({ threads, cwd = '/', data, listen, keycloak, resolvers, search = [] }) {
+export function judge({ threads, cwd = '/', data, listen, keycloak, mocks, resolvers, search = [] }) {
   const findings = new Set();
   const connections = [];
   const names = [];
@@ -237,10 +238,16 @@ export function judge({ threads, cwd = '/', data, listen, keycloak, resolvers, s
   }
   if (programs === 0) findings.add('the start of the server is not in the trace');
   if (!bound) findings.add(`the trace does not show the server listening on ${listen}: it proves nothing`);
-  if (!configured) findings.add(`the trace does not show the configuration written in ${data}: it proves nothing`);
+  if (mocks && configured) findings.add(`a configuration written in ${data}, by a server whose mocks are files`);
+  if (!mocks && !configured)
+    findings.add(`the trace does not show the configuration written in ${data}: it proves nothing`);
   return {
     findings: [...findings],
-    seen: { connections: connections.length, names: names.length, targets: hosts.size },
+    seen: {
+      connections: connections.length,
+      names: names.length,
+      targets: hosts.size,
+    },
   };
 }
 
@@ -272,7 +279,12 @@ async function main(directories) {
     const noted = readFileSync(path.join(directory, 'instance'), 'utf8').trimEnd().split('\n');
     const instance = Object.fromEntries(noted.map((line) => line.split(/=(.*)/s, 2)));
     const threads = await finishedTrace(directory);
-    const { findings, seen } = judge({ ...instance, threads, resolvers, search });
+    const { findings, seen } = judge({
+      ...instance,
+      threads,
+      resolvers,
+      search,
+    });
     for (const finding of findings) {
       failed = true;
       console.error(process.env.GITHUB_ACTIONS ? `::error title=System-call trace::${finding}` : finding);

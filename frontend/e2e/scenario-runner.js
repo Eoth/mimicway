@@ -85,6 +85,11 @@ async function runStep(page, step) {
       });
       return;
     }
+    case 'setWindowHeight': {
+      // A window as tall as the form it shows, for an image that must hold a form longer than the default window.
+      await page.setViewportSize({ ...page.viewportSize(), height: value });
+      return;
+    }
     case 'screenshot': {
       // `target` is the subject of the image, required: one logical name, or several when the image shows several
       // elements together (their params are merged). It is framed in every run; the capture itself only happens when
@@ -100,7 +105,7 @@ async function runStep(page, step) {
     }
     default:
       throw new Error(
-        `Unsupported action "${action}". Actions: goto, click, fill, selectOption, assertVisible, assertHidden, assertText, resizeToContent, screenshot.`,
+        `Unsupported action "${action}". Actions: goto, click, fill, selectOption, assertVisible, assertHidden, assertText, resizeToContent, setWindowHeight, screenshot.`,
       );
   }
 }

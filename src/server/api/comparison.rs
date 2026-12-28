@@ -227,7 +227,7 @@ fn differences(here: &Service, file: &Service) -> Differences {
 }
 
 /// The sentence of a refusal, as the route that refuses says it.
-pub(super) fn reason_of(error: AppError) -> String {
+pub(in crate::server) fn reason_of(error: AppError) -> String {
     match error {
         AppError::Validation(message) | AppError::Conflict(message) => message,
         _ => tr(

@@ -134,6 +134,7 @@ La barre du haut garde les boutons Logs et Groupes à portée de main. Ouvrez **
 | Observation de trafic | Observer un service relayé et transformer ce qu'il renvoie vraiment en règles | [Observation de trafic](docs/fr/traffic-observation.md) |
 | Test de disponibilité | Un test de connexion TCP vers le backend, jamais une requête HTTP | [Test de disponibilité](docs/fr/availability-check.md) |
 | Sauvegardes | Rotation automatique avant chaque changement, restauration en un clic | [Sauvegardes](docs/fr/backups-and-restore.md) |
+| Mocks en fichiers | Des mocks relus et versionnés avec l'application : lus dans un dossier, suivis quand il change, vérifiés en CI | [Des mocks écrits dans des fichiers](docs/fr/mocks-as-files.md) |
 | Administration | Import, export, réinitialisation, mode sombre | [Administration](docs/fr/administration.md) |
 | Authentification | Connexion Keycloak optionnelle, rôles par groupe, super-admins | [Authentification](docs/fr/authentication.md) |
 | Kafka (optionnel) | Les mêmes règles appliquées aux messages Kafka, avec un journal des messages et un simulateur | [Kafka](docs/fr/kafka-messaging.md) |
@@ -152,6 +153,7 @@ Tout se règle par des variables d'environnement ; aucune n'est obligatoire.
 | `BIND_ADDRESS` | `127.0.0.1` | Interface d'écoute. `0.0.0.0` (ou `::`) accepte les connexions distantes ; l'image de conteneur la fixe. |
 | `ALLOWED_HOSTS` | *(vide)* | Noms d'hôte, séparés par des virgules, auxquels l'API de gestion répond, en plus de `localhost` et des adresses IP, auxquels elle répond toujours ; `*` pour tout nom. Vide, elle ne répond à aucun autre nom, sauf en écoute au-delà de la boucle locale avec l'authentification activée, où elle répond à tous. C'est ce qui empêche une page web d'atteindre l'API par un nom à elle (DNS rebinding). L'hôte d'`API_BASE_URL` est toujours accepté. |
 | `DATA_PATH` | `./data` | Répertoire de `mock-config.yaml`, de ses `backups/` et des `files/` avec lesquels les règles répondent. |
+| `MOCKS_DIR` | *(vide)* | Dossier de [mocks écrits dans des fichiers](docs/fr/mocks-as-files.md), lus à la place de la configuration de `DATA_PATH` ; l'interface et l'API n'en changent alors aucun. |
 | `DISPOSABLE_DATA` | `false` | `true` signale dans `/api/health` que les données de ce serveur peuvent être effacées : la suite de bout en bout refuse tout serveur qui ne le signale pas, pour ne jamais remettre à zéro une configuration que quelqu'un garde. Ne jamais le fixer sur une instance dont les données comptent. |
 | `STATIC_DIR` | *(l'interface intégrée au binaire)* | Un répertoire d'où servir l'interface à la place, pour développer l'interface ou en servir une version personnalisée. Un binaire construit sans l'interface lit `./frontend/dist`. |
 | `RUST_LOG` | `mimicway=info` | Filtre des journaux, par exemple `mimicway=debug`. |
@@ -213,6 +215,8 @@ Tout est sous `/api`, en JSON à l'entrée comme à la sortie. Les messages d'er
 | DELETE | `/api/config/reset` | Supprimer tous les services et groupes (super-admin ; une sauvegarde protégée est conservée). |
 | GET | `/api/config/backups` | Lister les sauvegardes (super-admin). |
 | POST | `/api/config/restore/{file}` | Restaurer une sauvegarde (super-admin). |
+| GET | `/api/config/source` | Si les mocks viennent de [fichiers](docs/fr/mocks-as-files.md) et, pour un super-admin, ce qui y est faux. |
+| POST | `/api/config/reload` | Relire ces fichiers (super-admin). |
 | GET, POST | `/api/services` | Lister, créer des services hors groupe. |
 | GET, PUT, DELETE | `/api/services/{name}` | Lire, remplacer, supprimer un service hors groupe. |
 | GET, PUT, DELETE | `/api/groups/{group}/services/{name}` | La même chose pour un service d'un groupe. |

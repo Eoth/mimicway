@@ -20,6 +20,9 @@
 // expires after 30 days (PROTECTED_BACKUP_MAX_AGE_MS), checked at each ordinary write: a write 30 days after the reset
 // is taken as the sign that nobody depends on the old state any more.
 //
+// A configuration read from files (of_files, server/mock_files.rs) is not the store's to change: every change is refused,
+// follow is the only way in, and nothing is written to the configuration file of the data directory nor backed up.
+//
 // Caps on what a change may grow (quotas.rs) are checked under the write lock, before anything is backed up or
 // queued: a refused change leaves no trace.
 mod files;
@@ -28,6 +31,7 @@ mod quotas;
 pub use files::{Digest, MAX_FILE_BYTES, PIECE, StoredFile};
 pub use quotas::Quotas;
 
+use crate::i18n::tr;
 use crate::models::{MockConfig, Service};
 use std::collections::HashMap;
 use std::path::{Path, PathBuf};
@@ -266,6 +270,26 @@ pub struct MockStore {
     /// configuration (traffic observation) follows it, rather than a call each handler would have to remember.
     listener: Arc<std::sync::RwLock<Option<ChangeListener>>>,
     writing: files::Writing,
+    /// Set when the configuration is read from files: the store then refuses every change but `follow`.
+    source: Option<Arc<FilesSource>>,
+}
+
+/// The directory a configuration is read from, and what its last reading found wrong: the configuration in memory is
+/// then an older one.
+pub struct FilesSource {
+    pub directory: PathBuf,
+    /// Held by whoever reads the directory again, so that an older reading never replaces a newer one.
+    pub reading: tokio::sync::Mutex<()>,
+    pub problems: std::sync::Mutex<Vec<FileProblem>>,
+    /// Whether the system tells when a file changes: it refuses past a number of watched files, which an editor may take.
+    pub followed: std::sync::atomic::AtomicBool,
+}
+
+/// Why a file cannot be used, its path being the one from the directory.
+#[derive(Debug, Clone, PartialEq, Eq, serde::Serialize)]
+pub struct FileProblem {
+    pub file: String,
+    pub message: String,
 }
 
 impl MockStore {
@@ -284,7 +308,58 @@ impl MockStore {
             yaml_len: Arc::default(),
             listener: Arc::default(),
             writing: Default::default(),
+            source: None,
         })
+    }
+
+    /// A store whose configuration was read from the files of `directory`; `data_dir` holds the files its rules answer
+    /// with, and the API tokens.
+    pub fn of_files(
+        data_dir: &Path,
+        directory: PathBuf,
+        config: MockConfig,
+    ) -> Result<Self, StoreError> {
+        std::fs::create_dir_all(data_dir).map_err(|e| StoreError::Io(e.to_string()))?;
+        let source = FilesSource {
+            directory,
+            reading: Default::default(),
+            problems: Default::default(),
+            followed: Default::default(),
+        };
+        Ok(Self {
+            config: Arc::new(RwLock::new(Arc::new(config))),
+            source: Some(Arc::new(source)),
+            ..Self::new(Self::config_file(data_dir))?
+        })
+    }
+
+    /// Where the configuration is read from, when that is a directory of files.
+    pub fn source(&self) -> Option<&FilesSource> {
+        self.source.as_deref()
+    }
+
+    /// The configuration its files give now, in the place of the one they gave: what did not change keeps its state.
+    pub async fn follow(&self, config: MockConfig) {
+        let mut guard = self.config.write().await;
+        if **guard == config {
+            return;
+        }
+        let before = std::mem::replace(&mut *guard, Arc::new(config));
+        self.tell(ConfigChange::Edited {
+            before: &before,
+            after: &guard,
+        });
+    }
+
+    /// Asked first by everything that changes the configuration.
+    pub fn check_writable(&self) -> Result<(), StoreError> {
+        match &self.source {
+            None => Ok(()),
+            Some(_) => Err(StoreError::ReadOnly(tr(
+                "The mocks of this Mimicway are read from files: change them in the files, not here.",
+                &[],
+            ))),
+        }
     }
 
     /// The same store with other caps (tests).
@@ -418,6 +493,7 @@ impl MockStore {
             yaml_len: Arc::new(AtomicUsize::new(yaml_len)),
             listener: Arc::default(),
             writing: Default::default(),
+            source: None,
         })
     }
 
@@ -472,6 +548,7 @@ impl MockStore {
     }
 
     async fn replace_as(&self, config: MockConfig, capped: Capped) -> Result<(), StoreError> {
+        self.check_writable()?;
         let mut guard = self.config.write().await;
         if **guard == config && !self.writer.last_write_failed() {
             return Ok(());
@@ -493,6 +570,7 @@ impl MockStore {
     /// write lock once the writes already queued are on disk, so it holds the last change. An empty configuration
     /// is left as it is, without a copy.
     pub async fn reset(&self) -> Result<(), StoreError> {
+        self.check_writable()?;
         let mut guard = self.config.write().await;
         let empty = MockConfig::empty();
         if **guard == empty && !self.writer.last_write_failed() {
@@ -538,6 +616,7 @@ impl MockStore {
     where
         F: FnOnce(&mut MockConfig),
     {
+        self.check_writable()?;
         let mut guard = self.config.write().await;
         let mut cfg = (**guard).clone();
         f(&mut cfg);
@@ -584,6 +663,7 @@ impl MockStore {
     where
         F: FnOnce(&mut MockConfig) -> Result<(), E>,
     {
+        self.check_writable()?;
         let mut guard = self.config.write().await;
         let mut cfg = (**guard).clone();
         if let Err(refusal) = f(&mut cfg) {
@@ -966,6 +1046,8 @@ pub enum StoreError {
     NotFound(String),
     /// A change refused by a cap (quotas.rs), with the message that names it.
     OverQuota(String),
+    /// A change of a configuration that is read from files.
+    ReadOnly(String),
 }
 
 impl std::fmt::Display for StoreError {
@@ -974,7 +1056,7 @@ impl std::fmt::Display for StoreError {
             StoreError::Io(msg) => write!(f, "IO error: {msg}"),
             StoreError::Yaml(msg) => write!(f, "YAML error: {msg}"),
             StoreError::NotFound(msg) => write!(f, "Not found: {msg}"),
-            StoreError::OverQuota(msg) => write!(f, "{msg}"),
+            StoreError::OverQuota(msg) | StoreError::ReadOnly(msg) => write!(f, "{msg}"),
         }
     }
 }

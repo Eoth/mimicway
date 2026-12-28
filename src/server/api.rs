@@ -34,10 +34,12 @@ use std::collections::HashMap;
 use std::sync::Arc;
 
 mod comparison;
+pub(super) use comparison::reason_of;
 mod files;
 mod recordings;
 #[cfg(test)]
 mod runtime_tests;
+mod source;
 mod tokens;
 #[cfg(test)]
 mod verify_tests;
@@ -53,6 +55,8 @@ pub fn routes() -> Router<AppState> {
         .route("/tokens", get(tokens::list).post(tokens::create))
         .route("/tokens/{name}", delete_route(tokens::revoke))
         .route("/config", get(get_config).put(put_config))
+        .route("/config/source", get(source::read))
+        .route("/config/reload", post(source::reload))
         .route("/config/reset", delete_route(reset_config))
         .route("/config/backups", get(list_backups))
         .route("/config/restore/{filename}", post(restore_backup))
@@ -500,34 +504,65 @@ async fn compare_config(
 /// slot, two groups with one name or URL code, an ungrouped service named like a group code). Without this, two
 /// services of one name in one group were accepted: routing only ever reached the first, and the interface, which
 /// lists services by name within their group, failed to render.
-fn check_imported_config(mut config: MockConfig) -> Result<MockConfig, AppError> {
-    for service in &mut config.services {
+fn check_imported_config(config: MockConfig) -> Result<MockConfig, AppError> {
+    let (checked, refused) = check_entries(config);
+    match refused.into_iter().next() {
+        None => Ok(checked),
+        Some((_, error)) => Err(error),
+    }
+}
+
+/// A group or a service of a configuration, by its place in it.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub(super) enum Entry {
+    Group(usize),
+    Service(usize),
+}
+
+/// The entries of `config` that can be together in one configuration, and why each of the others cannot: `config`
+/// whole when none is refused.
+pub(super) fn check_entries(mut config: MockConfig) -> (MockConfig, Vec<(Entry, AppError)>) {
+    let mut refused = Vec::new();
+    let mut usable = vec![true; config.services.len()];
+    for (at, service) in config.services.iter_mut().enumerate() {
         trim_service_name(service);
         if let Err(e) = validate_service(service) {
             tracing::warn!(service = %service.name, field = %e.field, reason = %e.message, "config rejected: invalid service");
-            return Err(AppError::Validation(e.message));
+            refused.push((Entry::Service(at), AppError::Validation(e.message)));
+            usable[at] = false;
         }
     }
-
-    if let Some((service, group)) = config.unknown_group_references().first() {
-        return Err(AppError::Validation(tr(
-            "Service \"{0}\" refers to the group \"{1}\", which is not defined in this configuration.",
-            &[service, group],
-        )));
+    for (at, service) in config.services.iter().enumerate() {
+        let group = service.group_name.as_deref();
+        if let Some(group) = group.filter(|name| !config.groups.iter().any(|g| g.name == *name)) {
+            let message = tr(
+                "Service \"{0}\" refers to the group \"{1}\", which is not defined in this configuration.",
+                &[&service.name, &group],
+            );
+            refused.push((Entry::Service(at), AppError::Validation(message)));
+            usable[at] = false;
+        }
     }
 
     // Codes generated before the checks, as before: a generated code then avoids every code the import sets itself.
     ensure_group_codes(&mut config.groups);
     let mut checked = MockConfig::empty();
-    for group in config.groups {
-        let group = check_group_identity(&checked, group, None)?;
-        checked.groups.push(group);
+    for (at, group) in config.groups.into_iter().enumerate() {
+        match check_group_identity(&checked, group, None) {
+            Ok(group) => checked.groups.push(group),
+            Err(error) => refused.push((Entry::Group(at), error)),
+        }
     }
-    for service in config.services {
-        check_service_slot(&checked, &service, None)?;
-        checked.services.push(service);
+    for (at, service) in config.services.into_iter().enumerate() {
+        if !usable[at] {
+            continue;
+        }
+        match check_service_slot(&checked, &service, None) {
+            Ok(()) => checked.services.push(service),
+            Err(error) => refused.push((Entry::Service(at), error)),
+        }
     }
-    Ok(checked)
+    (checked, refused)
 }
 
 /// What the configuration fuzz target accepts: the import of `PUT /api/config`, without the server around it.
@@ -1067,6 +1102,7 @@ async fn observe_service_impl(
         )));
     }
     if mode == Some(crate::server::observation::ObservationMode::Automatic) {
+        state.store.check_writable().map_err(AppError::Store)?;
         check_service_scope(&state, &user, &config, svc.group_name.as_deref())?;
         // It goes on by itself, and would outlive the token.
         if user.token.is_some() && !user.is_super_admin {
@@ -3066,8 +3102,10 @@ pub(super) enum AppError {
 impl IntoResponse for AppError {
     fn into_response(self) -> axum::response::Response {
         match self {
-            // A cap reached is the answer to this request, not a failure of the server.
-            AppError::Store(crate::store::StoreError::OverQuota(msg)) => (
+            // A cap reached, or mocks read from files, is the answer to this request, not a failure of the server.
+            AppError::Store(
+                crate::store::StoreError::OverQuota(msg) | crate::store::StoreError::ReadOnly(msg),
+            ) => (
                 StatusCode::CONFLICT,
                 Json(serde_json::json!({ "error": msg })),
             )

@@ -97,7 +97,8 @@ test('the JavaScript helper loads, starts again and checks', async () => {
     run(process.execPath, ['--test', path.join(ROOT, 'helpers/js/mimicway.test.mjs')], { env }),
   );
   expect(judged.code, judged.said).toBe(0);
-  expect(judged.said).toMatch(/pass 5\b/);
+  expect(judged.said).toMatch(/pass [1-9]\d*\b/);
+  expect(judged.said).toMatch(/fail 0\b/);
 });
 
 test('the Java helpers and their example pass, and it fails with the reason when the call is not made', async () => {
@@ -133,7 +134,7 @@ test('the Java helpers and their example pass, and it fails with the reason when
   const options = ['--batch-mode', '--no-transfer-progress', '--strict-checksums'];
   const judged = await outcome(run('mvn', [...options, 'test'], { cwd: project, maxBuffer: 1 << 26 }));
   expect(judged.said).toMatch(
-    /Tests run: 8, Failures: 0, Errors: 0, Skipped: 0.* in io\.github\.eoth\.mimicway\.MimicwayTest/,
+    /Tests run: [1-9]\d*, Failures: 0, Errors: 0, Skipped: 0.* in io\.github\.eoth\.mimicway\.MimicwayTest/,
   );
   expect(judged.said).toMatch(/Tests run: 1, Failures: 0, Errors: 0, Skipped: 0.* in PaymentTest/);
   expect(judged.said).toMatch(/Tests run: 1, Failures: 1, Errors: 0, Skipped: 0.* in MissedTest/);

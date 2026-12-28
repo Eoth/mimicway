@@ -6,6 +6,7 @@ use std::collections::HashMap;
 use std::sync::{Arc, OnceLock};
 
 #[derive(Debug, Clone, Default, Serialize, Deserialize, PartialEq)]
+#[cfg_attr(test, derive(schemars::JsonSchema))]
 pub struct Table {
     pub name: String,
     pub columns: Vec<String>,
@@ -105,6 +106,7 @@ impl Table {
 
 /// The tables of a service, shared by its copies and by the requests that read them.
 #[derive(Debug, Clone, Default, PartialEq)]
+#[cfg_attr(test, derive(schemars::JsonSchema))]
 pub struct Tables(Arc<Vec<Table>>);
 
 impl Tables {

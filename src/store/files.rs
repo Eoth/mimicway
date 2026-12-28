@@ -112,6 +112,12 @@ impl MockStore {
 
     /// Keeps a file, on the disk before its name is given.
     pub async fn keep_file(&self, bytes: Bytes) -> Result<Digest, StoreError> {
+        self.check_writable()?;
+        self.keep_file_of_mocks(bytes).await
+    }
+
+    /// Keeps a file that came with the configuration read from files.
+    pub(crate) async fn keep_file_of_mocks(&self, bytes: Bytes) -> Result<Digest, StoreError> {
         let _one_at_a_time = self.writing.0.lock().await;
         let store = self.clone();
         let kept = tokio::task::spawn_blocking(move || store.keep_file_now(&bytes));

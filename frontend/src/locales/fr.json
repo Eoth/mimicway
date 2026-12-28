@@ -1349,5 +1349,11 @@
   "Revoke a token": "Révoquer un jeton",
   "Revoke \"{0}\"? What uses it is refused from its next call on.": "Révoquer « {0} » ? Ce qui s'en sert est refusé dès l'appel suivant.",
   "Token \"{0}\" revoked": "Jeton « {0} » révoqué",
-  "Name": "Nom"
+  "Name": "Nom",
+  "These mocks come from files: they are changed there, not here.": "Ces mocks viennent de fichiers : ils se modifient dans les fichiers, pas ici.",
+  "Directory: {0}": "Dossier : {0}",
+  "The files as they are now cannot be used. The mocks are those of the last good reading.": "Les fichiers tels qu'ils sont maintenant ne peuvent pas être utilisés. Les mocks sont ceux de la dernière lecture réussie.",
+  "This computer does not tell when a file changes: read them again after a change.": "Cet ordinateur ne prévient pas quand un fichier change : relisez-les après une modification.",
+  "Read the files again": "Relire les fichiers",
+  "The files were read again": "Les fichiers ont été relus"
 }

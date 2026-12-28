@@ -134,6 +134,7 @@ The top bar keeps Logs and Groups in reach. Open **Configuration** for import, e
 | Traffic observation | Watch a proxied service and turn what it really returns into rules | [Traffic observation](docs/en/traffic-observation.md) |
 | Availability check | A TCP connection test to the backend, never an HTTP request | [Availability check](docs/en/availability-check.md) |
 | Backups | Automatic rotation before every change, one-click restore | [Backups](docs/en/backups-and-restore.md) |
+| Mocks as files | Mocks reviewed and versioned with the application: read from a directory, followed when it changes, checked in CI | [Mocks written as files](docs/en/mocks-as-files.md) |
 | Administration | Import, export, reset, dark mode | [Administration](docs/en/administration.md) |
 | Authentication | Optional Keycloak login, roles per group, super-admins, API tokens for scripts and CI | [Authentication](docs/en/authentication.md) |
 | Kafka (optional) | The same rules applied to Kafka messages, with a message log and a simulator | [Kafka](docs/en/kafka-messaging.md) |
@@ -152,6 +153,7 @@ Everything is set through environment variables; none is required.
 | `BIND_ADDRESS` | `127.0.0.1` | Interface to listen on. `0.0.0.0` (or `::`) accepts remote connections; the container image sets it. |
 | `ALLOWED_HOSTS` | *(empty)* | Comma-separated host names the management API answers to, besides `localhost` and IP addresses, which it always answers; `*` for any name. Empty, it answers no other name, except when listening beyond loopback with authentication on, where it answers any. This is what stops a web page from reaching the API through a name of its own (DNS rebinding). The host of `API_BASE_URL` is always answered. |
 | `DATA_PATH` | `./data` | Directory of `mock-config.yaml`, its `backups/` and the `files/` that rules answer with. |
+| `MOCKS_DIR` | *(empty)* | Directory of [mocks written as files](docs/en/mocks-as-files.md), read in place of the configuration of `DATA_PATH`; the interface and the API then change none. |
 | `DISPOSABLE_DATA` | `false` | `true` reports in `/api/health` that the data of this server may be wiped: the end-to-end suite refuses any server that does not, so that it never resets a configuration someone keeps. Never set it on an instance whose data matters. |
 | `STATIC_DIR` | *(the UI embedded in the binary)* | A directory to serve the UI from instead, for UI development or a customized UI. A binary built without the UI reads `./frontend/dist`. |
 | `RUST_LOG` | `mimicway=info` | Log filter, for example `mimicway=debug`. |
@@ -213,6 +215,8 @@ All under `/api`, JSON in and out. Error messages follow the request's `Accept-L
 | DELETE | `/api/config/reset` | Remove every service and group (super-admin; a protected backup is kept). |
 | GET | `/api/config/backups` | List backups (super-admin). |
 | POST | `/api/config/restore/{file}` | Restore a backup (super-admin). |
+| GET | `/api/config/source` | Whether the mocks come from [files](docs/en/mocks-as-files.md), and, for a super-admin, what is wrong with them. |
+| POST | `/api/config/reload` | Read these files again (super-admin). |
 | GET, POST | `/api/services` | List, create ungrouped services. |
 | GET, PUT, DELETE | `/api/services/{name}` | Read, replace, delete an ungrouped service. |
 | GET, PUT, DELETE | `/api/groups/{group}/services/{name}` | The same for a service of a group. |

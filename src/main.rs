@@ -8,6 +8,7 @@ use mimicway::auth::tokens::ApiTokens;
 use mimicway::engine::script::ScriptEngine;
 use mimicway::engine::{AllowedTargets, ProxyClient};
 use mimicway::server::browser_guard::BrowserGuard;
+use mimicway::server::mock_files;
 use mimicway::server::ping::PingCache;
 use mimicway::server::request_log::RequestLog;
 use mimicway::server::{AppState, build_router_with};
@@ -30,6 +31,24 @@ async fn main() {
                 Ok(report) => print!("{report}"),
                 Err(message) => exit_with(&message),
             }
+            return;
+        }
+        Ok(Command::Validate(directory)) => match mock_files::read(&directory) {
+            Ok(mocks) => {
+                let (services, groups) = (mocks.config.services.len(), mocks.config.groups.len());
+                println!(
+                    "Valid. Files: {}; services: {services}; groups: {groups}.",
+                    mocks.read
+                );
+                return;
+            }
+            Err(problems) => {
+                eprintln!("{}", mock_files::listed(&problems));
+                std::process::exit(1)
+            }
+        },
+        Ok(Command::Schema) => {
+            print!("{}", mock_files::SCHEMA);
             return;
         }
         Err(usage) => {
@@ -71,14 +90,27 @@ async fn main() {
     };
 
     let data_dir = MockStore::data_path();
-    let store = MockStore::load_or_init(&data_dir)
-        .await
-        .unwrap_or_else(|e| {
-            exit_with(&format!(
-                "cannot load the configuration from {} (DATA_PATH): {e}",
-                data_dir.display()
-            ))
-        });
+    let store = match mock_files::directory() {
+        Some(directory) => {
+            let shown = directory.display().to_string();
+            let read = mock_files::open(&data_dir, directory).await;
+            let store = read.unwrap_or_else(|e| {
+                exit_with(&format!(
+                    "cannot use the mocks of {shown} (MOCKS_DIR):\n{e}"
+                ))
+            });
+            tracing::info!(directory = %shown, "mocks read from files: they are changed there, not in the interface");
+            store
+        }
+        None => MockStore::load_or_init(&data_dir)
+            .await
+            .unwrap_or_else(|e| {
+                exit_with(&format!(
+                    "cannot load the configuration from {} (DATA_PATH): {e}",
+                    data_dir.display()
+                ))
+            }),
+    };
 
     let ui = mimicway::server::ui_files::UiSource::from_env();
 
@@ -166,6 +198,8 @@ async fn main() {
         mimicway::server::limits::Limits::from_env().unwrap_or_else(|message| exit_with(&message));
     tracing::info!(limits = %limits.describe(), "bounds on clients");
     let app = build_router_with(state, ui, guard, limits.clone());
+    // Once the router listens to the changes of the store.
+    tokio::spawn(mock_files::follow(store_for_shutdown.clone()));
     let addr = std::net::SocketAddr::new(bind_ip, port);
 
     let listener = tokio::net::TcpListener::bind(&addr)
@@ -213,17 +247,27 @@ fn interface_url(addr: std::net::SocketAddr) -> String {
 enum Command {
     Serve,
     Report,
+    /// Whether the files of a directory are mocks a server would load (`MOCKS_DIR`).
+    Validate(std::path::PathBuf),
+    /// The JSON Schema of these files.
+    Schema,
 }
 
-/// What the arguments ask for. Anything else than `report` is refused: a server started by a misspelt argument would
-/// be taken for an answer.
+/// What the arguments ask for. Anything else is refused: a server started by a misspelt argument would be taken for an
+/// answer.
 fn command(mut args: impl Iterator<Item = std::ffi::OsString>) -> Result<Command, &'static str> {
-    match (args.next(), args.next()) {
-        (None, _) => Ok(Command::Serve),
-        (Some(name), None) if name == "report" => Ok(Command::Report),
+    match (args.next(), args.next(), args.next()) {
+        (None, ..) => Ok(Command::Serve),
+        (Some(name), None, _) if name == "report" => Ok(Command::Report),
+        (Some(name), None, _) if name == "schema" => Ok(Command::Schema),
+        (Some(name), Some(directory), None) if name == "validate" && !directory.is_empty() => {
+            Ok(Command::Validate(directory.into()))
+        }
         _ => Err(
-            "Usage: mimicway           starts the server, set through environment variables (README.md)\n       \
-             mimicway report    prints what it would do with this environment, and starts nothing",
+            "Usage: mimicway                 starts the server, set through environment variables (README.md)\n       \
+             mimicway report          prints what it would do with this environment, and starts nothing\n       \
+             mimicway validate <dir>  checks the mocks written as files in a directory (MOCKS_DIR)\n       \
+             mimicway schema          prints the JSON Schema of these files, for an editor",
         ),
     }
 }

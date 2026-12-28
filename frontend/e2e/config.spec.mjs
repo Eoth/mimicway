@@ -127,7 +127,7 @@ test('a configuration with code in a removed script block is refused, and nothin
 });
 
 test('an import with a missing field names it, in the language of the interface', async ({ page }) => {
-  const { listen_path: _, ...incomplete } = validService('incomplete-svc');
+  const { is_mocked: _, ...incomplete } = validService('incomplete-svc');
   const file = {
     name: 'mimicway-config.json',
     mimeType: 'application/json',
@@ -135,10 +135,12 @@ test('an import with a missing field names it, in the language of the interface'
   };
   await page.goto('/');
   for (const [language, sentence] of [
-    ['en', 'The field "services[1].listen_path" is missing.'],
-    ['fr', /Le champ «\s*services\[1\]\.listen_path\s*» est absent\./],
+    ['en', 'The field "services[1].is_mocked" is missing.'],
+    ['fr', /Le champ «\s*services\[1\]\.is_mocked\s*» est absent\./],
   ]) {
     await page.getByTestId('app-language-select').selectOption(language);
+    // The catalogue is fetched on first use: until then, the interface still asks the server for English.
+    await expect(page.locator('html')).toHaveAttribute('lang', language);
     await page.getByTestId('app-import-file-input').setInputFiles(file);
     await expect(page.getByTestId('notification')).toContainText(sentence);
   }

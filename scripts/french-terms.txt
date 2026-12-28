@@ -110,3 +110,7 @@ XPath
 xx
 YAML
 yyyy
+mocks
+groups
+yaml
+yml

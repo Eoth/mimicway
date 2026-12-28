@@ -3,7 +3,7 @@
 //! which the interface cannot show.
 //!
 //! The statuses are axum's: 400 for text that is not JSON, 415 without the JSON content type, 422 for JSON of another
-//! form than the one expected. The reason names the field, as its path from the root (`services[0].listen_path`); past
+//! form than the one expected. The reason names the field, as its path from the root (`services[0].name`); past
 //! a missing field, it is worded by serde, in English.
 use crate::i18n::tr;
 use axum::Json;
@@ -107,19 +107,16 @@ mod tests {
 
     #[tokio::test]
     async fn a_missing_field_is_named_by_its_path_in_the_language_of_the_request() {
-        let body = r#"{"groups":[],"services":[{"name":"a"}]}"#;
+        let body = r#"{"groups":[],"services":[{}]}"#;
         assert_eq!(
             refused(body, true, "en").await,
-            (
-                422,
-                "The field \"services[0].listen_path\" is missing.".into()
-            )
+            (422, "The field \"services[0].name\" is missing.".into())
         );
         assert_eq!(
             refused(body, true, "fr").await,
             (
                 422,
-                "Le champ «\u{a0}services[0].listen_path\u{a0}» est absent.".into()
+                "Le champ «\u{a0}services[0].name\u{a0}» est absent.".into()
             )
         );
         assert_eq!(

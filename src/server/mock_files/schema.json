@@ -1,0 +1,1484 @@
+{
+  "$defs": {
+    "AutomaticMark": {
+      "additionalProperties": false,
+      "description": "What automatic observation wrote: the service whose automatic observation wrote it, and the fingerprint of what it wrote. Once the service or the rule differs from that fingerprint, a user changed it: automatic mode never replaces it again, and undoing automatic mode keeps it.",
+      "properties": {
+        "fingerprint": {
+          "type": "string"
+        },
+        "observation": {
+          "$ref": "#/$defs/ObservationRef"
+        }
+      },
+      "required": [
+        "observation",
+        "fingerprint"
+      ],
+      "type": "object"
+    },
+    "BodyFile": {
+      "additionalProperties": false,
+      "description": "A file kept by `store::files`, sent byte for byte. Its content type is the header of the response.",
+      "properties": {
+        "name": {
+          "description": "The name it had when it was chosen, for the form and the messages.",
+          "type": "string"
+        },
+        "sha256": {
+          "description": "What the file is found by: the SHA-256 of its bytes, in lower-case hexadecimal.",
+          "type": "string"
+        }
+      },
+      "required": [
+        "sha256",
+        "name"
+      ],
+      "type": "object"
+    },
+    "BodyFragment": {
+      "oneOf": [
+        {
+          "additionalProperties": false,
+          "properties": {
+            "type": {
+              "const": "Literal",
+              "type": "string"
+            },
+            "value": {
+              "type": "string"
+            }
+          },
+          "required": [
+            "type",
+            "value"
+          ],
+          "type": "object"
+        },
+        {
+          "additionalProperties": false,
+          "properties": {
+            "type": {
+              "const": "PickFrom",
+              "type": "string"
+            },
+            "values": {
+              "items": {
+                "type": "string"
+              },
+              "type": "array"
+            }
+          },
+          "required": [
+            "type",
+            "values"
+          ],
+          "type": "object"
+        },
+        {
+          "additionalProperties": false,
+          "properties": {
+            "kind": {
+              "$ref": "#/$defs/FakeKind"
+            },
+            "seed": {
+              "anyOf": [
+                {
+                  "$ref": "#/$defs/SeedAsWritten"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "description": "The same seed always gives the same value; none draws one at each answer."
+            },
+            "type": {
+              "const": "FakeData",
+              "type": "string"
+            }
+          },
+          "required": [
+            "type",
+            "kind"
+          ],
+          "type": "object"
+        },
+        {
+          "additionalProperties": false,
+          "properties": {
+            "type": {
+              "const": "Uuid",
+              "type": "string"
+            }
+          },
+          "required": [
+            "type"
+          ],
+          "type": "object"
+        },
+        {
+          "additionalProperties": false,
+          "properties": {
+            "index": {
+              "format": "uint",
+              "minimum": 0,
+              "type": "integer"
+            },
+            "type": {
+              "const": "PathSegment",
+              "type": "string"
+            }
+          },
+          "required": [
+            "type",
+            "index"
+          ],
+          "type": "object"
+        },
+        {
+          "additionalProperties": false,
+          "properties": {
+            "template": {
+              "type": "string"
+            },
+            "type": {
+              "const": "Template",
+              "type": "string"
+            }
+          },
+          "required": [
+            "type",
+            "template"
+          ],
+          "type": "object"
+        }
+      ]
+    },
+    "CallLimit": {
+      "additionalProperties": false,
+      "description": "At most `calls` calls every `seconds`; the others get 429.",
+      "properties": {
+        "calls": {
+          "format": "uint32",
+          "minimum": 0,
+          "type": "integer"
+        },
+        "seconds": {
+          "format": "uint32",
+          "minimum": 0,
+          "type": "integer"
+        }
+      },
+      "required": [
+        "calls",
+        "seconds"
+      ],
+      "type": "object"
+    },
+    "Callback": {
+      "additionalProperties": false,
+      "description": "A call that a rule makes once it has answered, as the server it stands for would: a webhook. Its address, the values of its headers and its body are templates, rendered with the request that was answered.",
+      "properties": {
+        "body": {
+          "type": "string"
+        },
+        "delay_ms": {
+          "default": 0,
+          "description": "Milliseconds to wait before it, counted from the end of the response, or of the callback before it.",
+          "format": "uint64",
+          "minimum": 0,
+          "type": "integer"
+        },
+        "headers": {
+          "items": {
+            "$ref": "#/$defs/HeaderEntry"
+          },
+          "type": "array"
+        },
+        "method": {
+          "default": "POST",
+          "type": "string"
+        },
+        "url": {
+          "type": "string"
+        }
+      },
+      "required": [
+        "url"
+      ],
+      "type": "object"
+    },
+    "ChaosConfig": {
+      "additionalProperties": false,
+      "properties": {
+        "bytes_per_second": {
+          "format": "uint32",
+          "minimum": 0,
+          "type": [
+            "integer",
+            "null"
+          ]
+        },
+        "delay_max_ms": {
+          "default": null,
+          "format": "uint64",
+          "minimum": 0,
+          "type": [
+            "integer",
+            "null"
+          ]
+        },
+        "delay_min_ms": {
+          "default": null,
+          "format": "uint64",
+          "minimum": 0,
+          "type": [
+            "integer",
+            "null"
+          ]
+        },
+        "delay_ms": {
+          "default": null,
+          "format": "uint64",
+          "minimum": 0,
+          "type": [
+            "integer",
+            "null"
+          ]
+        },
+        "error_rate": {
+          "default": null,
+          "format": "double",
+          "type": [
+            "number",
+            "null"
+          ]
+        },
+        "error_status": {
+          "default": 500,
+          "format": "uint16",
+          "maximum": 65535,
+          "minimum": 0,
+          "type": "integer"
+        },
+        "fault": {
+          "anyOf": [
+            {
+              "$ref": "#/$defs/Fault"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "description": "What an injected error is, in place of an answer of `error_status`."
+        },
+        "limit": {
+          "anyOf": [
+            {
+              "$ref": "#/$defs/CallLimit"
+            },
+            {
+              "type": "null"
+            }
+          ]
+        }
+      },
+      "type": "object"
+    },
+    "Collection": {
+      "additionalProperties": false,
+      "description": "Items that calls create, read, change and delete: at `/orders/{id}`, their identifier is in the field `id`.",
+      "properties": {
+        "items": {
+          "description": "The items the collection starts with, after those of its table.",
+          "items": {
+            "additionalProperties": true,
+            "type": "object"
+          },
+          "type": "array"
+        },
+        "path": {
+          "type": "string"
+        },
+        "table": {
+          "description": "A table in reach of the service, each row of which is an item the collection starts with.",
+          "type": [
+            "string",
+            "null"
+          ]
+        }
+      },
+      "required": [
+        "path"
+      ],
+      "type": "object"
+    },
+    "Condition": {
+      "additionalProperties": false,
+      "properties": {
+        "operator": {
+          "$ref": "#/$defs/Operator"
+        },
+        "source": {
+          "$ref": "#/$defs/ConditionSource"
+        }
+      },
+      "required": [
+        "source",
+        "operator"
+      ],
+      "type": "object"
+    },
+    "ConditionGroup": {
+      "additionalProperties": false,
+      "properties": {
+        "all_of": {
+          "default": [],
+          "items": {
+            "$ref": "#/$defs/Condition"
+          },
+          "type": "array"
+        },
+        "any_of": {
+          "default": [],
+          "items": {
+            "$ref": "#/$defs/Condition"
+          },
+          "type": "array"
+        }
+      },
+      "type": "object"
+    },
+    "ConditionSource": {
+      "oneOf": [
+        {
+          "additionalProperties": false,
+          "properties": {
+            "key": {
+              "type": "string"
+            },
+            "type": {
+              "const": "QueryParam",
+              "type": "string"
+            }
+          },
+          "required": [
+            "type",
+            "key"
+          ],
+          "type": "object"
+        },
+        {
+          "additionalProperties": false,
+          "properties": {
+            "key": {
+              "type": "string"
+            },
+            "type": {
+              "const": "Header",
+              "type": "string"
+            }
+          },
+          "required": [
+            "type",
+            "key"
+          ],
+          "type": "object"
+        },
+        {
+          "additionalProperties": false,
+          "properties": {
+            "key": {
+              "type": "string"
+            },
+            "type": {
+              "const": "JsonPointer",
+              "type": "string"
+            }
+          },
+          "required": [
+            "type",
+            "key"
+          ],
+          "type": "object"
+        },
+        {
+          "additionalProperties": false,
+          "properties": {
+            "key": {
+              "type": "string"
+            },
+            "type": {
+              "const": "XPath",
+              "type": "string"
+            }
+          },
+          "required": [
+            "type",
+            "key"
+          ],
+          "type": "object"
+        },
+        {
+          "additionalProperties": false,
+          "properties": {
+            "key": {
+              "type": "string"
+            },
+            "type": {
+              "const": "FormField",
+              "type": "string"
+            }
+          },
+          "required": [
+            "type",
+            "key"
+          ],
+          "type": "object"
+        },
+        {
+          "additionalProperties": false,
+          "properties": {
+            "key": {
+              "type": "string"
+            },
+            "type": {
+              "const": "PathParam",
+              "type": "string"
+            }
+          },
+          "required": [
+            "type",
+            "key"
+          ],
+          "type": "object"
+        },
+        {
+          "additionalProperties": false,
+          "properties": {
+            "type": {
+              "const": "BodyRaw",
+              "type": "string"
+            }
+          },
+          "required": [
+            "type"
+          ],
+          "type": "object"
+        }
+      ]
+    },
+    "Configuration": {
+      "additionalProperties": false,
+      "description": "A whole configuration, as the interface exports it.",
+      "properties": {
+        "files": {
+          "additionalProperties": {
+            "type": "string"
+          },
+          "default": {},
+          "description": "The files that its rules answer with: the bytes in base64, under their SHA-256.",
+          "type": "object"
+        },
+        "groups": {
+          "default": [],
+          "items": {
+            "$ref": "#/$defs/Group"
+          },
+          "type": "array"
+        },
+        "services": {
+          "default": [],
+          "items": {
+            "$ref": "#/$defs/Service"
+          },
+          "type": "array"
+        }
+      },
+      "type": "object"
+    },
+    "EventStream": {
+      "additionalProperties": false,
+      "description": "A response sent as server-sent events (`text/event-stream`): each event after its delay, then the end of the response, or the connection dropped at `cut_at` for a client that must survive a stream cut in the middle.",
+      "properties": {
+        "cut_at": {
+          "description": "Index of the event replaced by the cut: the events before it are sent, then, after its delay, the connection is dropped with no end.",
+          "format": "uint",
+          "minimum": 0,
+          "type": [
+            "integer",
+            "null"
+          ]
+        },
+        "events": {
+          "items": {
+            "$ref": "#/$defs/StreamEvent"
+          },
+          "type": "array"
+        }
+      },
+      "required": [
+        "events"
+      ],
+      "type": "object"
+    },
+    "FakeKind": {
+      "oneOf": [
+        {
+          "additionalProperties": false,
+          "properties": {
+            "type": {
+              "const": "FirstName",
+              "type": "string"
+            }
+          },
+          "required": [
+            "type"
+          ],
+          "type": "object"
+        },
+        {
+          "additionalProperties": false,
+          "properties": {
+            "type": {
+              "const": "LastName",
+              "type": "string"
+            }
+          },
+          "required": [
+            "type"
+          ],
+          "type": "object"
+        },
+        {
+          "additionalProperties": false,
+          "properties": {
+            "type": {
+              "const": "Email",
+              "type": "string"
+            }
+          },
+          "required": [
+            "type"
+          ],
+          "type": "object"
+        },
+        {
+          "additionalProperties": false,
+          "properties": {
+            "type": {
+              "const": "PhoneNumber",
+              "type": "string"
+            }
+          },
+          "required": [
+            "type"
+          ],
+          "type": "object"
+        },
+        {
+          "additionalProperties": false,
+          "properties": {
+            "type": {
+              "const": "PhoneNumberFR",
+              "type": "string"
+            }
+          },
+          "required": [
+            "type"
+          ],
+          "type": "object"
+        },
+        {
+          "additionalProperties": false,
+          "properties": {
+            "max": {
+              "format": "int64",
+              "type": "integer"
+            },
+            "min": {
+              "format": "int64",
+              "type": "integer"
+            },
+            "type": {
+              "const": "Integer",
+              "type": "string"
+            }
+          },
+          "required": [
+            "type",
+            "min",
+            "max"
+          ],
+          "type": "object"
+        },
+        {
+          "additionalProperties": false,
+          "properties": {
+            "type": {
+              "const": "CompanyName",
+              "type": "string"
+            }
+          },
+          "required": [
+            "type"
+          ],
+          "type": "object"
+        },
+        {
+          "additionalProperties": false,
+          "properties": {
+            "type": {
+              "const": "StreetName",
+              "type": "string"
+            }
+          },
+          "required": [
+            "type"
+          ],
+          "type": "object"
+        },
+        {
+          "additionalProperties": false,
+          "properties": {
+            "type": {
+              "const": "City",
+              "type": "string"
+            }
+          },
+          "required": [
+            "type"
+          ],
+          "type": "object"
+        },
+        {
+          "additionalProperties": false,
+          "properties": {
+            "type": {
+              "const": "CityFR",
+              "type": "string"
+            }
+          },
+          "required": [
+            "type"
+          ],
+          "type": "object"
+        },
+        {
+          "additionalProperties": false,
+          "properties": {
+            "type": {
+              "const": "Postcode",
+              "type": "string"
+            }
+          },
+          "required": [
+            "type"
+          ],
+          "type": "object"
+        },
+        {
+          "additionalProperties": false,
+          "properties": {
+            "type": {
+              "const": "PostcodeFR",
+              "type": "string"
+            }
+          },
+          "required": [
+            "type"
+          ],
+          "type": "object"
+        },
+        {
+          "additionalProperties": false,
+          "properties": {
+            "type": {
+              "const": "Siren",
+              "type": "string"
+            }
+          },
+          "required": [
+            "type"
+          ],
+          "type": "object"
+        },
+        {
+          "additionalProperties": false,
+          "properties": {
+            "type": {
+              "const": "Siret",
+              "type": "string"
+            }
+          },
+          "required": [
+            "type"
+          ],
+          "type": "object"
+        },
+        {
+          "additionalProperties": false,
+          "properties": {
+            "type": {
+              "const": "FullAddress",
+              "type": "string"
+            }
+          },
+          "required": [
+            "type"
+          ],
+          "type": "object"
+        },
+        {
+          "additionalProperties": false,
+          "properties": {
+            "type": {
+              "const": "FullAddressFR",
+              "type": "string"
+            }
+          },
+          "required": [
+            "type"
+          ],
+          "type": "object"
+        },
+        {
+          "additionalProperties": false,
+          "properties": {
+            "type": {
+              "const": "DatePast",
+              "type": "string"
+            }
+          },
+          "required": [
+            "type"
+          ],
+          "type": "object"
+        },
+        {
+          "additionalProperties": false,
+          "properties": {
+            "type": {
+              "const": "DateFuture",
+              "type": "string"
+            }
+          },
+          "required": [
+            "type"
+          ],
+          "type": "object"
+        },
+        {
+          "additionalProperties": false,
+          "properties": {
+            "type": {
+              "const": "TimestampMs",
+              "type": "string"
+            }
+          },
+          "required": [
+            "type"
+          ],
+          "type": "object"
+        },
+        {
+          "additionalProperties": false,
+          "properties": {
+            "type": {
+              "const": "BoolRandom",
+              "type": "string"
+            }
+          },
+          "required": [
+            "type"
+          ],
+          "type": "object"
+        },
+        {
+          "additionalProperties": false,
+          "properties": {
+            "type": {
+              "const": "LoremSentence",
+              "type": "string"
+            }
+          },
+          "required": [
+            "type"
+          ],
+          "type": "object"
+        },
+        {
+          "additionalProperties": false,
+          "properties": {
+            "type": {
+              "const": "CountryFR",
+              "type": "string"
+            }
+          },
+          "required": [
+            "type"
+          ],
+          "type": "object"
+        },
+        {
+          "additionalProperties": false,
+          "properties": {
+            "type": {
+              "const": "Iban",
+              "type": "string"
+            }
+          },
+          "required": [
+            "type"
+          ],
+          "type": "object"
+        },
+        {
+          "additionalProperties": false,
+          "properties": {
+            "type": {
+              "const": "IbanFR",
+              "type": "string"
+            }
+          },
+          "required": [
+            "type"
+          ],
+          "type": "object"
+        }
+      ]
+    },
+    "Fault": {
+      "description": "Where the connection is closed.",
+      "enum": [
+        "NoResponse",
+        "AfterHeaders",
+        "MidBody"
+      ],
+      "type": "string"
+    },
+    "Group": {
+      "additionalProperties": false,
+      "properties": {
+        "admins": {
+          "default": [],
+          "items": {
+            "type": "string"
+          },
+          "type": "array"
+        },
+        "code": {
+          "type": "string"
+        },
+        "members": {
+          "default": [],
+          "items": {
+            "type": "string"
+          },
+          "type": "array"
+        },
+        "name": {
+          "type": "string"
+        },
+        "situations": {
+          "description": "Scenarios of its rules that go together.",
+          "items": {
+            "$ref": "#/$defs/Situation"
+          },
+          "type": "array"
+        },
+        "tables": {
+          "$ref": "#/$defs/Tables",
+          "description": "Read by the rules of all its services."
+        }
+      },
+      "required": [
+        "name",
+        "code"
+      ],
+      "type": "object"
+    },
+    "HeaderEntry": {
+      "additionalProperties": false,
+      "properties": {
+        "name": {
+          "type": "string"
+        },
+        "value": {
+          "type": "string"
+        }
+      },
+      "required": [
+        "name",
+        "value"
+      ],
+      "type": "object"
+    },
+    "MockResponse": {
+      "additionalProperties": false,
+      "properties": {
+        "body": {
+          "default": [],
+          "items": {
+            "$ref": "#/$defs/BodyFragment"
+          },
+          "type": "array"
+        },
+        "callbacks": {
+          "description": "Calls sent once this response is, one after the other.",
+          "items": {
+            "$ref": "#/$defs/Callback"
+          },
+          "type": "array"
+        },
+        "chaos": {
+          "anyOf": [
+            {
+              "$ref": "#/$defs/ChaosConfig"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null
+        },
+        "events": {
+          "anyOf": [
+            {
+              "$ref": "#/$defs/EventStream"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "description": "When set, the response is this sequence of server-sent events instead of `body`."
+        },
+        "file": {
+          "anyOf": [
+            {
+              "$ref": "#/$defs/BodyFile"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "description": "When set, the response is this file instead of `body`."
+        },
+        "headers": {
+          "default": [],
+          "items": {
+            "$ref": "#/$defs/HeaderEntry"
+          },
+          "type": "array"
+        },
+        "status": {
+          "default": 200,
+          "format": "uint16",
+          "maximum": 65535,
+          "minimum": 0,
+          "type": "integer"
+        }
+      },
+      "type": "object"
+    },
+    "ObservationRef": {
+      "additionalProperties": false,
+      "description": "A service by its identity (group name, name), as the API names it.",
+      "properties": {
+        "group_name": {
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "name": {
+          "type": "string"
+        }
+      },
+      "required": [
+        "name"
+      ],
+      "type": "object"
+    },
+    "Operator": {
+      "oneOf": [
+        {
+          "additionalProperties": false,
+          "properties": {
+            "type": {
+              "const": "Eq",
+              "type": "string"
+            },
+            "value": {
+              "type": "string"
+            }
+          },
+          "required": [
+            "type",
+            "value"
+          ],
+          "type": "object"
+        },
+        {
+          "additionalProperties": false,
+          "properties": {
+            "type": {
+              "const": "Contains",
+              "type": "string"
+            },
+            "value": {
+              "type": "string"
+            }
+          },
+          "required": [
+            "type",
+            "value"
+          ],
+          "type": "object"
+        },
+        {
+          "additionalProperties": false,
+          "properties": {
+            "type": {
+              "const": "Regex",
+              "type": "string"
+            },
+            "value": {
+              "type": "string"
+            }
+          },
+          "required": [
+            "type",
+            "value"
+          ],
+          "type": "object"
+        },
+        {
+          "additionalProperties": false,
+          "properties": {
+            "type": {
+              "const": "Exists",
+              "type": "string"
+            }
+          },
+          "required": [
+            "type"
+          ],
+          "type": "object"
+        },
+        {
+          "additionalProperties": false,
+          "description": "The value is in a column of a table of the service: the rule answers with its row.",
+          "properties": {
+            "type": {
+              "const": "InTable",
+              "type": "string"
+            },
+            "value": {
+              "additionalProperties": false,
+              "properties": {
+                "column": {
+                  "type": "string"
+                },
+                "table": {
+                  "type": "string"
+                }
+              },
+              "required": [
+                "table",
+                "column"
+              ],
+              "type": "object"
+            }
+          },
+          "required": [
+            "type",
+            "value"
+          ],
+          "type": "object"
+        }
+      ]
+    },
+    "ResponseEditorMode": {
+      "enum": [
+        "json-paste",
+        "json-guided",
+        "xml-paste",
+        "xml-guided",
+        "text",
+        "advanced",
+        "empty",
+        "events",
+        "file"
+      ],
+      "type": "string"
+    },
+    "Rule": {
+      "additionalProperties": false,
+      "description": "A rule as a configuration file or the API gives it. Earlier versions had two more script blocks, `pre_script` and `post_script`, run at the same moment as `script`, on the same request, without seeing each other's result. A file written then still holds their keys: an empty block loads, while a block with code is refused with a message that names it, because dropping it would change what the mock returns without anyone seeing it. The other fields are those of `Rule`, with the same defaults.",
+      "properties": {
+        "action": {
+          "$ref": "#/$defs/RuleAction",
+          "default": "mock"
+        },
+        "automatic": {
+          "anyOf": [
+            {
+              "$ref": "#/$defs/AutomaticMark"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null
+        },
+        "conditions": {
+          "$ref": "#/$defs/ConditionGroup",
+          "default": {
+            "all_of": [],
+            "any_of": []
+          }
+        },
+        "method": {
+          "type": "string"
+        },
+        "name": {
+          "type": "string"
+        },
+        "post_script": {
+          "description": "Removed: refused when it holds code.",
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "pre_script": {
+          "description": "Removed: refused when it holds code.",
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "response": {
+          "$ref": "#/$defs/MockResponse"
+        },
+        "response_mode": {
+          "anyOf": [
+            {
+              "$ref": "#/$defs/ResponseEditorMode"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null
+        },
+        "scenarios": {
+          "default": [],
+          "items": {
+            "$ref": "#/$defs/Scenario"
+          },
+          "type": "array"
+        },
+        "script": {
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "state": {
+          "anyOf": [
+            {
+              "$ref": "#/$defs/RuleState"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null
+        },
+        "sub_path": {
+          "type": [
+            "string",
+            "null"
+          ]
+        }
+      },
+      "required": [
+        "name",
+        "method",
+        "response"
+      ],
+      "type": "object"
+    },
+    "RuleAction": {
+      "enum": [
+        "mock",
+        "proxy"
+      ],
+      "type": "string"
+    },
+    "RuleState": {
+      "additionalProperties": false,
+      "description": "What a rule says of the state of its service.",
+      "properties": {
+        "after": {
+          "description": "1 when absent.",
+          "format": "uint32",
+          "minimum": 0,
+          "type": [
+            "integer",
+            "null"
+          ]
+        },
+        "go_to": {
+          "description": "The state the service goes to once the rule has answered `after` times in the state it is in.",
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "only_in": {
+          "description": "The rule answers in this state only.",
+          "type": [
+            "string",
+            "null"
+          ]
+        }
+      },
+      "type": "object"
+    },
+    "Scenario": {
+      "additionalProperties": false,
+      "description": "An answer of a rule under a name: a refusal, a slow answer.",
+      "properties": {
+        "name": {
+          "type": "string"
+        },
+        "response": {
+          "$ref": "#/$defs/MockResponse"
+        }
+      },
+      "required": [
+        "name",
+        "response"
+      ],
+      "type": "object"
+    },
+    "SeedAsWritten": {
+      "anyOf": [
+        {
+          "type": "string"
+        },
+        {
+          "format": "int64",
+          "type": "integer"
+        }
+      ]
+    },
+    "Service": {
+      "additionalProperties": false,
+      "properties": {
+        "automatic": {
+          "anyOf": [
+            {
+              "$ref": "#/$defs/AutomaticMark"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "description": "Set when automatic observation created this service (decision 4): which observation, and the fingerprint of what it wrote. Absent from a file that never used automatic mode, which loads and is written back unchanged."
+        },
+        "clock": {
+          "description": "The time its responses say it is, when that is not the time of the machine.",
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "collections": {
+          "description": "What the service keeps in memory and answers without a rule.",
+          "items": {
+            "$ref": "#/$defs/Collection"
+          },
+          "type": "array"
+        },
+        "fake_data_locale": {
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "group_name": {
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "is_mocked": {
+          "type": "boolean"
+        },
+        "listen_path": {
+          "default": "",
+          "type": "string"
+        },
+        "name": {
+          "type": "string"
+        },
+        "real_target_url": {
+          "default": "",
+          "type": "string"
+        },
+        "rewrite_directory_urls": {
+          "default": false,
+          "type": "boolean"
+        },
+        "rules": {
+          "default": [],
+          "items": {
+            "$ref": "#/$defs/Rule"
+          },
+          "type": "array"
+        },
+        "tables": {
+          "$ref": "#/$defs/Tables",
+          "description": "What its rules look a value of the request up in."
+        },
+        "wsdl_mode": {
+          "$ref": "#/$defs/WsdlMode",
+          "default": "auto"
+        }
+      },
+      "required": [
+        "name",
+        "is_mocked"
+      ],
+      "type": "object"
+    },
+    "Situation": {
+      "additionalProperties": false,
+      "description": "Several rules answer with a scenario of theirs at the same time: \"the bank is down\".",
+      "properties": {
+        "answers": {
+          "default": [],
+          "items": {
+            "$ref": "#/$defs/SituationAnswer"
+          },
+          "type": "array"
+        },
+        "name": {
+          "type": "string"
+        }
+      },
+      "required": [
+        "name"
+      ],
+      "type": "object"
+    },
+    "SituationAnswer": {
+      "additionalProperties": false,
+      "properties": {
+        "rule": {
+          "type": "string"
+        },
+        "scenario": {
+          "type": "string"
+        },
+        "service": {
+          "type": "string"
+        }
+      },
+      "required": [
+        "service",
+        "rule",
+        "scenario"
+      ],
+      "type": "object"
+    },
+    "StreamEvent": {
+      "additionalProperties": false,
+      "properties": {
+        "data": {
+          "default": "",
+          "description": "A template, rendered like a body; each of its lines becomes a `data:` line.",
+          "type": "string"
+        },
+        "delay_ms": {
+          "default": 0,
+          "description": "Milliseconds to wait before the event, counted from the previous one (from the response headers for the first).",
+          "format": "uint64",
+          "minimum": 0,
+          "type": "integer"
+        },
+        "event": {
+          "description": "The `event:` field; none sends a plain message.",
+          "type": [
+            "string",
+            "null"
+          ]
+        }
+      },
+      "type": "object"
+    },
+    "Table": {
+      "additionalProperties": false,
+      "properties": {
+        "columns": {
+          "items": {
+            "type": "string"
+          },
+          "type": "array"
+        },
+        "name": {
+          "type": "string"
+        },
+        "rows": {
+          "default": [],
+          "description": "A row may be shorter than the columns: the cells it lacks are empty.",
+          "items": {
+            "items": {
+              "type": "string"
+            },
+            "type": "array"
+          },
+          "type": "array"
+        }
+      },
+      "required": [
+        "name",
+        "columns"
+      ],
+      "type": "object"
+    },
+    "Tables": {
+      "description": "The tables of a service, shared by its copies and by the requests that read them.",
+      "items": {
+        "$ref": "#/$defs/Table"
+      },
+      "type": "array"
+    },
+    "WsdlMode": {
+      "enum": [
+        "auto",
+        "proxy",
+        "mock"
+      ],
+      "type": "string"
+    }
+  },
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "anyOf": [
+    {
+      "$ref": "#/$defs/Configuration"
+    },
+    {
+      "$ref": "#/$defs/Service"
+    },
+    {
+      "$ref": "#/$defs/Group"
+    }
+  ],
+  "description": "A file of the directory that MOCKS_DIR names: a whole configuration, a service or a group.",
+  "title": "Mimicway mocks"
+}

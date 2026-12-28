@@ -15,6 +15,7 @@
     getMessagingStatus,
     getTcpStatus,
     getVersion,
+    getConfigSource,
   } from './lib/api.js';
   import { auth, isLoggedIn, setAuth, logout } from './lib/auth.svelte.js';
   import ServiceList from './lib/components/ServiceList.svelte';
@@ -146,9 +147,22 @@
     }
   }
 
+  // Set when the mocks come from files, which nothing here changes.
+  let source = $state.raw(null);
+  const sourceNotice = () => import('./lib/components/SourceNotice.svelte');
+
+  async function loadSource() {
+    const session = auth.token;
+    const answer = await Promise.resolve()
+      .then(() => getConfigSource())
+      .catch(() => null);
+    if (auth.token === session) source = answer?.read_only === true ? answer : null;
+  }
+
   async function loadData() {
     // Not awaited: the services do not wait for them.
     loadVersion();
+    loadSource();
     loadOptionalScreens();
     try {
       services = await getServices();
@@ -171,6 +185,7 @@
     services = [];
     groups = [];
     version = '';
+    source = null;
     messagingAvailable = false;
     tcpAvailable = false;
     TutorialPanel = null;
@@ -744,6 +759,11 @@
 
   <main id="main-content" class="app-main" tabindex="-1" data-view={view}>
     <Notification message={notification.message} type={notification.type} visible={notification.visible} />
+    {#if source}
+      {#await sourceNotice() then { default: SourceNotice }}
+        <SourceNotice {source} onNotify={showNotification} onReload={loadData} />
+      {/await}
+    {/if}
     <SituationBar {groups} screen={view} onNotify={showNotification} />
 
     {#if view === 'logs'}

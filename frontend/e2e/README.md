@@ -65,8 +65,9 @@ One file per functional domain, holding several scenarios:
 - `target` is `"component.key"`, as written in `selectors.json`.
 - A repeated element (a card per service, for instance) has placeholders in its selector, filled by `params`: `{ "action": "click", "target": "serviceCard.configureButton", "params": { "name": "my-service" } }`.
 - `value` is required by `fill`, `selectOption` and `assertText`.
-- Actions: `goto`, `click`, `fill`, `selectOption`, `assertVisible`, `assertHidden`, `assertText`, `resizeToContent`, `screenshot`. Add one only for a real need: the runner stays minimal.
+- Actions: `goto`, `click`, `fill`, `selectOption`, `assertVisible`, `assertHidden`, `assertText`, `resizeToContent`, `setWindowHeight`, `screenshot`. Add one only for a real need: the runner stays minimal.
 - `resizeToContent` makes a text area as tall as its text, as a user would with its resize handle: for an image that must show a long script whole.
+- `setWindowHeight` gives the window the height in `value` (in pixels): for an image that must hold a form taller than the default window.
 - `goto` takes a `page`, not a URL: the UI has no router, so only `"services"` (the root) is mapped; other views are reached by clicking their navigation button (`app.navLogsButton`, `app.navGroupsButton`…).
 - Scenarios only interact with the UI. Data setup (creating a service through the API, resetting the configuration) belongs to the spec that replays the scenario (`test.beforeEach`, `request.post(...)`), as in `scenario-runner.spec.js`.
 
