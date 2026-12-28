@@ -158,12 +158,15 @@ impl Shape {
         depth: usize,
         left: &mut usize,
     ) -> Result<Option<()>, TooMany> {
+        // Beside elements, text is what their layout or a mixed content leaves.
+        let (mut has_text, mut has_elements) = (false, false);
         loop {
             let Ok(event) = reader.read_event() else {
                 return Ok(None);
             };
             match event {
                 Event::Start(e) => {
+                    has_elements = true;
                     if depth == MAX_DEPTH {
                         if reader.read_to_end(e.name()).is_err() {
                             return Ok(None);
@@ -178,11 +181,17 @@ impl Shape {
                     }
                 }
                 Event::Empty(e) => {
+                    has_elements = true;
                     if depth < MAX_DEPTH && self.element(&e, left)?.is_none() {
                         return Ok(None);
                     }
                 }
-                Event::End(_) => return Ok(Some(())),
+                Event::End(_) => {
+                    if has_text && !has_elements {
+                        self.is(Kind::Text);
+                    }
+                    return Ok(Some(()));
+                }
                 Event::Eof => return Ok((depth == 0).then_some(())),
                 Event::Text(text) if text.trim().is_empty() => {}
                 Event::Text(_) | Event::CData(_) | Event::GeneralRef(_) => {
@@ -190,10 +199,7 @@ impl Shape {
                     if depth == 0 {
                         return Ok(None);
                     }
-                    // Beside elements, it is what their layout or a mixed content leaves.
-                    if !self.kinds.contains(&Kind::Object) {
-                        self.is(Kind::Text);
-                    }
+                    has_text = true;
                 }
                 _ => {}
             }
@@ -570,6 +576,16 @@ mod tests {
                 types("Envelope.Body.order.total", Kind::Text, Kind::Object),
             ]
         );
+    }
+
+    #[test]
+    fn text_beside_elements_says_nothing_wherever_it_is() {
+        for mixed in ["<b>t<i>1</i></b>", "<b><i>1</i>t</b>"] {
+            assert_eq!(
+                differences("<b>t</b>", mixed),
+                [types("b", Kind::Text, Kind::Object)]
+            );
+        }
     }
 
     #[test]
