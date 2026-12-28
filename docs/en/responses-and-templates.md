@@ -86,6 +86,7 @@ Example: `{"siret":"{{path.siret}}"}` returns the `siret` path parameter of the 
 | `seq` | A call counter of the service: 0 for the first call, then 1, 2… |
 | `state` | The [state](service-state.md) the service answers in: `start` until a rule moves it |
 | `self_url` | The address of the request, without its query: `http://localhost:7342/orders/7`, for a link or a `Location` header. The host is the one the client wrote; `https` when a proxy in front says so (`X-Forwarded-Proto`). Empty beyond 2,000 characters |
+| `row.` | A cell of the row that a condition found in a [data table](data-tables.md): `row.name` |
 | `script` | The result of the rule's [Rhai script](rhai-scripts.md), if you wrote one |
 
 In the builder (both levels, JSON and XML), each variable is an option of the **source** menu of each field: "URL parameter {param}", "Query param", "HTTP header", "Script result", and so on. A few deserve a word:

@@ -25,6 +25,7 @@ const OPERATORS = {
   Contains: ' contains "v"',
   Regex: ' matches the regular expression v',
   Exists: ' is present',
+  InTable: ' is in the table t, column "c"',
 };
 
 describe('the words of a condition', () => {
@@ -38,7 +39,10 @@ describe('the words of a condition', () => {
       it(`words ${source} with ${operator}`, () => {
         const condition = {
           source: source === 'BodyRaw' ? { type: source } : { type: source, key: 'k' },
-          operator: operator === 'Exists' ? { type: operator } : { type: operator, value: 'v' },
+          operator: {
+            type: operator,
+            value: { Exists: undefined, InTable: { table: 't', column: 'c' } }[operator] ?? 'v',
+          },
         };
         expect(conditionLabel(condition)).toBe(field + end);
       });

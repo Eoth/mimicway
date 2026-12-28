@@ -169,5 +169,13 @@
   "The path of a collection ends with its only parameter, as /orders/{id} does: \"{0}\" does not.": "Le chemin d'une collection finit par son seul paramètre, comme /orders/{id} : « {0} » ne le fait pas.",
   "Two collections have the path \"{0}\".": "Deux collections ont le chemin « {0} ».",
   "Two items of {0} have the identifier \"{1}\".": "Deux éléments de {0} ont l'identifiant « {1} ».",
-  "No call reaches the path \"{0}\": one of its segments is blank, \".\" or \"..\", or holds a slash.": "Aucun appel n'atteint le chemin « {0} » : un de ses segments est blanc, « . » ou « .. », ou contient une barre oblique."
+  "No call reaches the path \"{0}\": one of its segments is blank, \".\" or \"..\", or holds a slash.": "Aucun appel n'atteint le chemin « {0} » : un de ses segments est blanc, « . » ou « .. », ou contient une barre oblique.",
+  "A service has at most {0} tables.": "Un service a au plus {0} tables.",
+  "A table has a name, without a space at either end: \"{0}\".": "Une table a un nom, sans espace au début ni à la fin : « {0} ».",
+  "The row {1} of the table {0} has more cells than there are columns.": "La ligne {1} de la table {0} a plus de cellules qu'il n'y a de colonnes.",
+  "The table {0} has a column that no response could name: \"{1}\". A name has no space at either end, no quote, no brace and no vertical bar, and closes its parentheses.": "La table {0} a une colonne qu'aucune réponse ne pourrait nommer : « {1} ». Un nom n'a ni espace au début ou à la fin, ni guillemet droit, ni accolade, ni barre verticale, et ferme ses parenthèses.",
+  "The table {0} has from 1 to {1} columns.": "La table {0} a de 1 à {1} colonnes.",
+  "The table {0} is too large: at most {1} rows, and 1 MiB for all the tables of a service.": "La table {0} est trop grande : au plus {1} lignes, et 1 Mio pour toutes les tables d'un service.",
+  "Two columns of the table {0} have the name \"{1}\".": "Deux colonnes de la table {0} ont le nom « {1} ».",
+  "Two tables have the name \"{0}\".": "Deux tables ont le nom « {0} »."
 }

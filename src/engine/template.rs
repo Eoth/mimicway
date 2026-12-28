@@ -23,6 +23,8 @@ pub struct TemplateContext<'a> {
     /// The state the service answers in (`server::states`).
     pub state: &'a str,
     pub script_result: Option<&'a ScriptResult>,
+    /// The row of the table the rule found the request in.
+    pub row: Option<crate::models::Row<'a>>,
 }
 
 pub fn render_template(template: &str, ctx: &TemplateContext) -> String {
@@ -128,6 +130,10 @@ fn resolve_variable(name: &str, ctx: &TemplateContext) -> String {
     }
     if let Some(kind_str) = name.strip_prefix("fake.") {
         return resolve_fake(kind_str);
+    }
+    if let Some(column) = name.strip_prefix("row.") {
+        let cell = ctx.row.map(|row| row.get(column));
+        return cell.unwrap_or_default().to_string();
     }
     if name == "script" {
         return ctx
@@ -475,6 +481,7 @@ mod tests {
         seq: u64,
     ) -> TemplateContext<'a> {
         TemplateContext {
+            row: None,
             state: crate::models::START,
             path_params: path,
             query_params: query,
@@ -504,6 +511,7 @@ mod tests {
         script_result: Option<&'a ScriptResult>,
     ) -> TemplateContext<'a> {
         TemplateContext {
+            row: None,
             state: crate::models::START,
             path_params: path,
             query_params: query,
@@ -521,6 +529,7 @@ mod tests {
         let host = |length: usize| HashMap::from([("host".to_string(), "h".repeat(length))]);
         let address = |headers: &HashMap<String, String>, request_path: &str| {
             let ctx = TemplateContext {
+                row: None,
                 state: crate::models::START,
                 path_params: &empty,
                 query_params: &empty,

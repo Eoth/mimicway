@@ -32,6 +32,7 @@ pub(crate) fn answer(
     received: &[u8],
 ) -> Option<(u16, String)> {
     let req = RequestData {
+        tables: Default::default(),
         state: None,
         query_params: exchange.request_query_params.clone(),
         headers: exchange.request_headers.clone(),
@@ -54,6 +55,7 @@ pub(crate) fn answer(
         ScriptEngine::new().execute(code, &ctx).unwrap_or_default()
     });
     let ctx = TemplateContext {
+        row: None,
         state: crate::models::START,
         path_params: &params,
         query_params: &req.query_params,

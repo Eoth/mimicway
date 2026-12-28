@@ -86,6 +86,7 @@ Exemple : `{"siret":"{{path.siret}}"}` renvoie le paramètre de chemin `siret` d
 | `seq` | Un compteur d'appels du service : 0 au premier appel, puis 1, 2… |
 | `state` | L'[état](service-state.md) dans lequel le service répond : `start` tant qu'aucune règle n'en a changé |
 | `self_url` | L'adresse de la requête, sans ses paramètres : `http://localhost:7342/orders/7`, pour un lien ou un en-tête `Location`. L'hôte est celui que le client a écrit ; `https` quand un proxy placé devant le dit (`X-Forwarded-Proto`). Vide au-delà de 2 000 caractères |
+| `row.` | Une cellule de la ligne qu'une condition a trouvée dans une [table de données](data-tables.md) : `row.name` |
 | `script` | Le résultat du [script Rhai](rhai-scripts.md) de la règle, si vous en avez écrit un |
 
 Dans le constructeur (aux deux niveaux, en JSON comme en XML), chaque variable est une option du menu **source** de chaque champ : « Paramètre d'URL {param} », « Paramètre de requête », « En-tête HTTP », « Résultat du script », etc. Quelques-unes méritent un mot :

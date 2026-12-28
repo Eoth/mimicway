@@ -15,6 +15,7 @@
   // proxy service streams its requests without buffering them, so they have none.
   import { START } from '../rule-state.js';
   import { testRule } from '../api.js';
+  import { tablesRead } from '../tables.js';
   import { conditionLabel } from '../condition-labels.js';
   import { formatDateTime } from '../format-date.js';
   import FormField from './FormField.svelte';
@@ -53,6 +54,7 @@
     try {
       result = await testRule({
         method: draft.method,
+        tables: tablesRead(draft.tables, [{ conditions: { all_of: draft.allOf, any_of: draft.anyOf } }]),
         fake_data_locale: draft.fakeDataLocale,
         sub_path: draft.subPath || null,
         conditions: { all_of: draft.allOf, any_of: draft.anyOf },

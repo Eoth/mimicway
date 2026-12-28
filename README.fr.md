@@ -119,6 +119,7 @@ La barre du haut garde les boutons Logs et Groupes à portée de main. Ouvrez **
 | Règles de correspondance | Méthode, sous-chemin, conditions sur le chemin, la query, les en-têtes, le JSON, le XML/XPath, le formulaire ; ET/OU | [Règles de correspondance](docs/fr/matching-rules.md) |
 | Réponses qui changent d'un appel à l'autre | Un service dans un état nommé, que ses règles font changer : « en cours » pendant deux appels, puis « terminé » | [État d'un service](docs/fr/service-state.md) |
 | Un service qui garde ce qu'on y crée | Créer, puis relire : des commandes ou des clients gardés en mémoire, modifiés et supprimés par les appels, sans règle | [Collections](docs/fr/collections.md) |
+| Réponses tirées d'une table de données de test | Vingt clients dans un tableur, une seule règle : elle répond avec la ligne que la requête demande | [Tables de données](docs/fr/data-tables.md) |
 | Réponses | Templates dans les corps et les en-têtes, constructeur visuel JSON/XML, données factices, mode Chaos (latence, taux d'erreur), server-sent events (délais, marque de fin, flux coupé) | [Réponses et templates](docs/fr/responses-and-templates.md) |
 | Scripts | Un script Rhai en bac à sable par règle, autocomplétion au clavier, valeurs déterministes par graine, dates, aides JSON/XML | [Scripts Rhai](docs/fr/rhai-scripts.md) |
 | Testeur de règle et conflits | Rejouer un brouillon de règle contre une requête capturée avec un verdict par condition ; avertissement quand une nouvelle règle en chevauche une autre | [Testeur de règle](docs/fr/rule-tester-and-conflicts.md) |
@@ -252,6 +253,7 @@ Un corps de réponse est fait de fragments. Dans un fragment `Template`, les acc
 | `{{uuid}}`, `{{now_ms}}`, `{{now_iso}}`, `{{now_epoch}}`, `{{seq}}` | Des valeurs générées |
 | `{{self_url}}` | L'adresse de la requête, sans ses paramètres |
 | `{{state}}` | L'[état](docs/fr/service-state.md) dans lequel le service répond |
+| `{{row.name}}` | La cellule de la ligne trouvée dans une [table de données](docs/fr/data-tables.md) |
 | `{{script.total}}` | Une valeur renvoyée par le script de la règle |
 | `{{"2026-12-31T10:00:00Z" \| epoch_seconds}}`, `{{now_iso \| date("yyyy-MM-dd")}}` | `1798711200`, la date du jour : une date ISO, écrite dans le template ou prise dans la requête, dans une autre unité ou un autre format |
 

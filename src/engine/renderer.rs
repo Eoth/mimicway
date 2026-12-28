@@ -387,6 +387,7 @@ mod tests {
             std::sync::LazyLock::new(HashMap::new);
         static EMPTY_BODY: &[u8] = b"";
         TemplateContext {
+            row: None,
             state: crate::models::START,
             path_params: &EMPTY,
             query_params: &EMPTY,
@@ -966,6 +967,7 @@ mod tests {
         let headers = HashMap::from([("Host".to_string(), "mock:7342".to_string())]);
         let empty = HashMap::new();
         let ctx = TemplateContext {
+            row: None,
             state: crate::models::START,
             path_params: &path,
             query_params: &empty,

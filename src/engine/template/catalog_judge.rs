@@ -22,7 +22,10 @@ fn render(template: &str, body: &str) -> String {
     let path: HashMap<String, String> = [("k".to_string(), "v".to_string())].into();
     let (query, mut headers) = (path.clone(), path.clone());
     headers.insert("host".to_string(), "localhost:7342".to_string());
+    let table = serde_json::json!({"name": "t", "columns": ["k"], "rows": [["v"]]});
+    let table: crate::models::Table = serde_json::from_value(table).unwrap();
     let ctx = TemplateContext {
+        row: table.row("k", "v"),
         state: crate::models::START,
         path_params: &path,
         query_params: &query,

@@ -128,6 +128,7 @@ pub fn validate_service(service: &Service) -> Result<(), ValidationError> {
         );
     }
     check_collections(&service.collections)?;
+    check_tables(&service.tables)?;
     if name.is_empty() {
         return error("name", tr("The service name is required.", &[]));
     }
@@ -343,6 +344,96 @@ fn check_collections(collections: &[crate::models::Collection]) -> Result<(), Va
     Ok(())
 }
 
+const MAX_TABLES: usize = 20;
+const MAX_COLUMNS: usize = 50;
+const MAX_ROWS: usize = 10_000;
+/// What the tables of a service weigh together: within the 2 MiB of a call to the API.
+const MAX_TABLE_BYTES: usize = 1024 * 1024;
+
+fn check_tables(tables: &crate::models::Tables) -> Result<(), ValidationError> {
+    let error = |message| {
+        Err(ValidationError {
+            field: "tables",
+            message,
+        })
+    };
+    if tables.len() > MAX_TABLES {
+        return error(tr("A service has at most {0} tables.", &[&MAX_TABLES]));
+    }
+    let mut names = std::collections::HashSet::new();
+    let mut bytes = 0;
+    for table in tables.iter() {
+        let name = &table.name;
+        if name.trim().is_empty() || name.trim() != name || name.contains(char::is_control) {
+            return error(tr(
+                "A table has a name, without a space at either end: \"{0}\".",
+                &[name],
+            ));
+        }
+        if !names.insert(name) {
+            return error(tr("Two tables have the name \"{0}\".", &[name]));
+        }
+        if table.columns.is_empty() || table.columns.len() > MAX_COLUMNS {
+            return error(tr(
+                "The table {0} has from 1 to {1} columns.",
+                &[name, &MAX_COLUMNS],
+            ));
+        }
+        let mut columns = std::collections::HashSet::new();
+        for column in &table.columns {
+            if !columns.insert(column) {
+                return error(tr(
+                    "Two columns of the table {0} have the name \"{1}\".",
+                    &[name, column],
+                ));
+            }
+            if !is_read_by_a_template(column) {
+                return error(tr(
+                    "The table {0} has a column that no response could name: \"{1}\". A name has no space at either end, no quote, no brace and no vertical bar, and closes its parentheses.",
+                    &[name, column],
+                ));
+            }
+        }
+        if let Some(at) = (table.rows.iter()).position(|row| row.len() > table.columns.len()) {
+            return error(tr(
+                "The row {1} of the table {0} has more cells than there are columns.",
+                &[name, &(at + 1)],
+            ));
+        }
+        let cells = table.rows.iter().flatten().chain(&table.columns);
+        bytes += cells.map(String::len).sum::<usize>();
+        if table.rows.len() > MAX_ROWS || bytes > MAX_TABLE_BYTES {
+            return error(tr(
+                "The table {0} is too large: at most {1} rows, and 1 MiB for all the tables of a service.",
+                &[name, &MAX_ROWS],
+            ));
+        }
+    }
+    Ok(())
+}
+
+/// Whether `{{row.<column>}}` gives the cell of this column, as the engine reads a template.
+fn is_read_by_a_template(column: &str) -> bool {
+    let none = std::collections::HashMap::new();
+    let table = crate::models::Table::new("t", vec![column.into()], vec![vec!["cell".into()]]);
+    let context = crate::engine::TemplateContext {
+        row: table.row(column, "cell"),
+        state: crate::models::START,
+        path_params: &none,
+        query_params: &none,
+        headers: &none,
+        request_body: b"",
+        request_path: "",
+        seq_counter: 0,
+        script_result: None,
+    };
+    let read = crate::engine::template::render_template(&format!("{{{{row.{column}}}}}"), &context);
+    read == "cell"
+        && column.trim() == column
+        && !column.is_empty()
+        && !column.contains(char::is_control)
+}
+
 const MAX_STATE_NAME: usize = 64;
 
 /// A state is compared as it is written: a space at either end, which nobody sees, is refused.
@@ -464,6 +555,7 @@ mod tests {
 
     fn svc(name: &str, listen_path: &str) -> Service {
         Service {
+            tables: Default::default(),
             collections: Vec::new(),
             name: name.into(),
             listen_path: listen_path.into(),

@@ -1,11 +1,13 @@
 <script>
   import { untrack } from 'svelte';
   import { t, tCount } from '../i18n.svelte.js';
+  import { columnLabel, columnsOf, keyOf } from '../tables.js';
 
   let {
     condition = null,
     availablePathParams = [],
     queryParamSuggestions = [],
+    tables = [],
     onSave = () => {},
     onCancel = () => {},
   } = $props();
@@ -81,6 +83,12 @@
         return t('Exists (any value)');
       },
     },
+    {
+      value: 'InTable',
+      get label() {
+        return t('Is in a table of the service');
+      },
+    },
   ];
 
   // With a `condition`, the form edits that condition in place (RuleConditionsEditor.svelte); without one, it adds a
@@ -90,7 +98,11 @@
   let sourceType = $state(untrack(() => condition?.source?.type ?? 'QueryParam'));
   let sourceKey = $state(untrack(() => condition?.source?.key ?? ''));
   let operatorType = $state(untrack(() => condition?.operator?.type ?? 'Eq'));
-  let operatorValue = $state(untrack(() => condition?.operator?.value ?? ''));
+  const ofTable = untrack(() => (condition?.operator?.type === 'InTable' ? condition.operator.value : null));
+  let operatorValue = $state(untrack(() => (ofTable ? '' : (condition?.operator?.value ?? ''))));
+  // A table that is gone stays a choice, like a path parameter below.
+  let columns = $derived(columnsOf(tables, ofTable));
+  let columnKey = $state(ofTable ? keyOf(ofTable) : '');
 
   // "Path parameter" leaves the list of sources when no path parameter exists (a static URL), unless the condition
   // already uses it: a saved condition must not lose its source because the list became empty (the sub-path cleared
@@ -108,12 +120,14 @@
   );
 
   let needsKey = $derived(sourceType !== 'BodyRaw');
-  let needsValue = $derived(operatorType !== 'Exists');
+  let needsValue = $derived(operatorType !== 'Exists' && operatorType !== 'InTable');
 
   function handleSubmit(e) {
     e.preventDefault();
     const source = sourceType === 'BodyRaw' ? { type: 'BodyRaw' } : { type: sourceType, key: sourceKey };
-    const operator = operatorType === 'Exists' ? { type: 'Exists' } : { type: operatorType, value: operatorValue };
+    const values = { Exists: undefined, InTable: columns.find((column) => keyOf(column) === columnKey) };
+    const operator = { type: operatorType, value: operatorType in values ? values[operatorType] : operatorValue };
+    if (operator.value === undefined) delete operator.value;
     onSave({ source, operator });
   }
 </script>
@@ -213,10 +227,31 @@
       <label for="cond-op">{t('Operator')}</label>
       <select id="cond-op" bind:value={operatorType} data-testid="condition-form-operator-select">
         {#each operatorTypes as op}
-          <option value={op.value}>{op.label}</option>
+          {#if op.value !== 'InTable' || columns.length > 0}<option value={op.value}>{op.label}</option>{/if}
         {/each}
       </select>
     </div>
+
+    {#if operatorType === 'InTable'}
+      <div class="form-field">
+        <label for="cond-column">{t('Table and column')}</label>
+        <select
+          id="cond-column"
+          bind:value={columnKey}
+          required
+          aria-describedby="cond-column-hint"
+          data-testid="condition-form-column-select"
+        >
+          <option value="" disabled>{t('Choose a column')}</option>
+          {#each columns as column (keyOf(column))}
+            <option value={keyOf(column)}>{columnLabel(column)}</option>
+          {/each}
+        </select>
+        <span class="field-hint" id="cond-column-hint">
+          {t('The response reads the row found: {0}', '{{row.name}}')}
+        </span>
+      </div>
+    {/if}
 
     {#if needsValue}
       <div class="form-field">

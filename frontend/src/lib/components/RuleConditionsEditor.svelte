@@ -11,6 +11,7 @@
     anyOf = [],
     availablePathParams = [],
     queryParamSuggestions = [],
+    tables = [],
     onAllOfChange = () => {},
     onAnyOfChange = () => {},
   } = $props();
@@ -75,6 +76,7 @@
               condition={cond}
               {availablePathParams}
               {queryParamSuggestions}
+              {tables}
               onSave={saveEdit}
               onCancel={cancelEdit}
             />
@@ -108,6 +110,7 @@
     <ConditionForm
       {availablePathParams}
       {queryParamSuggestions}
+      {tables}
       onSave={(c) => addCondition('all_of', c)}
       onCancel={() => (addingConditionTo = null)}
     />
@@ -134,6 +137,7 @@
               condition={cond}
               {availablePathParams}
               {queryParamSuggestions}
+              {tables}
               onSave={saveEdit}
               onCancel={cancelEdit}
             />
@@ -167,6 +171,7 @@
     <ConditionForm
       {availablePathParams}
       {queryParamSuggestions}
+      {tables}
       onSave={(c) => addCondition('any_of', c)}
       onCancel={() => (addingConditionTo = null)}
     />

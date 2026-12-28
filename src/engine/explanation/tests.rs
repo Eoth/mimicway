@@ -19,6 +19,13 @@ fn condition(source: &str, key: &str, value: &str) -> Value {
     json!({"source": {"type": source, "key": key}, "operator": {"type": "Eq", "value": value}})
 }
 
+fn in_table(table: &str, column: &str) -> Value {
+    json!({
+        "source": {"type": "QueryParam", "key": "plan"},
+        "operator": {"type": "InTable", "value": {"table": table, "column": column}}
+    })
+}
+
 fn asked(path: &str, query: &[(&str, &str)], headers: &[(&str, &str)], body: &str) -> RequestData {
     let of = |pairs: &[(&str, &str)]| -> HashMap<String, String> {
         pairs
@@ -27,6 +34,10 @@ fn asked(path: &str, query: &[(&str, &str)], headers: &[(&str, &str)], body: &st
             .collect()
     };
     RequestData {
+        tables: serde_json::from_value(json!([
+            {"name": "plans", "columns": ["code", "label"], "rows": [["vip", "Gold"]]}
+        ]))
+        .unwrap(),
         state: None,
         query_params: of(query),
         headers: of(headers),
@@ -105,6 +116,18 @@ fn a_verdict_is_unknown_where_the_log_does_not_say() {
             condition("FormField", "a", "1"),
             (Failed, None),
             (Unknown, Some(Body)),
+        ),
+        (in_table("plans", "code"), (Matched, None), (Matched, None)),
+        (in_table("plans", "label"), (Failed, None), (Failed, None)),
+        (
+            in_table("plans", "gone"),
+            (Unknown, Some(Table)),
+            (Unknown, Some(Table)),
+        ),
+        (
+            in_table("gone", "code"),
+            (Unknown, Some(Table)),
+            (Unknown, Some(Table)),
         ),
         (raw, (Matched, None), (Unknown, Some(Body))),
     ] {

@@ -984,6 +984,7 @@ mod tests {
     fn sample_config() -> MockConfig {
         MockConfig {
             services: vec![Service {
+                tables: Default::default(),
                 collections: Vec::new(),
                 name: "svc-a".into(),
 
@@ -1093,6 +1094,7 @@ mod tests {
             .update(|cfg| {
                 cfg.services[0].is_mocked = false;
                 cfg.services.push(Service {
+                    tables: Default::default(),
                     collections: Vec::new(),
                     name: "svc-b".into(),
 
@@ -1811,6 +1813,7 @@ mod tests {
             handles.push(tokio::spawn(async move {
                 s.update(move |cfg| {
                     cfg.services.push(Service {
+                        tables: Default::default(),
                         collections: Vec::new(),
                         name: format!("concurrent-{i}"),
                         listen_path: format!("/concurrent-{i}/*"),

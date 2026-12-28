@@ -5,9 +5,9 @@
 //!
 //! Requests go through the production router, middleware included, without a socket: a step that grows with the
 //! configuration anywhere on a request's way (finding the service, cloning it, matching, rendering, logging) counts.
-use crate::engine::MatchEngine;
 use crate::engine::matcher::{OtherRuleConflictInput, RuleConflictDraft};
-use crate::models::{ConditionGroup, MockConfig};
+use crate::engine::{MatchEngine, RequestData};
+use crate::models::{ConditionGroup, MockConfig, Rule};
 use crate::server::observation::{ObservationKey, ObservedExchange};
 use crate::server::{AppState, browser_guard, limits, ui_files};
 use crate::store::MockStore;
@@ -156,6 +156,15 @@ pub const FAMILIES: &[Family] = &[
         about: "n items created in a collection, read, changed, and the list of them all",
         env: &[],
         run: collection_items,
+    },
+    // The table is read once for the first of them, then each request finds its row.
+    Family {
+        name: "table-rows",
+        n: 1000,
+        growth: Growth::Linear,
+        about: "n requests to a rule that answers with their row of a table of n rows, among 5 rules that read it",
+        env: &[],
+        run: table_rows,
     },
     // Routes with a segment that a person's value left: each may take the calls of others.
     Family {
@@ -720,6 +729,7 @@ fn explanations(n: usize) {
         .collect();
     let pairs = || (0..10).map(|i| (format!("f{i}"), format!("v{i}")));
     let req = crate::engine::RequestData {
+        tables: Default::default(),
         state: None,
         query_params: pairs().collect(),
         headers: pairs().collect(),
@@ -864,6 +874,7 @@ fn service_states(n: usize) {
     let mut after = before.clone();
     after.services[0].fake_data_locale = Some("fr-FR".into());
     let request = RequestData {
+        tables: Default::default(),
         query_params: HashMap::new(),
         headers: HashMap::new(),
         body: Vec::new(),
@@ -909,6 +920,49 @@ fn collection_items(n: usize) {
             assert_eq!(ask("PATCH", &item).status, 200);
         }
         black_box(ask("GET", "/orders"));
+    });
+}
+
+fn table_rows(n: usize) {
+    let rows = (0..n).map(|i| vec![format!("c{i}"), format!("name {i}")]);
+    let columns = vec!["id".to_string(), "name".to_string()];
+    let rows: Vec<_> = rows.collect();
+    let rules: Vec<Rule> = ["x", "y", "z", "none", "id"]
+        .iter()
+        .map(|parameter| {
+            let conditions = json!({"all_of": [{
+                "source": {"type": "QueryParam", "key": parameter},
+                "operator": {"type": "InTable", "value": {"table": "t", "column": "id"}}
+            }], "any_of": []});
+            serde_json::from_value(json!({
+                "name": parameter, "method": "GET", "sub_path": null, "action": "mock", "script": null,
+                "conditions": conditions, "response": {"status": 200, "headers": [], "body": []}
+            }))
+            .unwrap()
+        })
+        .collect();
+    warm_then_measure(&mut || {
+        // Never read before.
+        let table = crate::models::Table::new("t", columns.clone(), rows.clone());
+        let tables = crate::models::Tables::from(vec![table]);
+        for (i, own) in rows.iter().enumerate() {
+            let request = RequestData {
+                tables: tables.clone(),
+                state: None,
+                query_params: ["x", "id"]
+                    .map(|k| (k.into(), format!("{}{i}", if k == "x" { "" } else { "c" })))
+                    .into(),
+                headers: HashMap::new(),
+                body: Vec::new(),
+                content_type: None,
+                path_params: HashMap::new(),
+                method: "GET".into(),
+                remaining_path: String::new(),
+            };
+            let (rule, params) = MatchEngine::first_match(&rules, &request).unwrap();
+            let row = MatchEngine::row_of(&rule.conditions, &request, &params).unwrap();
+            assert_eq!(row.get("name").len(), own[1].len());
+        }
     });
 }
 

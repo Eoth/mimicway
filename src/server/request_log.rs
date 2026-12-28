@@ -561,6 +561,7 @@ mod tests {
 
     fn req_data(body: &[u8]) -> RequestData {
         RequestData {
+            tables: Default::default(),
             state: None,
             query_params: HashMap::from([("id".to_string(), "42".to_string())]),
             headers: HashMap::from([("x-env".to_string(), "prod".to_string())]),

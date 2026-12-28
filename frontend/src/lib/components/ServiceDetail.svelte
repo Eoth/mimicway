@@ -286,6 +286,7 @@
     {#if editingRuleIdx !== null}
       <RuleForm
         fakeDataLocale={service.fake_data_locale}
+        tables={service.tables}
         rule={service.rules[editingRuleIdx]}
         existingRules={(service.rules ?? []).filter((_, i) => i !== editingRuleIdx)}
         draftPosition={editingRuleIdx}
@@ -299,6 +300,7 @@
     {:else if addingRule}
       <RuleForm
         fakeDataLocale={service.fake_data_locale}
+        tables={service.tables}
         rule={clonedRule}
         existingRules={service.rules ?? []}
         draftPosition={(service.rules ?? []).length}

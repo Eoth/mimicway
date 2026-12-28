@@ -18,6 +18,7 @@ const PETSTORE_2: &str = include_str!("public/petstore-2.json");
 fn rendered(rule: &Rule) -> String {
     let (none, no_body) = (HashMap::new(), Vec::new());
     let context = TemplateContext {
+        row: None,
         state: crate::models::START,
         path_params: &none,
         query_params: &none,

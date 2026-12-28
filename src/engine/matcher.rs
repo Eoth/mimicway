@@ -1,5 +1,7 @@
 use crate::engine::shadowing::{RuleShape, hides};
-use crate::models::{Condition, ConditionGroup, ConditionSource, Operator, Rule, START};
+use crate::models::{
+    Condition, ConditionGroup, ConditionSource, Operator, Row, Rule, START, Tables,
+};
 use serde::Serialize;
 use std::collections::HashMap;
 
@@ -28,6 +30,8 @@ pub struct RequestData {
     pub remaining_path: String,
     /// The state the service is in (`server::states`), `None` for `START`.
     pub state: Option<String>,
+    /// The tables of the service.
+    pub tables: Tables,
 }
 
 /// How one condition was judged, for the rule tester only; the production path (`matches_group`) stays a plain
@@ -186,7 +190,39 @@ impl MatchEngine {
         sub_params: Option<&HashMap<String, String>>,
     ) -> bool {
         let extracted = Self::extract(&condition.source, req, sub_params);
-        Self::apply_op(&condition.operator, extracted.as_deref())
+        Self::holds(&condition.operator, extracted.as_deref(), req)
+    }
+
+    fn holds(op: &Operator, value: Option<&str>, req: &RequestData) -> bool {
+        match op {
+            Operator::InTable { table, column } => Self::row(table, column, value, req).is_some(),
+            _ => Self::apply_op(op, value),
+        }
+    }
+
+    fn row<'r>(
+        table: &str,
+        column: &str,
+        value: Option<&str>,
+        req: &'r RequestData,
+    ) -> Option<Row<'r>> {
+        req.tables.named(table)?.row(column, value?)
+    }
+
+    /// The row a rule that takes this request answers with: that of its first condition on a table that holds.
+    pub(crate) fn row_of<'r>(
+        group: &ConditionGroup,
+        req: &'r RequestData,
+        path_params: &HashMap<String, String>,
+    ) -> Option<Row<'r>> {
+        let mut conditions = group.all_of.iter().chain(&group.any_of);
+        conditions.find_map(|condition| {
+            let Operator::InTable { table, column } = &condition.operator else {
+                return None;
+            };
+            let value = Self::extract(&condition.source, req, Some(path_params));
+            Self::row(table, column, value.as_deref(), req)
+        })
     }
 
     /// The detailed version of `matches_group`, for the rule tester only. It uses the same primitives (`extract`,
@@ -217,7 +253,7 @@ impl MatchEngine {
 
     fn eval_detailed(condition: &Condition, req: &RequestData) -> ConditionEvaluation {
         let found_value = Self::extract(&condition.source, req, None);
-        let matched = Self::apply_op(&condition.operator, found_value.as_deref());
+        let matched = Self::holds(&condition.operator, found_value.as_deref(), req);
         let hint = if matched {
             None
         } else {
@@ -505,6 +541,8 @@ impl MatchEngine {
     pub(crate) fn apply_op(op: &Operator, value: Option<&str>) -> bool {
         match op {
             Operator::Exists => value.is_some(),
+            // Told by the tables of the service alone (`holds`).
+            Operator::InTable { .. } => false,
             Operator::Eq(expected) => value == Some(expected.as_str()),
             Operator::Contains(sub) => value.is_some_and(|v| v.contains(sub.as_str())),
             Operator::Regex(pattern) => {
@@ -662,6 +700,7 @@ mod tests {
         ct: Option<&str>,
     ) -> RequestData {
         RequestData {
+            tables: Default::default(),
             state: None,
             query_params: query
                 .iter()

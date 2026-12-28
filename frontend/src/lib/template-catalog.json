@@ -11,6 +11,7 @@
     { "insert": "now_iso", "probe": "now_iso" },
     { "insert": "seq", "probe": "seq" },
     { "insert": "state", "probe": "state" },
+    { "insert": "row.", "probe": "row.k" },
     { "insert": "self_url", "probe": "self_url" },
     { "insert": "script.", "probe": null },
     { "insert": "\"", "probe": "\"v\"" }

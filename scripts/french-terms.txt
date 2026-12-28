@@ -27,6 +27,7 @@ Body
 capitalize
 cdata
 cluster
+CSV
 Ctrl
 dd
 DTD

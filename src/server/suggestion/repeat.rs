@@ -840,6 +840,7 @@ pub(super) fn renders_back(
                 None => None,
             };
             let ctx = TemplateContext {
+                row: None,
                 state: crate::models::START,
                 path_params: &path_params,
                 query_params: &exchange.request_query_params,

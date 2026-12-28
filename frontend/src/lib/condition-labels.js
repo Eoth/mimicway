@@ -7,6 +7,7 @@
 //
 // A label is translated when it is asked for: it follows a change of language as long as it is computed while rendering.
 import { t } from './i18n.svelte.js';
+import { columnLabel } from './tables.js';
 
 export function sourceLabel(type) {
   switch (type) {
@@ -42,6 +43,8 @@ export function conditionLabel({ source, operator }) {
       return t('{0} matches the regular expression {1}', field, operator.value);
     case 'Exists':
       return t('{0} is present', field);
+    case 'InTable':
+      return t('{0} is in the table {1}', field, columnLabel(operator.value));
     default:
       return field;
   }
@@ -74,6 +77,7 @@ function sourcePhrase({ type, key }) {
 
 export function conditionPhrase({ source, operator }) {
   const field = sourcePhrase(source);
+  if (operator.type === 'InTable') return t('{0} found in the table {1}', field, columnLabel(operator.value));
   const value = cut(operator.value ?? '', 60);
   switch (operator.type) {
     case 'Eq':

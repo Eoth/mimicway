@@ -129,6 +129,7 @@ fn with_context<T>(id: &str, ask: impl FnOnce(&TemplateContext) -> T) -> T {
     let path: HashMap<String, String> = [("id".to_string(), id.to_string())].into();
     let none = HashMap::new();
     ask(&TemplateContext {
+        row: None,
         state: crate::models::START,
         path_params: &path,
         query_params: &none,

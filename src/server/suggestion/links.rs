@@ -831,6 +831,7 @@ pub(crate) fn check(endpoints: &[(ObservationKey, Vec<ObservedExchange>)]) -> Re
     let empty = std::collections::HashMap::new();
     let headers = std::collections::HashMap::from([("host".to_string(), "mimic.test".to_string())]);
     let ctx = TemplateContext {
+        row: None,
         state: crate::models::START,
         path_params: &empty,
         query_params: &empty,

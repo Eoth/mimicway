@@ -102,6 +102,7 @@ fn render(response: &MockResponse) -> String {
     let empty = HashMap::new();
     let headers = HashMap::from([("Host".to_string(), MIMICWAY.to_string())]);
     let ctx = TemplateContext {
+        row: None,
         state: crate::models::START,
         path_params: &empty,
         query_params: &empty,

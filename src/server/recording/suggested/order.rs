@@ -78,6 +78,7 @@ impl Call {
 
 fn request_of(key: &ObservationKey, exchange: &ObservedExchange) -> RequestData {
     RequestData {
+        tables: Default::default(),
         state: None,
         query_params: exchange.request_query_params.clone(),
         headers: exchange.request_headers.clone(),

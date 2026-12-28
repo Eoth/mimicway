@@ -124,15 +124,18 @@ Every item of this release is done: see the [changelog](CHANGELOG.md).
 | Situations and time | U4, U20, U6 | all three choose an answer from the context of the request |
 | Real failures and payloads | U11, U12, U7, U25 | the response path: how a body is sent, from where, and what follows it |
 
-### U21. Data tables
+### U21. Data tables: the grid, the files, the groups
 
-Size L, to split (the table and the rule that reads it, then the grid)
+Size M, two parts: b, then c (a table in the form of a service, and the rule that answers with its row, are there: [Answer from a table of test data](docs/en/data-tables.md))
 
-**Why.** A tester holds the test data as a spreadsheet: twenty customers, their status, their balance. Turning it into mocks means one rule per row, or a script.
+**Why.** The rows are typed or pasted as text: a cell is hard to find and to correct among a thousand rows. Two services that share the same customers each need their copy of the table.
 
-**What.** A table per service or per group: named columns and rows, edited in a grid that works by keyboard, imported from and exported to CSV (parsed in the browser, bounded in rows and bytes like the configuration; exported cells that start with `=`, `+`, `-` or `@` are written as text, so that a spreadsheet does not run them). A rule answers with the row whose key equals a value of the request (`{{row.name}}`), and another rule answers when no row matches. A [collection](docs/en/collections.md) can start from a table.
+**What.**
 
-**Done when.** A CSV of 1,000 customers, imported, answers `GET /customers/{id}` with the right row and without a script; the grid passes the accessibility check of the end-to-end suite; a cell that starts with `=` comes back as text from an export.
+- **b. The grid and the files.** The rows in a grid that works by keyboard, in place of the text; a CSV file opened from the disk and saved to it (parsed in the browser). An exported cell that starts with `=`, `+`, `-` or `@` is written as text, so that a spreadsheet does not run it.
+- **c. The groups and the collections.** A table of a group, that all its services read; a [collection](docs/en/collections.md) that starts from a table.
+
+**Done when.** A CSV file of 1,000 customers, opened in the grid, answers `GET /customers/{id}` with the right row; the grid passes the accessibility check of the end-to-end suite; a cell that starts with `=` comes back as text from an export; two services of a group answer from one table.
 
 ### U4. Scenarios selected per request
 

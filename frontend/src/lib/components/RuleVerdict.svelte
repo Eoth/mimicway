@@ -16,6 +16,7 @@
   function found({ verdict, missing, found_value }) {
     if (missing === 'header_value') return t('the log does not keep the value of this header');
     if (missing === 'body') return t('the log kept only a part of the body');
+    if (missing === 'table') return t('no such table here');
     if (verdict === 'matched') return '';
     return found_value === null ? t('not found in the request') : t('value found: {0}', found_value);
   }

@@ -21,6 +21,7 @@ fn matches(source: &ConditionSource, operator: Operator, body: &str) -> bool {
         any_of: vec![],
     };
     let req = RequestData {
+        tables: Default::default(),
         state: None,
         query_params: Default::default(),
         headers: Default::default(),

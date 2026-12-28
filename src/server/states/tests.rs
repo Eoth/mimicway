@@ -28,6 +28,7 @@ fn service(rules: Vec<Rule>) -> Service {
 
 fn call(path: &str) -> RequestData {
     RequestData {
+        tables: Default::default(),
         query_params: HashMap::new(),
         headers: HashMap::new(),
         body: Vec::new(),

@@ -45,6 +45,7 @@ const VARIABLE_LABELS = {
   seq: () => t('Sequence counter'),
   state: () => t('State of the service'),
   self_url: () => t('Address of the request, without its query'),
+  'row.': () => t('Cell of the row found in a table'),
   'script.': () => t('Script result'),
   '"': () => t('A text of your own, to transform with a pipe'),
 };

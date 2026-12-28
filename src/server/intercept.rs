@@ -678,6 +678,7 @@ async fn handle_service(
         method: method_str.clone(),
         remaining_path: remaining,
         state: None,
+        tables: service.tables.clone(),
     };
 
     let matched = if service.rules.iter().any(|rule| rule.state.is_some()) {
@@ -784,6 +785,7 @@ async fn handle_service(
         seq_counter: seq,
         state: request_data.state.as_deref().unwrap_or(START),
         script_result: script_result.as_ref(),
+        row: MatchEngine::row_of(&rule.conditions, &request_data, &merged_params),
     };
 
     if let Some(events) = &rule.response.events {
@@ -1173,6 +1175,7 @@ mod tests {
         store
             .replace(MockConfig {
                 services: vec![Service {
+                    tables: Default::default(),
                     collections: Vec::new(),
                     name: "upstream".into(),
                     listen_path: "".into(),
@@ -1279,6 +1282,7 @@ mod tests {
         store
             .replace(MockConfig {
                 services: vec![Service {
+                    tables: Default::default(),
                     collections: Vec::new(),
                     name: "upstream2".into(),
                     listen_path: "".into(),
@@ -1405,6 +1409,7 @@ mod tests {
         store
             .replace(MockConfig {
                 services: vec![Service {
+                    tables: Default::default(),
                     collections: Vec::new(),
                     name: "mocksvc".into(),
                     listen_path: "/{id}/*".into(),
@@ -1551,6 +1556,7 @@ mod tests {
 
     fn purely_mocked_service(rules: Vec<Rule>) -> Service {
         Service {
+            tables: Default::default(),
             collections: Vec::new(),
             name: "nocible".into(),
             listen_path: "".into(),

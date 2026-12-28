@@ -231,6 +231,7 @@ fn rendered(rule: &SuggestedRule, request: &str) -> String {
             .unwrap()
     });
     let ctx = TemplateContext {
+        row: None,
         state: crate::models::START,
         path_params: &empty,
         query_params: &empty,

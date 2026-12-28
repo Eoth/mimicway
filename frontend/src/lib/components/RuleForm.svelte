@@ -31,6 +31,8 @@
     draftPosition = null,
     serviceName = null,
     fakeDataLocale,
+    // The data tables of the service, which a condition may read.
+    tables = [],
     groupName = null,
     listenPath = '',
     // A purely mocked service has no target to forward to: the proxy action is removed rather than disabled.
@@ -289,6 +291,7 @@
         const payload = responseSectionRef?.getPayload() ?? {};
         return {
           fakeDataLocale,
+          tables,
           method: ruleMethod,
           subPath,
           allOf,
@@ -307,6 +310,7 @@
     {anyOf}
     {availablePathParams}
     {queryParamSuggestions}
+    {tables}
     onAllOfChange={(v) => (allOf = v)}
     onAnyOfChange={(v) => (anyOf = v)}
   />

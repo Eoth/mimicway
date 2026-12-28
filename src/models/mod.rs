@@ -5,6 +5,9 @@
 // A change here changes the stored files, the API and the UI at once.
 use serde::{Deserialize, Serialize};
 
+mod tables;
+pub use tables::{Row, Table, Tables};
+
 #[derive(Debug, Clone, Serialize, Deserialize, PartialEq)]
 pub struct MockConfig {
     pub services: Vec<Service>,
@@ -50,6 +53,9 @@ pub struct Service {
     /// What the service keeps in memory and answers without a rule (`server::collections`).
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub collections: Vec<Collection>,
+    /// What its rules look a value of the request up in.
+    #[serde(default, skip_serializing_if = "<[Table]>::is_empty")]
+    pub tables: Tables,
     /// Set when automatic observation created this service (decision 4): which observation, and the fingerprint of
     /// what it wrote. Absent from a file that never used automatic mode, which loads and is written back unchanged.
     #[serde(default, skip_serializing_if = "Option::is_none")]
@@ -250,6 +256,11 @@ pub enum Operator {
     Contains(String),
     Regex(String),
     Exists,
+    /// The value is in a column of a table of the service: the rule answers with its row.
+    InTable {
+        table: String,
+        column: String,
+    },
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize, PartialEq)]
@@ -447,6 +458,7 @@ mod tests {
     fn sample_config() -> MockConfig {
         MockConfig {
             services: vec![Service {
+                tables: Default::default(),
                 collections: Vec::new(),
                 name: "service-a".into(),
 

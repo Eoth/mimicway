@@ -5,6 +5,7 @@ use std::collections::HashMap;
 fn render(template: &str, body: &str) -> String {
     let empty = HashMap::new();
     let ctx = TemplateContext {
+        row: None,
         state: crate::models::START,
         path_params: &empty,
         query_params: &empty,

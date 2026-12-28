@@ -24,6 +24,7 @@ pub fn match_message<'a>(
     headers: &HashMap<String, String>,
 ) -> Option<MatchedMessage<'a>> {
     let req = RequestData {
+        tables: Default::default(),
         state: None,
         query_params: HashMap::new(),
         headers: headers.clone(),
@@ -59,6 +60,7 @@ mod tests {
 
     fn service_with_rule(name: &str, conditions: ConditionGroup, body_literal: &str) -> Service {
         Service {
+            tables: Default::default(),
             collections: Vec::new(),
             name: name.into(),
             listen_path: String::new(),

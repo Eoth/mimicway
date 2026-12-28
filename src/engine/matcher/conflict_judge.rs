@@ -18,6 +18,7 @@
 use super::*;
 use crate::models::*;
 use proptest::prelude::*;
+use serde_json::json;
 
 const VALUES: &[&str] = &[
     "", "a", "b", "#", "aa", "ab", "a#", "ba", "bb", "b#", "#a", "#b", "##", "ab#", "#ab", "a#b",
@@ -45,7 +46,21 @@ fn arb_operator() -> impl Strategy<Value = Operator> {
             Just("[")
         ]
         .prop_map(|p| Operator::Regex(p.into())),
+        in_table(),
     ]
+}
+
+/// A column that holds some of the values of the universe, and one that no table has.
+fn in_table() -> impl Strategy<Value = Operator> {
+    prop_oneof![3 => Just("x"), 1 => Just("none")].prop_map(|column| Operator::InTable {
+        table: "t".into(),
+        column: column.into(),
+    })
+}
+
+fn tables() -> Tables {
+    let table = json!({"name": "t", "columns": ["x"], "rows": [["a"], ["ab"], [""]]});
+    serde_json::from_value(json!([table])).unwrap()
 }
 
 /// The two fields a pair of rules reads, out of a query parameter, a header and a path parameter: with a third one the
@@ -178,6 +193,7 @@ fn universe(rules: &[&Rule]) -> Vec<RequestData> {
                             v.iter().map(|v| (key.to_string(), v.to_string())).collect()
                         };
                         out.push(RequestData {
+                            tables: tables(),
                             state: None,
                             query_params: map("q", q),
                             headers: map("h", h),
@@ -226,12 +242,17 @@ fn truth_over(first: &Rule, second: &Rule, requests: &[RequestData]) -> (bool, b
     (answers_alone, answers_behind)
 }
 
-fn has_real_regex(rule: &Rule) -> bool {
+/// What the detector does not decide: a real regular expression, and what a table holds.
+fn is_undecided(rule: &Rule) -> bool {
     rule.conditions
         .all_of
         .iter()
         .chain(&rule.conditions.any_of)
-        .any(|c| matches!(&c.operator, Operator::Regex(p) if regex::escape(p) != *p))
+        .any(|c| match &c.operator {
+            Operator::Regex(p) => regex::escape(p) != *p,
+            Operator::InTable { .. } => true,
+            _ => false,
+        })
 }
 
 /// What detection reports for `first` then `second`, the draft being one or the other.
@@ -276,7 +297,7 @@ proptest! {
         prop_assert!(!false_alarm, "reported, but the second rule still answers a request:\n{first:#?}\n{second:#?}");
         let wrong_winner = winner.is_some_and(|w| w != expected_winner);
         prop_assert!(!wrong_winner, "the first rule always wins, got {winner:?}");
-        let decidable = !has_real_regex(&first) && !has_real_regex(&second);
+        let decidable = !is_undecided(&first) && !is_undecided(&second);
         let missed = hidden && decidable && winner.is_none();
         prop_assert!(!missed, "hidden, but not reported:\n{first:#?}\n{second:#?}");
     }
@@ -310,7 +331,7 @@ fn rule(
 
 /// The verdict of the proptest above on one pair, for either rule as the draft.
 fn judge(first: &Rule, second: &Rule, (answers_alone, answers_behind): (bool, bool)) {
-    let decidable = !has_real_regex(first) && !has_real_regex(second);
+    let decidable = !is_undecided(first) && !is_undecided(second);
     for draft_is_first in [true, false] {
         let winner = reported(first, second, draft_is_first);
         let expected = if draft_is_first {
@@ -359,6 +380,7 @@ fn every_pair_of_single_condition_rules_is_judged() {
     let requests: Vec<RequestData> = std::iter::once(None)
         .chain(VALUES.iter().map(Some))
         .map(|value| RequestData {
+            tables: Default::default(),
             state: None,
             query_params: value
                 .iter()
@@ -426,6 +448,7 @@ fn every_pair_of_sub_paths_is_judged() {
         .iter()
         .chain(&odd)
         .map(|path| RequestData {
+            tables: Default::default(),
             state: None,
             query_params: HashMap::new(),
             headers: HashMap::new(),

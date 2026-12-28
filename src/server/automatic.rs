@@ -661,6 +661,7 @@ enum Stop {
 /// A proxy service of `group` in front of `target`, unnamed yet: what automatic mode creates.
 fn draft(target: String, group: &Option<String>) -> Service {
     Service {
+        tables: Default::default(),
         collections: Vec::new(),
         name: String::new(),
         listen_path: String::new(),

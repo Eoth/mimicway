@@ -27,7 +27,7 @@ use super::matcher::{
     ConditionEvaluation, PatternSegment, RequestData, RuleTestInput, path_segments,
     pattern_segments,
 };
-use crate::models::{Condition, ConditionSource, Operator, Rule};
+use crate::models::{Condition, ConditionSource, Operator, Rule, Tables};
 use crate::server::redaction::{REDACTED, is_sensitive_header};
 use serde::Serialize;
 
@@ -47,6 +47,8 @@ pub enum Missing {
     HeaderValue,
     /// The log kept a part of the body.
     Body,
+    /// No table of this name, or none with this column, came with the request.
+    Table,
 }
 
 #[derive(Debug, Clone, Serialize)]
@@ -103,7 +105,7 @@ fn judge(rule: &Rule, req: &RequestData, whole_body: bool) -> (Explanation, Lack
     let of = |group: Vec<ConditionEvaluation>| -> Vec<ConditionVerdict> {
         group
             .into_iter()
-            .map(|one| verdict(one, whole_body))
+            .map(|one| verdict(one, whole_body, &req.tables))
             .collect()
     };
     let (all_of, any_of) = (of(tested.group.all_of), of(tested.group.any_of));
@@ -149,7 +151,7 @@ fn one_of(verdicts: &[ConditionVerdict]) -> Verdict {
     }
 }
 
-fn verdict(tested: ConditionEvaluation, whole_body: bool) -> ConditionVerdict {
+fn verdict(tested: ConditionEvaluation, whole_body: bool, tables: &Tables) -> ConditionVerdict {
     let missing = match &tested.condition.source {
         ConditionSource::Header(_) => (tested.condition.operator != Operator::Exists
             && tested.found_value.as_deref() == Some(REDACTED))
@@ -160,6 +162,14 @@ fn verdict(tested: ConditionEvaluation, whole_body: bool) -> ConditionVerdict {
         | ConditionSource::BodyRaw => (!whole_body).then_some(Missing::Body),
         ConditionSource::QueryParam(_) | ConditionSource::PathParam(_) => None,
     };
+    let missing = missing.or_else(|| match &tested.condition.operator {
+        Operator::InTable { table, column } => {
+            let columns = tables.named(table).map(|table| &table.columns);
+            let is_there = columns.is_some_and(|columns| columns.contains(column));
+            (!is_there).then_some(Missing::Table)
+        }
+        _ => None,
+    });
     let known = missing.is_none();
     ConditionVerdict {
         condition: condition_without_credentials(&tested.condition),

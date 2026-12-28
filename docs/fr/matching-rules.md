@@ -36,6 +36,7 @@ Les opérateurs :
 - **Contient** une sous-chaîne.
 - **Expression régulière** : correspond à un motif.
 - **Existe (peu importe la valeur)** : vérifie seulement que le champ est présent.
+- **Est dans une table du service** : la valeur est dans une colonne d'une [table de données](data-tables.md) ; proposé dès que le service en a une.
 
 Les conditions se combinent de deux façons :
 

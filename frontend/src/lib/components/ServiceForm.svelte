@@ -5,6 +5,8 @@
   import ToggleSwitch from './ToggleSwitch.svelte';
   import CollectionFields from './CollectionFields.svelte';
   import { fromFields, toFields } from '../collections.js';
+  import TableFields from './TableFields.svelte';
+  import * as tableTexts from '../tables.js';
   import { buildServiceTestUrl } from '../service-url.js';
   import { getLocale, t, tCount, say, textOf, reasonOf } from '../i18n.svelte.js';
   import { validateServiceName } from '../service-name.js';
@@ -47,6 +49,7 @@
   );
 
   let collectionFields = $state(untrack(() => toFields(service?.collections)));
+  let tableFields = $state(untrack(() => tableTexts.toFields(service?.tables)));
 
   const baseUrl = typeof window !== 'undefined' ? window.location.origin : '';
 
@@ -71,7 +74,7 @@
     }
   }
 
-  function buildPayload(collections) {
+  function buildPayload(collections, tables) {
     const isSoap = serviceType === 'soap';
     // A purely mocked service is always mocked (the server refuses a pure proxy without a target) and sends an empty
     // real_target_url, whatever the hidden field still holds.
@@ -89,6 +92,7 @@
     if (fakeDataLocale) payload.fake_data_locale = fakeDataLocale;
     if (groupName) payload.group_name = groupName;
     if (collections.length) payload.collections = collections;
+    if (tables.length) payload.tables = tables;
     return keepMark(payload, service);
   }
 
@@ -126,7 +130,12 @@
       error = say('The items of the collection {0} are not a JSON list of objects.', wrong);
       return;
     }
-    const payload = buildPayload(collections);
+    const { tables, wrong: wrongTable } = tableTexts.fromFields(tableFields);
+    if (!tables) {
+      error = say('The table {0} needs a first line that names its columns, and quotes that are closed.', wrongTable);
+      return;
+    }
+    const payload = buildPayload(collections, tables);
 
     // Warn rather than block, as the rule conflict check does (RuleForm.svelte): the proxy rules keep working until the
     // user confirms.
@@ -310,6 +319,8 @@
   {/if}
 
   <CollectionFields bind:fields={collectionFields} />
+
+  <TableFields bind:fields={tableFields} />
 
   {#if name.trim()}
     <div class="url-preview">

@@ -654,6 +654,7 @@ impl Call {
 
     fn is_answered_right(&self, rules: &[crate::models::Rule]) -> bool {
         let request = crate::engine::RequestData {
+            tables: Default::default(),
             state: None,
             query_params: self.query(),
             headers: HashMap::new(),

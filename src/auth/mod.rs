@@ -141,6 +141,7 @@ mod tests {
 
     fn test_service(group: Option<&str>) -> Service {
         Service {
+            tables: Default::default(),
             collections: Vec::new(),
             name: "svc".into(),
             listen_path: "/v1/*".into(),

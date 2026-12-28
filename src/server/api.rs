@@ -2414,7 +2414,7 @@ struct RuleTestCapturedRequest {
 }
 
 impl RuleTestCapturedRequest {
-    fn into_data(self) -> RequestData {
+    fn into_data(self, tables: crate::models::Tables) -> RequestData {
         RequestData {
             query_params: self.query_params,
             headers: self.headers,
@@ -2424,6 +2424,7 @@ impl RuleTestCapturedRequest {
             method: self.method,
             remaining_path: self.remaining_path,
             state: self.state,
+            tables,
         }
     }
 }
@@ -2446,6 +2447,9 @@ struct RuleTestRequest {
     // The response headers of the rule, to show how their templates render against the captured request.
     #[serde(default)]
     response_headers: Vec<crate::models::HeaderEntry>,
+    /// Those of the service, for a rule that reads one.
+    #[serde(default)]
+    tables: crate::models::Tables,
     request: RuleTestCapturedRequest,
 }
 
@@ -2508,7 +2512,7 @@ async fn test_rule(
 fn replay_rule(state: &AppState, payload: RuleTestRequest) -> Json<RuleTestResponse> {
     let body_truncated = payload.request.body_truncated;
     let request_path = payload.request.path.clone();
-    let req = payload.request.into_data();
+    let req = payload.request.into_data(payload.tables);
 
     let outcome = MatchEngine::evaluate_rule_test(
         RuleTestInput {
@@ -2557,6 +2561,7 @@ fn replay_rule(state: &AppState, payload: RuleTestRequest) -> Json<RuleTestRespo
             request_path: &request_path,
             seq_counter: 0,
             script_result: script_result.as_ref(),
+            row: MatchEngine::row_of(&payload.conditions, &req, &outcome.path_params),
         };
         crate::engine::TemplateRenderer::render_headers(&payload.response_headers, &ctx)
             .into_iter()
@@ -2593,6 +2598,9 @@ struct ExplanationRequest {
     /// The rule the log names; without it, the nearest one is looked for.
     #[serde(default)]
     answered: Option<String>,
+    /// Those of the service, when one of its rules reads one.
+    #[serde(default)]
+    tables: crate::models::Tables,
     request: RuleTestCapturedRequest,
 }
 
@@ -2609,7 +2617,7 @@ async fn explain_answer(
     // The log writes a body as text: what was no text in it is lost.
     let sent = &payload.request;
     let whole_body = !sent.body_truncated && !sent.body.contains(char::REPLACEMENT_CHARACTER);
-    let req = payload.request.into_data();
+    let req = payload.request.into_data(payload.tables);
     let explanation = explain(
         &payload.rules,
         payload.answered.as_deref(),
@@ -2830,6 +2838,7 @@ mod tests {
     // reorder): names are unique per group, not globally.
     fn svc_named(name: &str, group: Option<&str>) -> Service {
         Service {
+            tables: Default::default(),
             collections: Vec::new(),
             name: name.into(),
             listen_path: "".into(),

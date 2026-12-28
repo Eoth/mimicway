@@ -185,6 +185,12 @@ fn field_unsatisfiable(lits: &[&Literal]) -> bool {
     {
         return true;
     }
+    // What a table holds is not known here: a condition on one is only contradicted by itself.
+    let on_table = |l: &&&Literal| matches!(*l.test, Operator::InTable { .. });
+    let contradicts = |p: &&Literal| negatives.iter().any(|n| n.test == p.test);
+    if positives.iter().filter(on_table).any(contradicts) {
+        return true;
+    }
     // With a positive `Eq`, the value is its constant: another positive `Eq` of a different one fails on it below.
     let equal_to = positives.iter().find_map(|l| match &*l.test {
         Operator::Eq(c) => Some(c.as_str()),
@@ -193,6 +199,7 @@ fn field_unsatisfiable(lits: &[&Literal]) -> bool {
     if let Some(value) = equal_to {
         return lits
             .iter()
+            .filter(|l| !on_table(l))
             .any(|l| MatchEngine::apply_op(&l.test, Some(value)) != l.positive);
     }
     let contained: Vec<&str> = positives

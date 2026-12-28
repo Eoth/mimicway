@@ -1065,7 +1065,8 @@ pub fn uncovered<'p>(service: &Service, planned: &'p Planned) -> Vec<&'p Recorde
             return false;
         }
         left -= cost;
-        let request = entry.request();
+        let mut request = entry.request();
+        request.tables = service.tables.clone();
         let answers = |rule: &&Rule| MatchEngine::matches_in_some_state(rule, &request).is_some();
         before.iter().any(answers)
     };

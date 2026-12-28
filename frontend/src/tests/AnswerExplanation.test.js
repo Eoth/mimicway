@@ -44,7 +44,7 @@ describe('why this answer', () => {
     const view = await shown(line({ group_name: 'g1', rule_matched: 'r1' }));
     expect(api.getService).toHaveBeenCalledWith('b2', 'g1');
     const request = { method: 'GET', path: '/b2/x9', ...captured };
-    expect(api.explainAnswer).toHaveBeenCalledWith({ rules: mocked.rules, answered: 'r1', request });
+    expect(api.explainAnswer).toHaveBeenCalledWith({ rules: mocked.rules, answered: 'r1', tables: [], request });
     expect(view.container.textContent).toContain('POST /c0d3e/b2/v1/{n}/x1');
   });
 

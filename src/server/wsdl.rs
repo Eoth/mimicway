@@ -611,6 +611,7 @@ impl<'a> Reader<'a> {
         let title = called.or_else(|| files.definitions.iter().find_map(|(_, d)| d.get("name")));
         let draft = Draft {
             service: Service {
+                tables: Default::default(),
                 collections: Vec::new(),
                 name: service_name(title.unwrap_or_default()),
                 listen_path: String::new(),
