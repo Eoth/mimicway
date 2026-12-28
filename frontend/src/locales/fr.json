@@ -1020,7 +1020,7 @@
   "{0} other answer depended only on a person's details: no rule gives it.": "{0} autre réponse ne dépendait que des données d'une personne : aucune règle ne la donne.",
   "{0} other answers depended only on a person's details: no rule gives them.": "{0} autres réponses ne dépendaient que des données d'une personne : aucune règle ne les donne.",
   "a text without a field name": "un texte sans nom de champ",
-  "the paths of the requests": "les chemins des requêtes",
+  "the paths of the addresses": "les chemins des adresses",
   "What is replaced": "Ce qui est remplacé",
   "Mimicway writes fake data in place of a person's details and of the tokens it recognises in the requests and in the answers, the same everywhere for the same person. What this list does not show is written as it is: read the rules above, add the fields that are missing, and record with test data.": "Mimicway écrit des données factices à la place des données d'une personne et des jetons qu'il reconnaît dans les requêtes et dans les réponses, partout les mêmes pour la même personne. Ce que cette liste ne montre pas est écrit tel quel : lisez les règles ci-dessus, ajoutez les champs qui manquent, et enregistrez avec des données de test.",
   "{1} ({0} value)": "{1} ({0} valeur)",

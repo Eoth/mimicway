@@ -104,8 +104,10 @@ pub(super) enum Written {
     Text,
     /// A JSON number.
     Number,
-    /// A value of a form or of the query of an address.
+    /// A value of a form.
     Form,
+    /// A part of an address: a segment of its path, or a value of its query.
+    Address,
 }
 
 /// Something that holds fields: a JSON object or list, an XML element.
@@ -134,6 +136,8 @@ pub(super) struct Leaf<'a> {
 pub(super) struct Fields<'a> {
     pub holders: Vec<Holder<'a>>,
     pub leaves: Vec<Leaf<'a>>,
+    /// They are those of a request, not of a text.
+    pub asked: bool,
 }
 
 impl<'a> Fields<'a> {
@@ -144,6 +148,7 @@ impl<'a> Fields<'a> {
                 name: Cow::Borrowed(""),
             }],
             leaves: Vec::new(),
+            asked: false,
         }
     }
 
@@ -434,6 +439,11 @@ fn tag<'a>(
     at
 }
 
+/// A segment of the path of an address.
+pub(super) fn segment(source: &str, range: Range<usize>) -> Decoded<'_> {
+    Decoded::unescaped(source, range, b"%", form_escape)
+}
+
 /// The pairs of a form, or of the query of an address, that `source[range]` writes.
 pub(super) fn form(source: &str, range: Range<usize>) -> Fields<'_> {
     let mut fields = Fields::new();
@@ -443,6 +453,12 @@ pub(super) fn form(source: &str, range: Range<usize>) -> Fields<'_> {
         let equal = pair.find('=');
         let name = at..at + equal.unwrap_or(pair.len());
         let name = Decoded::unescaped(source, name, b"%+", form_escape);
+        if name.text.contains('@') {
+            fields.leaf(0, Cow::Borrowed(""), name.clone(), Written::Form);
+            if let Some(leaf) = fields.leaves.last_mut() {
+                leaf.is_name = true;
+            }
+        }
         if let Some(equal) = equal {
             let value = at + equal + 1..at + pair.len();
             let value = Decoded::unescaped(source, value, b"%+", form_escape);

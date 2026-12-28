@@ -3,5 +3,5 @@ import { t } from './i18n.svelte.js';
 
 export function fieldLabel(field) {
   if (field === '') return t('a text without a field name');
-  return field === '/' ? t('the paths of the requests') : field;
+  return field === '/' ? t('the paths of the addresses') : field;
 }

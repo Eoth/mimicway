@@ -11,7 +11,7 @@ use crate::engine::fake::{LOCALE, Locale};
 use crate::engine::template::TemplateContext;
 use proptest::prelude::*;
 use proptest::strategy::ValueTree;
-use serde_json::Value;
+use serde_json::{Value, json};
 
 const COUNTRIES: [&str; 6] = ["fr-FR", "en-US", "en-GB", "de-DE", "es-ES", "it-IT"];
 /// Every kind, the ways to name its field, and values that are recognised under each of them.
@@ -282,7 +282,8 @@ fn judge(records: &[Vec<Field>], text: &str, template: &str, read: impl Fn(&str)
                         !after.is_empty() && after != field.value,
                         "{field:?} in {text}"
                     );
-                    let shape = kind.pattern().is_none() || kind.accepts(&after);
+                    // Told by its name alone, a value has not always the shape of its kind.
+                    let shape = !kind.accepts(&field.value) || kind.accepts(&after);
                     assert!(shape, "{field:?} became {after} ({country})");
                 }
             }
@@ -790,4 +791,226 @@ fn any_text_is_read_and_only_what_is_found_changes() {
     });
     result.unwrap();
     assert!(changed.get() > 1_000, "{} texts changed", changed.get());
+}
+
+/// `answers` replaced as those of one recording: what one of them tells is known in the others.
+fn replaced_together(answers: &[&str]) -> Vec<String> {
+    let mut known = Known::default();
+    for answer in answers {
+        known.learn(&find(answer, None, &Known::default()));
+    }
+    let one = |answer: &&str| {
+        let body = [BodyFragment::Literal {
+            value: answer.to_string(),
+        }];
+        let template = replace_in_body(&body, None, &seeds(), &known, &mut Replaced::default());
+        render(
+            &template.unwrap_or_else(|| literal_template(answer)),
+            "fr-FR",
+        )
+    };
+    answers.iter().map(one).collect()
+}
+
+/// An address is read by its parts, decoded: each segment of its path, its query and its fragment.
+#[test]
+fn a_value_in_an_address_is_replaced() {
+    let token = r#"{"token":"zk8Qw77xTq01"}"#;
+    for (text, value) in [
+        (
+            r#"{"href":"https://api.test/users/zed%40corp.fr"}"#,
+            "zed%40corp.fr",
+        ),
+        (
+            r#"{"next":"https://api.test/users?email=zed%40corp.fr"}"#,
+            "zed%40corp.fr",
+        ),
+        (
+            r#"{"next":"/users?email=zed%40corp.fr#top"}"#,
+            "zed%40corp.fr",
+        ),
+        (
+            r#"{"resetUrl":"https://shop.test/reset?token=a81bc81bdead4e5d"}"#,
+            "a81bc81bdead4e5d",
+        ),
+        (
+            r#"{"self":"https://api.test/sessions/zk8Qw77xTq01"}"#,
+            "zk8Qw77xTq01",
+        ),
+        (
+            r#"{"self":"https:\/\/api.test\/sessions\/zk8Qw77xTq01"}"#,
+            "zk8Qw77xTq01",
+        ),
+        (
+            "<a href=\"/pay/4539578763621486?x=1\">pay</a>",
+            "4539578763621486",
+        ),
+        (
+            "See https://api.test/reset?a=1&token=a81bc81bdead4e5d, thanks",
+            "a81bc81bdead4e5d",
+        ),
+        (
+            r#"{"u":"/go?to=https%3A%2F%2Fa.test%2Fx%3Ftoken%3Da81bc81bdead4e5d"}"#,
+            "a81bc81bdead4e5d",
+        ),
+    ] {
+        let after = &replaced_together(&[token, text])[1];
+        let (start, end) = text.split_once(value).unwrap();
+        assert!(!after.contains(value), "{after}");
+        assert!(after.starts_with(start) && after.ends_with(end), "{after}");
+    }
+    let mut known = Known::default();
+    known.learn(&find(token, None, &Known::default()));
+    for (value, gone, kept) in [
+        ("/users/zed%40corp.fr", &["zed%40"][..], "/users/"),
+        ("/sessions/zk8Qw77xTq01", &["zk8Qw77xTq01"], "/sessions/"),
+        (
+            "<https://a.test/x?access_token=zq81xx7a&page=2>; rel=\"next\", <https://a.test/x?access_token=zq81xx7a&page=9>; rel=\"last\"",
+            &["zq81xx7a"],
+            "&page=9>; rel=\"last\"",
+        ),
+        (
+            "https://app.test/cb?lang=fr#access_token=2YotnFZFEjr1zCsicMWpAA",
+            &["2Yotn"],
+            "?lang=fr#access_token=",
+        ),
+    ] {
+        let template =
+            replace_in_header(value, &seeds(), &known, &mut Replaced::default()).unwrap();
+        let rendered = render(&template, "de-DE");
+        assert!(
+            gone.iter().all(|gone| !rendered.contains(gone)),
+            "{rendered}"
+        );
+        assert!(rendered.contains(kept) && rendered.is_ascii(), "{rendered}");
+    }
+    // The same token leads to the same place.
+    let both = replaced_together(&[token, r#"{"self":"/sessions/zk8Qw77xTq01"}"#]);
+    let drawn = serde_json::from_str::<Value>(&both[0]).unwrap()["token"].clone();
+    assert_eq!(
+        both[1],
+        format!("{{\"self\":\"/sessions/{}\"}}", drawn.as_str().unwrap())
+    );
+}
+
+/// Words that a name has, or that stand beside a name, and that say nobody.
+#[test]
+fn an_ordinary_word_is_no_name() {
+    let kept = [
+        r#"{"userRoles":[{"name":"Admin"}],"customerGroups":[{"name":"Wholesale"}]}"#,
+        r#"{"role":"ADMIN","type":"user","color":"Ambre","city":"Paris"}"#,
+        r#"{"customerName":"Customer","userName":"User","user":{"name":"Administrator"}}"#,
+        r#"{"errors":{"last_name":["can't be blank"],"address":["Address is required"]}}"#,
+        r#"{"username":"jdoe","userName":"jdoe","user_name":"jdoe","nom_utilisateur":"jdoe"}"#,
+        r#"{"ssh_url":"git@github.com:octocat/Hello-World.git","map":"sprite@2x.json"}"#,
+        r#"{"passwordChangedAt":"2024-06-12T10:00:00Z","passwordExpiresAt":1766890000}"#,
+        r#"{"password_reset_url":"https://shop.test:8080/reset","isbn":"0140449132"}"#,
+        r#"{"nom":"Lyon","code_insee":"69123","code_postal":"69001"}"#,
+        r#"{"at":"01.02.24 10.15"}"#,
+    ];
+    let person = r#"{"firstName":"Ambre","lastName":"Paris"}"#;
+    let mut answers = vec![person];
+    answers.extend(kept);
+    let after = replaced_together(&answers);
+    assert!(
+        !after[0].contains("Ambre") && !after[0].contains("Paris"),
+        "{}",
+        after[0]
+    );
+    assert_eq!(after[1..], kept);
+}
+
+#[test]
+fn a_mark_before_a_document_hides_nothing() {
+    let xml = "\u{feff}<?xml version=\"1.0\"?><customer><lastName>Dupontel</lastName><birthDate>1985-07-14</birthDate></customer>";
+    let json = "\u{feff}{\"lastName\":\"Dupontel\",\"birthDate\":\"1985-07-14\"}";
+    for text in [xml, json] {
+        for media in ["text/xml", "application/json", "text/plain"] {
+            let after = replaced(text, media);
+            assert!(
+                !after.contains("Dupontel") && !after.contains("1985"),
+                "{after}"
+            );
+        }
+    }
+}
+
+#[test]
+fn a_date_written_with_words_stays_one() {
+    for (date, kept) in [
+        ("14 OCT 1985", &[" OCT "][..]),
+        (
+            "Tue, 14 Jul 1987 00:00:00 GMT",
+            &["Tue, ", " Jul ", " 00:00:00 GMT"],
+        ),
+        ("/Date(489974400000)/", &["/Date(", ")/"]),
+        ("1985-07-14T10:30:00Z", &["T10:30:00Z"]),
+    ] {
+        let after = replaced(&json!({"birthDate": date}).to_string(), "application/json");
+        assert!(kept.iter().all(|k| after.contains(k)), "{after}");
+        assert!(
+            !after.contains(date) && !after.contains("1985") && !after.contains("1987"),
+            "{after}"
+        );
+        assert_eq!(
+            after.len(),
+            date.len() + r#"{"birthDate":""}"#.len(),
+            "{after}"
+        );
+    }
+}
+
+/// A condition on one kind never takes the value of another, nor what is written in its place.
+#[test]
+fn the_patterns_of_the_kinds_have_no_value_in_common() {
+    let values = [
+        (Kind::Email, "zed@corp.fr"),
+        (Kind::Phone, "0612345678"),
+        (Kind::Phone, "06 12 34 56 78"),
+        (Kind::Phone, "+33 6 12 34 56 78"),
+        (Kind::Phone, "+1 (212) 555-0123"),
+        (Kind::Iban, "FR7630006000011234567890189"),
+        (Kind::Iban, "NO9386011117947"),
+        (Kind::Card, "4539578763621486"),
+        (Kind::Card, "4539 5787 6362 1486"),
+        (Kind::Card, "378282246310005"),
+        (Kind::Card, "30569309025904"),
+        (Kind::National, "255081416802538"),
+        (Kind::National, "1 85 07 75 056 123 23"),
+        (Kind::National, "12345678Z"),
+        (Kind::National, "X1234567L"),
+        (Kind::National, "AB123456C"),
+        (Kind::National, "078-05-1120"),
+        (Kind::National, "RSSMRA85T10A562S"),
+    ];
+    let kinds = [
+        Kind::Email,
+        Kind::Phone,
+        Kind::Iban,
+        Kind::Card,
+        Kind::National,
+    ];
+    let judge = |kind: Kind, value: &str| {
+        let takers: Vec<Kind> = kinds.into_iter().filter(|k| k.accepts(value)).collect();
+        assert_eq!(takers, [kind], "{value}");
+    };
+    for (kind, value) in values {
+        judge(kind, value);
+        let as_json = json!({ "x": value }).to_string();
+        for seed in 0..200_u32 {
+            let key = ring::hmac::Key::new(ring::hmac::HMAC_SHA256, &seed.to_le_bytes());
+            let body = [BodyFragment::Literal {
+                value: as_json.clone(),
+            }];
+            let known = Known::default();
+            let after = replace_in_body(&body, None, &Seeds(key), &known, &mut Replaced::default());
+            let Some(after) = after else {
+                panic!("{value} is not recognised");
+            };
+            let after: Value =
+                serde_json::from_str(&render(&after, COUNTRIES[seed as usize % 6])).unwrap();
+            judge(kind, after["x"].as_str().unwrap());
+        }
+    }
+    assert!(!Kind::Email.accepts("mailto:zed@corp.fr"));
 }

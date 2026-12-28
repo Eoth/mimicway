@@ -67,14 +67,26 @@ pub enum Kind {
 
 impl Kind {
     /// What the values of a kind look like, for the kinds that `shapes` tells: a condition asks for it instead of the
-    /// value.
+    /// value. No value has the pattern of two kinds, or the rule of one would answer the requests of the other.
     pub fn pattern(self) -> Option<&'static str> {
         Some(match self {
-            Kind::Email => r"^[^@\s]+@[^@\s]+$",
-            Kind::Phone => r"^[+0-9][0-9 .()\x{a0}\x{202f}-]{7,31}$",
+            Kind::Email => r"^[^@\s/:?#]+@[^@\s/:?#]+$",
+            Kind::Phone => {
+                r"^(?:\+(?:[ .()\x{a0}\x{202f}-]*[0-9]){8,15}|0(?:[ .()\x{a0}\x{202f}-]*[0-9]){9,10}|[1-9][0-9]{8,9})$"
+            }
             Kind::Iban => r"^[A-Za-z]{2}[0-9]{2}[0-9A-Za-z \x{a0}\x{202f}]{11,45}$",
-            Kind::Card => r"^[0-9][0-9 -]{13,23}$",
-            Kind::National => r"^[0-9A-Za-z][0-9A-Za-z -]{8,23}$",
+            // Of fourteen, sixteen or nineteen digits, or of fifteen from a 34 or a 37 (American Express).
+            Kind::Card => {
+                r"^(?:[0-9](?:[ -]*[0-9]){13}|3[ -]*[47](?:[ -]*[0-9]){13}|[0-9](?:[ -]*[0-9]){15}|[0-9](?:[ -]*[0-9]){18})$"
+            }
+            // A NIR, a NINO, a DNI or a NIE, a codice fiscale, an SSN.
+            Kind::National => concat!(
+                r"^(?:[12478](?: *[0-9]){4} *[0-9] *[0-9A-Za-z](?: *[0-9]){8}",
+                r"|[A-Za-z] *[A-Za-z](?: *[0-9]){6} *[A-Za-z]",
+                r"|[0-9A-Za-z](?: *[0-9]){7} *[A-Za-z]",
+                r"|[A-Za-z]{6}[0-9]{2}[A-Za-z][0-9]{2}[A-Za-z][0-9]{3}[A-Za-z]",
+                r"|[0-9]{3}-[0-9]{2}-[0-9]{4})$",
+            ),
             _ => return None,
         })
     }
@@ -213,7 +225,6 @@ const NAMES: &[(Kind, &[&str])] = &[
             "codicefiscale",
             "dni",
             "idnr",
-            "insee",
             "nationalid",
             "nationalidentifier",
             "nationalinsurance",
@@ -223,6 +234,7 @@ const NAMES: &[(Kind, &[&str])] = &[
             "nino",
             "nir",
             "nss",
+            "numeroinsee",
             "numerosecu",
             "numerosecuritesociale",
             "numsecu",
@@ -387,6 +399,73 @@ const PEOPLE: &[&str] = &[
     "utilisateur",
     "voyageur",
 ];
+/// Those whose `userName` is an account, with which the next requests are made.
+const ACCOUNTS: &[&str] = &["benutzer", "user", "usuario", "utente", "utilisateur"];
+/// Words that are nobody's name, beside those of `PEOPLE`: the role or the state of an account.
+const NOBODY: &[&str] = &[
+    "admin",
+    "administrateur",
+    "administrator",
+    "anonymous",
+    "default",
+    "demo",
+    "none",
+    "null",
+    "root",
+    "support",
+    "system",
+    "test",
+    "undefined",
+    "unknown",
+];
+/// Last words of the name of what holds a person, that say nothing more of them: `customerInfo`.
+const OF_A_PERSON: &[&str] = &[
+    "data", "detail", "details", "dto", "entity", "info", "infos", "item", "items", "list",
+    "profile", "record", "records", "response", "result", "results",
+];
+/// Last words of what holds texts about fields, under the names of those fields (`{"errors": {"lastName": […]}}`).
+const ABOUT_FIELDS: &[&str] = &[
+    "erreur",
+    "erreurs",
+    "error",
+    "errors",
+    "labels",
+    "messages",
+    "placeholders",
+    "translations",
+    "violations",
+];
+/// Last words of a name that holds the word of a credential, and says something of it (`passwordChangedAt`).
+const OF_A_CREDENTIAL: &[&str] = &[
+    "age",
+    "algorithm",
+    "at",
+    "attempts",
+    "changed",
+    "count",
+    "date",
+    "days",
+    "enabled",
+    "expiration",
+    "expired",
+    "expires",
+    "expiry",
+    "length",
+    "link",
+    "on",
+    "policy",
+    "required",
+    "size",
+    "status",
+    "strength",
+    "time",
+    "type",
+    "updated",
+    "uri",
+    "url",
+];
+/// Numbers of things, some of which have ten digits after a zero (ISBN-10).
+const OF_THINGS: &[&str] = &["ean", "gtin", "isbn", "issn", "sku", "upc"];
 /// Last words that say nothing more of a name: `phoneNumber`, `addressLine2`.
 const LAST_WORDS: &[&str] = &[
     "1", "2", "3", "line1", "line2", "no", "num", "number", "numero",
@@ -394,7 +473,7 @@ const LAST_WORDS: &[&str] = &[
 
 /// What the name of a field says.
 fn of_name(name: &str) -> Option<Named> {
-    if name.len() > 64 || !name.contains(char::is_alphabetic) {
+    if name.len() > secrets::MAX_NAME || !name.contains(char::is_alphabetic) {
         return None;
     }
     let mut words = secrets::words(name);
@@ -411,7 +490,8 @@ fn of_name(name: &str) -> Option<Named> {
         return Some(Named::Kind(kind));
     }
     if secrets::is_credential_name(name) {
-        return Some(Named::Credential);
+        let of_it = words.last().is_some_and(|w| is_in(OF_A_CREDENTIAL, w));
+        return (!of_it).then_some(Named::Credential);
     }
     loop {
         for count in 1..=words.len().min(4) {
@@ -430,7 +510,10 @@ fn of_name(name: &str) -> Option<Named> {
         words.pop();
     }
     // `customerName`, `nom_client`: the name of somebody; `fileName` is not.
-    let own = |word: &String| PLAIN_NAMES.contains(&word.as_str());
+    let own = |word: &String| is_in(PLAIN_NAMES, word);
+    if words.len() == 2 && words.iter().any(own) && words.iter().any(|w| is_in(ACCOUNTS, w)) {
+        return None;
+    }
     if words.len() > 1 && words.iter().any(own) && words.iter().any(|w| is_person(w)) {
         return Some(Named::Kind(Kind::FullName));
     }
@@ -440,15 +523,41 @@ fn of_name(name: &str) -> Option<Named> {
     secrets::is_doubtful_name(name).then_some(Named::MaybeCredential)
 }
 
-fn is_person(word: &str) -> bool {
-    PEOPLE.contains(&word)
-        || word
-            .strip_suffix('s')
-            .is_some_and(|one| PEOPLE.contains(&one))
+fn is_in(words: &[&str], word: &str) -> bool {
+    words.contains(&word)
 }
 
+fn is_person(word: &str) -> bool {
+    is_in(PEOPLE, word) || word.strip_suffix('s').is_some_and(|one| is_in(PEOPLE, one))
+}
+
+/// Whether what has this name is a person, or a list of them: `customers`, `orderCustomer`, `customerInfo`, but not
+/// `userRoles`.
 fn says_a_person(name: &str) -> bool {
-    name.len() <= 64 && secrets::words(name).iter().any(|word| is_person(word))
+    if name.len() > secrets::MAX_NAME {
+        return false;
+    }
+    let mut words = secrets::words(name);
+    while words.len() > 1 && words.last().is_some_and(|w| is_in(OF_A_PERSON, w)) {
+        words.pop();
+    }
+    words.last().is_some_and(|word| is_person(word))
+}
+
+/// Whether the last word of a name is one of `words`.
+fn ends_with(name: &str, words: &[&str]) -> bool {
+    name.len() <= secrets::MAX_NAME
+        && secrets::words(name)
+            .last()
+            .is_some_and(|word| is_in(words, word))
+}
+
+/// Whether a name is made of words that name nobody: `Admin`, `Test User`.
+fn is_nobody(value: &str) -> bool {
+    value.len() <= secrets::MAX_NAME && {
+        let words = secrets::words(value);
+        words.iter().all(|w| is_person(w) || is_in(NOBODY, w))
+    }
 }
 
 /// A value recognised in a text.
@@ -474,7 +583,7 @@ fn fits(kind: Kind, value: &str, written: Written) -> bool {
     let figures = value.bytes().filter(u8::is_ascii_digit).count();
     let letters = || value.contains(char::is_alphabetic);
     // The label of a field in a form or in a catalogue of texts (`"firstName": "First name"`).
-    let label = || of_name(value).is_some();
+    let label = || of_name(value).is_some() || is_nobody(value);
     if written == Written::Number {
         let whole = value.bytes().all(|b| b.is_ascii_digit());
         return whole && figures >= 6 && !matches!(kind, Kind::City | Kind::Street | Kind::Address)
@@ -548,6 +657,10 @@ struct Names<'k> {
 
 impl Names<'_> {
     fn of(&mut self, name: &str) -> Option<Named> {
+        // The user may choose a field by a longer name than those that say something by themselves.
+        if name.len() > MAX_FIELD {
+            return None;
+        }
         if let Some(known) = self.seen.get(name) {
             return *known;
         }
@@ -578,19 +691,29 @@ fn telling<'f>(holders: &'f [Holder], name: &'f str, mut parent: usize) -> &'f s
 
 /// The values recognised in the fields of a text, by the field.
 fn recognise(fields: &Fields, depth: usize, known: &Known) -> Vec<Vec<Found>> {
-    let Fields { holders, leaves } = fields;
+    let Fields {
+        holders, leaves, ..
+    } = fields;
     let mut names = Names {
         seen: HashMap::new(),
         choices: &known.choices,
     };
     let mut around = vec![Around::default(); holders.len()];
+    let is_thing = |name: &str, value: &str| is_whole_number(value) && ends_with(name, OF_THINGS);
+    // What holds texts about the fields it names, however far below: a holder comes after its own.
+    let mut about = vec![false; holders.len()];
+    for (at, holder) in holders.iter().enumerate().skip(1) {
+        about[at] = about[holder.parent] || ends_with(&holder.name, ABOUT_FIELDS);
+    }
     // What each field says by itself, then what its neighbours need to know of it.
     let mut said: Vec<(Option<Named>, Option<Kind>)> = Vec::with_capacity(leaves.len());
     for (at, leaf) in leaves.iter().enumerate() {
         let value = leaf.value.text.as_ref();
-        let own = (!leaf.is_name).then(|| names.of(telling(holders, &leaf.name, leaf.parent)));
-        let own = own.flatten();
+        let name = telling(holders, &leaf.name, leaf.parent);
+        let own = (!leaf.is_name).then(|| names.of(name)).flatten();
+        let own = own.filter(|own| !about[leaf.parent] || matches!(own, Named::Chosen(_)));
         let shape = shapes::whole(value);
+        let shape = shape.filter(|kind| *kind != Kind::Phone || !is_thing(name, value));
         let beside = &mut around[leaf.parent];
         if !leaf.is_name && secrets::is_naming(&leaf.name) && value.len() <= 40 {
             beside.named = beside.named.or(names.of(value).map(|named| (named, at)));
@@ -620,7 +743,10 @@ fn recognise(fields: &Fields, depth: usize, known: &Known) -> Vec<Vec<Found>> {
     // What holds the ways to reach somebody says it of them.
     for at in (1..holders.len()).rev() {
         let Holder { parent, name } = &holders[at];
-        if around[at].person && secrets::words(name).first().is_some_and(|w| w == "contact") {
+        if around[at].person
+            && name.len() <= secrets::MAX_NAME
+            && secrets::words(name).first().is_some_and(|w| w == "contact")
+        {
             around[*parent].person = true;
         }
     }
@@ -647,7 +773,10 @@ fn recognise(fields: &Fields, depth: usize, known: &Known) -> Vec<Vec<Found>> {
                 let start = value.len() - value.trim_start().len();
                 let range = start..start + value.trim().len();
                 vec![Found {
-                    field: field.to_string(),
+                    field: match field.len() > MAX_FIELD {
+                        true => String::new(),
+                        false => field.to_string(),
+                    },
                     kept,
                     value: value[range.clone()].to_string(),
                     range: leaf.value.place(range),
@@ -694,15 +823,19 @@ fn recognise(fields: &Fields, depth: usize, known: &Known) -> Vec<Vec<Found>> {
                 return whole(kind, place);
             }
             let short = leaf.written == Written::Number && value.len() < 6;
-            if let Some(kind) = known.kind(value).filter(|_| !short) {
+            let from = Place::Field {
+                asked: fields.asked,
+                named: matches!(named, Some(Named::Kind(_))),
+            };
+            if let Some(kind) = known.kind(value, from).filter(|_| !short) {
                 return whole(kind, None);
             }
-            if leaf.written == Written::Number {
+            if leaf.written == Written::Number || is_thing(&leaf.name, value) {
                 return Vec::new();
             }
             let place = |mut found: Found| {
                 found.range = leaf.value.place(found.range);
-                if leaf.written == Written::Form {
+                if leaf.written == Written::Form && found.written == Written::Text {
                     found.written = Written::Form;
                 }
                 if found.field.is_empty() {
@@ -720,14 +853,23 @@ fn recognise(fields: &Fields, depth: usize, known: &Known) -> Vec<Vec<Found>> {
 
 /// The fields of a text, by its content type then by its first sign; `None` for a text without any.
 fn fields_of<'a>(text: &'a str, content_type: &str) -> Option<Fields<'a>> {
-    let first = text.trim_start().as_bytes().first()?;
+    // A mark of the order of the bytes may open it.
+    let first = text
+        .trim_start_matches(|c: char| c.is_whitespace() || c == '\u{feff}')
+        .as_bytes()
+        .first()?;
     let is = |word: &str| content_type.contains(word);
     match first {
         b'{' | b'[' => Some(read::json(text)),
         b'<' => Some(read::xml(text)),
         _ if is("json") || is("event-stream") => Some(read::json(text)),
-        _ if is("urlencoded")
-            || (text.contains('&') && text.contains('=') && !text.contains([' ', '\n', '<'])) =>
+        _ if is("xml") || is("html") => Some(read::xml(text)),
+        _ if is("urlencoded") => Some(read::form(text, 0..text.len())),
+        b'/' | b'?' => None,
+        _ if text.contains('&')
+            && text.contains('=')
+            && !text.contains([' ', '\n', '<'])
+            && !text.contains("://") =>
         {
             Some(read::form(text, 0..text.len()))
         }
@@ -736,15 +878,85 @@ fn fields_of<'a>(text: &'a str, content_type: &str) -> Option<Fields<'a>> {
 }
 
 fn find_in(text: &str, content_type: &str, depth: usize, known: &Known) -> Vec<Found> {
-    let fields = (depth <= MAX_DEPTH).then(|| fields_of(text, content_type));
-    let found = match fields.flatten() {
+    if depth > MAX_DEPTH {
+        return with_shapes(text, Vec::new());
+    }
+    let found = match fields_of(text, content_type) {
         Some(fields) => recognise(&fields, depth, known)
             .into_iter()
             .flatten()
             .collect(),
-        None => Vec::new(),
+        None => in_addresses(text, depth, known),
     };
     with_shapes(text, found)
+}
+
+/// The values in the addresses of a text: a whole segment of a path, by its shape or because it is known, and the fields
+/// of a query or of a fragment. What stands between two spaces, quotes, brackets or commas is an address when it has a
+/// `/` or a `?`.
+fn in_addresses(text: &str, depth: usize, known: &Known) -> Vec<Found> {
+    let mut found = Vec::new();
+    let apart = |c: char| c.is_whitespace() || "<>\"',;()\\".contains(c);
+    let mut end = 0;
+    for word in text.split(apart) {
+        // The place of the word: `split` gives them in their order, one sign apart.
+        let start = end;
+        end = start + word.len();
+        end += text[end..].chars().next().map_or(0, char::len_utf8);
+        if !word.contains(['/', '?']) {
+            continue;
+        }
+        let authority = word.find("://").map_or(0, |scheme| scheme + 3);
+        let path = match authority {
+            0 => 0,
+            _ => {
+                authority
+                    + word[authority..]
+                        .find(['/', '?', '#'])
+                        .unwrap_or(word.len() - authority)
+            }
+        };
+        let asked = word[path..]
+            .find(['?', '#'])
+            .map_or(word.len(), |n| path + n);
+        let mut at = start + path;
+        for segment in word[path..asked].split('/') {
+            let range = at..at + segment.len();
+            at = range.end + 1;
+            if segment.is_empty() || known.choices.of(IN_A_PATH) == Some(None) {
+                continue;
+            }
+            let read = read::segment(text, range);
+            let value = read.text.as_ref();
+            if let Some(kind) = shapes::whole(value).or_else(|| known.kind(value, Place::Path)) {
+                found.push(Found {
+                    field: IN_A_PATH.to_string(),
+                    kept: false,
+                    range: read.place(0..value.len()),
+                    kind,
+                    value: value.to_string(),
+                    place: None,
+                    written: Written::Address,
+                });
+            }
+        }
+        let mut at = start + asked;
+        for fields in word[asked..].split_inclusive(['?', '#']) {
+            let range = at..at + fields.trim_end_matches(['?', '#']).len();
+            at += fields.len();
+            if !text[range.clone()].contains('=') {
+                continue;
+            }
+            for mut one in recognise(&read::form(text, range), depth + 1, known)
+                .into_iter()
+                .flatten()
+            {
+                one.written = Written::Address;
+                found.push(one);
+            }
+        }
+    }
+    found
 }
 
 /// `found`, with the shapes in what no field says: a comment, a sentence, a script.
@@ -869,7 +1081,7 @@ impl Replaced {
 }
 
 /// Whether a name holds no personal value itself.
-fn names_nobody(name: &str) -> bool {
+pub(super) fn names_nobody(name: &str) -> bool {
     shapes::within(name).is_empty() && shapes::whole(name).is_none()
 }
 
@@ -892,6 +1104,7 @@ pub(super) type Asked<'a> = [(secrets::Names<'a>, &'a str)];
 /// The values recognised in each field of a request.
 pub(super) fn find_asked(asked: &Asked, known: &Known) -> Vec<Vec<Found>> {
     let mut fields = Fields::new();
+    fields.asked = true;
     let mut holders: HashMap<(usize, &str), usize> = HashMap::new();
     for (names, value) in asked {
         let (own, around) = names
@@ -1004,17 +1217,61 @@ impl Seeds {
             '0'..='9' => from(b'0', draw(10)),
             _ if c.is_uppercase() => from(b'A', draw(letters)),
             _ if c.is_alphabetic() => from(b'a', draw(letters)),
-            ' ' | '+' if written == Written::Form => '-',
+            ' ' if written == Written::Form => '+',
+            ' ' | '+' if matches!(written, Written::Form | Written::Address) => '-',
             ' ' | '+' | '_' | '.' | '~' | '/' | '=' | ':' | ',' | '(' | ')' => c,
             _ => '-',
         };
         value.chars().enumerate().map(sign).collect()
     }
 
+    /// A payment card or a national identifier, its signs drawn but what the pattern of its kind reads of a number of
+    /// fifteen digits: the network of the card, and the first digit of a NIR, 1 or 2.
+    fn number(&self, value: &str, found: &Found) -> String {
+        let mut drawn = self.signs(value, found.written);
+        let figures = value.bytes().filter(u8::is_ascii_digit).count();
+        let mut keep = |nth: usize, digit: char| {
+            let place = drawn
+                .char_indices()
+                .filter(|(_, c)| c.is_ascii_digit())
+                .nth(nth);
+            if let Some((at, _)) = place {
+                drawn.replace_range(at..at + 1, digit.encode_utf8(&mut [0; 4]));
+            }
+        };
+        match found.kind {
+            Kind::Card if figures == 15 => {
+                for (nth, digit) in value
+                    .chars()
+                    .filter(char::is_ascii_digit)
+                    .take(2)
+                    .enumerate()
+                {
+                    keep(nth, digit);
+                }
+            }
+            Kind::National if figures >= 14 => keep(0, from(b'1', self.draw(value, 0)(2))),
+            _ => {}
+        }
+        drawn
+    }
+
     /// A date written as `value` is: its year between 1930 and 1999, its day and its month at most 12, so that it is
     /// one in whatever order they are written. The time after it is kept.
     fn date(&self, value: &str) -> String {
-        let end = value.find(['T', ':']).unwrap_or(value.len());
+        let bytes = value.as_bytes();
+        let figure = |at: usize| bytes.get(at).is_some_and(u8::is_ascii_digit);
+        let time = |(at, b): (usize, &u8)| match b {
+            b':' => true,
+            // Not the one of `OCT` nor of `Tue`.
+            b'T' => at > 0 && figure(at - 1) && figure(at + 1),
+            _ => false,
+        };
+        let end = bytes
+            .iter()
+            .enumerate()
+            .position(time)
+            .unwrap_or(value.len());
         // `14/07/1985 10:30`: the hour before the first `:` is no part of the date.
         let end = match value.as_bytes().get(end) {
             Some(b':') => value[..end].rfind(' ').unwrap_or(end),
@@ -1028,7 +1285,7 @@ impl Seeds {
                 .find(|c: char| !c.is_ascii_digit())
                 .unwrap_or(rest.len());
             match length {
-                0 if c.is_alphanumeric() || " /.,-".contains(c) => out.push(c),
+                0 if c.is_alphanumeric() || " /.,-()".contains(c) => out.push(c),
                 0 => out.push('-'),
                 1 => out.push(from(b'1', draw(9))),
                 2 => out.push_str(&format!("{:02}", 1 + draw(12))),
@@ -1053,9 +1310,13 @@ impl Seeds {
     /// alone and no space.
     fn replacement(&self, found: &Found, address: bool) -> String {
         let value = found.value.as_str();
+        if matches!(found.kind, Kind::Card | Kind::National) {
+            return self.number(value, found);
+        }
         if found.written == Written::Number {
             return self.signs(value, found.written);
         }
+        let address = address || found.written == Written::Address;
         let fake = |value: &str, kind: &str| {
             let spaces = match found.written {
                 Written::Form => r#" | replace(" ", "+")"#,
@@ -1072,7 +1333,7 @@ impl Seeds {
                 date => date,
             },
             Kind::Card | Kind::National | Kind::Credential => self.signs(value, found.written),
-            _ if address => self.signs(value, Written::Form),
+            _ if address => self.signs(value, Written::Address),
             Kind::Iban => fake(&shapes::compact(value), "Iban"),
             Kind::FirstName => fake(&told, "FirstName"),
             Kind::LastName => fake(&told, "LastName"),
@@ -1151,6 +1412,9 @@ impl Known {
                 Kind::City | Kind::Postcode => false,
                 // `cvv: "123"` is no reason to change every `123`.
                 Kind::Credential => value.len() >= 8,
+                Kind::FirstName | Kind::LastName | Kind::FullName => {
+                    value.chars().count() >= 3 && !is_nobody(value)
+                }
                 _ => value.chars().count() >= 3,
             };
             if telling {
@@ -1159,11 +1423,42 @@ impl Known {
         }
     }
 
-    fn kind(&self, value: &str) -> Option<Kind> {
+    /// What a value found at `place` is known to be. A name of one word is one of many other things (`Rose`, `Martin`):
+    /// it counts in the field of a request, where a search is written; a last name counts elsewhere too, but where the
+    /// name of the field says something else (`{"city": "Paris"}`).
+    fn kind(&self, value: &str, place: Place) -> Option<Kind> {
         if self.values.is_empty() {
             return None;
         }
-        self.values.get(&value.trim().to_lowercase()).copied()
+        let value = value.trim();
+        let kind = self.values.get(&value.to_lowercase()).copied()?;
+        let is_name = matches!(kind, Kind::FirstName | Kind::LastName | Kind::FullName);
+        let taken = match place {
+            _ if !is_name => true,
+            Place::Field { named: true, .. } => false,
+            _ if value.contains(char::is_whitespace) => true,
+            Place::Field { asked: true, .. } => true,
+            Place::Field { .. } | Place::Path => kind == Kind::LastName,
+        };
+        taken.then_some(kind)
+    }
+}
+
+/// Where a known value is looked for.
+#[derive(Clone, Copy)]
+enum Place {
+    /// A whole field, of a request (`asked`) or of an answer, whose name says what it holds or not (`named`).
+    Field { asked: bool, named: bool },
+    /// A whole segment of a path.
+    Path,
+}
+
+impl Place {
+    fn answer() -> Self {
+        Place::Field {
+            asked: false,
+            named: false,
+        }
     }
 }
 
@@ -1253,22 +1548,9 @@ pub(super) fn replace_in_header(
     known: &Known,
     replaced: &mut Replaced,
 ) -> Option<String> {
-    let mut found = match value.split_once(['?', '#']) {
-        Some((before, query)) if query.contains('=') => {
-            let start = before.len() + 1;
-            let length = query.find(|c: char| c.is_whitespace() || "<>\";,#".contains(c));
-            let end = length.map_or(value.len(), |length| start + length);
-            let fields = read::form(value, start..end);
-            recognise(&fields, MAX_DEPTH, known)
-                .into_iter()
-                .flatten()
-                .collect()
-        }
-        _ => Vec::new(),
-    };
-    found = with_shapes(value, found);
+    let mut found = with_shapes(value, in_addresses(value, 1, known));
     if found.is_empty()
-        && let Some(kind) = known.kind(value)
+        && let Some(kind) = known.kind(value, Place::answer())
     {
         found.push(Found {
             field: String::new(),
@@ -1317,7 +1599,7 @@ pub(super) fn in_segment(segment: &str, known: &Known) -> Option<(Held, Kind)> {
     }
     let within = || shapes::within(segment).first().map(|(_, kind)| *kind);
     known
-        .kind(segment)
+        .kind(segment, Place::Path)
         .or_else(within)
         .map(|kind| (Held::Value, kind))
 }

@@ -45,6 +45,8 @@ pub const MAX_RECORDING_BYTES: usize = 2 * 1024 * 1024;
 pub const MAX_HELD_BYTES: usize = 8 * 1024 * 1024;
 /// Bytes of an answer read, for the personal values it holds, before its caller has its end; a longer one is read apart.
 const MAX_READ_AT_ONCE: usize = 64 * 1024;
+/// How long a save waits for the answers still being read.
+const MAX_WAIT: std::time::Duration = std::time::Duration::from_secs(5);
 /// What a rule weighs in the configuration file beside its texts, and each of its conditions and headers.
 const RULE_WEIGHT: usize = 600;
 const CONDITION_WEIGHT: usize = 200;
@@ -172,10 +174,10 @@ impl Drop for Held {
 /// One request of a recording, with the last answer it got.
 #[derive(Debug)]
 pub struct Entry {
-    /// The order of its last call among the calls of the recording.
+    /// The order of its last call: the number its answer took when its caller had the end of it.
     seq: u64,
     /// Calls that sent this very request.
-    calls: usize,
+    calls: AtomicUsize,
     method: String,
     /// The rest of the path after the service's listen path, as received: what a rule's sub-path is matched against.
     sub_path: String,
@@ -213,6 +215,8 @@ struct Recording {
     choices: personal::Choices,
     /// Shared with the recorder of each exchange still going by.
     going_by: Arc<()>,
+    /// Shared with each long answer its caller has whole, still being read apart.
+    reading: Arc<()>,
 }
 
 /// What a recording holds, read at one moment.
@@ -289,9 +293,56 @@ pub struct RecordingState {
     active: Arc<RwLock<HashMap<ServiceKey, Recording>>>,
     held: Arc<AtomicUsize>,
     next_generation: Arc<std::sync::atomic::AtomicU64>,
+    /// Answers that went by whole, all recordings together: their order.
+    answered: Arc<std::sync::atomic::AtomicU64>,
+    /// Told each time a long answer has been read.
+    read: Arc<tokio::sync::Notify>,
+}
+
+/// A long answer being read apart, until it is dropped.
+struct Reading {
+    counted: Option<Arc<()>>,
+    read: Arc<tokio::sync::Notify>,
+}
+
+impl Drop for Reading {
+    fn drop(&mut self) {
+        self.counted = None;
+        self.read.notify_waiters();
+    }
 }
 
 impl RecordingState {
+    fn reading(&self, key: &ServiceKey, generation: u64) -> Reading {
+        let active = self.active.read().unwrap();
+        let recording = active.get(key).filter(|r| r.generation == generation);
+        Reading {
+            counted: recording.map(|r| r.reading.clone()),
+            read: self.read.clone(),
+        }
+    }
+
+    /// Waits until the answers their callers already have are read, `MAX_WAIT` at most: who saves right after a call
+    /// saves its answer too.
+    pub async fn settled(&self, group: Option<&str>, name: &str) {
+        let read = async {
+            let key = Self::key(group, name);
+            loop {
+                let told = self.read.notified();
+                let busy = {
+                    let active = self.active.read().unwrap();
+                    let recording = active.get(&key);
+                    recording.is_some_and(|r| Arc::strong_count(&r.reading) > 1)
+                };
+                if !busy {
+                    return;
+                }
+                told.await;
+            }
+        };
+        let _ = tokio::time::timeout(MAX_WAIT, read).await;
+    }
+
     fn key(group: Option<&str>, name: &str) -> ServiceKey {
         (group.map(str::to_string), name.to_string())
     }
@@ -315,6 +366,7 @@ impl RecordingState {
                 seeds: personal::Seeds::drawn(),
                 choices: personal::Choices::default(),
                 going_by: Arc::default(),
+                reading: Arc::default(),
             });
         !recording.saving
     }
@@ -437,14 +489,19 @@ impl RecordingState {
             }
             recording.bytes = bytes;
             recording.calls += 1;
-            entry.seq = recording.calls;
             match known {
                 Some(at) => {
                     let before = &recording.entries[at];
                     if before.answered() != entry.answered() {
                         recording.changed += 1;
                     }
-                    entry.calls = before.calls + 1;
+                    let calls = before.calls.fetch_add(1, Ordering::Relaxed) + 1;
+                    // A long answer is read after a short one that came later: the last one stays.
+                    if before.seq > entry.seq {
+                        recording.bytes = recording.bytes - size + replaced;
+                        return;
+                    }
+                    entry.calls = AtomicUsize::new(calls);
                     recording.entries[at] = Arc::new(entry);
                 }
                 None => {
@@ -766,13 +823,18 @@ impl Recorder {
             .collect();
         let copy = Copy::new(&self.state.held);
         let tee = Tee::new(body, length, copy, move |copied| {
+            let seq = self.state.answered.fetch_add(1, Ordering::Relaxed);
             // Reading a long answer takes a while, which its caller must not wait for.
             let long = matches!(&copied, Ok((answer, _)) if answer.len() > MAX_READ_AT_ONCE);
             match tokio::runtime::Handle::try_current() {
                 Ok(runtime) if long => {
-                    runtime.spawn_blocking(move || self.finish(status, headers, copied));
+                    let reading = self.state.reading(&self.key, self.generation);
+                    runtime.spawn_blocking(move || {
+                        self.finish(seq, status, headers, copied);
+                        drop(reading);
+                    });
                 }
-                _ => self.finish(status, headers, copied),
+                _ => self.finish(seq, status, headers, copied),
             }
         });
         Response::from_parts(parts, Body::new(tee))
@@ -786,7 +848,7 @@ impl Recorder {
         });
     }
 
-    fn finish(mut self, status: u16, headers: Vec<(String, String)>, copied: Copied) {
+    fn finish(mut self, seq: u64, status: u16, headers: Vec<(String, String)>, copied: Copied) {
         let request = self
             .body
             .lock()
@@ -838,8 +900,8 @@ impl Recorder {
         }
         held.absorb(answer_held);
         let entry = Entry {
-            seq: 0,
-            calls: 1,
+            seq,
+            calls: AtomicUsize::new(1),
             method: head.method,
             sub_path: std::mem::take(&mut self.sub_path),
             path_params: std::mem::take(&mut self.path_params),

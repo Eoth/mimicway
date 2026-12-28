@@ -18,7 +18,7 @@ fn entry(seq: u64, method: &str, target: &str, body: &str, answer: &str) -> Arc<
     };
     Arc::new(Entry {
         seq,
-        calls: 1,
+        calls: 1.into(),
         method: method.into(),
         sub_path: path.into(),
         path_params: BTreeMap::new(),
@@ -858,5 +858,63 @@ fn a_search_for_a_person_leaves_the_other_searches_alone() {
         let request = entry.request();
         let (rule, _) = MatchEngine::first_match(&rules, &request).unwrap();
         assert_eq!(literal(rule), entry.answer);
+    }
+}
+
+/// Requests told apart by the kind of the personal value they hold: a condition on one kind never takes another.
+#[test]
+fn each_kind_of_personal_value_gets_its_own_answer() {
+    // One value of each kind, in two forms for those that have several.
+    let sets = [
+        ("4539578763621486", "255081416802538"),
+        ("378282246310005", "12345678Z"),
+    ];
+    for (card, national) in sets {
+        let values = [
+            "0612345678",
+            card,
+            national,
+            "FR7630006000011234567890189",
+            "zed@corp.fr",
+            "mailto:zed@corp.fr",
+            "plain",
+        ];
+        for place in ["/s?q=", "/c/", "/c/x?a=1&number="] {
+            for turn in 0..values.len() {
+                let calls: Vec<(String, String)> = (0..values.len())
+                    .map(|i| (i + turn) % values.len())
+                    .map(|i| (format!("{place}{}", values[i]), format!("answer {i}")))
+                    .collect();
+                let calls: Vec<(&str, &str)> = calls
+                    .iter()
+                    .map(|(a, b)| (a.as_str(), b.as_str()))
+                    .collect();
+                let entries = gets(&calls);
+                let planned = plan_of(&entries);
+                assert_eq!(planned.changed, 0, "{:?}", said(&planned));
+                assert!(
+                    wrong(&entries, &planned).is_empty(),
+                    "{:?}",
+                    wrong(&entries, &planned)
+                );
+            }
+        }
+    }
+}
+
+/// The name of a field may be a personal value: no condition is written on it, and the panel counts the request.
+#[test]
+fn a_name_that_is_an_address_is_written_nowhere() {
+    for entries in [
+        posts(&[(r#"{"zed@corp.fr":"admin"}"#, "x")]),
+        posts(&[(r#"{"by":{"zed@corp.fr":{"role":"admin"}}}"#, "x")]),
+        posts(&[("zed%40corp.fr=1&b=2", "x")]),
+        gets(&[("/x?zed%40corp.fr=1", "x")]),
+        gets(&[("/x?by[zed@corp.fr]=1", "x")]),
+    ] {
+        let planned = plan_of(&entries);
+        let written = serde_json::to_string(&planned.rules[0].rule).unwrap();
+        assert!(!written.contains("zed@corp.fr"), "{written}");
+        assert_eq!(planned.partly_asked, 1, "{written}");
     }
 }

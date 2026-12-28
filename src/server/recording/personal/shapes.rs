@@ -12,8 +12,8 @@ const MAX_LOCAL: usize = 64;
 const MAX_DOMAIN: usize = 253;
 /// Longest user and password of an address.
 const MAX_USER: usize = 256;
-/// What follows an `@` in the name of a file for a dense screen (`logo@2x.png`).
-const IMAGES: [&str; 7] = ["avif", "gif", "jpeg", "jpg", "png", "svg", "webp"];
+/// Who opens the address of a repository (`git@github.com:owner/project.git`).
+const REPOSITORIES: [&str; 3] = ["git", "hg", "svn"];
 /// What ends the first line of a private key, after the words `PRIVATE KEY`.
 const KEY_OPENS: &str = "-----";
 /// The length of an IBAN by its country (SWIFT IBAN registry).
@@ -67,8 +67,16 @@ fn email(text: &str, at: usize) -> Option<Range<usize>> {
         && !domain.contains("..")
         && top.chars().count() >= 2
         && top.chars().all(char::is_alphabetic)
-        && !IMAGES.iter().any(|image| top.eq_ignore_ascii_case(image));
+        && !REPOSITORIES.contains(&&text[start..at])
+        && !is_density(host);
     (start < at && told).then(|| start..at + 1 + domain.len())
+}
+
+/// `logo@2x.png`, `sprite@1.5x.json`: the name of a file for a dense screen.
+fn is_density(host: &str) -> bool {
+    host.strip_suffix('x').is_some_and(|scale| {
+        !scale.is_empty() && scale.bytes().all(|b| b.is_ascii_digit() || b == b'.')
+    })
 }
 
 /// What stands before the `@` at `at` in an address with a user (`https://user:password@host`): the place of its
@@ -135,12 +143,19 @@ fn phone(text: &str, at: usize) -> Option<Range<usize>> {
     let mut count = 0;
     let mut end = at;
     let mut separators = 0;
+    let mut separator = None;
+    let mut last = ' ';
+    let mut alike = true;
     let mut between = false;
     let mut paired = true;
     for (i, c) in text[at..].char_indices().skip(usize::from(world)).take(32) {
         if c.is_ascii_digit() {
             count += 1;
             end = at + i + 1;
+            // `01.02.24 10.15` is a date.
+            if between {
+                alike &= *separator.get_or_insert(last) == last;
+            }
             between = false;
         } else if matches!(c, ' ' | '.' | '-' | '(' | ')' | '\u{a0}' | '\u{202f}') {
             separators += usize::from(!between);
@@ -149,6 +164,7 @@ fn phone(text: &str, at: usize) -> Option<Range<usize>> {
             if between && !world {
                 break;
             }
+            last = c;
             between = true;
         } else {
             break;
@@ -167,7 +183,7 @@ fn phone(text: &str, at: usize) -> Option<Range<usize>> {
         // The separator after the number, if any, is one more.
         false => {
             let alone = at == 0 && end == text.len();
-            count == 10 && (alone || (paired && (4..=5).contains(&separators)))
+            count == 10 && alike && (alone || (paired && (4..=5).contains(&separators)))
         }
     };
     (ends && told).then_some(at..end)

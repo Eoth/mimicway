@@ -1009,7 +1009,7 @@ fn sized(state: &RecordingState, path: &str, size: usize) -> Entry {
     assert!(held.grow(size));
     Entry {
         seq: 0,
-        calls: 1,
+        calls: 1.into(),
         method: "GET".into(),
         sub_path: path.into(),
         path_params: BTreeMap::new(),
@@ -1416,4 +1416,39 @@ async fn the_user_chooses_what_is_replaced() {
     assert_ne!(me["email"], "zeph@corp.fr");
     assert_eq!(app.get("/s?lastName=Dupontel").await.0, 200);
     assert_ne!(app.get("/s?lastName=Else").await.0, 200);
+}
+
+/// A long answer is read apart, after a short one that came later: the last answer its caller got is the one kept.
+#[test]
+fn an_answer_read_late_does_not_take_the_place_of_a_later_one() {
+    let state = RecordingState::default();
+    let key = RecordingState::key(None, "s");
+    state.start(None, "s");
+    let entry = |seq: u64, answer: &str, size: usize| Entry {
+        seq,
+        answer: answer.into(),
+        ..sized(&state, "/list", size)
+    };
+    state.keep(&key, 0, entry(1, "[]", 2));
+    state.keep(&key, 0, entry(0, "[1,2,3]", 700));
+    let snapshot = state.snapshot(None, "s").unwrap();
+    assert_eq!(snapshot.entries[0].answer, "[]");
+    assert_eq!((snapshot.calls, snapshot.changed), (2, 1));
+    assert_eq!(snapshot.entries[0].calls.load(Ordering::Relaxed), 2);
+    drop(snapshot);
+    assert_eq!(state.held(), 2);
+    state.keep(&key, 0, entry(2, "[4]", 5));
+    assert_eq!(state.snapshot(None, "s").unwrap().entries[0].answer, "[4]");
+}
+
+/// Who saves as soon as they have a long answer saves it.
+#[tokio::test(flavor = "multi_thread")]
+async fn a_long_answer_is_in_the_recording_saved_right_after() {
+    let long = format!("[{}0]", "{\"lastName\":\"Dupontel\"},".repeat(8_000));
+    assert!(long.len() > MAX_READ_AT_ONCE);
+    let (target, _backend) = backend(answering(move |_, _| long.clone().into_response())).await;
+    let app = App::recording(&target).await;
+    assert_eq!(app.get("/list").await.0, 200);
+    let (status, saved) = app.api("POST", "/save", Some(json!({"mock": true}))).await;
+    assert_eq!((status, &saved["rules_added"]), (200, &json!(1)), "{saved}");
 }

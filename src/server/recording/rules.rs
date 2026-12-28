@@ -43,6 +43,7 @@ use crate::models::{
 use crate::server::automatic::{MAX_ROUTE_IN_NAME, cut};
 use crate::server::suggestion::links::{Covers, OwnAddress, ServiceRef, redirect_response};
 use crate::server::suggestion::{literal_headers, min_samples, request_fields};
+use std::borrow::Cow;
 use std::collections::{BTreeMap, BTreeSet, HashMap, HashSet};
 use std::sync::Arc;
 
@@ -92,6 +93,22 @@ impl Field {
             ConditionSource::Header(name) => Field::Header(name.clone()),
             ConditionSource::BodyRaw => return None,
         })
+    }
+
+    /// Whether its very name holds a personal value (`{"zed@corp.fr": …}`), which no condition may write.
+    fn names_somebody(&self) -> bool {
+        let whole = match self {
+            Field::PathParam(name)
+            | Field::Query(name)
+            | Field::Form(name)
+            | Field::Header(name)
+            | Field::Xml(name)
+            | Field::Operation(name) => Cow::Borrowed(name.as_str()),
+            Field::Json(pointer) => Cow::Owned(pointer.replace("~1", "/").replace("~0", "~")),
+            Field::Body => return false,
+        };
+        !personal::names_nobody(&whole)
+            || whole.split('/').any(|part| !personal::names_nobody(part))
     }
 
     /// The names it is under, by which a credential is recognised.
@@ -231,7 +248,9 @@ pub(super) fn said(
     let mut said = BTreeMap::new();
     for ((field, value), (secret, held)) in fields.into_iter().zip(secret.into_iter().zip(held)) {
         // A condition reads the first value of a name.
+        let named = field.names_somebody();
         said.entry(field).or_insert(match held {
+            _ if named => Said::Unwritable,
             Held::Name => Said::Unwritable,
             _ if secret => Said::Present,
             Held::Nothing => Said::Value(value),
@@ -325,7 +344,8 @@ impl<'a> Asked<'a> {
         whole &= head_fields.len() + fields.len() < MAX_CONDITIONS;
         let read = said(fields, xml, known, replaced);
         whole &= head.whole && read.whole;
-        let (mut body_fields, mut secret) = (read.fields, read.holds_secret);
+        // A name that no condition may write is not to be written with the whole body either.
+        let (mut body_fields, mut secret) = (read.fields, read.holds_secret || !read.whole);
         if let Some(name) = &operation {
             body_fields.remove(&Field::Xml(format!("Envelope/Body/{name}")));
             body_fields.insert(Field::Operation(name.clone()), Said::Present);
@@ -924,7 +944,7 @@ pub fn plan(entries: &[Arc<Entry>], covers: &Covers, seeds: &Seeds, choices: &Ch
                 fields.insert(Field::Body, Said::Value(text.to_string()));
             }
             if let Some(at) = tried.first(&fields) {
-                rules[at].calls += entry.calls;
+                rules[at].calls += entry.calls.load(std::sync::atomic::Ordering::Relaxed);
                 rules[at].entries.push(Arc::clone(entry));
             }
         }

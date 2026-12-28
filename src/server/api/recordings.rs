@@ -171,6 +171,11 @@ pub(super) async fn read(
     Path(Target { group, name }): Path<Target>,
 ) -> Result<Json<RecordingView>, AppError> {
     let config = readable_service_config(&state, &user, group.as_deref(), &name).await?;
+    state
+        .observation
+        .recording
+        .settled(group.as_deref(), &name)
+        .await;
     let Some(snapshot) = state
         .observation
         .recording
@@ -347,6 +352,11 @@ pub(super) async fn save(
     JsonBody(asked): JsonBody<SaveRequest>,
 ) -> Result<Json<rules::Saved>, AppError> {
     let config = readable_service_config(&state, &user, group.as_deref(), &name).await?;
+    state
+        .observation
+        .recording
+        .settled(group.as_deref(), &name)
+        .await;
     let saving = state
         .observation
         .recording

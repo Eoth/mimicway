@@ -48,16 +48,16 @@ Ce que Mimicway reconnaît n'est jamais écrit, ni dans les règles ni dans leur
 
 | Reconnu | Comment |
 |---|---|
-| Adresses e-mail, IBAN, numéros de téléphone écrits `+33 6…` ou `06 12 34 56 78` | partout dans une réponse, à leur forme |
+| Adresses e-mail, IBAN, numéros de téléphone écrits `+33 6…` ou `06 12 34 56 78` | partout dans une réponse, liens compris, à leur forme |
 | Cartes de paiement, identifiants nationaux (France, Royaume-Uni, Espagne, Italie, États-Unis) | une valeur entière, à sa forme et à son chiffre de contrôle |
 | Prénoms, noms, noms complets, rues, villes, codes postaux, dates de naissance, autres numéros de téléphone et identifiants | au nom de leur champ, en anglais, français, allemand, espagnol et italien (`lastName`, `date_naissance`) |
-| Mots de passe et jetons | au nom de leur champ, ou à leur forme (`Bearer …`, un JWT) |
+| Mots de passe et jetons | à leur forme (`Bearer …`, un JWT), ou au nom de leur champ ; dans une réponse, seulement une valeur d'un seul mot avec un chiffre (`"password": "required"` est un message) |
 
 Dans une réponse, une telle valeur laisse la place à [des données factices qui reviennent identiques](responses-and-templates.md#des-données-factices-qui-reviennent-identiques), dans le pays du service : le même client a le même nom, la même adresse et le même téléphone dans toutes les réponses de l'enregistrement. Un jeton, un numéro de carte, une date de naissance en deviennent d'autres de même longueur. Tous les autres octets de la réponse sont gardés. Dans une requête, une règle demande la forme de la valeur, pas la valeur : n'importe quelle adresse e-mail obtient la réponse enregistrée pour une autre. Deux requêtes qui ne diffèrent que par là reçoivent la dernière réponse, et le panneau les compte.
 
 Ce qui n'est **pas** reconnu, et s'écrit tel quel :
 
-- un nom dans une phrase (« Chère Mme Dupont »), dans une image ou dans un chemin, sauf si l'enregistrement le contient aussi dans un champ à lui ;
+- un nom dans une phrase (« Chère Mme Dupont ») ou dans une image ; dans un chemin, un nom de famille que l'enregistrement contient aussi dans un champ à lui est reconnu, un prénom ne l'est pas ;
 - un champ dont le nom ne dit rien, ou le dit dans une autre langue ; un simple `name` sans rien à côté qui désigne une personne ;
 - un nom de compte, un numéro de client : ils sont gardés, puisque les requêtes suivantes s'en servent ;
 - tout corps qui n'est ni du JSON, ni du XML, ni du HTML, ni un formulaire, sauf les formes de la première ligne du tableau.

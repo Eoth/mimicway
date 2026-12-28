@@ -48,16 +48,16 @@ What Mimicway recognises is never written, neither in the rules nor in their bac
 
 | Recognised | How |
 |---|---|
-| E-mail addresses, IBANs, phone numbers written `+33 6…` or `06 12 34 56 78` | anywhere in an answer, by their shape |
+| E-mail addresses, IBANs, phone numbers written `+33 6…` or `06 12 34 56 78` | anywhere in an answer, links included, by their shape |
 | Payment cards, national identifiers (France, United Kingdom, Spain, Italy, United States) | a whole value, by its shape and its check digit |
 | First, last and full names, streets, cities, postcodes, birth dates, other phone numbers and identifiers | by the name of their field, in English, French, German, Spanish and Italian (`lastName`, `date_naissance`) |
-| Passwords and tokens | by the name of their field, or their shape (`Bearer …`, a JWT) |
+| Passwords and tokens | by their shape (`Bearer …`, a JWT), or by the name of their field; in an answer, only a value of one word with a digit (`"password": "required"` is a message) |
 
 In an answer, such a value gives way to [fake data that comes back the same](responses-and-templates.md#fake-data-that-comes-back-the-same), in the country of the service: the same customer has the same name, address and phone number in every answer of the recording. A token, a card number, a birth date become others of the same length. Every other byte of the answer is kept. In a request, a rule asks for the shape of the value, not for the value: any e-mail address gets the answer recorded for one. Two requests that differ only there get the last answer, and the panel counts them.
 
 What is **not** recognised, and is written as it is:
 
-- a name in a sentence (`Dear Ms Smith`), in an image or in a path, unless the recording also has it in a field of its own;
+- a name in a sentence (`Dear Ms Smith`) or in an image; in a path, a last name that the recording also has in a field of its own is recognised, a first name is not;
 - a field whose name says nothing, or says it in another language; a plain `name` with nothing beside it that says a person;
 - an account name, a customer number: they are kept, since the next requests are made with them;
 - any body that is not JSON, XML, HTML or a form, but for the shapes of the first line of the table.

@@ -143,6 +143,9 @@ const NAMING: &[&str] = &[
     "type",
 ];
 
+/// A longer name tells nothing: a backend may write one of any length, and all it holds would read it again.
+pub(super) const MAX_NAME: usize = 64;
+
 /// Letters and digits of a name, in lower case.
 fn plain(name: &str) -> String {
     name.chars()
@@ -220,7 +223,8 @@ fn is_group(name: &str) -> bool {
 
 /// Whether a name says nothing of its value: one of `PLAIN_VALUES`, or a place in a list.
 pub(super) fn says_nothing(name: &str) -> bool {
-    name.bytes().all(|b| b.is_ascii_digit()) || one_of(PLAIN_VALUES, &plain(name))
+    name.len() <= MAX_NAME
+        && (name.bytes().all(|b| b.is_ascii_digit()) || one_of(PLAIN_VALUES, &plain(name)))
 }
 
 /// Whether a value looks drawn at random: one long word of letters and digits, of both cases, or a long hexadecimal
@@ -244,12 +248,12 @@ fn is_doubtful(name: &str, value: &str) -> bool {
 }
 
 pub(super) fn is_doubtful_name(name: &str) -> bool {
-    one_of(DOUBTFUL_NAMES, &plain(name))
+    name.len() <= MAX_NAME && one_of(DOUBTFUL_NAMES, &plain(name))
 }
 
 /// Whether a field of this name may say the name of another one, whose value is beside it.
 pub(super) fn is_naming(name: &str) -> bool {
-    one_of(NAMING, &plain(name))
+    name.len() <= MAX_NAME && one_of(NAMING, &plain(name))
 }
 
 /// A value that no credential has, whatever its name: `forgotPassword=true`.

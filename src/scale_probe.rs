@@ -233,6 +233,14 @@ pub const FAMILIES: &[Family] = &[
         run: recorded_answers,
     },
     Family {
+        name: "recorded-long-names",
+        n: 2000,
+        growth: Growth::Linear,
+        about: "the rules of recorded answers whose n values are all under one name of n letters",
+        env: &[],
+        run: recorded_long_names,
+    },
+    Family {
         name: "rate-limited-clients",
         n: 500,
         growth: Growth::Linear,
@@ -1083,6 +1091,33 @@ fn record_answers(
         crate::server::recording::rules::plan(&held.entries, &covers, &held.seeds, &held.choices);
     assert_eq!(planned.rules.len(), bodies.len(), "a rule per request");
     black_box(planned);
+}
+
+fn recorded_long_names(n: usize) {
+    let rt = runtime();
+    let name = "n".repeat(n);
+    let escaped = format!("\\u006e{name}");
+    let answers = [
+        (
+            "application/json",
+            format!("{{\"{name}\":[{}1]}}", "1,".repeat(n)),
+        ),
+        (
+            "application/json",
+            format!("{{\"{escaped}\":[{}\"\"]}}", "\"a\",".repeat(n)),
+        ),
+        (
+            "application/json",
+            format!("{{\"{name}\":[{}\"\"]}}", "\"a@b.fr\",".repeat(n / 10)),
+        ),
+        (
+            "text/xml",
+            format!("<{name}>{}</{name}>", "x<b/>".repeat(n)),
+        ),
+        ("text/plain", format!("/{}?{name}=1", "a/".repeat(n))),
+    ];
+    let bodies = json_bodies(answers.len(), 1);
+    warm_then_measure(&mut || record_answers(&rt, "application/json", &bodies, &answers));
 }
 
 fn recordings(n: usize) {
