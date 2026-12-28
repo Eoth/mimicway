@@ -973,7 +973,9 @@ pub(crate) type WantedRule = ((String, String, Option<String>), String, Rule);
 /// operation, `rule_place`): a place where a user wrote or changed a rule is theirs, automatic mode adds nothing there
 /// and removes nothing. Elsewhere, a rule automatic mode wrote and nobody changed stays if it is still wanted, and goes
 /// otherwise; the wanted rules not there yet come last, but those that a rule kept would hide, just before it (the
-/// `wanted` are in the order they answer), while the rules that carry a mark number at most `MAX_RULES_PER_SERVICE`. Returns whether that bound left a wanted rule out.
+/// `wanted` are in the order they answer), unless a rule of the user further down answers their requests: they stay
+/// that rule's. The rules that carry a mark number at most `MAX_RULES_PER_SERVICE`: returns whether that bound left a
+/// wanted rule out.
 pub(crate) fn merged(
     service: &Service,
     wanted: &[WantedRule],
@@ -992,8 +994,8 @@ pub(crate) fn merged(
         .collect();
     let mut kept_contents = BTreeSet::new();
     let mut rules: Vec<Rule> = Vec::with_capacity(service.rules.len() + wanted.len());
-    // The place among the `wanted` of each rule of automatic mode, with its route.
-    let mut order: Vec<Option<(usize, Route)>> = Vec::with_capacity(rules.capacity());
+    // The place among the `wanted` of each rule of automatic mode, none for a rule of the user, and its route.
+    let mut order: Vec<(Option<usize>, Route)> = Vec::with_capacity(rules.capacity());
     let numbers: HashMap<&str, usize> = wanted
         .iter()
         .enumerate()
@@ -1009,7 +1011,7 @@ pub(crate) fn merged(
         };
         if keep {
             rules.push(rule.clone());
-            order.push(number.map(|number| (number, route_of(rule))));
+            order.push((number, route_of(rule)));
         }
     }
     let mut taken: BTreeSet<String> = rules.iter().map(|r| r.name.trim().to_lowercase()).collect();
@@ -1031,13 +1033,16 @@ pub(crate) fn merged(
             fingerprint: rule_fingerprint(&rule),
         });
         let route = route_of(&rule);
-        let hides = |kept: &Option<(usize, Route)>| {
-            let kept = kept.as_ref();
-            kept.is_some_and(|(order, kept)| *order > number && takes(kept, &route))
+        let hides = |(order, kept): &(Option<usize>, Route)| {
+            order.is_some_and(|order| order > number) && takes(kept, &route)
         };
-        let at = order.iter().position(hides).unwrap_or(rules.len());
+        let is_answered_by_the_user =
+            |(order, kept): &(Option<usize>, Route)| order.is_none() && takes(kept, &route);
+        let at = order.iter().position(hides);
+        let at = at.filter(|at| !order[*at..].iter().any(is_answered_by_the_user));
+        let at = at.unwrap_or(rules.len());
         rules.insert(at, rule);
-        order.insert(at, Some((number, route)));
+        order.insert(at, (Some(number), route));
         marked += 1;
     }
     (rules, bound_reached)

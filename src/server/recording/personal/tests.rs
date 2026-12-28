@@ -1196,6 +1196,8 @@ fn a_birth_date_is_one_with_its_time_and_with_nothing_else() {
         " 10:30:00 +0200",
         "T103000Z",
         "T10:30:00 UTC",
+        "T00:00:00Z[UTC]",
+        "T10:30:00.123456789+01:00[Europe/Paris]",
         "",
     ] {
         let read = sent(
@@ -1210,7 +1212,7 @@ fn a_birth_date_is_one_with_its_time_and_with_nothing_else() {
             "{date}"
         );
         // The parts of a second are zeros.
-        let kept = time.replace(",5", ",0");
+        let kept = time.replace(",5", ",0").replace("123456789", "000000000");
         assert_eq!(&date[10..], kept);
     }
     let nanoseconds = json!({"birthDate": "1985-07-14T10:30:00.123456789Z"}).to_string();
@@ -1293,6 +1295,7 @@ fn a_number_replaced_is_never_out_of_range() {
     let long = format!("1{}", "0".repeat(308));
     let decimals: Vec<String> = (0..32)
         .map(|n| format!("{long}.{}", "0".repeat(n + 1)))
+        .chain((1..32).map(|n| format!("{long}{}.5e-{n}", "0".repeat(n))))
         .collect();
     for number in [
         "1.7e308", "-1.0e308", "17e307", "0.17e309", "1.0E+308", "1.5e-320", &long, "12.50", "-3",
@@ -1308,6 +1311,24 @@ fn a_number_replaced_is_never_out_of_range() {
         let read: Value = serde_json::from_str(&after).unwrap_or_else(|e| panic!("{e}: {after}"));
         assert_ne!(read["rate"].as_f64(), number.parse().ok(), "{after}");
     }
+}
+
+/// The annotations of an OData answer are names of its format, though each looks like an address.
+#[test]
+fn an_annotation_of_a_field_is_no_address() {
+    for name in [
+        "orders@odata.count",
+        "orders@odata.nextLink",
+        "customer@odata.bind",
+        "total@OData.Community.Display.V1.FormattedValue",
+        "_owner_value@Microsoft.Dynamics.CRM.lookuplogicalname",
+        "value@microsoft.graph.downloadUrl",
+    ] {
+        assert!(names_nobody(name), "{name}");
+        let text = json!({ name: 2 }).to_string();
+        assert_eq!(sent(&text, "application/json", &Known::default()), text);
+    }
+    assert!(!names_nobody("zed@odatalis.fr"));
 }
 
 /// A field chosen by the name the rules show for it, wherever an answer writes it.

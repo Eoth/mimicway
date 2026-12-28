@@ -14,6 +14,9 @@ const MAX_DOMAIN: usize = 253;
 const MAX_USER: usize = 256;
 /// Who opens the address of a repository (`git@github.com:owner/project.git`).
 const REPOSITORIES: [&str; 3] = ["git", "hg", "svn"];
+/// What follows the `@` in the names of fields that describe another one, in OData and in the services built on it
+/// (`orders@odata.count`): no domain of an address, though it is written as one.
+const ANNOTATIONS: [&str; 3] = ["odata.", "microsoft.dynamics.", "microsoft.graph."];
 /// What ends the first line of a private key, after the words `PRIVATE KEY`.
 const KEY_OPENS: &str = "-----";
 /// The length of an IBAN by its country (SWIFT IBAN registry).
@@ -68,8 +71,16 @@ fn email(text: &str, at: usize) -> Option<Range<usize>> {
         && top.chars().count() >= 2
         && top.chars().all(char::is_alphabetic)
         && !REPOSITORIES.contains(&&text[start..at])
+        && !is_annotation(domain)
         && !is_density(host);
     (start < at && told).then(|| start..at + 1 + domain.len())
+}
+
+fn is_annotation(domain: &str) -> bool {
+    ANNOTATIONS.iter().any(|start| {
+        let opening = domain.get(..start.len());
+        opening.is_some_and(|opening| opening.eq_ignore_ascii_case(start))
+    })
 }
 
 /// `logo@2x.png`, `sprite@1.5x.json`: the name of a file for a dense screen.

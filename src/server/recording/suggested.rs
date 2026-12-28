@@ -334,20 +334,28 @@ pub fn clean_all(cleaner: &Cleaner, suggestions: &mut Vec<EndpointSuggestion>) {
         return;
     }
     let parameters = |s: &EndpointSuggestion| -> Vec<u8> {
-        let has_shape = |name: &str| {
+        // What the rules of the route ask of a parameter, the least one of them does: a value (1), a shape (2) or
+        // nothing that another route could not have (3).
+        let asked = |name: &str| {
+            let of = |c: &Condition| match (&c.source, &c.operator) {
+                (ConditionSource::PathParam(asked), Operator::Eq(_)) if asked == name => 1,
+                (ConditionSource::PathParam(asked), Operator::Regex(_)) if asked == name => 2,
+                _ => 3,
+            };
             let rules = rules_of(&s.outcome).into_iter();
-            let mut asked = rules.flat_map(|rule| &rule.conditions.all_of);
-            asked.any(|c| {
-                matches!(&c.source, ConditionSource::PathParam(asked) if asked == name)
-                    && matches!(c.operator, Operator::Regex(_))
-            })
+            let by_rule = rules.map(|rule| {
+                let ConditionGroup { all_of, any_of } = &rule.conditions;
+                let one_of = any_of.iter().map(of).max();
+                all_of.iter().map(of).chain(one_of).min().unwrap_or(3)
+            });
+            by_rule.max().unwrap_or(3)
         };
         let segments = s.sub_path.split('/').filter(|s| !s.is_empty());
         segments
             .map(|raw| match PatternSegment::read(raw) {
                 PatternSegment::Literal(_) => 0,
-                PatternSegment::Param(name) if has_shape(&name) => 1,
-                _ => 2,
+                PatternSegment::Param(name) => asked(&name),
+                _ => 3,
             })
             .collect()
     };

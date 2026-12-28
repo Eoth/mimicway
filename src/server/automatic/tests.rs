@@ -687,6 +687,39 @@ fn a_rule_saved_for_the_root_without_a_sub_path_keeps_its_place() {
     }
 }
 
+/// A new rule goes before one of automatic mode that would hide it, but not before a user's that answers its requests.
+#[test]
+fn a_new_rule_takes_no_request_from_a_rule_of_the_user() {
+    let root = ObservationRef {
+        name: "svc".into(),
+        group_name: None,
+    };
+    let mut service: Service = serde_json::from_value(json!({
+        "name": "svc", "listen_path": "", "real_target_url": "http://h/", "is_mocked": false,
+        "rewrite_directory_urls": false, "group_name": null, "wsdl_mode": "auto", "rules": []
+    }))
+    .unwrap();
+    let at = |sub_path: &str, answer: &str| -> WantedRule {
+        let mut rule = rule("", "GET", answer);
+        rule.sub_path = Some(sub_path.into());
+        (rule_place(&rule), format!("GET {sub_path}"), rule)
+    };
+    let (any, mail) = (at("/q/{value}", "any"), at("/q/{email}", "mail"));
+    service.rules = merged(&service, std::slice::from_ref(&any), &root).0;
+    let names = |service: &Service| -> Vec<String> {
+        let (rules, _) = merged(service, &[mail.clone(), any.clone()], &root);
+        rules.into_iter().map(|r| r.name).collect()
+    };
+    assert_eq!(names(&service), ["GET /q/{email}", "GET /q/{value}"]);
+    for (sub_path, last) in [("/q/{id}", "GET /q/{email}"), ("/other", "mine")] {
+        let mut mine = rule("mine", "GET", "mine");
+        mine.sub_path = Some(sub_path.into());
+        let mut service = service.clone();
+        service.rules.push(mine);
+        assert_eq!(names(&service).last().unwrap(), last, "{sub_path}");
+    }
+}
+
 #[test]
 fn the_rules_automatic_mode_writes_in_one_service_stop_at_their_bound() {
     let root = ObservationRef {

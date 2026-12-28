@@ -1192,6 +1192,15 @@ fn recorded_chosen(n: usize) {
                 "{\"holder\":{\"a\":\"0612345678\"}},".repeat(n / 10)
             ),
         ),
+        // Names without a letter nor a digit, which bring nothing to the name of a field.
+        (
+            "application/json",
+            format!(
+                "{}1{}",
+                "{\"a\":\"x\",\"_\":".repeat(n / 2),
+                "}".repeat(n / 2)
+            ),
+        ),
     ];
     let bodies = json_bodies(answers.len(), 1);
     warm_then_measure(&mut || record_answers(&rt, "application/json", &bodies, &answers));

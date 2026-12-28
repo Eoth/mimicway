@@ -62,7 +62,7 @@ What a request that held a personal value asks for at replay: the value (it is t
 
 ## What is not seen
 
-The page of the documentation and the panel say it: a name in a sentence, an image, a field whose name says nothing or is in another language, a name in a path, an account name or an internal number that designates a person, a body in a format that is neither JSON, XML, HTML nor a form (only shapes are read there). The placeholder is ASCII or UTF-8: an answer that declares another charset may show an accent wrongly.
+The page of the documentation and the panel say it: a name in a sentence, an image, a field whose name says nothing or is in another language, a name in a path, an account name or an internal number that designates a person, a body in a format that is neither JSON, XML, HTML nor a form (only shapes are read there), an address at a domain that starts with `odata.`, `microsoft.graph.` or `microsoft.dynamics.` (OData writes `orders@odata.count` for the name of a field). The placeholder is ASCII or UTF-8: an answer that declares another charset may show an accent wrongly.
 
 ## Consequences
 

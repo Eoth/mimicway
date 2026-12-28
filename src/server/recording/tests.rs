@@ -1463,6 +1463,39 @@ async fn a_field_kept_writes_no_credential_of_a_request() {
     }
 }
 
+/// A password that is the name of its own field, as test data often has, hides nothing of the request: the rule says
+/// that the field is there.
+#[tokio::test]
+async fn a_password_that_is_the_name_of_its_field_leaves_the_field_named() {
+    let (target, _running) = backend(answering(|_, body| {
+        let answer = match body.contains("password") {
+            true => "welcome",
+            false => "missing",
+        };
+        answer.into_response()
+    }))
+    .await;
+    let app = App::recording(&target).await;
+    let login = async |body: &str| {
+        let url = format!("{}/s/login", app.root);
+        let request = app.client.post(url).body(body.to_string());
+        let request = request.header("content-type", "application/json");
+        request.send().await.unwrap().text().await.unwrap()
+    };
+    let calls = [
+        (r#"{"username":"admin","password":"password"}"#, "welcome"),
+        (r#"{"username":"admin"}"#, "missing"),
+    ];
+    for (body, answer) in calls {
+        assert_eq!(login(body).await, answer);
+    }
+    let (status, saved) = app.api("POST", "/save", Some(json!({"mock": true}))).await;
+    assert_eq!(status, 200, "{saved}");
+    for (body, answer) in calls {
+        assert_eq!(login(body).await, answer);
+    }
+}
+
 /// The fields the user adds as the panel and its rules show them, and what they become.
 #[tokio::test]
 async fn a_field_is_added_under_the_name_the_rules_show() {

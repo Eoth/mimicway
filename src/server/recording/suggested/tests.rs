@@ -369,6 +369,9 @@ async fn paths_that_become_one_route_answer_as_the_backend_did() {
             Some("plan=two") => "Y",
             _ if parts.uri.path().ends_with("/list") => "list",
             _ if parts.uri.path().starts_with("/q/b") => "mail",
+            _ if parts.uri.path() == "/r/1" => "one",
+            _ if parts.uri.path() == "/r/2" => "two",
+            _ if parts.uri.path().starts_with("/r/b") => "mail",
             _ => "default",
         }
         .into_response()
@@ -385,6 +388,10 @@ async fn paths_that_become_one_route_answer_as_the_backend_did() {
         "/p/Dupontel/list",
         "/q/Dupontel",
         "/q/b%40corp.fr",
+        "/r/Dupontel",
+        "/r/1",
+        "/r/2",
+        "/r/b%40corp.fr",
     ];
     let mut before = Vec::new();
     for path in calls {

@@ -760,7 +760,6 @@ pub(super) struct Found {
 
 /// Whether a value may be what the name of its field says.
 fn fits(kind: Kind, value: &str, written: Written) -> bool {
-    let count = |of: fn(char) -> bool| value.chars().filter(|c| of(*c)).count();
     let figures = value.bytes().filter(u8::is_ascii_digit).count();
     let letters = || value.contains(char::is_alphabetic);
     // The label of a field in a form or in a catalogue of texts (`"firstName": "First name"`).
@@ -807,7 +806,10 @@ fn fits(kind: Kind, value: &str, written: Written) -> bool {
                     .all(|c| c.is_ascii_alphanumeric() || " -".contains(c))
         }
         Kind::BirthDate => {
-            (6..=40).contains(&value.len()) && figures >= 4 && count(char::is_alphabetic) <= 12
+            // Its zone aside: `[Europe/Paris]`.
+            let date = value.split('[').next().unwrap_or_default();
+            let letters = date.chars().filter(|c| c.is_alphabetic()).count();
+            (6..=40).contains(&date.len()) && value.len() <= 80 && figures >= 4 && letters <= 12
         }
         Kind::Credential => {
             secrets::is_secret_text(value)
@@ -977,9 +979,11 @@ fn recognise(fields: &Fields, depth: usize, known: &Known) -> Vec<Vec<Found>> {
     if !known.choices.0.is_empty() {
         named.push(0);
         for (at, holder) in holders.iter().enumerate().skip(1) {
-            let nearest = match holder.name.is_empty() {
-                true => named[holder.parent],
-                false => at,
+            // A name without a letter nor a digit (`_`) says nothing more of the field, and would make the climb as
+            // long as they are many: each step then adds a sign to a name no longer than those chosen.
+            let nearest = match holder.name.chars().any(char::is_alphanumeric) {
+                true => at,
+                false => named[holder.parent],
             };
             named.push(nearest);
         }
@@ -1643,9 +1647,11 @@ impl Seeds {
         if is_read(&drawn) {
             return drawn;
         }
-        // Of 309 digits before its point: the second one is there.
+        // Of more than 308 digits before its point: those in excess go, after the first one.
         let second = first.map_or(0, |first| first + 1);
-        drawn[..second].to_string() + drawn.get(second + 1..).unwrap_or_default()
+        let digits = |c: &u8| c.is_ascii_digit();
+        let whole = drawn.bytes().skip(second).take_while(|c| digits(c)).count() + 1;
+        drawn[..second].to_string() + &drawn[second + whole.saturating_sub(308)..]
     }
 
     fn signs_once(&self, value: &str, written: Written, again: u8) -> String {
@@ -1706,7 +1712,10 @@ impl Seeds {
     fn date(&self, value: &str) -> Option<String> {
         const TIME: &str = concat!(
             r"[Tt ] *[0-9]{1,2}(?::?[0-9]{2}){0,2}(?:[.,]([0-9]+))?",
-            r"(?: ?[AaPp][Mm])?(?: ?(?:[Zz]|UTC|GMT))?(?: ?[+-][0-9]{2}(?::?[0-9]{2})?)?$",
+            r"(?: ?[AaPp][Mm])?(?: ?(?:[Zz]|UTC|GMT))?(?: ?[+-][0-9]{2}(?::?[0-9]{2})?)?",
+            // The zone Java writes after them.
+            r"(?:\[(?:Z|UTC|GMT|(?:Africa|America|Antarctica|Arctic|Asia|Atlantic|Australia|Etc|Europe|Indian|Pacific)",
+            r"(?:/[A-Za-z_+-]{1,20}[0-9]{0,2}){1,2})\])?$",
         );
         // The hour of `14/07/1985 10:30` stands after a space, as a year does in `14 07 1985`.
         let has_time = |at: usize| {
@@ -1898,10 +1907,12 @@ impl Known {
     /// Whether the name of a field, or a part of it, is a value recognised somewhere; the name of somebody, as it was
     /// written there.
     pub fn is_name_of_somebody(&self, name: &str) -> bool {
-        self.has_credential(name)
-            || self
-                .kind(name, Place::answer())
-                .is_some_and(|kind| !kind.is_a_name() || self.names.contains(name.trim()))
+        // The password `password` tells nothing where a field has that name.
+        !secrets::is_bare_credential_name(name)
+            && (self.has_credential(name)
+                || self
+                    .kind(name, Place::answer())
+                    .is_some_and(|kind| !kind.is_a_name() || self.names.contains(name.trim())))
     }
 
     /// A credential of a request, by the judge of its conditions (`secrets::Fields`): a password may be one plain word,
