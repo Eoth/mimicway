@@ -82,13 +82,26 @@ A native speaker's review is welcome on every translation pull request.
 
 ## Releasing
 
-1. Rehearse: push a change of `.github/workflows/release.yml` to `develop`, or run the Release workflow by hand (Actions > Release > Run workflow). It then does everything a tag does except publish: the binaries of the five targets, their archives (named by the commit), the second builds compared with the first, the SBOMs. Only the push of a tag runs the `release` and `image` jobs.
-2. Set the new version in `Cargo.toml` and `frontend/package.json` (run `cargo build` and `npm install` to update the lockfiles), and in the examples of README.md (download section), SECURITY.md (verifying a release) and docs/*/security-review.md.
+1. Rehearse: push a change of `.github/workflows/release.yml` to `develop`, or run the Release workflow by hand (Actions > Release > Run workflow). It then does everything a tag does except publish: the binaries of the five targets, their archives (named by the commit), an installation with Homebrew and with Scoop, the second builds compared with the first, the SBOMs. Only the push of a tag runs the `release`, `image`, `channels` and `docker-hub` jobs.
+2. Set the new version in `Cargo.toml`, `frontend/package.json` and `charts/mimicway/Chart.yaml` (run `cargo build` and `npm install` to update the lockfiles), and in the examples of README.md (download section, Helm), k8s/README.md, SECURITY.md (verifying a release) and docs/*/security-review.md.
 3. In `CHANGELOG.md`, rename the `Unreleased` section to `[x.y.z] - YYYY-MM-DD` and add a new empty `Unreleased` above it.
 4. Commit, then push a tag `vx.y.z` on that commit.
 5. Approve the deployment: the `release` and `image` jobs run in the `release` environment, which waits for a maintainer's approval (Actions > the run > Review deployments). Nothing is published before it.
 
 The release workflow checks that the tag, both versions and the changelog agree, builds the binaries for every platform with the UI inside, builds the Linux ones a second time on other machines and stops if a byte differs, publishes the image to GHCR, attaches SBOMs and checksums, a signature per file and the provenance of all of them, attests everything, signs the image, and creates the GitHub release with the changelog section as notes. The first time, make the `mimicway` package public in the GitHub package settings, and create the `release` environment with a required reviewer (Settings > Environments). No checkout of the workflows keeps the job's token, and no job that publishes runs outside that environment: `node scripts/check-workflows.mjs`, run by the CI, fails otherwise.
+
+The Helm chart has the version of the release too (`charts/mimicway/Chart.yaml`, `version` and `appVersion`), and is published to GHCR by the `image` job: the first time, make the `charts/mimicway` package public as well.
+
+The package managers get the release from the `channels` and `docker-hub` jobs, once it is published. Each place is named by a variable of the `channels` environment (Settings > Environments, limited to the tags `v*`), next to a token that may write there and nowhere else; a place without a name gets nothing.
+
+| Place | To create | Variables | Secret |
+|---|---|---|---|
+| Homebrew | a repository `homebrew-tap` | `HOMEBREW_TAP` = `<owner>/homebrew-tap` | `HOMEBREW_TAP_TOKEN`, fine-grained, contents of that repository |
+| Scoop | a repository `scoop-bucket` | `SCOOP_BUCKET` = `<owner>/scoop-bucket` | `SCOOP_BUCKET_TOKEN`, the same |
+| winget | a fork of `microsoft/winget-pkgs` | `WINGET_FORK` = `<owner>/winget-pkgs` | `WINGET_FORK_TOKEN`, the same; the job prints the address where you open the pull request |
+| Docker Hub | a public repository | `DOCKERHUB_IMAGE` = `docker.io/<owner>/mimicway`, `DOCKERHUB_USERNAME` | `DOCKERHUB_TOKEN`, an access token that reads and writes |
+
+A rehearsal installs the archives with Homebrew and Scoop, from the same files (`scripts/check-channels.sh`), without any of these accounts.
 
 Every binary is built with the Rust version of the Dockerfile's base image (`FROM rust:…`), the Linux ones by the Dockerfile itself, so that anyone can rebuild them ([SECURITY.md](SECURITY.md#rebuilding-a-release)). Dependabot proposes a newer image every month: to release with a newer Rust, merge that pull request first.
 

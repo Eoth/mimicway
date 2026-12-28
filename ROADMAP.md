@@ -133,7 +133,7 @@ Size S
 
 **Why.** People install with the tool they already use; a release page they have to find, then verify by hand, loses most of them.
 
-**What.** A Homebrew tap, a Scoop bucket, a winget manifest and a mirror of the image on Docker Hub, each written from the signed archives and their checksums, in a job apart from the signing job, each with a token limited to its repository. Opening the accounts is the maintainer's step.
+**What.** The release workflow writes a Homebrew formula, a Scoop manifest, a winget manifest and a mirror of the image on Docker Hub, in jobs apart from the signing one, and its rehearsal installs with the first two. What remains is the maintainer's: create the repositories, the accounts and their tokens ([CONTRIBUTING.md](CONTRIBUTING.md#releasing)); then write the two commands in the README, once a release has gone through them.
 
 **Done when.** `brew install` and `scoop install` give a binary whose hash is in `SHA256SUMS`.
 

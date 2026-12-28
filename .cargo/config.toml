@@ -3,3 +3,8 @@
 # Other targets ignore this setting.
 [env]
 AWS_LC_SYS_PREBUILT_NASM = "1"
+
+# The C runtime goes in the Windows binary: linked apart, it wants VCRUNTIME140.dll, which a Windows without the Visual
+# C++ redistributable does not have.
+[target.x86_64-pc-windows-msvc]
+rustflags = ["-C", "target-feature=+crt-static"]

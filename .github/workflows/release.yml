@@ -150,6 +150,11 @@ jobs:
       - name: The list of the dependencies is in the binary
         shell: bash
         run: grep --quiet --text --fixed-strings .dep-v0 target/${{ matrix.target }}/release/mimicway*
+      # It would then start only where the Visual C++ redistributable is installed (.cargo/config.toml).
+      - name: The Windows binary holds its C runtime
+        if: contains(matrix.target, 'windows')
+        shell: bash
+        run: "! grep --quiet --text --ignore-case 'vcruntime140.dll' target/${{ matrix.target }}/release/mimicway.exe"
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
           name: binary-${{ matrix.target }}
@@ -239,6 +244,34 @@ jobs:
             dist/
           retention-days: 7
           if-no-files-found: ignore
+
+  # With the files the package managers will read, and the archives served by the runner.
+  install:
+    name: Install with ${{ matrix.channel }} (${{ matrix.os }})
+    needs: [check, archives]
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - { channel: homebrew, os: macos-15 }
+          - { channel: homebrew, os: ubuntu-24.04 }
+          - { channel: scoop, os: windows-2022 }
+    runs-on: ${{ matrix.os }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          name: archives
+          path: dist
+      - shell: bash
+        env:
+          VERSION: ${{ needs.check.outputs.version }}
+          CHANNEL: ${{ matrix.channel }}
+        run: |
+          # On the runners, Homebrew is installed on Linux too, but not on the path.
+          PATH="$PATH:/home/linuxbrew/.linuxbrew/bin" bash scripts/check-channels.sh "$CHANNEL" dist "$VERSION"
 
   sbom:
     name: SBOMs
@@ -333,7 +366,7 @@ jobs:
         run: gh release create "$GITHUB_REF_NAME" dist/* --title "Mimicway $VERSION" --notes-file notes.md --verify-tag
 
   image:
-    name: Container image
+    name: Container image and Helm chart
     needs: [check, linux, reproduce]
     if: github.event_name == 'push' && github.ref_type == 'tag'
     runs-on: ubuntu-24.04
@@ -344,6 +377,8 @@ jobs:
       packages: write
       id-token: write
       attestations: write
+    outputs:
+      digest: ${{ steps.build.outputs.digest }}
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
@@ -396,26 +431,7 @@ jobs:
         env:
           DIGEST: ${{ steps.build.outputs.digest }}
         run: cosign sign --yes "$IMAGE@$DIGEST"
-
-  chart:
-    name: Helm chart
-    # After the image it runs.
-    needs: [check, image]
-    if: github.event_name == 'push' && github.ref_type == 'tag'
-    runs-on: ubuntu-24.04
-    # Protected by the maintainers with a required reviewer: a pushed tag waits for an approval before publishing.
-    environment: release
-    permissions:
-      contents: read
-      packages: write
-      id-token: write
-      attestations: write
-    env:
-      VERSION: ${{ needs.check.outputs.version }}
-    steps:
-      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
-        with:
-          persist-credentials: false
+      # The Helm chart, once the image it runs is there.
       # The version the CI packs and installs the chart with.
       - name: Install Helm
         run: |
@@ -424,14 +440,10 @@ jobs:
           mkdir -p "$RUNNER_TEMP/bin"
           tar xzf helm.tgz -C "$RUNNER_TEMP/bin" --strip-components=1 linux-amd64/helm
           echo "$RUNNER_TEMP/bin" >> "$GITHUB_PATH"
-      # Helm reads the credentials Docker keeps.
-      - uses: docker/login-action@8aa5831fb8d48d8f76594c7ddde61ae58019f550 # v4.8.0
-        with:
-          registry: ghcr.io
-          username: ${{ github.actor }}
-          password: ${{ secrets.GITHUB_TOKEN }}
-      - id: push
-        name: Pack and publish
+      - id: chart
+        name: Pack and publish the chart, with the credentials Docker keeps
+        env:
+          VERSION: ${{ needs.check.outputs.version }}
         run: |
           helm package charts/mimicway
           helm push "mimicway-$VERSION.tgz" "oci://$CHARTS" 2>&1 | tee push.txt
@@ -441,12 +453,88 @@ jobs:
       - uses: actions/attest-build-provenance@4d101475d8b20a2381f78447822ac1eab6504dd8 # v4.2.2
         with:
           subject-name: ${{ env.CHARTS }}/mimicway
-          subject-digest: ${{ steps.push.outputs.digest }}
+          subject-digest: ${{ steps.chart.outputs.digest }}
           push-to-registry: true
           # A storage record exists for organization repositories only.
           create-storage-record: false
-      - uses: sigstore/cosign-installer@756fe2d284c7292c4e9b62c8a28f1e5629c59532 # v4.1.3
       - name: Sign the chart (keyless, with the workflow's identity)
         env:
-          DIGEST: ${{ steps.push.outputs.digest }}
+          DIGEST: ${{ steps.chart.outputs.digest }}
         run: cosign sign --yes "$CHARTS/mimicway@$DIGEST"
+
+  # After the release and apart from the jobs that sign it: these hold tokens of other places, each limited to one, kept
+  # in the environment `channels` with the name of the place (CONTRIBUTING.md, "Releasing"). A place that is not named
+  # gets nothing.
+  channels:
+    name: Publish to ${{ matrix.channel }}
+    needs: [check, release, install]
+    if: github.event_name == 'push' && github.ref_type == 'tag'
+    runs-on: ubuntu-24.04
+    environment: channels
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - { channel: homebrew, repository: HOMEBREW_TAP, token: HOMEBREW_TAP_TOKEN }
+          - { channel: scoop, repository: SCOOP_BUCKET, token: SCOOP_BUCKET_TOKEN }
+          - { channel: winget, repository: WINGET_FORK, token: WINGET_FORK_TOKEN }
+    env:
+      VERSION: ${{ needs.check.outputs.version }}
+      CHANNEL: ${{ matrix.channel }}
+      REPOSITORY: ${{ vars[matrix.repository] }}
+    steps:
+      - name: No repository is named for it
+        if: env.REPOSITORY == ''
+        env:
+          VARIABLE: ${{ matrix.repository }}
+        run: echo "::notice::Not published to $CHANNEL, the variable $VARIABLE is not set."
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        if: env.REPOSITORY != ''
+        with:
+          persist-credentials: false
+      - name: The published archives and checksums, whose signature is verified first
+        if: env.REPOSITORY != ''
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          gh release download "v$VERSION" --pattern SHA256SUMS
+          gh attestation verify SHA256SUMS --repo "$GITHUB_REPOSITORY"
+          node scripts/install-channels.mjs "$VERSION" SHA256SUMS written
+      - name: Push
+        if: env.REPOSITORY != ''
+        env:
+          TOKEN: ${{ secrets[matrix.token] }}
+        run: |
+          branch=""
+          # A pull request to microsoft/winget-pkgs, from a branch of a fork.
+          if [ "$CHANNEL" = winget ]; then branch="mimicway-$VERSION"; fi
+          bash scripts/publish-channel.sh "written/$CHANNEL" "$REPOSITORY" "$VERSION" "$branch"
+
+  docker-hub:
+    name: Mirror the image on Docker Hub
+    needs: [check, image]
+    if: github.event_name == 'push' && github.ref_type == 'tag'
+    runs-on: ubuntu-24.04
+    environment: channels
+    env:
+      VERSION: ${{ needs.check.outputs.version }}
+      DIGEST: ${{ needs.image.outputs.digest }}
+      MIRROR: ${{ vars.DOCKERHUB_IMAGE }}
+    steps:
+      - name: No image is named for it
+        if: env.MIRROR == ''
+        run: echo "::notice::Not mirrored on Docker Hub, the variable DOCKERHUB_IMAGE is not set."
+      - uses: docker/setup-buildx-action@f87e5991a6d7451dcb8d9637bfbc97413f497069 # v4.4.1
+        if: env.MIRROR != ''
+      - uses: docker/login-action@8aa5831fb8d48d8f76594c7ddde61ae58019f550 # v4.8.0
+        if: env.MIRROR != ''
+        with:
+          username: ${{ vars.DOCKERHUB_USERNAME }}
+          password: ${{ secrets.DOCKERHUB_TOKEN }}
+      # The same bytes: what was signed and attested on GHCR for this digest holds for the mirror.
+      - name: Copy, and compare the digests
+        if: env.MIRROR != ''
+        run: |
+          docker buildx imagetools create --tag "$MIRROR:$VERSION" --tag "$MIRROR:latest" "$IMAGE@$DIGEST"
+          mirrored=$(docker buildx imagetools inspect "$MIRROR:$VERSION" --format '{{json .Manifest}}' | jq --raw-output .digest)
+          [ "$mirrored" = "$DIGEST" ] || { echo "The mirror has $mirrored, not $DIGEST."; exit 1; }

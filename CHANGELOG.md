@@ -59,6 +59,7 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/) and 
 - In French, the messages of the interface and of the API have their accents and their typography, and say in French what they left in English. The full reset asks for a word of the language: `EFFACER` in French, `RESET` in English.
 
 ### Fixed
+- The Windows binary starts on a Windows without the Visual C++ redistributable: it holds the C runtime it wanted `VCRUNTIME140.dll` for.
 - `{{seq}}` counts the answers of one service: two services of the same name in two groups shared one count, and a service deleted then created again went on from the count of the first.
 - A client that stops reading is disconnected after 60 seconds without taking anything more, as reverse proxies do. It held its response, and a place among the event streams, for as long as it liked.
 - A server asked to stop ends within 8 seconds, its configuration written, even when a response is still being sent. An event stream could keep it waiting for ten minutes.
