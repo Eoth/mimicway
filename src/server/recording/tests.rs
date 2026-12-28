@@ -65,7 +65,10 @@ impl App {
         }
         let response = request.send().await.unwrap();
         let status = response.status().as_u16();
-        (status, response.json().await.unwrap_or(Value::Null))
+        let text = response.text().await.unwrap();
+        // The store's own words: a disk that refuses a write is no fault of the recording.
+        assert_ne!(status, 500, "{method} {rest}: {text}");
+        (status, serde_json::from_str(&text).unwrap_or(Value::Null))
     }
 
     pub async fn get(&self, path: &str) -> (u16, String) {
@@ -1665,7 +1668,31 @@ fn coming_back(
             String::new(),
         ),
         11 => ("/s".into(), query(value, "1".into()), None, String::new()),
-        _ => ("/j".into(), none(), json, json!({value: 1}).to_string()),
+        12 => (
+            "/j".into(),
+            none(),
+            json,
+            json!({"a": {value: 1}}).to_string(),
+        ),
+        13 => (
+            "/x".into(),
+            none(),
+            Some("text/xml"),
+            format!("<{value}><id>1</id></{value}>"),
+        ),
+        14 => (
+            "/x".into(),
+            none(),
+            Some("text/xml"),
+            format!("<Envelope><Body><{value}><id>1</id></{value}></Body></Envelope>"),
+        ),
+        15 => (
+            "/f".into(),
+            none(),
+            Some("application/x-www-form-urlencoded"),
+            format!("{value}=1"),
+        ),
+        _ => ("/h".into(), none(), None, String::new()),
     }
 }
 
@@ -1678,13 +1705,14 @@ proptest! {
     fn no_credential_is_written_in_what_a_rule_asks_for(
         value in prop::sample::select(vec![
             "tok8f7d6c5b4a", "AlbatrosBleu", "0612345678", "zed7@corp.fr", "correct-horse-2",
+            "blue.red7rose", "blue]red7rose", "zebra9marine",
             "eyJhbGciOiJIUzI1NiJ9.eyJzdWIiOiJ6ZWQifQ.c2lnbmF0dXJlMTIz",
         ]),
         said in prop::sample::select(vec![
             At::Password, At::SessionToken, At::JsonPassword, At::JsonNested, At::FormPassword, At::XmlPassword,
             At::AnswerToken,
         ]),
-        forms in prop::collection::vec(0_usize..13, 1..5),
+        forms in prop::collection::vec(0_usize..17, 1..5),
         choices in prop::collection::vec(
             (
                 prop::sample::select(vec!["/", "ref", "password", "session_token", "next", "", "x"]),
@@ -1726,7 +1754,11 @@ proptest! {
         let mut entries: Vec<Arc<Entry>> = forms
             .iter()
             .enumerate()
-            .map(|(seq, form)| Arc::new(entry(seq as u64, coming_back(*form, value))))
+            .map(|(seq, form)| {
+                let mut one = entry(seq as u64, coming_back(*form, value));
+                one.headers = vec![(value.to_lowercase(), "1".into()), ("x-kept".into(), "1".into())];
+                Arc::new(one)
+            })
             .collect();
         entries.insert(if first { 0 } else { entries.len() }, Arc::new(login));
         let mut chosen = personal::Choices::default();
@@ -1738,7 +1770,8 @@ proptest! {
         let planned = rules::plan(&entries, &calls, &covers, &personal::Seeds::drawn(), &chosen);
         for recorded in &planned.rules {
             let rule = &recorded.rule;
-            let asks = json!([rule.name, rule.sub_path, rule.conditions]).to_string();
+            let headers: Vec<&String> = rule.response.headers.iter().map(|h| &h.name).collect();
+            let asks = json!([rule.name, rule.sub_path, rule.conditions, headers]).to_string();
             prop_assert!(!asks.to_lowercase().contains(&value.to_lowercase()), "{}", asks);
         }
     }

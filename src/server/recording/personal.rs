@@ -46,8 +46,6 @@ const MAX_DEPTH: usize = 3;
 const PLACEHOLDER_WEIGHT: usize = 64;
 /// Holders looked at from a field up, for a name that says something.
 const MAX_CLIMB: usize = 4;
-/// And for a name the user chose with those of what holds the field.
-const MAX_HOLDERS_CHOSEN: usize = 16;
 
 #[derive(
     Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Hash, serde::Serialize, serde::Deserialize,
@@ -837,6 +835,8 @@ struct Names<'k> {
     seen: HashMap<String, Option<Named>>,
     /// Whether a longer name that the user chose ends with this one.
     ends: HashMap<String, bool>,
+    /// For each holder, the nearest one with a name, itself or above; 0 for none. Empty when the user chose nothing.
+    named: Vec<usize>,
     choices: &'k Choices,
 }
 
@@ -876,24 +876,26 @@ impl Names<'_> {
 
     /// What the user chose for a field by its name after those of what holds it, as the rules show it (`user.pseudo`),
     /// and that name: the longest one chosen.
-    fn chosen_within<'f>(
+    fn chosen_within(
         &mut self,
-        holders: &'f [Holder],
-        mut name: &'f str,
-        mut parent: usize,
+        holders: &[Holder],
+        name: &str,
+        parent: usize,
     ) -> Option<(Named, String)> {
-        // An item of a list, the text of an element.
-        for _ in 0..MAX_CLIMB {
-            if !name.is_empty() || parent == 0 {
-                break;
-            }
-            name = &holders[parent].name;
-            parent = holders[parent].parent;
-        }
-        if self.choices.0.is_empty() || name.len() > MAX_FIELD {
+        if self.choices.0.is_empty() {
             return None;
         }
-        let ends_one = match self.ends.get(name) {
+        let mut above = self.named[parent];
+        // An item of a list, the text of an element.
+        let mut name = name;
+        if name.is_empty() && above != 0 {
+            name = &holders[above].name;
+            above = self.named[holders[above].parent];
+        }
+        if name.len() > MAX_FIELD {
+            return None;
+        }
+        let mut goes_on = match self.ends.get(name) {
             Some(known) => *known,
             None => {
                 let ends = field_key(name).is_some_and(|own| self.choices.has_longer_than(&own));
@@ -903,26 +905,25 @@ impl Names<'_> {
                 ends
             }
         };
-        if !ends_one {
-            return None;
-        }
         let mut whole = name.to_string();
+        let mut key = String::new();
         let mut chosen = None;
-        for _ in 0..MAX_HOLDERS_CHOSEN {
-            if parent == 0 {
+        // As far as a name chosen says more: its length bounds the climb.
+        while goes_on && above != 0 {
+            let holder = &holders[above];
+            if holder.name.len() > MAX_FIELD {
                 break;
             }
-            let holder = &holders[parent];
-            if whole.len() + holder.name.len() >= MAX_FIELD {
-                break;
+            if key.is_empty() {
+                key = field_key(name).unwrap_or_default();
             }
-            if !holder.name.is_empty() {
-                whole = format!("{}.{whole}", holder.name);
-                if let Some(choice) = self.choices.of(&whole) {
-                    chosen = Some((Named::Chosen(choice), whole.clone()));
-                }
+            key.insert_str(0, &field_key(&holder.name).unwrap_or_default());
+            whole = format!("{}.{whole}", holder.name);
+            if let Some(choice) = self.choices.0.get(&key) {
+                chosen = Some((Named::Chosen(*choice), whole.clone()));
             }
-            parent = holder.parent;
+            goes_on = self.choices.has_longer_than(&key);
+            above = self.named[holder.parent];
         }
         chosen
     }
@@ -972,7 +973,19 @@ fn recognise(fields: &Fields, depth: usize, known: &Known) -> Vec<Vec<Found>> {
     let Fields {
         holders, leaves, ..
     } = fields;
+    let mut named = Vec::new();
+    if !known.choices.0.is_empty() {
+        named.push(0);
+        for (at, holder) in holders.iter().enumerate().skip(1) {
+            let nearest = match holder.name.is_empty() {
+                true => named[holder.parent],
+                false => at,
+            };
+            named.push(nearest);
+        }
+    }
     let mut names = Names {
+        named,
         seen: HashMap::new(),
         ends: HashMap::new(),
         choices: &known.choices,
@@ -1611,7 +1624,7 @@ impl Seeds {
     }
 
     /// A JSON number, whatever its sign and its decimals: its digits drawn, but those of an exponent, the first one never
-    /// a zero. One too great for a reader loses its exponent, or keeps the digits of the value that are lower.
+    /// a zero. One too great for a reader loses its exponent, or a digit.
     fn figures(&self, value: &str, again: u8) -> String {
         let mut draw = self.draw(value, again);
         let first = value.find(|c: char| c.is_ascii_digit());
@@ -1630,8 +1643,9 @@ impl Seeds {
         if is_read(&drawn) {
             return drawn;
         }
-        let lower = drawn.chars().zip(value.chars()).map(|(d, v)| d.min(v));
-        lower.collect::<String>() + &value[end..]
+        // Of 309 digits before its point: the second one is there.
+        let second = first.map_or(0, |first| first + 1);
+        drawn[..second].to_string() + drawn.get(second + 1..).unwrap_or_default()
     }
 
     fn signs_once(&self, value: &str, written: Written, again: u8) -> String {
@@ -1687,11 +1701,11 @@ impl Seeds {
     }
 
     /// A date written as `value` is: its year between 1930 and 1999, its day and its month at most 12, so that it is
-    /// one in whatever order they are written. The time after it is kept. `None` when `value` says anything else, which
-    /// would be kept with it: a name, a phone number.
+    /// one in whatever order they are written. The time after it is kept, without its parts of a second. `None` when
+    /// `value` says anything else, which would be kept with it: a name, a phone number.
     fn date(&self, value: &str) -> Option<String> {
         const TIME: &str = concat!(
-            r"[Tt ] *[0-9]{1,2}(?::?[0-9]{2}){0,2}(?:[.,](?:[0-9]{1,7}|0+))?",
+            r"[Tt ] *[0-9]{1,2}(?::?[0-9]{2}){0,2}(?:[.,]([0-9]+))?",
             r"(?: ?[AaPp][Mm])?(?: ?(?:[Zz]|UTC|GMT))?(?: ?[+-][0-9]{2}(?::?[0-9]{2})?)?$",
         );
         // The hour of `14/07/1985 10:30` stands after a space, as a year does in `14 07 1985`.
@@ -1737,7 +1751,16 @@ impl Seeds {
             }
             rest = &rest[length.max(c.len_utf8() * usize::from(length == 0))..];
         }
-        out.push_str(&value[end..]);
+        // Digits enough for a phone number, in a time.
+        let parts = time.captures(&value[end..]).and_then(|found| found.get(1));
+        match parts {
+            Some(parts) => {
+                out.push_str(&value[end..end + parts.start()]);
+                out.extend(std::iter::repeat_n('0', parts.len()));
+                out.push_str(&value[end + parts.end()..]);
+            }
+            None => out.push_str(&value[end..]),
+        }
         Some(out)
     }
 

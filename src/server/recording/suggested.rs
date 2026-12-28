@@ -97,6 +97,11 @@ impl<'a> Cleaner<'a> {
         }
     }
 
+    /// Whether the very name of a field is a personal value or a credential.
+    fn is_somebody(&self, source: &ConditionSource) -> bool {
+        Field::of(source).is_some_and(|field| field.names_somebody(&self.known))
+    }
+
     /// Whether a condition may not write this value of a field.
     pub fn is_personal(&self, source: &ConditionSource, value: &str) -> bool {
         self.instead(source, value).is_some()
@@ -119,6 +124,9 @@ impl<'a> Cleaner<'a> {
     /// The condition with the shape or the presence of the value it asks for, when that one is personal; `None` when it
     /// cannot be written at all.
     fn condition(&self, condition: &Condition) -> Option<Condition> {
+        if self.is_somebody(&condition.source) {
+            return None;
+        }
         let Operator::Eq(value) = &condition.operator else {
             return Some(condition.clone());
         };
@@ -279,7 +287,9 @@ impl<'a> Cleaner<'a> {
             {
                 rule.response.body = vec![BodyFragment::Template { template }];
             }
-            for header in &mut rule.response.headers {
+            let headers = &mut rule.response.headers;
+            headers.retain(|header| !known.is_name_of_somebody(&header.name));
+            for header in headers {
                 if let Some(value) =
                     personal::replace_in_header(&header.value, seeds, known, &mut replaced)
                 {
@@ -306,8 +316,14 @@ impl<'a> Cleaner<'a> {
 }
 
 /// Cleans the suggestions of a service. When a segment of a path became a parameter, they are put again in the order
-/// their rules answer, a literal segment before a parameter, and those of the same route are one.
+/// their rules answer, a literal segment before a parameter of one shape, and that one before a parameter of any value;
+/// those of the same route are one.
 pub fn clean_all(cleaner: &Cleaner, suggestions: &mut Vec<EndpointSuggestion>) {
+    // No rule can ask for an operation without its name.
+    suggestions.retain(|suggestion| {
+        let mut operation = suggestion.operation.iter();
+        !operation.any(|name| Field::Operation(name.clone()).names_somebody(&cleaner.known))
+    });
     let mut moved = false;
     for suggestion in suggestions.iter_mut() {
         let before = suggestion.sub_path.clone();
@@ -317,10 +333,22 @@ pub fn clean_all(cleaner: &Cleaner, suggestions: &mut Vec<EndpointSuggestion>) {
     if !moved {
         return;
     }
-    let parameters = |s: &EndpointSuggestion| -> Vec<bool> {
+    let parameters = |s: &EndpointSuggestion| -> Vec<u8> {
+        let has_shape = |name: &str| {
+            let rules = rules_of(&s.outcome).into_iter();
+            let mut asked = rules.flat_map(|rule| &rule.conditions.all_of);
+            asked.any(|c| {
+                matches!(&c.source, ConditionSource::PathParam(asked) if asked == name)
+                    && matches!(c.operator, Operator::Regex(_))
+            })
+        };
         let segments = s.sub_path.split('/').filter(|s| !s.is_empty());
         segments
-            .map(|raw| !matches!(PatternSegment::read(raw), PatternSegment::Literal(_)))
+            .map(|raw| match PatternSegment::read(raw) {
+                PatternSegment::Literal(_) => 0,
+                PatternSegment::Param(name) if has_shape(&name) => 1,
+                _ => 2,
+            })
             .collect()
     };
     suggestions.sort_by_cached_key(parameters);

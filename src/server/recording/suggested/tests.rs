@@ -368,6 +368,7 @@ async fn paths_that_become_one_route_answer_as_the_backend_did() {
             Some("plan=one") => "X",
             Some("plan=two") => "Y",
             _ if parts.uri.path().ends_with("/list") => "list",
+            _ if parts.uri.path().starts_with("/q/b") => "mail",
             _ => "default",
         }
         .into_response()
@@ -382,6 +383,8 @@ async fn paths_that_become_one_route_answer_as_the_backend_did() {
         "/p/Dupontel/open?lastName=Dupontel",
         "/p/list/open",
         "/p/Dupontel/list",
+        "/q/Dupontel",
+        "/q/b%40corp.fr",
     ];
     let mut before = Vec::new();
     for path in calls {
@@ -411,8 +414,9 @@ async fn automatic_mode_writes_nobody_in_a_name() {
                 ("content-type", "application/json"),
                 ("x-next", "/go?lastName=Dupontel"),
                 ("0671829314", "abc"),
+                ("zk8qw77xtq01", "abc"),
             ],
-            "{\"page\":{\"lastName\":\"Page\"}}",
+            "{\"page\":{\"lastName\":\"Page\"},\"token\":\"zk8qw77xtq01\"}",
         )
             .into_response(),
         _ if parts.uri.query().unwrap_or_default().ends_with("one") => "X".into_response(),
@@ -431,9 +435,19 @@ async fn automatic_mode_writes_nobody_in_a_name() {
         ] {
             assert_eq!(app.get(path).await.0, 200);
         }
+        let url = format!("{}/s/soap", app.root);
+        let body = "<Envelope><Body><zk8qw77xtq01><id>1</id></zk8qw77xtq01></Body></Envelope>";
+        let request = app
+            .client
+            .post(url)
+            .header("content-type", "text/xml")
+            .body(body);
+        assert_eq!(request.send().await.unwrap().status(), 200);
     }
     app.state.observation.automatic.settled().await;
     app.state.store.flush().await;
+    let written = String::from_utf8_lossy(&all_bytes(&app.data_dir)).to_lowercase();
+    assert!(!written.contains("zk8qw77xtq01"), "{written}");
     assert_hidden(&String::from_utf8_lossy(&all_bytes(&app.data_dir)));
     // Whoever Mr Page is, the page asked for tells the answers apart.
     let rules = app.state.store.snapshot().await.services[0].rules.clone();

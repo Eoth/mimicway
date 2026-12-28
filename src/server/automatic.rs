@@ -820,14 +820,20 @@ fn rule_place(rule: &Rule) -> (String, String, Option<String>) {
     )
 }
 
-/// Whether a rule answers every path that another one does, as automatic mode writes them: literal segments and
+/// The method and the segments of the path of a rule.
+type Route = (String, Vec<PatternSegment>);
+
+fn route_of(rule: &Rule) -> Route {
+    let segments = pattern_segments(rule.sub_path.as_deref().unwrap_or_default());
+    (rule.method.trim().to_ascii_uppercase(), segments)
+}
+
+/// Whether a route answers every path that another one does, as automatic mode writes them: literal segments and
 /// parameters.
-fn takes_path_of(rule: &Rule, other: &Rule) -> bool {
-    let segments = |rule: &Rule| pattern_segments(rule.sub_path.as_deref().unwrap_or_default());
-    let (own, others) = (segments(rule), segments(other));
-    rule.method.eq_ignore_ascii_case(&other.method)
+fn takes((method, own): &Route, (other_method, others): &Route) -> bool {
+    method == other_method
         && own.len() == others.len()
-        && own.iter().zip(&others).all(|pair| match pair {
+        && own.iter().zip(others).all(|pair| match pair {
             (PatternSegment::Literal(own), PatternSegment::Literal(other)) => own == other,
             (own, _) => !matches!(own, PatternSegment::Literal(_)),
         })
@@ -960,7 +966,7 @@ fn free_rule_name(base: &str, taken: &mut BTreeSet<String>) -> String {
 }
 
 /// The place a wanted rule answers, its name and the rule.
-type WantedRule = ((String, String, Option<String>), String, Rule);
+pub(crate) type WantedRule = ((String, String, Option<String>), String, Rule);
 
 /// The rules of `service` once the `wanted` rules are saved. Every rule automatic mode did not write, or that was changed
 /// since, stays where it is, and so does every rule automatic mode wrote for the same place (method, sub-path, SOAP
@@ -968,7 +974,11 @@ type WantedRule = ((String, String, Option<String>), String, Rule);
 /// and removes nothing. Elsewhere, a rule automatic mode wrote and nobody changed stays if it is still wanted, and goes
 /// otherwise; the wanted rules not there yet come last, but those that a rule kept would hide, just before it (the
 /// `wanted` are in the order they answer), while the rules that carry a mark number at most `MAX_RULES_PER_SERVICE`. Returns whether that bound left a wanted rule out.
-fn merged(service: &Service, wanted: &[WantedRule], root: &ObservationRef) -> (Vec<Rule>, bool) {
+pub(crate) fn merged(
+    service: &Service,
+    wanted: &[WantedRule],
+    root: &ObservationRef,
+) -> (Vec<Rule>, bool) {
     let users: BTreeSet<_> = service
         .rules
         .iter()
@@ -982,8 +992,8 @@ fn merged(service: &Service, wanted: &[WantedRule], root: &ObservationRef) -> (V
         .collect();
     let mut kept_contents = BTreeSet::new();
     let mut rules: Vec<Rule> = Vec::with_capacity(service.rules.len() + wanted.len());
-    // The place among the `wanted` of each rule of automatic mode.
-    let mut order: Vec<Option<usize>> = Vec::with_capacity(rules.capacity());
+    // The place among the `wanted` of each rule of automatic mode, with its route.
+    let mut order: Vec<Option<(usize, Route)>> = Vec::with_capacity(rules.capacity());
     let numbers: HashMap<&str, usize> = wanted
         .iter()
         .enumerate()
@@ -999,7 +1009,7 @@ fn merged(service: &Service, wanted: &[WantedRule], root: &ObservationRef) -> (V
         };
         if keep {
             rules.push(rule.clone());
-            order.push(number);
+            order.push(number.map(|number| (number, route_of(rule))));
         }
     }
     let mut taken: BTreeSet<String> = rules.iter().map(|r| r.name.trim().to_lowercase()).collect();
@@ -1020,13 +1030,14 @@ fn merged(service: &Service, wanted: &[WantedRule], root: &ObservationRef) -> (V
             observation: root.clone(),
             fingerprint: rule_fingerprint(&rule),
         });
-        let hides = |(kept, order): (&Rule, &Option<usize>)| {
-            order.is_some_and(|order| order > number) && takes_path_of(kept, &rule)
+        let route = route_of(&rule);
+        let hides = |kept: &Option<(usize, Route)>| {
+            let kept = kept.as_ref();
+            kept.is_some_and(|(order, kept)| *order > number && takes(kept, &route))
         };
-        let at = rules.iter().zip(&order).position(hides);
-        let at = at.unwrap_or(rules.len());
+        let at = order.iter().position(hides).unwrap_or(rules.len());
         rules.insert(at, rule);
-        order.insert(at, Some(number));
+        order.insert(at, Some((number, route)));
         marked += 1;
     }
     (rules, bound_reached)

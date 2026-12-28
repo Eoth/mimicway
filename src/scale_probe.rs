@@ -81,6 +81,15 @@ pub const FAMILIES: &[Family] = &[
         env: &[],
         run: conflicts,
     },
+    // 4n stays within MAX_RULES_PER_SERVICE.
+    Family {
+        name: "automatic-rules",
+        n: 24,
+        growth: Growth::Linear,
+        about: "n rules of automatic mode saved in a service that has every other one, each with a path of its own",
+        env: &[],
+        run: automatic_rules,
+    },
     Family {
         name: "load",
         n: 50,
@@ -621,6 +630,31 @@ fn conflicts(n: usize) {
             &others,
             others.len() / 2,
         ));
+    });
+}
+
+fn automatic_rules(n: usize) {
+    let root = crate::models::ObservationRef {
+        name: "svc".into(),
+        group_name: None,
+    };
+    let wanted: Vec<crate::server::automatic::WantedRule> = (0..n)
+        .map(|i| {
+            let mut rule: crate::models::Rule =
+                serde_json::from_value(numbered_rule(i)).expect("rule");
+            let path = format!("/items/{i:03}/lines/of/a/path");
+            rule.sub_path = Some(path.clone());
+            (("GET".into(), path, None), format!("rule {i:03}"), rule)
+        })
+        .collect();
+    let mut service: crate::models::Service =
+        serde_json::from_value(service("svc", None, Vec::new())).expect("service");
+    let half: Vec<_> = wanted.iter().skip(1).step_by(2).cloned().collect();
+    service.rules = crate::server::automatic::merged(&service, &half, &root).0;
+    warm_then_measure(&mut || {
+        let (rules, _) = crate::server::automatic::merged(&service, &wanted, &root);
+        assert_eq!(rules.len(), n);
+        black_box(rules);
     });
 }
 

@@ -1189,6 +1189,7 @@ fn a_birth_date_is_one_with_its_time_and_with_nothing_else() {
         "t10:30:00z",
         "T10:30:00.000Z",
         "T10:30:00.000000000Z",
+        " 10:30:00,5",
         " 10:30",
         " 1:30 PM",
         "T10:30+02:00",
@@ -1208,8 +1209,13 @@ fn a_birth_date_is_one_with_its_time_and_with_nothing_else() {
             is_date(&date[..10]) && !date.starts_with("1985-07-14"),
             "{date}"
         );
-        assert_eq!(&date[10..], time);
+        // The parts of a second are zeros.
+        let kept = time.replace(",5", ",0");
+        assert_eq!(&date[10..], kept);
     }
+    let nanoseconds = json!({"birthDate": "1985-07-14T10:30:00.123456789Z"}).to_string();
+    let after = sent(&nanoseconds, "application/json", &known);
+    assert!(after.ends_with("T10:30:00.000000000Z\"}"), "{after}");
     for beside in [
         "T10:30:00Z +33612345678",
         "T10:00 0612345678",
@@ -1285,9 +1291,15 @@ fn a_number_replaced_is_never_out_of_range() {
     choices.set("rate", Some(Some(Kind::Phone)));
     let known = Known::with(&choices);
     let long = format!("1{}", "0".repeat(308));
+    let decimals: Vec<String> = (0..32)
+        .map(|n| format!("{long}.{}", "0".repeat(n + 1)))
+        .collect();
     for number in [
         "1.7e308", "-1.0e308", "17e307", "0.17e309", "1.0E+308", "1.5e-320", &long, "12.50", "-3",
-    ] {
+    ]
+    .into_iter()
+    .chain(decimals.iter().map(String::as_str))
+    {
         let after = sent(
             &format!("{{\"rate\":{number}}}"),
             "application/json",
@@ -1319,6 +1331,16 @@ fn a_choice_by_the_whole_name_counts_in_the_answers() {
         let after = sent(text, media, &known);
         assert!(!after.contains("Celestine"), "{after}");
     }
+    // However many objects and lists hold it, and however far.
+    let mut choices = Choices::default();
+    let names: Vec<String> = (0..30).map(|n| format!("a{n}")).collect();
+    choices.set(&names.join("."), Some(Some(Kind::FirstName)));
+    let deep = names.iter().rev().fold(
+        json!("Celestine"),
+        |held, name| json!({ name.as_str(): [[[[[held]]]]] }),
+    );
+    let after = sent(&deep.to_string(), json, &Known::with(&choices));
+    assert!(!after.contains("Celestine"), "{after}");
     let other = r#"{"team":{"pseudo":"Celestine"}}"#;
     assert_eq!(sent(other, json, &known), other);
 }

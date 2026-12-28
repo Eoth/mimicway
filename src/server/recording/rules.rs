@@ -97,6 +97,8 @@ impl Field {
 
     /// Whether its very name holds a personal value (`{"zed@corp.fr": …}`), which no condition may write.
     pub(super) fn names_somebody(&self, known: &Known) -> bool {
+        let is_somebody =
+            |name: &str| !personal::names_nobody(name) || known.is_name_of_somebody(name);
         let whole = match self {
             Field::PathParam(name)
             | Field::Query(name)
@@ -104,15 +106,19 @@ impl Field {
             | Field::Header(name)
             | Field::Xml(name)
             | Field::Operation(name) => Cow::Borrowed(name.as_str()),
-            Field::Json(pointer) => Cow::Owned(pointer.replace("~1", "/").replace("~0", "~")),
+            Field::Json(pointer) => {
+                let read = |part: &str| part.replace("~1", "/").replace("~0", "~");
+                if pointer.split('/').any(|part| is_somebody(&read(part))) {
+                    return true;
+                }
+                Cow::Owned(read(pointer))
+            }
             Field::Body => return false,
         };
-        !personal::names_nobody(&whole)
-            || whole.split('/').any(|part| !personal::names_nobody(part))
-            || self
-                .names()
-                .iter()
-                .any(|name| known.is_name_of_somebody(name))
+        // As it is written, then by each of its parts: a password may hold the signs that part a name.
+        is_somebody(&whole)
+            || whole.split('/').any(is_somebody)
+            || self.names().into_iter().any(is_somebody)
     }
 
     /// The names it is under, by which a credential is recognised.
@@ -394,6 +400,12 @@ impl<'a> Asked<'a> {
         whole &= head.whole && read.whole;
         // A name that no condition may write is not to be written with the whole body either.
         let (mut body_fields, mut secret) = (read.fields, read.holds_secret || !read.whole);
+        let operation = operation.filter(|name| {
+            let told = Field::Operation(name.clone()).names_somebody(known);
+            whole &= !told;
+            secret |= told;
+            !told
+        });
         if let Some(name) = &operation {
             body_fields.remove(&Field::Xml(format!("Envelope/Body/{name}")));
             body_fields.insert(Field::Operation(name.clone()), Said::Present);
@@ -957,6 +969,8 @@ pub fn plan(
                     chaos: None,
                     events: None,
                 };
+                let headers = &mut response.headers;
+                headers.retain(|header| !known.is_name_of_somebody(&header.name));
                 let own = draft.latest.own.as_ref();
                 let own = own.and_then(|(host, https)| OwnAddress::of(host, *https));
                 let redirected_to = redirect_response(&mut response, covers, own.as_ref());
