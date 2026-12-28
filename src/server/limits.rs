@@ -22,8 +22,9 @@
 //!   body, and counts nothing.
 //! - **60 seconds without a client taking anything more** of what is written to it: past them, its connection is closed
 //!   (`server::write_stall`). One that stopped reading held its response, and a place among the streams, for as long as
-//!   it liked. Reverse proxies cut such a client after the same time. One that reads 2 KB/s or more is never taken for
-//!   such a client: the system holds little of what is on its way to it (`SEND_BUFFER`).
+//!   it liked. Reverse proxies cut such a client after the same time. The system holds little of what is on its way to
+//!   it (`SEND_BUFFER`), so that a slow one is seen to read; but one whose own system holds megabytes it has yet to read
+//!   tells nothing until a sixteenth of them is free, and a few KB/s may then look like silence.
 //! - **256 event streams open at once** (`MAX_OPEN_STREAMS`): a rule that answers with server-sent events keeps its
 //!   connection until its last event, up to ten minutes, after its request has left the count of requests in
 //!   flight. The next stream is answered 503 at once, with `Retry-After`. A stream holds its connection and the

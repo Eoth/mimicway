@@ -128,6 +128,7 @@ async fn callbacks_carry_the_values_of_the_request_in_the_order_written() {
     assert_eq!(second.line, "PUT /done");
     assert_eq!(second.body, "done p-42");
     assert!(!second.headers.contains_key("content-type"));
+    assert_eq!(second.headers["content-length"], "9");
 
     let entry = &entries[0];
     let said = [
@@ -175,6 +176,7 @@ async fn a_callback_leaves_once_the_response_is_over() {
         logged(&state, 1).await;
         let received = inbox.lock().unwrap().pop().unwrap();
         assert!(received.at > read, "{name}");
+        assert_eq!(received.headers["content-length"], "0");
     }
 }
 
@@ -213,6 +215,7 @@ async fn a_callback_that_no_server_answers_says_why() {
     let (there, inbox) = receiver().await;
     let nobody = crate::test_ports::reserve_port();
     let big = "x".repeat(MAX_BYTES + 1);
+    let long = format!("{there}/{}", "x".repeat(MAX_URL));
     let service = |url: &str| service("svc", json!([{"url": url, "body": "{{body.text}}"}]));
     let table: Vec<(Service, &str, u16, Option<&str>)> = vec![
         (service("{{query.none}}"), "", 0, Some("bad_address")),
@@ -253,6 +256,7 @@ async fn a_callback_that_no_server_answers_says_why() {
             0,
             Some("too_large"),
         ),
+        (service("{{body.to}}"), &long, 0, Some("too_large")),
     ];
     for (service, to, status, failure) in table {
         let (base, state) = start(service).await;
@@ -261,6 +265,7 @@ async fn a_callback_that_no_server_answers_says_why() {
         let entry = logged(&state, 1).await.remove(0);
         assert_eq!(entry["status"], status, "{entry}");
         assert_eq!(entry["callback"]["failure"], json!(failure), "{entry}");
+        assert!(entry["target_url"].as_str().unwrap().len() <= MAX_URL);
     }
     // The redirection was not followed.
     let lines: Vec<String> = inbox
@@ -326,15 +331,74 @@ async fn a_rule_that_calls_itself_back_stops() {
         .await
         .unwrap();
     tokio::spawn(async move { axum::serve(listener, app).await.unwrap() });
-    post(format!("http://127.0.0.1:{own}/again"), "").await;
-    // 2, 4 and 8 calls, then the 16 of the last ones that are not made.
-    let entries = logged(&state, 30).await;
-    tokio::time::sleep(Duration::from_millis(300)).await;
-    assert_eq!(logged(&state, 30).await.len(), 30);
-    let stopped = entries
-        .iter()
-        .filter(|one| one["callback"]["failure"] == "chain");
-    assert_eq!(stopped.count(), 16);
+    // Whoever calls the rule may fill the marks with others.
+    for marks in [0, 1, MAX_HOPS, 3 * MAX_HOPS] {
+        let first = reqwest::Client::new()
+            .post(format!("http://127.0.0.1:{own}/again"))
+            .header(HOP_HEADER, vec!["x"; marks].join(","));
+        assert_eq!(first.send().await.unwrap().status(), 200);
+        // 2, 4 and 8 calls, then the 16 of the last ones that are not made.
+        let entries = logged(&state, 30).await;
+        tokio::time::sleep(Duration::from_millis(300)).await;
+        assert_eq!(logged(&state, 30).await.len(), 30, "{marks} marks");
+        let stopped = entries
+            .iter()
+            .filter(|one| one["callback"]["failure"] == "chain");
+        assert_eq!(stopped.count(), 16, "{marks} marks");
+        state.request_log.clear(|_, _| true);
+    }
+}
+
+#[tokio::test]
+async fn a_callback_waits_for_a_client_that_reads_late() {
+    use tokio::io::{AsyncReadExt, AsyncWriteExt};
+    let (there, inbox) = receiver().await;
+    let mut large = service("large", json!([{"url": there}]));
+    large.rules[0].response.body = vec![crate::models::BodyFragment::Template {
+        template: "{{body.text}}".into(),
+    }];
+    let (base, state) = start(large).await;
+    let address = base.trim_start_matches("http://").to_string();
+    let mut client = tokio::net::TcpStream::connect(&address).await.unwrap();
+    let text = "x".repeat(9 * 1024 * 1024);
+    let body = json!({"text": text}).to_string();
+    let head = format!(
+        "POST /large HTTP/1.1\r\nhost: {address}\r\nconnection: close\r\ncontent-length: {}\r\n\r\n",
+        body.len()
+    );
+    client.write_all(head.as_bytes()).await.unwrap();
+    client.write_all(body.as_bytes()).await.unwrap();
+    let mut start = [0; 1024];
+    client.read_exact(&mut start).await.unwrap();
+    tokio::time::sleep(Duration::from_millis(500)).await;
+    assert!(inbox.lock().unwrap().is_empty(), "called before the end");
+
+    let mut answer = Vec::new();
+    client.read_to_end(&mut answer).await.unwrap();
+    assert!(
+        String::from_utf8_lossy(&start).contains(&format!("content-length: {}\r\n", text.len()))
+    );
+    assert!(answer.ends_with(&text.as_bytes()[..1024 * 1024]));
+    logged(&state, 1).await;
+    assert_eq!(inbox.lock().unwrap().len(), 1);
+}
+
+/// What is not sent waits for the end of the response all the same, outside the room of those that are.
+#[test]
+fn a_call_that_is_not_sent_holds_only_what_the_log_says() {
+    let large = || "x".repeat(MAX_BYTES);
+    let mut headers = HeaderMap::new();
+    headers.insert("x-large", large().parse().unwrap());
+    let call = cut(Call {
+        method: "POST".into(),
+        url: large(),
+        delay: Duration::ZERO,
+        headers,
+        body: large(),
+        to_loopback: false,
+    });
+    assert!(call.url.capacity() <= MAX_URL && call.body.capacity() <= max_body_size() + 1);
+    assert!(call.headers.is_empty());
 }
 
 #[tokio::test]
@@ -435,6 +499,12 @@ fn an_address_is_known_when_nothing_of_the_request_can_change_its_host() {
         ("http://api.test:{{body.port}}/a", None),
         ("http://{{body.host}}/a", None),
         ("http:///{{body.host}}/a", None),
+        ("http:///api{{body.host}}/a", None),
+        ("http://\\api{{body.host}}/a", None),
+        ("http://api.test?id={{body.id}}", Some("http://api.test")),
+        ("http://api.test#{{body.id}}", Some("http://api.test")),
+        ("http://api.test\\{{body.id}}", Some("http://api.test")),
+        ("http://api.test@{{body.host}}/", None),
         ("{{body.url}}", None),
         ("{{body.url}}/http://api.test/", None),
         ("file:///a/b", None),

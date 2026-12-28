@@ -34,14 +34,19 @@ pub const MAX_CALLBACKS: usize = 5;
 pub const MAX_CALLBACK_DELAY_MS: u64 = 600_000;
 /// The most bytes that one holds, its address, its headers and its body together.
 const MAX_BYTES: usize = 1024 * 1024;
+/// The longest address: the log keeps it, twice, for each of its entries.
+const MAX_URL: usize = 8 * 1024;
 /// What those that wait may hold together, in KiB; each counts for `LEAST_KIB` at least.
 const WAITING_KIB: usize = 32 * 1024;
-const LEAST_KIB: usize = 64;
+const LEAST_KIB: usize = 8;
 /// What a callback adds to the marks of `HOP_HEADER`.
 const MARK: &str = "callback";
 const MAX_CHAIN: usize = 3;
 /// The last bytes of the response leave just after its body is over.
 const AFTER_THE_RESPONSE: Duration = Duration::from_millis(20);
+/// The body of the response is given in pieces of this size at most: the server asks for the next one when most of what
+/// it has is on its way, so the end of the body tells when a slow client has nearly all of it.
+const PIECE: usize = 64 * 1024;
 
 /// The room for the callbacks that wait, shared by every service.
 #[derive(Clone)]
@@ -117,17 +122,19 @@ pub fn render(
     if answer.callbacks.is_empty() {
         return None;
     }
-    let marks: Vec<&str> = hop_marks(asked).take(MAX_HOPS).collect();
-    let chained = hop_marks(asked).filter(|mark| *mark == MARK).count() >= MAX_CHAIN;
-    let mark = [&marks[..], &[MARK]].concat().join(", ");
-    let mark = HeaderValue::from_str(&mark).unwrap_or(HeaderValue::from_static(MARK));
+    // The marks of the callbacks come first and are never cut: whoever sends a request may fill it with others.
+    let (chain, relays): (Vec<&str>, Vec<&str>) = hop_marks(asked).partition(|mark| *mark == MARK);
+    let chained = chain.len() >= MAX_CHAIN;
+    let marks = chain.into_iter().chain([MARK]).take(MAX_CHAIN);
+    let marks: Vec<&str> = marks.chain(relays).take(MAX_HOPS).collect();
+    let mark = HeaderValue::from_str(&marks.join(", ")).expect("marks read from a header");
     let mut calls = Vec::with_capacity(answer.callbacks.len());
     let mut held = 0;
     for callback in &answer.callbacks {
         let (call, size) = render_one(callback, &mark, ctx);
         let failure = if chained {
             Some(Failure::Chain)
-        } else if size > MAX_BYTES {
+        } else if size > MAX_BYTES || call.url.len() > MAX_URL {
             Some(Failure::TooLarge)
         } else {
             held += size.div_ceil(1024).max(LEAST_KIB);
@@ -167,16 +174,16 @@ fn cut(mut call: Call) -> Call {
     call.body.truncate(end);
     call.body.shrink_to_fit();
     call.url.truncate(call.url.floor_char_boundary(MAX_URL));
-    call.headers.clear();
+    call.url.shrink_to_fit();
+    call.headers = HeaderMap::new();
     call
 }
-
-const MAX_URL: usize = 8 * 1024;
 
 /// The call and the bytes it holds.
 fn render_one(callback: &Callback, mark: &HeaderValue, ctx: &TemplateContext) -> (Call, usize) {
     let url = render_template(&callback.url, ctx).trim().to_string();
-    let body = render_template(&callback.body, ctx);
+    let mut body = render_template(&callback.body, ctx);
+    body.shrink_to_fit();
     let rendered = TemplateRenderer::render_headers(&callback.headers, ctx);
     let mut size = url.len() + body.len();
     let mut headers = HeaderMap::new();
@@ -199,6 +206,10 @@ fn render_one(callback: &Callback, mark: &HeaderValue, ctx: &TemplateContext) ->
         headers.insert(header::CONTENT_TYPE, json);
     }
     headers.insert(HOP_HEADER, mark.clone());
+    // The HTTP client says nothing of the length of an empty body, and some servers want it said.
+    if body.is_empty() && matches!(callback.method.as_str(), "POST" | "PUT" | "PATCH") {
+        headers.insert(header::CONTENT_LENGTH, HeaderValue::from_static("0"));
+    }
     let call = Call {
         method: callback.method.clone(),
         url,
@@ -220,8 +231,13 @@ pub(crate) fn may_be_written(name: &HeaderName) -> bool {
 pub fn written_origin(callback: &Callback) -> Option<String> {
     let written = callback.url.trim();
     let start = written.split("{{").next().unwrap_or_default();
-    // What follows a slash cannot change the host, and what follows anything else could.
-    let whole = start == written || start.splitn(4, '/').count() == 4;
+    // What follows the end of the host cannot change it, and what follows anything else could. Any number of slashes may
+    // come before the host.
+    let ends = |(_, after): (&str, &str)| {
+        let after = after.trim_start_matches(['/', '\\']);
+        after.contains(['/', '\\', '?', '#'])
+    };
+    let whole = start == written || start.split_once("://").is_some_and(ends);
     let url = url::Url::parse(start).ok().filter(|_| whole)?;
     (url.has_host() && matches!(url.scheme(), "http" | "https"))
         .then(|| url.origin().ascii_serialization())
@@ -245,6 +261,7 @@ impl Scheduled {
         response.map(|body| {
             Body::new(Followed {
                 body,
+                rest: Bytes::new(),
                 next: Some(self),
             })
         })
@@ -303,7 +320,7 @@ impl Scheduled {
     fn log(&self, call: Call, sent: Result<u16, (Failure, Option<String>)>) {
         let target = loggable_url(&call.url);
         tracing::info!(
-            service_key = %self.service, rule = %self.rule, method = %call.method, target = %target,
+            service_key = %self.service, rule = %self.rule, method = %call.method, target = ?target,
             status = ?sent.as_ref().ok(), failure = ?sent.as_ref().err(), "callback"
         );
         let end = call.body.floor_char_boundary(max_body_size());
@@ -330,6 +347,8 @@ impl Scheduled {
 /// The body of a response that callbacks follow.
 struct Followed {
     body: Body,
+    /// What the body gave past `PIECE`.
+    rest: Bytes,
     next: Option<Scheduled>,
 }
 
@@ -341,15 +360,32 @@ impl HttpBody for Followed {
         mut self: Pin<&mut Self>,
         cx: &mut Context<'_>,
     ) -> Poll<Option<Result<http_body::Frame<Bytes>, axum::Error>>> {
-        Pin::new(&mut self.body).poll_frame(cx)
+        if self.rest.is_empty() {
+            let frame = std::task::ready!(Pin::new(&mut self.body).poll_frame(cx));
+            match frame.map(|frame| frame.map(http_body::Frame::into_data)) {
+                Some(Ok(Ok(data))) => self.rest = data,
+                Some(Ok(Err(other))) => return Poll::Ready(Some(Ok(other))),
+                Some(Err(error)) => return Poll::Ready(Some(Err(error))),
+                None => return Poll::Ready(None),
+            }
+        }
+        let size = self.rest.len().min(PIECE);
+        let piece = self.rest.split_to(size);
+        Poll::Ready(Some(Ok(http_body::Frame::data(piece))))
     }
 
     fn is_end_stream(&self) -> bool {
-        self.body.is_end_stream()
+        self.rest.is_empty() && self.body.is_end_stream()
     }
 
     fn size_hint(&self) -> http_body::SizeHint {
-        self.body.size_hint()
+        let (after, rest) = (self.body.size_hint(), self.rest.len() as u64);
+        let mut hint = http_body::SizeHint::new();
+        hint.set_lower(after.lower() + rest);
+        if let Some(upper) = after.upper() {
+            hint.set_upper(upper + rest);
+        }
+        hint
     }
 }
 

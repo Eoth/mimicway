@@ -25,8 +25,12 @@
 
   async function add() {
     // A copy: what is written in a card never changes the usual response. Without its failures and its delay: a test
-    // that asks for a scenario gets it each time.
-    cards.push({ ...toCard({ response: { ...$state.snapshot(response), chaos: null } }), key: {} });
+    // that asks for a scenario gets it each time. Nor a callback whose address is still to write: its card has no field
+    // for it.
+    const { callbacks = [], ...rest } = $state.snapshot(response);
+    const written = callbacks.filter(({ url }) => url.trim());
+    const copy = { ...rest, chaos: null, ...(written.length && { callbacks: written }) };
+    cards.push({ ...toCard({ response: copy }), key: {} });
     await tick();
     block?.querySelector(`#scenario-name-${cards.length - 1}`)?.focus();
   }

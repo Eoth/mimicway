@@ -97,6 +97,18 @@ describe('The callbacks of a rule', () => {
     expect(saved.scenarios[0].response.callbacks).toBeUndefined();
   });
 
+  it('go into a new scenario once their address is written', async () => {
+    const calls = ['{{body.url}}', ' '].map((url) => ({ url, method: 'POST', delay_ms: 0, headers: [], body: '' }));
+    const props = { rule: { ...rule, response: { ...response, callbacks: calls } }, onSave: vi.fn() };
+    const { findByTestId, getByTestId } = render(RuleForm, { props });
+    getByTestId('rule-form-scenarios').open = true;
+    await fireEvent(getByTestId('rule-form-scenarios'), new Event('toggle'));
+    await fireEvent.click(await findByTestId('rule-form-scenario-add-button'));
+    const copied = await findByTestId('rule-form-scenario-callbacks-0');
+    expect(copied.parentElement).toHaveTextContent('Then calls: POST {{body.url}}');
+    expect(copied.parentElement.textContent.match(/POST/g)).toHaveLength(1);
+  });
+
   it('have an address of HTTP or HTTPS, or a template', () => {
     const pattern = new RegExp(`^(?:${ADDRESS_PATTERN})$`, 'v');
     for (const url of ['http://a', 'HTTPS://a/b?c', '{{body.url}}', ' {{ body.host }}/a']) expect(url).toMatch(pattern);
