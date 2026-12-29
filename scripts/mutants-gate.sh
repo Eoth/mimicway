@@ -115,9 +115,12 @@ command -v prlimit > /dev/null || { fail "prlimit (util-linux) is missing: it li
 host=$(rustc -vV | sed -n 's/^host: //p')
 export "CARGO_TARGET_$(echo "$host" | tr 'a-z.-' 'A-Z__')_RUNNER=prlimit --data=2147483648 --"
 
-# Optimised a little, the tests cost an eighth of the processor time and each build three times more: a mutant is
-# judged about three times sooner. Debug assertions and overflow checks stay on.
+# Optimised a little, the tests cost an eighth of the processor time. Debug assertions and overflow checks stay on.
 export CARGO_PROFILE_DEV_OPT_LEVEL=1
+# Each mutant changes one function: only what holds it is compiled again. A CI turns that off (rust-cache does), which
+# suits a build made once, and the light LTO that comes with an optimised build compiles most of the crate again for
+# any change. With both settings a mutant takes 45 s, and 110 s without, 90 of them to build (December 2026).
+export CARGO_INCREMENTAL=1 CARGO_PROFILE_DEV_LTO=off
 
 # A CI job (a shard or a diff) stops judging at the deadline; a run of the whole scope by hand has none.
 limit=()
