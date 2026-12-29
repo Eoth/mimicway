@@ -16,8 +16,8 @@
     "docs:screenshots": "npx playwright test --config=playwright.docs-screenshots.config.js",
     "docs:demo": "npx playwright test --config=playwright.docs-screenshots.config.js demo-tour.spec.js && python3 ../scripts/make-demo-tour.py",
     "design:preview": "vite --open /design-preview.html",
-    "format": "prettier --config prettier.config.js --write . ../scripts ../helpers",
-    "format:check": "prettier --config prettier.config.js --check . ../scripts ../helpers"
+    "format": "prettier --config prettier.config.js --write . ../scripts ../helpers ../site",
+    "format:check": "prettier --config prettier.config.js --check . ../scripts ../helpers ../site"
   },
   "dependencies": {
     "svelte": "^5.57.3"

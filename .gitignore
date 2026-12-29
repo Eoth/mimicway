@@ -10,6 +10,7 @@
 # Frontend
 /frontend/node_modules/
 /frontend/dist/
+/site/dist/
 
 # Data (PVC local dev)
 /data/

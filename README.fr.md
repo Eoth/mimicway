@@ -4,7 +4,7 @@
 
 [![CI](https://github.com/Eoth/mimicway/actions/workflows/ci.yml/badge.svg)](https://github.com/Eoth/mimicway/actions/workflows/ci.yml) [![OpenSSF Scorecard](https://api.scorecard.dev/projects/github.com/Eoth/mimicway/badge)](https://scorecard.dev/viewer/?uri=github.com/Eoth/mimicway) [![XERJ Corpus Hub contributor](https://hub.xerj.org/contributors/Eoth/badge.svg)](https://hub.xerj.org/contributors/Eoth)
 
-Simulez ou relayez n'importe quelle API HTTP, une règle à la fois, depuis une interface web. Un seul binaire autonome : ni base de données, ni agent, ni compte cloud.
+Simulez ou relayez n'importe quelle API HTTP, une règle à la fois, depuis une interface web. Un seul binaire autonome : ni base de données, ni agent, ni compte cloud. [Essayez-le dans votre navigateur](https://eoth.github.io/mimicway/fr/).
 
 ![Comment fonctionne Mimicway : votre application appelle Mimicway au lieu de la vraie API ; une règle répond par un mock, une autre relaie vers la vraie API, et le journal des requêtes garde chaque appel](docs/fr/screenshots/how-it-works.svg)
 

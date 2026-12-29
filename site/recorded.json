@@ -1,0 +1,27 @@
+{
+  "real": {
+    "status": 200,
+    "mode": "proxy",
+    "body": {
+      "city": "Lyon",
+      "temperature": 24,
+      "sky": "sunny"
+    }
+  },
+  "storm": {
+    "status": 200,
+    "mode": "mock",
+    "body": {
+      "city": "Lyon",
+      "temperature": -8,
+      "sky": "snowstorm"
+    }
+  },
+  "down": {
+    "status": 503,
+    "mode": "mock",
+    "body": {
+      "error": "The weather service is down"
+    }
+  }
+}

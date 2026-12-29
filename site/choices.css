@@ -1,0 +1,11 @@
+/* What the choice of the demonstration shows: one state among those the page holds. None of this is the look. */
+
+[data-state] {
+  display: none;
+}
+
+.demo:has(#state-real:checked) [data-state='real'],
+.demo:has(#state-storm:checked) [data-state='storm'],
+.demo:has(#state-down:checked) [data-state='down'] {
+  display: block;
+}

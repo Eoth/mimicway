@@ -4,7 +4,7 @@
 
 [![CI](https://github.com/Eoth/mimicway/actions/workflows/ci.yml/badge.svg)](https://github.com/Eoth/mimicway/actions/workflows/ci.yml) [![OpenSSF Scorecard](https://api.scorecard.dev/projects/github.com/Eoth/mimicway/badge)](https://scorecard.dev/viewer/?uri=github.com/Eoth/mimicway) [![XERJ Corpus Hub contributor](https://hub.xerj.org/contributors/Eoth/badge.svg)](https://hub.xerj.org/contributors/Eoth)
 
-Mock or proxy any HTTP API, one rule at a time, from a web UI. A single self-contained binary: no database, no agent, no cloud account.
+Mock or proxy any HTTP API, one rule at a time, from a web UI. A single self-contained binary: no database, no agent, no cloud account. [Try it in your browser](https://eoth.github.io/mimicway/).
 
 ![How Mimicway works: your app calls Mimicway instead of the real API; a rule answers with a mock, another forwards to the real API, and the request log records each call](docs/en/screenshots/how-it-works.svg)
 

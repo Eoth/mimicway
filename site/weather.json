@@ -1,0 +1,43 @@
+{
+  "groups": [],
+  "services": [
+    {
+      "name": "weather",
+      "listen_path": "",
+      "real_target_url": "https://eoth.github.io/mimicway/service",
+      "is_mocked": true,
+      "rewrite_directory_urls": false,
+      "group_name": null,
+      "wsdl_mode": "auto",
+      "rules": [
+        {
+          "name": "A storm",
+          "method": "GET",
+          "sub_path": "/lyon.json",
+          "action": "mock",
+          "script": null,
+          "conditions": { "all_of": [], "any_of": [] },
+          "response": {
+            "status": 200,
+            "headers": [{ "name": "Content-Type", "value": "application/json" }],
+            "body": [
+              { "type": "Template", "template": "{ \"city\": \"Lyon\", \"temperature\": -8, \"sky\": \"snowstorm\" }" }
+            ],
+            "chaos": null
+          },
+          "scenarios": [
+            {
+              "name": "down",
+              "response": {
+                "status": 503,
+                "headers": [{ "name": "Content-Type", "value": "application/json" }],
+                "body": [{ "type": "Template", "template": "{ \"error\": \"The weather service is down\" }" }],
+                "chaos": null
+              }
+            }
+          ]
+        }
+      ]
+    }
+  ]
+}

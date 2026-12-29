@@ -1,5 +1,5 @@
 #!/usr/bin/env node
-// Fails when a French message of the interface or of the server holds a word no French dictionary knows, or breaks the
+// Fails when a French message of the interface, of the server or of the site holds a word no French dictionary knows, or breaks the
 // typography of French: the space before ":", ";", "!", "?" and inside « » does not break, and a value is quoted with
 // « », not with straight quotes.
 //
@@ -14,13 +14,14 @@ import { existsSync, readFileSync } from 'node:fs';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 
-export const CATALOGUES = ['src/locales/fr.json', 'frontend/src/locales/fr.json'];
+export const CATALOGUES = ['src/locales/fr.json', 'frontend/src/locales/fr.json', 'site/languages/fr.json'];
 export const DICTIONARY = '/usr/share/dict/french';
 
 const CODE = [
   /\{\{.*?\}\}/g, // an expression of a template
   /\{[^{}]*\}/g, // a placeholder, a parameter of a path
-  /<\/?[\w-]+>/g, // an XML tag
+  /<code>.*?<\/code>/g, // code in a sentence of the site
+  /<\/?[\w-]+(?: [^<>]*)?>/g, // an XML or HTML tag, with its attributes
   /"[^"]*"/g, // a literal of a script: French prose quotes with « »
   /[a-z]+:\/\/\S+/g, // an address
   /(?<![\p{L}])\/\S+/gu, // a path

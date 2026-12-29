@@ -1,0 +1,210 @@
+<!doctype html>
+<html lang="{{language}}">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1" />
+    <meta http-equiv="Content-Security-Policy" content="default-src 'self'; base-uri 'none'; form-action 'none'" />
+    <title>{{title}}</title>
+    <meta name="description" content="{{description}}" />
+    <meta property="og:type" content="website" />
+    <meta property="og:title" content="{{title}}" />
+    <meta property="og:description" content="{{description}}" />
+    <meta property="og:url" content="{{address}}" />
+    <meta property="og:image" content="{{address}}services.png" />
+    <link rel="canonical" href="{{address}}" />
+    <!-- alternates -->
+    <link rel="icon" href="{{root}}favicon.svg" />
+    <link rel="stylesheet" href="{{root}}tokens.css" />
+    <link rel="stylesheet" href="{{root}}theme.css" />
+    <link rel="stylesheet" href="{{root}}choices.css" />
+    <script type="module" src="{{root}}copy.js"></script>
+  </head>
+  <body data-copied="{{copied}}">
+    <a class="skip" href="#content">{{skip}}</a>
+    <svg class="unseen" aria-hidden="true">
+      <symbol id="twig" viewBox="0 0 160 60">
+        <path d="M0 27C40 23 60 35 92 33s48-9 68-7v7c-20-2-40 6-68 8S40 32 0 35z" />
+        <path d="M58 32c6-10 14-15 26-18l1 3c-9 3-16 8-20 17zM84 16c4-9 12-12 21-9-3 9-12 13-21 9z" />
+      </symbol>
+      <symbol id="stick" viewBox="0 0 160 60">
+        <path class="body" d="M22 30C54 25 74 36 104 33s32-6 48-5" />
+        <path d="M22 30C14 26 8 21 2 12M22 31C13 30 7 29 1 25" />
+        <path
+          d="M46 28c1-9 6-15 14-20M50 30c-2 9-7 15-15 20M84 33c1-10 7-17 16-21M88 35c0 9-4 15-11 20M118 31c3-8 9-13 17-16M121 33c4 7 4 13 1 21"
+        />
+      </symbol>
+      <symbol id="sunny" viewBox="0 0 64 64">
+        <circle cx="32" cy="32" r="12" />
+        <path
+          d="M32 6v8M32 50v8M6 32h8M50 32h8M13.6 13.6l5.7 5.7M44.7 44.7l5.7 5.7M13.6 50.4l5.7-5.7M44.7 19.3l5.7-5.7"
+        />
+      </symbol>
+      <symbol id="snowstorm" viewBox="0 0 64 64">
+        <path d="M18 38a11 11 0 0 1 1-22 15 15 0 0 1 28 4 9 9 0 0 1-1 18z" />
+        <path d="M19 46v8M15.5 48l7 4M22.5 48l-7 4M32 51v8M28.5 53l7 4M35.5 53l-7 4M45 46v8M41.5 48l7 4M48.5 48l-7 4" />
+      </symbol>
+      <symbol id="down" viewBox="0 0 64 64">
+        <path d="M18 44a11 11 0 0 1 1-22 15 15 0 0 1 28 4 9 9 0 0 1-1 18z" />
+        <path d="M27 29l10 10M37 29l-10 10" />
+      </symbol>
+    </svg>
+
+    <header>
+      <a class="mark" href="./">Mimicway</a>
+      <nav aria-label="{{nav}}">
+        <a href="#try">{{nav.try}}</a>
+        <a href="#when">{{nav.when}}</a>
+        <a href="#install">{{nav.install}}</a>
+        <a href="{{guide}}index.md">{{nav.guide}}</a>
+      </nav>
+      <nav class="languages" aria-label="{{languages}}"><!-- languages --></nav>
+    </header>
+
+    <main id="content">
+      <section class="hero">
+        <div>
+          <h1>{{title}}</h1>
+          <p>{{hero.text}}</p>
+          <p class="actions">
+            <a class="primary" href="#install">{{hero.install}}</a>
+            <a class="secondary" href="{{repository}}">{{hero.source}}</a>
+          </p>
+        </div>
+        <figure>
+          <svg viewBox="0 0 520 210" aria-hidden="true">
+            <g class="real">
+              <path d="M520 156C452 134 372 122 300 118S128 104 22 62l-2 5c98 46 206 60 278 63s150 16 222 42z" />
+              <path
+                d="M398 131c18-24 46-40 82-46l1 4c-32 8-56 22-70 45zM214 112c-12 26-34 44-66 56l-2-4c28-12 44-28 54-54z"
+              />
+              <path d="M481 85c4-14 16-22 32-22-2 14-14 24-32 22zM147 167c-10 12-24 14-38 6 10-12 24-14 38-6z" />
+            </g>
+            <g class="mock">
+              <path class="body" d="M96 72C170 98 238 100 300 104s96 10 134 20" />
+              <path d="M96 72C74 58 52 44 26 38M98 70C82 50 64 34 42 20" />
+              <path d="M150 88c4-26 22-40 44-48M158 91c-8 22-24 32-44 38" />
+              <path d="M232 100c10-28 34-40 62-46M240 101c-2 28-14 46-34 62" />
+              <path d="M318 105c16-24 40-34 66-36M326 106c8 28 6 50-6 74" />
+            </g>
+          </svg>
+          <figcaption><span class="mock">{{legend.mock}}</span> <span class="real">{{legend.real}}</span></figcaption>
+        </figure>
+      </section>
+
+      <section id="try" aria-labelledby="title-try">
+        <h2 id="title-try">{{try.title}}</h2>
+        <p>{{try.text}}</p>
+        <form class="demo">
+          <fieldset>
+            <legend>{{try.who}}</legend>
+            <!-- choices -->
+          </fieldset>
+          <div role="status">
+            <!-- states -->
+          </div>
+          <details>
+            <summary>{{dev.title}}</summary>
+            <!-- exchanges -->
+            <p class="note">{{dev.honest}}</p>
+          </details>
+        </form>
+      </section>
+
+      <section id="when" aria-labelledby="title-when">
+        <h2 id="title-when">{{when.title}}</h2>
+        <dl class="facts">
+          <div>
+            <dt>{{when.wait}}</dt>
+            <dd>{{when.wait.text}}</dd>
+          </div>
+          <div>
+            <dt>{{when.error}}</dt>
+            <dd>{{when.error.text}}</dd>
+          </div>
+          <div>
+            <dt>{{when.safe}}</dt>
+            <dd>{{when.safe.text}}</dd>
+          </div>
+          <div>
+            <dt>{{when.same}}</dt>
+            <dd>{{when.same.text}}</dd>
+          </div>
+        </dl>
+        <details>
+          <summary>{{all.title}}</summary>
+          <figure class="screen">
+            <div><img src="services.png" alt="{{screen.alt}}" loading="lazy" /></div>
+            <figcaption>{{screen.text}}</figcaption>
+          </figure>
+          <ul class="all">
+            <!-- features -->
+          </ul>
+        </details>
+      </section>
+
+      <section id="install" aria-labelledby="title-install">
+        <h2 id="title-install">{{install.title}}</h2>
+        <p>{{install.text}}</p>
+        <ol class="steps">
+          <li>
+            <h3>{{install.get}}</h3>
+            <p>{{install.get.text}}</p>
+            <ul class="downloads">
+              <!-- downloads -->
+            </ul>
+          </li>
+          <li>
+            <h3>{{install.run}}</h3>
+            <p>{{install.run.text}}</p>
+            <p>{{install.open.text}}</p>
+          </li>
+          <li>
+            <h3>{{install.first}}</h3>
+            <p>{{install.first.text}}</p>
+          </li>
+          <li>
+            <h3>{{install.connect}}</h3>
+            <p>{{install.connect.text}}</p>
+          </li>
+        </ol>
+        <details>
+          <summary>{{install.more}}</summary>
+          <p>{{install.docker}}</p>
+          <div class="code">
+            <pre tabindex="0"><code>docker run --rm \
+  -p 127.0.0.1:7342:7342 \
+  -v mimicway-data:/data \
+  ghcr.io/eoth/mimicway</code></pre>
+            <button type="button" class="copy" hidden>{{copy}}</button>
+          </div>
+          <p>{{install.windows}}</p>
+          <p>{{install.mac}}</p>
+          <div class="code">
+            <pre tabindex="0"><code>xattr -d com.apple.quarantine mimicway</code></pre>
+            <button type="button" class="copy" hidden>{{copy}}</button>
+          </div>
+          <p>{{install.verify}}</p>
+          <p>{{install.others}}</p>
+          <ul class="downloads">
+            <!-- others -->
+          </ul>
+        </details>
+      </section>
+
+      <section id="trust" aria-labelledby="title-trust">
+        <h2 id="title-trust">{{trust.title}}</h2>
+        <p>{{trust.text}}</p>
+      </section>
+    </main>
+
+    <footer>
+      <ul>
+        <li><a href="{{guide}}index.md">{{foot.guide}}</a></li>
+        <li><a href="{{repository}}">{{foot.code}}</a></li>
+        <li><a href="{{repository}}/blob/main/CHANGELOG.md">{{foot.changes}}</a></li>
+        <li><a href="{{repository}}/issues">{{foot.problem}}</a></li>
+      </ul>
+      <p>{{foot.page}}</p>
+    </footer>
+  </body>
+</html>

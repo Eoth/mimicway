@@ -116,6 +116,8 @@ jobs:
       # the page says, or the page no longer says it.
       - name: The API tour of the guide answers as written, in English and French
         run: cargo build && bash scripts/check-api-tour.sh target/debug/mimicway
+      - name: The site shows what Mimicway answers
+        run: node site/record.mjs --check target/debug/mimicway
       - run: cargo test --features tcp-mock
       - run: cargo test -p mimicway-alloc
 

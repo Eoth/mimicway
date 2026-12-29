@@ -115,3 +115,12 @@ groups
 yaml
 yml
 traceparent
+
+# The site
+Arm
+Intel
+Internet
+Linux
+Windows
+GitHub
+web

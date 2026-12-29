@@ -1,0 +1,71 @@
+# Publishes site/ on GitHub Pages, https://eoth.github.io/mimicway/: when a change of it reaches develop, and after each
+# release, whose files its download links name. The job that builds holds no right to publish, and the job that
+# publishes runs no code of the repository.
+name: Site
+
+on:
+  push:
+    branches: [develop]
+    paths:
+      - "site/**"
+      - "docs/*/screenshots/**"
+      - "frontend/src/tokens.css"
+      - ".github/workflows/site.yml"
+  workflow_run:
+    workflows: [Release]
+    types: [completed]
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  # A deployment under way is left to finish: the next one follows it.
+  group: ${{ github.workflow }}
+  cancel-in-progress: false
+
+jobs:
+  build:
+    name: Build the site
+    # Skipped, not failed, where GitHub Pages is off, as on a fork. Whatever the Release run concluded: a release can be
+    # out and its run red, for an installation test that got no machine. The links name the latest release that is out.
+    if: github.event.repository.has_pages
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7.1.0
+        with:
+          node-version: 22
+          package-manager-cache: false
+      # The latest release, not the version of the branch, which may not be out yet.
+      - run: |
+          tag=$(gh release view --repo "$GITHUB_REPOSITORY" --json tagName --jq .tagName)
+          MIMICWAY_VERSION="${tag#v}" node site/build.mjs
+        env:
+          GH_TOKEN: ${{ github.token }}
+      # The form actions/deploy-pages reads: one tar file, in an artifact of this name.
+      - run: tar --dereference --hard-dereference --directory site/dist -cf "$RUNNER_TEMP/artifact.tar" .
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: github-pages
+          path: ${{ runner.temp }}/artifact.tar
+          retention-days: 1
+          if-no-files-found: error
+
+  deploy:
+    name: Publish it on GitHub Pages
+    needs: build
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    permissions:
+      pages: write
+      id-token: write
+    environment:
+      name: github-pages
+      url: ${{ steps.deployment.outputs.page_url }}
+    steps:
+      - id: deployment
+        uses: actions/deploy-pages@368f82528645a54fb793d4d04e342629a3f51346 # v5.0.1

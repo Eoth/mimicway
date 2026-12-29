@@ -82,7 +82,8 @@ export const READ_BY_UI_TESTS = ['src/models/mod.rs', 'src/server/ping.rs', 'src
 
 // For each job, the paths it checks. A path may belong to several jobs.
 const RULES = {
-  rust: [...RUST, ...API_TOUR, ...SECURITY_PAGES],
+  // With the answers that the site shows, compared with those of the binary.
+  rust: [...RUST, ...API_TOUR, ...SECURITY_PAGES, /^site\/((demo|record)\.mjs|(weather|recorded)\.json|service\/.*)$/],
   // The allocator's tests under Miri, which checks every unsafe operation they reach: only its crate has any.
   miri: [/^alloc\//],
   // Builds the UI too: the Kafka and raw TCP specs of the end-to-end suite run against this job's binary.
@@ -102,13 +103,14 @@ const RULES = {
     /^scripts\/budgets\.mjs$/,
     ...READ_BY_UI_TESTS.map((file) => new RegExp(`^${escape(file)}$`)),
   ],
-  // What `npm run format:check` reads: the code of the interface, end-to-end tests included, of the test helpers and of
-  // the repository's scripts, and what decides the formatting (its configuration, and its version in the lock file).
+  // What `npm run format:check` reads: the code of the interface, end-to-end tests included, of the test helpers, of the
+  // site and of the repository's scripts, and what decides the formatting (its configuration, and its version in the lock file).
   format: [
     /^frontend\/.*\.(js|mjs|cjs|svelte|css|html)$/,
     /^frontend\/(\.prettierignore|package(-lock)?\.json)$/,
     /^scripts\/.*\.(js|mjs)$/,
     /^helpers\/.*\.(mjs|json)$/,
+    /^site\//,
   ],
   e2e: [...RUST, ...EXAMPLE_TESTS, /^helpers\//, /^frontend\//, /^scripts\/(traced\.sh|syscall-trace\.mjs)$/],
   // What the Dockerfile copies: the UI (its end-to-end suite aside) and the server.
@@ -164,6 +166,7 @@ const CODEQL_RULES = {
     /^frontend\/.*\.(js|mjs|cjs|ts|svelte|html)$/,
     /^scripts\/.*\.(js|mjs)$/,
     /^helpers\/.*\.mjs$/,
+    /^site\/.*\.(js|mjs|html)$/,
   ],
   rust: [
     /^src\/.*\.rs$/,

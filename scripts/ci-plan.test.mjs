@@ -388,3 +388,11 @@ test('the base of a change is the commit the plan diffs against, null for a new 
   assert.equal(changeBase('schedule', 'abc123', git), null);
   assert.equal(calls.length, 2);
 });
+
+test('a change of the site runs the format check, and the Rust jobs only for the answers it shows', () => {
+  assert.deepEqual(jobsOf('push', ['site/theme.css', 'site/languages/fr.json']), ['checks', 'secrets', 'format']);
+  assert.ok(!jobsOf('push', ['site/build.mjs']).includes('rust'));
+  for (const file of ['site/demo.mjs', 'site/record.mjs', 'site/weather.json', 'site/recorded.json']) {
+    assert.ok(jobsOf('push', [file]).includes('rust'), file);
+  }
+});

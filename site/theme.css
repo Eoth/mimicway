@@ -1,0 +1,685 @@
+/* The look of the site, alone: replacing this file changes nothing of what the page says or does. The colors, spaces
+ * and corners are the tokens of Phasme, the design system of the interface (frontend/src/tokens.css). Its rule holds
+ * here too: what is imitated is drawn dashed, in moss; the real thing is solid, in bark. */
+
+:root {
+  --page: 70rem;
+  --type-body: 1.0625rem;
+  --type-small: 0.9375rem;
+  --type-title: clamp(1.8rem, 1.3rem + 2vw, 2.4rem);
+  --type-section: clamp(1.4rem, 1.1rem + 1.1vw, 1.8rem);
+  --target: 2.75rem;
+}
+
+* {
+  box-sizing: border-box;
+}
+
+html {
+  scroll-padding-top: var(--space-4);
+}
+
+body {
+  margin: 0;
+  background: var(--color-bg);
+  color: var(--color-text);
+  font: var(--type-body) / 1.55 var(--font-ui);
+  overflow-wrap: break-word;
+}
+
+header,
+main,
+footer {
+  max-width: var(--page);
+  margin-inline: auto;
+  padding-inline: clamp(1rem, 4vw, 2rem);
+}
+
+h1,
+h2,
+h3,
+p,
+ul,
+ol,
+dl,
+dd,
+figure,
+fieldset {
+  margin: 0;
+  padding: 0;
+  border: 0;
+}
+
+h1,
+h2 {
+  line-height: 1.15;
+  letter-spacing: -0.015em;
+  text-wrap: balance;
+}
+
+h2 {
+  font-size: var(--type-section);
+}
+
+h3,
+legend {
+  padding: 0;
+  color: var(--color-text-muted);
+  font-size: var(--type-small);
+  font-weight: var(--weight-strong);
+}
+
+p {
+  max-width: 44rem;
+  text-wrap: pretty;
+}
+
+ul,
+ol {
+  list-style: none;
+}
+
+a {
+  color: var(--color-primary);
+  text-underline-offset: 0.2em;
+}
+
+a:hover {
+  color: var(--color-primary-hover);
+}
+
+:focus-visible {
+  outline: 3px solid var(--color-focus);
+  outline-offset: 2px;
+}
+
+code,
+pre {
+  font-family: var(--font-code);
+  font-size: 0.9em;
+}
+
+pre {
+  margin: 0;
+  padding: var(--space-3) var(--space-4);
+  overflow-x: auto;
+  background: var(--color-sunken);
+  line-height: 1.5;
+}
+
+pre code {
+  font-size: 1em;
+}
+
+.note {
+  color: var(--color-text-muted);
+  font-size: var(--type-small);
+}
+
+.skip,
+.unseen {
+  position: absolute;
+  width: 1px;
+  height: 1px;
+  overflow: hidden;
+  clip-path: inset(50%);
+  white-space: nowrap;
+}
+
+.skip:focus {
+  width: auto;
+  height: auto;
+  padding: var(--space-3) var(--space-4);
+  clip-path: none;
+  background: var(--color-surface);
+}
+
+/* Header */
+
+header {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 0 var(--space-5);
+  padding-block: var(--space-3);
+}
+
+.mark {
+  display: flex;
+  align-items: center;
+  gap: var(--space-2);
+  min-height: var(--target);
+  margin-inline-end: auto;
+  color: var(--color-text);
+  font-size: 1.35rem;
+  font-weight: var(--weight-heavy);
+  text-decoration: none;
+}
+
+.mark::before {
+  height: 1.3em;
+  border-left: 3px dashed var(--color-mock);
+  content: '';
+}
+
+nav {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0 var(--space-5);
+}
+
+nav a {
+  display: inline-flex;
+  align-items: center;
+  min-height: var(--target);
+  color: var(--color-text);
+  font-size: var(--type-small);
+  text-decoration: none;
+}
+
+nav a:hover {
+  text-decoration: underline;
+}
+
+.languages a[aria-current] {
+  font-weight: var(--weight-heavy);
+}
+
+/* First screen */
+
+main > section {
+  padding-block: clamp(1.5rem, 3.2vw, 2.5rem);
+}
+
+.hero {
+  display: grid;
+  grid-template-columns: minmax(0, 2fr) minmax(0, 1fr);
+  gap: var(--space-10);
+  align-items: center;
+  padding-block: var(--space-2) var(--space-3);
+}
+
+.hero h1 {
+  font-size: var(--type-title);
+}
+
+h2 + p {
+  margin-top: var(--space-2);
+}
+
+.hero p {
+  margin-top: var(--space-3);
+}
+
+.hero svg {
+  display: block;
+  width: 100%;
+  overflow: visible;
+}
+
+svg .real {
+  fill: var(--color-proxy);
+}
+
+svg .mock {
+  fill: none;
+  stroke: var(--color-mock);
+  stroke-width: 2.5;
+  stroke-dasharray: 7 4;
+}
+
+svg .mock .body {
+  stroke-width: 7;
+  stroke-dasharray: 22 5;
+}
+
+figcaption {
+  display: flex;
+  flex-wrap: wrap;
+  gap: var(--space-1) var(--space-6);
+  color: var(--color-text-muted);
+  font-size: var(--type-small);
+}
+
+figcaption span::before {
+  display: inline-block;
+  width: 1.75rem;
+  margin-inline-end: var(--space-2);
+  border-top: 3px solid var(--color-proxy);
+  vertical-align: middle;
+  content: '';
+}
+
+figcaption .mock::before {
+  border-top: 3px dashed var(--color-mock);
+}
+
+.actions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: var(--space-3);
+}
+
+.primary,
+.secondary,
+.copy {
+  display: inline-flex;
+  align-items: center;
+  min-height: var(--target);
+  padding-inline: var(--space-5);
+  border: 1px solid var(--color-control);
+  border-radius: var(--radius-m);
+  color: var(--color-text);
+  font-weight: var(--weight-strong);
+  text-decoration: none;
+}
+
+.primary,
+.primary:hover {
+  border-color: var(--color-primary);
+  background: var(--color-primary);
+  color: var(--color-on-primary);
+}
+
+/* Demonstration: who answers, then the application, Mimicway and the real service, tied by what is imitated or real. */
+
+#try {
+  padding-top: var(--space-4);
+}
+
+.demo {
+  margin-top: var(--space-5);
+  padding: clamp(1rem, 3vw, 2rem);
+  border: 1px solid var(--color-border);
+  border-radius: var(--radius-m);
+  background: var(--color-surface);
+}
+
+fieldset {
+  display: flex;
+  flex-wrap: wrap;
+  gap: var(--space-2) var(--space-3);
+}
+
+legend {
+  margin-bottom: var(--space-2);
+  color: var(--color-text);
+  font-size: 1.15rem;
+  font-weight: var(--weight-heavy);
+}
+
+label {
+  display: flex;
+  flex: 1 1 14rem;
+  align-items: center;
+  gap: var(--space-3);
+  min-height: 3.25rem;
+  padding: var(--space-2) var(--space-4);
+  border: 2px dashed var(--color-mock);
+  border-radius: var(--radius-m);
+  cursor: pointer;
+}
+
+label:has(#state-real) {
+  border: 2px solid var(--color-proxy);
+}
+
+label:hover {
+  background: var(--color-hover);
+}
+
+label:has(:checked) {
+  background: var(--color-mock-bg);
+  color: var(--color-mock-text);
+}
+
+label:has(#state-real:checked) {
+  background: var(--color-proxy-bg);
+  color: var(--color-proxy-text);
+}
+
+label:has(:focus-visible) {
+  outline: 3px solid var(--color-focus);
+  outline-offset: 2px;
+}
+
+input {
+  flex: none;
+  width: 1.2rem;
+  height: 1.2rem;
+  margin: 0;
+  accent-color: var(--color-primary);
+}
+
+input:focus-visible {
+  outline: none;
+}
+
+.scene {
+  display: grid;
+  grid-template-columns: 12.5rem minmax(3rem, 1fr) 11rem minmax(3rem, 1fr) 11rem;
+  align-items: center;
+  margin-block: var(--space-6) var(--space-4);
+  text-align: center;
+}
+
+.scene h3 {
+  color: var(--color-text);
+  font-size: 1.05rem;
+}
+
+.mimicway,
+.service {
+  display: grid;
+  gap: var(--space-1);
+  align-content: center;
+  min-height: 7rem;
+  padding: var(--space-3);
+  border: 2px solid var(--color-proxy);
+  border-radius: var(--radius-m);
+  background: var(--color-proxy-bg);
+  line-height: 1.3;
+}
+
+.mock .mimicway {
+  border: 2px dashed var(--color-mock);
+  background: var(--color-mock-bg);
+}
+
+.real .mimicway {
+  border: 2px dashed var(--color-mock);
+  background: none;
+}
+
+.service.unused {
+  border-color: var(--color-border);
+  background: none;
+}
+
+.unused h3,
+.unused span {
+  color: var(--color-text-muted);
+}
+
+.link {
+  width: 100%;
+  height: 4.5rem;
+  overflow: visible;
+}
+
+.link.real {
+  fill: var(--color-proxy);
+}
+
+.link.mock {
+  fill: none;
+  stroke: var(--color-mock);
+  stroke-width: 2;
+  stroke-dasharray: 5 3;
+}
+
+#stick .body {
+  stroke-width: 6;
+  stroke-dasharray: 16 4;
+}
+
+.link.unused {
+  opacity: 0.22;
+}
+
+.app h3 {
+  margin-bottom: var(--space-2);
+}
+
+.screenful {
+  display: grid;
+  gap: var(--space-1);
+  place-items: center;
+  align-content: center;
+  min-height: 14.5rem;
+  padding: var(--space-4);
+  border: 6px solid var(--color-text);
+  border-radius: 18px;
+  background: var(--color-warning-bg);
+  color: var(--color-warning-text);
+  line-height: 1.3;
+}
+
+.screenful.snowstorm {
+  background: var(--color-info-bg);
+  color: var(--color-info-text);
+}
+
+.screenful.down {
+  background: var(--color-danger-bg);
+  color: var(--color-danger-text);
+}
+
+.screenful strong {
+  font-size: 2.4rem;
+  font-variant-numeric: tabular-nums;
+  line-height: 1;
+}
+
+.sky {
+  width: 5rem;
+  height: 5rem;
+  fill: none;
+  stroke: currentcolor;
+  stroke-linecap: round;
+  stroke-linejoin: round;
+  stroke-width: 3;
+}
+
+.state > p {
+  margin-inline: auto;
+  font-size: 1.15rem;
+  text-align: center;
+  text-wrap: balance;
+}
+
+.exchange {
+  margin-top: var(--space-3);
+}
+
+.exchange > div + div {
+  margin-top: var(--space-4);
+}
+
+.exchange h3 {
+  margin-bottom: var(--space-1);
+}
+
+/* What stays folded: for developers. */
+
+details {
+  margin-top: var(--space-5);
+}
+
+details > :not(summary) {
+  margin-top: var(--space-3);
+}
+
+summary {
+  display: list-item;
+  padding-block: var(--space-2);
+  color: var(--color-primary);
+  cursor: pointer;
+}
+
+.copy {
+  min-height: 2rem;
+  margin-top: var(--space-2);
+  padding-inline: var(--space-3);
+  background: var(--color-surface);
+  font: inherit;
+  font-size: var(--type-small);
+  cursor: pointer;
+}
+
+.copy[hidden] {
+  display: none;
+}
+
+/* A screen of the interface, cut around its one service. */
+
+.screen {
+  display: grid;
+  grid-template-columns: minmax(0, 3fr) minmax(0, 2fr);
+  gap: var(--space-4) var(--space-8);
+  align-items: center;
+  margin-top: var(--space-4);
+}
+
+.screen div {
+  aspect-ratio: 912 / 260;
+  overflow: hidden;
+  border: 1px solid var(--color-control);
+  border-radius: var(--radius-m);
+}
+
+.screen img {
+  display: block;
+  width: 140.35%;
+  max-width: none;
+  margin: -27.2% 0 0 -20.18%;
+}
+
+.screen figcaption {
+  display: block;
+  color: var(--color-text);
+  font-size: var(--type-body);
+}
+
+.screen figcaption::before {
+  content: none;
+}
+
+.all {
+  columns: 24rem;
+  column-gap: var(--space-8);
+}
+
+.all li {
+  break-inside: avoid;
+}
+
+.all a {
+  display: inline-block;
+  padding-block: var(--space-1);
+}
+
+/* Installation and trust */
+
+.steps {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: var(--space-8);
+  margin-top: var(--space-5);
+  counter-reset: step;
+}
+
+.steps li > * + * {
+  margin-top: var(--space-3);
+}
+
+/* The steps only: the list of downloads is inside the first one. */
+.steps > li {
+  counter-increment: step;
+}
+
+.steps h3::before {
+  content: counter(step) '. ';
+}
+
+.steps h3,
+.facts dt {
+  color: var(--color-text);
+  font-size: 1.15rem;
+  font-weight: var(--weight-heavy);
+}
+
+.downloads {
+  display: flex;
+  flex-wrap: wrap;
+  gap: var(--space-2);
+}
+
+.downloads a {
+  display: inline-flex;
+  align-items: center;
+  min-height: 2.25rem;
+  padding-inline: var(--space-3);
+  border: 1px solid var(--color-control);
+  border-radius: var(--radius-m);
+  text-decoration: none;
+}
+
+.facts {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(min(100%, 24rem), 1fr));
+  gap: var(--space-6) var(--space-8);
+  margin-top: var(--space-5);
+}
+
+footer {
+  padding-block: var(--space-6) var(--space-10);
+  color: var(--color-text-muted);
+  font-size: var(--type-small);
+}
+
+footer ul {
+  display: flex;
+  padding-top: var(--space-4);
+  border-top: 1px solid var(--color-border);
+  flex-wrap: wrap;
+  gap: 0 var(--space-6);
+}
+
+footer a {
+  display: inline-flex;
+  align-items: center;
+  min-height: var(--target);
+}
+
+@media (width < 60rem) {
+  .hero,
+  .steps,
+  .screen {
+    grid-template-columns: minmax(0, 1fr);
+  }
+
+  .hero figure {
+    max-width: 26rem;
+  }
+
+  /* The scene stands up: the application above, the real service below. */
+  .scene {
+    grid-template-columns: minmax(0, 16rem);
+    justify-content: center;
+  }
+
+  .link {
+    width: 6.5rem;
+    height: 6.5rem;
+    margin-inline: auto;
+    rotate: 90deg;
+  }
+
+  .mimicway,
+  .service {
+    min-height: 5rem;
+  }
+
+  .screenful {
+    min-height: 12rem;
+  }
+}
+
+@media (width < 40rem) {
+  header nav:not(.languages) {
+    order: 1;
+    gap: 0 var(--space-4);
+    width: 100%;
+  }
+}
