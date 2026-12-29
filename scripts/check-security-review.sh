@@ -3,7 +3,8 @@
 # of them does, or when what it says is not so:
 #
 #   scripts/check-security-review.sh binary <binary>   what a binary of this commit says of itself
-#   scripts/check-security-review.sh download          the published release, fetched, then verified without network
+#   scripts/check-security-review.sh download          the published release, fetched, then verified without network;
+#                                                      the last one, while the page names one still in preparation
 #
 # `binary` wants a binary built with cargo-auditable, as the Dockerfile and the release workflow build it, for Linux.
 # `download` wants cosign. Its second half runs with no network but the loopback when this user may use sudo without a
@@ -54,6 +55,18 @@ case "${1:-}" in
   download)
     commands connected > "$work/connected.sh"
     commands isolated > "$work/isolated.sh"
+    # A release being prepared is named by the page before it exists: its commands are then run on the one before.
+    releases=https://github.com/Eoth/mimicway/releases
+    version=$(sed -nE "s|^base=$releases/download/v([0-9.]+)\$|\1|p" "$work/connected.sh")
+    prepared=$(sed -nE '0,/^version = "(.*)"$/s//\1/p' "$root/Cargo.toml")
+    if [ "$version" = "$prepared" ] &&
+      [ "$(curl --silent --head --output /dev/null --write-out '%{http_code}' "$releases/tag/v$version")" = 404 ]; then
+      latest=$(curl --silent --fail --head --output /dev/null --write-out '%{redirect_url}' "$releases/latest")
+      last=${latest##*/v}
+      [[ $last =~ ^[0-9]+(\.[0-9]+){2}$ ]] || { echo "no published release at $releases/latest: $latest" >&2; exit 1; }
+      echo "$version is not published yet: the commands are run on $last."
+      sed -i "s/${version//./\\.}/$last/g" "$work/connected.sh" "$work/isolated.sh"
+    fi
     (cd "$work/here" && env -i PATH="$PATH" HOME="$work/home" bash "$work/connected.sh")
     isolated=(env -i PATH="$PATH" HOME="$work/empty-home")
     if sudo -n true 2> /dev/null; then
