@@ -138,8 +138,8 @@ jobs:
     strategy:
       matrix:
         include:
-          - { target: x86_64-apple-darwin, os: macos-15 }
-          - { target: aarch64-apple-darwin, os: macos-15 }
+          - { target: x86_64-apple-darwin, os: macos-26-intel }
+          - { target: aarch64-apple-darwin, os: macos-26-intel }
           - { target: x86_64-pc-windows-msvc, os: windows-2022 }
     runs-on: ${{ matrix.os }}
     steps:
@@ -279,7 +279,7 @@ jobs:
       fail-fast: false
       matrix:
         include:
-          - { channel: homebrew, os: macos-15 }
+          - { channel: homebrew, os: macos-26 }
           - { channel: homebrew, os: ubuntu-24.04 }
           - { channel: scoop, os: windows-2022 }
     runs-on: ${{ matrix.os }}
