@@ -82,7 +82,7 @@ A native speaker's review is welcome on every translation pull request.
 
 ## Releasing
 
-1. Rehearse: push a change of `.github/workflows/release.yml` to `develop`, or run the Release workflow by hand (Actions > Release > Run workflow). It then does everything a tag does except publish: the binaries of the five targets, their archives (named by the commit), an installation with Homebrew and with Scoop, the second builds compared with the first, the SBOMs. Only the push of a tag runs the `release`, `image`, `channels` and `docker-hub` jobs.
+1. Rehearse: push a change of `.github/workflows/release.yml`, or of a script it runs, to `develop`, or run the Release workflow by hand (Actions > Release > Run workflow). It then does everything a tag does except publish: the binaries of the five targets, their archives (named by the commit), an installation with Homebrew and with Scoop, the second builds compared with the first, the SBOMs. Only the push of a tag runs the `release`, `image`, `channels` and `docker-hub` jobs.
 2. Set the new version in `Cargo.toml`, `frontend/package.json` and `charts/mimicway/Chart.yaml` (run `cargo build` and `npm install` to update the lockfiles), and in the examples of README.md (download section, Helm), k8s/README.md, SECURITY.md (verifying a release) and docs/*/security-review.md.
 3. In `CHANGELOG.md`, rename the `Unreleased` section to `[x.y.z] - YYYY-MM-DD` and add a new empty `Unreleased` above it.
 4. Commit, then push a tag `vx.y.z` on that commit.
