@@ -204,9 +204,12 @@ pub fn build_router_with(
             },
         ),
     };
-    router
+    // The routes are one service for the layers below, which then exist once: a layer wraps each route of its router by
+    // itself, and those of the management API held a sixth of the memory of an instance at rest.
+    Router::new()
+        .fallback_service(router.with_state(state.clone()))
         .layer(axum::middleware::from_fn_with_state(
-            state.clone(),
+            state,
             intercept::intercept_layer,
         ))
         .layer(axum::middleware::from_fn(move |req, next| {
@@ -227,7 +230,6 @@ pub fn build_router_with(
             browser_guard::security_headers,
         ))
         .layer(axum::middleware::from_fn(crate::i18n::language_scope))
-        .with_state(state)
         .layer(axum::middleware::from_fn_with_state(limits, limits::admit))
         .layer(cors)
 }
