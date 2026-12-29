@@ -425,11 +425,17 @@ async fn a_comparison_keeps_no_call_waiting_and_runs_the_scripts_of_what_it_send
     let backend = Backend::default();
     let target = backend.answering(|_| json_answer(200, json!({}))).await;
     let mut service = orders(&target);
-    service.rules[0].script = Some("let n = 0; while n < 200000 { n += 1; } n".into());
-    let mock = Arc::new(Mock::of(service, None).await);
+    let mock = Arc::new(Mock::of(service.clone(), None).await);
     for id in 0..12 {
         mock.get(&format!("/shop/orders/{id}")).await;
     }
+    // Ends at the limit of operations, each of them on a long text: slow however fast the machine and the build are.
+    let endless =
+        r#"let s = "ab"; while s.len() < 1000000 { s += s; } loop { s.to_upper().to_lower(); }"#;
+    service.rules[0].script = Some(endless.into());
+    let url = format!("{}/api/services/shop", mock.root);
+    let put = mock.client.put(url).json(&service).send().await;
+    assert_eq!(put.unwrap().status(), 200);
     let started = std::time::Instant::now();
     mock.get("/shop/orders/12").await;
     let one = started.elapsed();
@@ -445,7 +451,7 @@ async fn a_comparison_keeps_no_call_waiting_and_runs_the_scripts_of_what_it_send
     let (_, answer) = comparison.await.unwrap();
     assert_eq!(answer["compared"].as_array().unwrap().len(), 3);
     assert_eq!(answer["not_sent"][0]["count"], 10);
-    assert!(longest < one, "{longest:?} for a script of {one:?}");
+    assert!(longest < one / 2, "{longest:?} for a script of {one:?}");
 }
 
 #[tokio::test]
