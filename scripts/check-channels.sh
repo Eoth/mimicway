@@ -58,12 +58,15 @@ case $channel in
       "$(cygpath -w "$work/channels/scoop/bucket/mimicway.json")"
     installed=$scoop/apps/mimicway/current/mimicway.exe
     [ -e "$scoop/shims/mimicway.exe" ] || { echo "scoop put no mimicway on the path" >&2; exit 1; }
-    unzip -q "$archives/mimicway-$version-x86_64-pc-windows-msvc.zip" -d "$work"
+    # Not unzip: a Windows runner may have none.
+    "$python" -m zipfile -e "$archives/mimicway-$version-x86_64-pc-windows-msvc.zip" "$work"
     released=$work/mimicway-$version-x86_64-pc-windows-msvc/mimicway.exe
     ;;
   *) echo "unknown package manager: $channel" >&2; exit 2 ;;
 esac
 
-cmp "$installed" "$released"
+# By their sums, with the command that already read the archives: cmp may be missing where unzip is.
+[ "$("${sum[@]}" < "$installed")" = "$("${sum[@]}" < "$released")" ] ||
+  { echo "$installed is not the binary of the archive" >&2; exit 1; }
 "$installed" report | sed -n 1p
 echo "Installed with $channel: the binary of the release."
