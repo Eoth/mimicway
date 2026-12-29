@@ -60,8 +60,8 @@ case "${1:-}" in
     version=$(sed -nE "s|^base=$releases/download/v([0-9.]+)\$|\1|p" "$work/connected.sh")
     prepared=$(sed -nE '0,/^version = "(.*)"$/s//\1/p' "$root/Cargo.toml")
     if [ "$version" = "$prepared" ] &&
-      [ "$(curl --silent --head --output /dev/null --write-out '%{http_code}' "$releases/tag/v$version")" = 404 ]; then
-      latest=$(curl --silent --fail --head --output /dev/null --write-out '%{redirect_url}' "$releases/latest")
+      [ "$(curl -sS --head --output /dev/null --write-out '%{http_code}' "$releases/download/v$version/SHA256SUMS")" = 404 ]; then
+      latest=$(curl -sS --fail --head --output /dev/null --write-out '%{redirect_url}' "$releases/latest")
       last=${latest##*/v}
       [[ $last =~ ^[0-9]+(\.[0-9]+){2}$ ]] || { echo "no published release at $releases/latest: $latest" >&2; exit 1; }
       echo "$version is not published yet: the commands are run on $last."
