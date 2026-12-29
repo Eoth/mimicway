@@ -6,6 +6,9 @@ const API = 'http://localhost:7342/api';
 // Headless Chromium hides scroll bars unless told otherwise, and the room a scroll bar takes is what narrows the lines
 // of a field: this file keeps them, which a launch option does for a whole file only.
 test.use({ launchOptions: { ignoreDefaultArgs: ['--hide-scrollbars'] } });
+// These options give the file a browser and a worker of its own, which has judged no screen yet: the six audits of
+// fixtures.mjs, shared by the other files, are all paid by its one test, and take two thirds of its time.
+test.describe.configure({ timeout: 60_000 });
 
 test.beforeEach(async ({ request }) => {
   await request.delete(`${API}/config/reset`);
