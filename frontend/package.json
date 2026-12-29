@@ -29,7 +29,7 @@
     "@testing-library/jest-dom": "^8.0.0",
     "@testing-library/svelte": "^5.4.2",
     "deepmerge": "file:./vendor/deepmerge",
-    "fast-check": "^4.10.2",
+    "fast-check": "^5.0.1",
     "jsdom": "^31.0.1",
     "prettier": "3.10.1",
     "prettier-plugin-svelte": "4.2.0",
