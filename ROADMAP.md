@@ -398,7 +398,7 @@ Defects and debts found on the way. They are taken by bundle: the items of a bun
 | Where the relay goes | E83 | E80, which it waits for |
 | Screen reader | E15 | "Accessible" (0.6) |
 | Proxy path and suggestions | E7, E34, E35, E36, E46, E59, E61, E64, E65, E66, E68, E70, E75, E48, E82, E89 | "Recorded, without personal data" (0.7) |
-| Builders and rule engine | E2, E28, E45, E87, E88, E91, and E9, E54 and E67 once decided | "Guided and explained" (0.7) |
+| Builders and rule engine | E2, E28, E45, E87, E88, E91, E92, and E9, E54 and E67 once decided | "Guided and explained" (0.7) |
 | Tests | E6 | the first theme that touches them |
 | Memory and time bounds | E90 | the first theme that touches the imports |
 | Kafka and TCP | E3, E4 | "Protocols" (1.1) |
@@ -571,6 +571,16 @@ Size XS
 **Why.** `1e400` and a lone surrogate (`"\ud83d"`) are JSON that some services send, and `serde_json` refuses: the comparison with the real service (`src/server/drift.rs`) then says that the body is of another format than the mock's.
 
 **Done when.** Such a body is compared, or said to be unreadable rather than of another format.
+
+### E92. The JSON and XML editors copy the whole document at each change
+
+Size S
+
+**Why.** `JsonResponseBuilder`, `XmlResponseBuilder`, `JsonPasteBuilder` and `XmlPasteBuilder` each hold their own copy of the same `deepClone` (`JSON.parse(JSON.stringify(…))`), and run it on the whole document to change one value, so the work grows with the document and not with the change.
+
+**What.** The four editors read and write a value by its path with `get` and `update` of `@yaltaan/core/object` (npm, MIT, no dependency of its own), which copy only what the path goes through. Tried on 2026-12-27 with a build that preceded its 1.0: the 718 interface tests stayed green unchanged, and the editors with their shared module lost 92 lines; with a few other small replacements, the compressed scripts went from 108,704 to 110,950 bytes (Brotli). The raw TCP form stays as it is: the same trial made it longer, for 7,435 bytes more. A new dependency in the page is justified in the commit message, as [CONTRIBUTING](CONTRIBUTING.md) asks.
+
+**Done when.** No `deepClone` is left in the four editors, a test on a large document shows that a change copies only the path it goes through, the interface tests pass unchanged, and the weight of the page is measured before and after.
 
 ### E46. `OPTIONS` requests that reach the services
 
