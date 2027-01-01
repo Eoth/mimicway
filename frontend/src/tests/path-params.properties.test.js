@@ -1,7 +1,7 @@
 // Properties of path-params.js on generated URL patterns (fast-check): the parameter picker offers the names of the
 // pattern's {name} and :name segments, in order, once each, and nothing else.
 import { describe, it, expect } from 'vitest';
-import fc from 'fast-check';
+import * as fc from 'fast-check';
 import { seeded } from './helpers/fast-check-seed.js';
 import { extractPathParamNames, combinePathParamNames } from '../lib/path-params.js';
 
@@ -15,8 +15,8 @@ const segment = fc.oneof(
 const distinct = (names) => [...new Set(names)];
 
 describe('path-params properties', () => {
-  it('a pattern gives the names of its parameter segments, in order of first appearance, once each', () => {
-    fc.assert(
+  it('a pattern gives the names of its parameter segments, in order of first appearance, once each', async () => {
+    await fc.assert(
       fc.property(fc.array(segment, { maxLength: 8 }), fc.boolean(), (segments, trailingSlash) => {
         const pattern = `/${segments.map((s) => s.text).join('/')}${trailingSlash ? '/' : ''}`;
         expect(extractPathParamNames(pattern)).toEqual(distinct(segments.map((s) => s.name).filter(Boolean)));
@@ -25,8 +25,8 @@ describe('path-params properties', () => {
     );
   });
 
-  it('whatever the text, the names are distinct, not empty, and free of slashes', () => {
-    fc.assert(
+  it('whatever the text, the names are distinct, not empty, and free of slashes', async () => {
+    await fc.assert(
       fc.property(fc.string(), (pattern) => {
         const names = extractPathParamNames(pattern);
         expect(names).toEqual(distinct(names));
@@ -36,8 +36,8 @@ describe('path-params properties', () => {
     );
   });
 
-  it('several patterns give the names of each, in order, once each', () => {
-    fc.assert(
+  it('several patterns give the names of each, in order, once each', async () => {
+    await fc.assert(
       fc.property(fc.array(fc.string(), { maxLength: 4 }), (patterns) => {
         expect(combinePathParamNames(patterns)).toEqual(distinct(patterns.flatMap(extractPathParamNames)));
       }),

@@ -1,4 +1,4 @@
-import fc from 'fast-check';
+import * as fc from 'fast-check';
 import { describe, expect, it } from 'vitest';
 import { actionsOf, layoutOf, servicesOf, visible } from '../lib/sequence.js';
 import { seeded } from './helpers/fast-check-seed.js';
@@ -48,14 +48,14 @@ describe('the actions read in the request log', () => {
     expect(actionsOf(logs.slice(0, 1), 1000)[0].key).toBe(actionsOf(logs, 1000)[0].key);
   });
 
-  it('gives each call once, in an action of its trace, whatever the log', () => {
+  it('gives each call once, in an action of its trace, whatever the log', async () => {
     const drawn = fc.record({
       service: fc.constantFrom('a', 'b', 'c'),
       answered: fc.integer({ min: 0, max: 20_000 }),
       duration: fc.option(fc.integer({ min: 0, max: 5000 }), { nil: undefined }),
       trace: fc.option(fc.constantFrom(trace('a'), trace('b')), { nil: undefined }),
     });
-    fc.assert(
+    await fc.assert(
       fc.property(fc.array(drawn, { maxLength: 30 }), fc.integer({ min: 0, max: 5000 }), (calls, pause) => {
         const logs = calls.map((c, at) => call(c.service, c.answered, c.duration, { trace: c.trace, arrival: at + 1 }));
         const actions = actionsOf(logs, pause);
@@ -118,9 +118,9 @@ describe('the drawing', () => {
     expect(rows.map((row) => row.request.slice(0, 9))).toEqual(['1. GET /a', '2. GET /a', '3. GET /a']);
   });
 
-  it('writes by its number what shows nothing, and makes a file any reader opens', () => {
+  it('writes by its number what shows nothing, and makes a file any reader opens', async () => {
     expect(visible('/a\uffff/\u202egnp.exe\n\0 é 注 😀')).toBe('/a\\u{ffff}/\\u{202e}gnp.exe\\u{a}\\u{0} é 注 😀');
-    fc.assert(
+    await fc.assert(
       fc.property(fc.string({ unit: 'binary', maxLength: 30 }), (path) => {
         const [action] = actionsOf([call('a', 1000, 0, { path })], 1000);
         const [row] = layoutOf(action, ['Your application', 'a'], nameOf).rows;

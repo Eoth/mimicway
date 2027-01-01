@@ -9,7 +9,7 @@
 // Accept, a Content-Type for a body without one), which the command leaves to curl, and HTTP/2. One difference is
 // known and allowed: an empty query (`/x?`) leaves as none (`/x`), curl drops the `?`.
 import { describe, it, expect, beforeAll, afterAll } from 'vitest';
-import fc from 'fast-check';
+import * as fc from 'fast-check';
 import { seeded } from './helpers/fast-check-seed.js';
 import { spawnSync, execFile } from 'node:child_process';
 import { promisify } from 'node:util';
@@ -116,7 +116,7 @@ describe('the command of a kept call, sent by the real curl', () => {
 
   it('sends exactly the request kept, and never a file named by the call', async () => {
     await fc.assert(
-      fc.asyncProperty(call, async (kept) => {
+      fc.property(call, async (kept) => {
         if (bodyNeedsFile(kept)) fs.writeFileSync(path.join(dir, bodyFileName(kept)), kept.request.body.text);
         received.length = 0;
         await run('sh', ['-c', `${curlCommand(kept, origin)} --silent --show-error`], { cwd: dir });

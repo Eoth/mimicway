@@ -2,7 +2,7 @@
 // stand-in curl that prints the arguments it received, which must be exactly those the call gives, whatever the
 // characters of its path, query, headers and body (quotes, newlines, $, backticks, backslashes, non-ASCII).
 import { describe, it, expect, beforeAll, afterAll } from 'vitest';
-import fc from 'fast-check';
+import * as fc from 'fast-check';
 import { seeded } from './helpers/fast-check-seed.js';
 import { spawnSync } from 'node:child_process';
 import fs from 'node:fs';
@@ -102,8 +102,8 @@ const SHELL_TIMEOUT_MS = 60000;
 describe('the command of a kept call', () => {
   it(
     'hands curl exactly the arguments of the call, in every shell',
-    () => {
-      fc.assert(
+    async () => {
+      await fc.assert(
         fc.property(call, fc.constantFrom('http://localhost:7342', "http://it's.test"), (generated, origin) => {
           const command = curlCommand(generated, origin);
           fc.pre(command !== null);
@@ -119,8 +119,8 @@ describe('the command of a kept call', () => {
 
   it(
     'quotes a word only when the shell would read something in it',
-    () => {
-      fc.assert(
+    async () => {
+      await fc.assert(
         fc.property(text, (value) => {
           expect(argumentsReceived(shells[0], `curl ${shellArg(value)}`)).toEqual([value]);
         }),
@@ -260,7 +260,7 @@ describe('what the command says', () => {
     expect(commandRefusal(kept(), 'http://h')).toBeNull();
   });
 
-  it('never writes a control or invisible character in a command, whatever the call', () => {
+  it('never writes a control or invisible character in a command, whatever the call', async () => {
     const anyChar = fc.oneof(fc.constantFrom(...UNSAFE_SAMPLES), fc.string({ unit: 'grapheme', maxLength: 3 }));
     const anyText = fc.array(anyChar, { maxLength: 6 }).map((p) => p.join(''));
     const anyCall = fc.record({
@@ -273,7 +273,7 @@ describe('what the command says', () => {
         body: fc.record({ text: anyText, content_type: fc.constant(null) }),
       }),
     });
-    fc.assert(
+    await fc.assert(
       fc.property(anyCall, (generated) => {
         const command = curlCommand(generated, 'http://h');
         if (command === null) return;

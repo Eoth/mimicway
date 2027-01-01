@@ -11,7 +11,7 @@
 // setup.js installs `refuseUnseeded` in every test file: a property whose seed did not come from here fails with a
 // sentence that says so (fast-check-seed.test.js shows it). Not seen: `fc.sample` and `fc.statistics`, which draw
 // outside a property run, and a run with `noGlobalPlugins`; that test refuses both by reading the sources.
-import fc from 'fast-check';
+import * as fc from 'fast-check';
 
 // Shared by every copy of this module: Vitest evaluates it again for each test file, while fast-check, loaded from
 // node_modules, keeps one list of global plugins per worker.

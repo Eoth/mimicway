@@ -1,7 +1,7 @@
 // The template help of the builders. The catalogue it reads is rendered by the engine in a Rust test
 // (src/engine/template/catalog_judge.rs): what these tests tie to the catalogue, the engine has judged.
 import { describe, it, expect } from 'vitest';
-import fc from 'fast-check';
+import * as fc from 'fast-check';
 import { seeded } from './helpers/fast-check-seed.js';
 import catalog from '../lib/template-catalog.json';
 import {
@@ -86,8 +86,8 @@ describe('expressions of a free text', () => {
     expect(expressionProblems('Hi {{query.id')).toHaveLength(1);
   });
 
-  it('never break on any text', () => {
-    fc.assert(
+  it('never break on any text', async () => {
+    await fc.assert(
       fc.property(fc.string(), fc.nat(), (text, at) => {
         expect(Array.isArray(expressionProblems(text))).toBe(true);
         const caret = at % (text.length + 1);

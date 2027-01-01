@@ -1,6 +1,6 @@
 import { describe, it, expect, vi } from 'vitest';
 import { render, fireEvent, waitFor } from '@testing-library/svelte';
-import fc from 'fast-check';
+import * as fc from 'fast-check';
 import { tick } from 'svelte';
 import ConditionForm from '../lib/components/ConditionForm.svelte';
 import ServiceForm from '../lib/components/ServiceForm.svelte';
@@ -32,7 +32,7 @@ describe('the text of a table', () => {
 
   it('gives back the cells of a file it was saved to, none of which a spreadsheet runs', async () => {
     await fc.assert(
-      fc.asyncProperty(table, fc.constantFrom(',', ';'), async (saved, separator) => {
+      fc.property(table, fc.constantFrom(',', ';'), async (saved, separator) => {
         const text = fileText(saved, separator);
         // As a spreadsheet reads the file.
         for (const read of parseCsv(text, separator).flat()) expect(read).not.toMatch(/^[=+\-@\t\r\n]/);

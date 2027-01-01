@@ -53,7 +53,7 @@ describe('what a response says of its failures', () => {
 });
 
 describe('The scenarios of a rule', () => {
-  it('come back unchanged from cards that nobody touched, whatever their response holds', () => {
+  it('come back unchanged from cards that nobody touched, whatever their response holds', async () => {
     const text = fc.string({ maxLength: 8 });
     const fragment = fc.oneof(
       text.map((value) => ({ type: 'Literal', value })),
@@ -72,7 +72,7 @@ describe('The scenarios of a rule', () => {
         callbacks: fc.constant([{ url: '{{body.url}}', method: 'POST', delay_ms: 5, headers: [], body: 'x' }]),
       }),
     });
-    fc.assert(
+    await fc.assert(
       fc.property(scenario, (one) => {
         expect(fromCard(toCard(one))).toEqual(one);
       }),

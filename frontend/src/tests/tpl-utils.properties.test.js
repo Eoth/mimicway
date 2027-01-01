@@ -3,7 +3,7 @@
 // with its escapes, XML text with its entities. Every way into the builders must keep to that, or a template goes
 // through the structured view and comes back different, or invalid.
 import { describe, it, expect } from 'vitest';
-import fc from 'fast-check';
+import * as fc from 'fast-check';
 import { seeded } from './helpers/fast-check-seed.js';
 import {
   exampleJsonToFields,
@@ -102,8 +102,8 @@ const { jsonExample } = fc.letrec((tie) => ({
 }));
 
 describe('tpl-utils properties (JSON)', () => {
-  it('fields written as a template read back as the same fields', () => {
-    fc.assert(
+  it('fields written as a template read back as the same fields', async () => {
+    await fc.assert(
       fc.property(fc.array(jsonField, { maxLength: 4 }), (fields) => {
         const template = fieldsToTemplate(fields);
         expect(validateTemplateAsJson(template)).toBeNull();
@@ -113,8 +113,8 @@ describe('tpl-utils properties (JSON)', () => {
     );
   });
 
-  it('a pasted example becomes a template that is the example itself', () => {
-    fc.assert(
+  it('a pasted example becomes a template that is the example itself', async () => {
+    await fc.assert(
       fc.property(jsonExample, (example) => {
         const template = fieldsToTemplate(exampleJsonToFields(example));
         expect(validateTemplateAsJson(template)).toBeNull();
@@ -124,8 +124,8 @@ describe('tpl-utils properties (JSON)', () => {
     );
   });
 
-  it('any text either reads as fields or is refused with a message, never with a crash', () => {
-    fc.assert(
+  it('any text either reads as fields or is refused with a message, never with a crash', async () => {
+    await fc.assert(
       fc.property(fc.oneof(fc.string(), fc.json()), (text) => {
         try {
           expect(Array.isArray(templateToFields(text))).toBe(true);
@@ -232,8 +232,8 @@ const tree = (xml) => {
 };
 
 describe('tpl-utils properties (XML)', () => {
-  it('fields written as a template read back as the same fields', () => {
-    fc.assert(
+  it('fields written as a template read back as the same fields', async () => {
+    await fc.assert(
       fc.property(
         tag,
         attributes(xmlAttrRaw),
@@ -247,8 +247,8 @@ describe('tpl-utils properties (XML)', () => {
     );
   });
 
-  it('a pasted example becomes a template that is the example itself', () => {
-    fc.assert(
+  it('a pasted example becomes a template that is the example itself', async () => {
+    await fc.assert(
       fc.property(tag, fc.array(xmlNode, { minLength: 1, maxLength: 3 }), (rootTag, children) => {
         const example = serialize({ tag: rootTag, attrs: [], children });
         const { rootTag: root, rootAttributes, fields } = exampleXmlToFields(example);

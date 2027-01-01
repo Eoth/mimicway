@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import fc from 'fast-check';
+import * as fc from 'fast-check';
 import { seeded } from './helpers/fast-check-seed.js';
 import { highlightRhai } from '../lib/rhai-highlight.js';
 import { RHAI_KEYWORDS } from '../lib/rhai-functions.js';
@@ -8,7 +8,7 @@ const kinds = (text) => highlightRhai(text).map(({ text, kind }) => [text, kind]
 
 describe('highlightRhai', () => {
   // The colored copy lies under the text area: a character lost or added would shift every color after it.
-  it('gives back the text exactly, whatever it holds', () => {
+  it('gives back the text exactly, whatever it holds', async () => {
     const piece = fc.constantFrom(
       'let',
       'fn',
@@ -34,7 +34,7 @@ describe('highlightRhai', () => {
       'é',
       '🙂',
     );
-    fc.assert(
+    await fc.assert(
       fc.property(
         fc.oneof(
           fc.string({ unit: 'binary' }),

@@ -35,7 +35,7 @@ async function save(container, onSave) {
 }
 
 describe('The callbacks of a rule', () => {
-  it('come back unchanged from cards that nobody touched', () => {
+  it('come back unchanged from cards that nobody touched', async () => {
     const name = fc.stringMatching(/^[A-Za-z-]{1,9}$/);
     const value = fc.stringMatching(/^([!-~]([ -~]{0,8}[!-~])?)?$/);
     const callback = fc.record({
@@ -45,7 +45,7 @@ describe('The callbacks of a rule', () => {
       headers: fc.array(fc.record({ name, value }), { maxLength: 3 }),
       body: fc.string(),
     });
-    fc.assert(
+    await fc.assert(
       fc.property(callback, (one) => {
         expect(fromCard(toCard(one))).toEqual(one);
         expect(refusalOf([toCard(one)])).toBeNull();

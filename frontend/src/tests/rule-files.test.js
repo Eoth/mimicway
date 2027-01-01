@@ -1,5 +1,5 @@
 import { fireEvent, render, waitFor } from '@testing-library/svelte';
-import fc from 'fast-check';
+import * as fc from 'fast-check';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 import ConfigImport from '../lib/components/ConfigImport.svelte';
 import RuleForm from '../lib/components/RuleForm.svelte';
@@ -153,7 +153,7 @@ describe('the files of a configuration', () => {
   it('come back as they were from the text that holds them', async () => {
     const bytes = fc.uint8Array({ maxLength: 300 });
     await fc.assert(
-      fc.asyncProperty(bytes, async (kept) => {
+      fc.property(bytes, async (kept) => {
         api.readFile.mockResolvedValue(new Blob([kept]));
         const files = JSON.parse(JSON.stringify(await readFiles([SHA])));
         api.sendFile.mockClear();

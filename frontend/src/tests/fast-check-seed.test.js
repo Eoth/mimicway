@@ -1,7 +1,7 @@
 // Tests of the seeds of the interface's property tests: a property whose seed did not come from
 // helpers/fast-check-seed.js fails, and no source draws cases where that check cannot see it.
 import { describe, it, expect } from 'vitest';
-import fc from 'fast-check';
+import * as fc from 'fast-check';
 import { readdirSync, readFileSync } from 'node:fs';
 import { join, relative } from 'node:path';
 import { chosen, seeded } from './helpers/fast-check-seed.js';
@@ -19,20 +19,20 @@ function sources(dir) {
 const always = fc.property(fc.nat(), () => true);
 
 describe('the seed of a property test', () => {
-  it('refuses a property that draws its own seed, or one written without seeded()', () => {
-    expect(() => fc.assert(always)).toThrow(/not one given by seeded\(\)/);
-    expect(() => fc.assert(always, { numRuns: 5 })).toThrow(/not one given by seeded\(\)/);
-    expect(() => fc.assert(always, { seed: 1234567, numRuns: 5 })).toThrow(/seed 1234567, not one given/);
+  it('refuses a property that draws its own seed, or one written without seeded()', async () => {
+    await expect(fc.assert(always)).rejects.toThrow(/not one given by seeded\(\)/);
+    await expect(fc.assert(always, { numRuns: 5 })).rejects.toThrow(/not one given by seeded\(\)/);
+    await expect(fc.assert(always, { seed: 1234567, numRuns: 5 })).rejects.toThrow(/seed 1234567, not one given/);
   });
 
   it('refuses an asynchronous property without its seed too', async () => {
-    await expect(fc.assert(fc.asyncProperty(fc.nat(), async () => true))).rejects.toThrow(/not one given by seeded/);
+    await expect(fc.assert(fc.property(fc.nat(), async () => true))).rejects.toThrow(/not one given by seeded/);
   });
 
-  it('accepts a property whose seed seeded() gave, and replays the same cases', () => {
-    const drawn = () => {
+  it('accepts a property whose seed seeded() gave, and replays the same cases', async () => {
+    const drawn = async () => {
       const seen = [];
-      fc.assert(
+      await fc.assert(
         fc.property(fc.string(), (text) => {
           seen.push(text);
         }),
@@ -40,7 +40,7 @@ describe('the seed of a property test', () => {
       );
       return seen;
     };
-    expect(drawn()).toEqual(drawn());
+    expect(await drawn()).toEqual(await drawn());
   });
 
   it('takes the written seed, or a readable FAST_CHECK_SEED, and stops on an unreadable one', () => {
@@ -69,6 +69,7 @@ describe('the seed of a property test', () => {
       for (const [pattern, what] of [
         [/\bnoGlobalPlugins\b/, 'a run that skips the check of its seed'],
         [/\b(?:sample|statistics)\s*\(/, 'cases drawn outside a property run'],
+        [/(?<!\bawait )\bfc\.assert\(/, 'a property that its test does not wait for: it would pass whatever it finds'],
         [/\b(?:configureGlobal|resetConfigureGlobal)\s*\(/, 'a configuration shared outside the helper'],
       ]) {
         if (pattern.test(text)) problems.push(`${where}: ${what}`);

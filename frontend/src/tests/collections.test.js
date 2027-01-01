@@ -1,6 +1,6 @@
 import { describe, it, expect, vi } from 'vitest';
 import { render, fireEvent, waitFor } from '@testing-library/svelte';
-import fc from 'fast-check';
+import * as fc from 'fast-check';
 import ServiceForm from '../lib/components/ServiceForm.svelte';
 import { fromFields, toFields } from '../lib/collections.js';
 import { parseExact } from '../lib/exact-json.js';
@@ -18,8 +18,8 @@ describe('the fields of the collections', () => {
     items: fc.array(item, { maxLength: 5 }),
   });
 
-  it('give back the collections they were filled from', () => {
-    fc.assert(
+  it('give back the collections they were filled from', async () => {
+    await fc.assert(
       fc.property(fc.array(collection), (collections) => {
         const kept = collections.map(({ path, table, items }) => ({
           path,
@@ -36,13 +36,13 @@ describe('the fields of the collections', () => {
   });
 
   // Every whole number the server keeps as such, on both sides of what JavaScript holds.
-  it('keep the whole numbers past 2^53', () => {
+  it('keep the whole numbers past 2^53', async () => {
     const near = (n) => fc.bigInt(n - 9n, n + 9n);
     const number = fc.oneof(
       fc.bigInt(-(2n ** 63n), 2n ** 64n - 1n),
       ...[0n, 2n ** 53n, -(2n ** 53n), 10n ** 15n, 10n ** 16n, 2n ** 64n - 10n].map(near),
     );
-    fc.assert(
+    await fc.assert(
       fc.property(fc.array(number, { minLength: 1 }), (numbers) => {
         const list = `[${numbers.map((n) => `{"id":${n},"in":[${n},{"n":${n}}],"text":"${n}"}`).join(',')}]`;
         const sent = `[{"path":"/o/{id}","items":${list}}]`;

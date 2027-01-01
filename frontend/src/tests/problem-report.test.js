@@ -1,5 +1,5 @@
 import { describe, it, expect } from 'vitest';
-import fc from 'fast-check';
+import * as fc from 'fast-check';
 import { readReport, requestOf, writeReport } from '../lib/problem-report.js';
 import { explanation } from './helpers/screens.js';
 import { seeded } from './helpers/fast-check-seed.js';
@@ -20,8 +20,8 @@ const request = fc.record({
 });
 
 describe('a problem report', () => {
-  it('is read back whatever the request holds and whatever a ticket writes around it', () => {
-    fc.assert(
+  it('is read back whatever the request holds and whatever a ticket writes around it', async () => {
+    await fc.assert(
       fc.property(request, fc.string(), (sent, around) => {
         const written = writeReport({ request: sent, explanation, about });
         const before = around.replaceAll('{"mimicway_report"', '');
