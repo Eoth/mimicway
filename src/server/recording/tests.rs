@@ -676,7 +676,9 @@ async fn requests_a_rule_reads_alike_are_not_mixed_up() {
             ("/a", _) => (StatusCode::MOVED_PERMANENTLY, [("location", "/a/")]).into_response(),
             // Elsewhere, under a name that ends alike: an answer as any other.
             ("/c", _) => (StatusCode::FOUND, [("location", "/other/c/")]).into_response(),
-            ("/b", _) => (StatusCode::FOUND, [("location", "/login/?été")]).into_response(),
+            ("/b", _) => {
+                (StatusCode::FOUND, [("location", "/login/?été".as_bytes())]).into_response()
+            }
             (_, accept) => format!("{} {accept:?}", parts.uri.path()).into_response(),
         },
         &[

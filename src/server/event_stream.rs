@@ -114,7 +114,8 @@ pub(crate) async fn respond(
         response = response.header(header::CACHE_CONTROL, "no-cache");
     }
     for (name, value) in &headers {
-        match HeaderValue::from_str(value) {
+        // From its bytes, as for any other answer (intercept.rs): an accented letter is carried.
+        match HeaderValue::from_bytes(value.as_bytes()) {
             Ok(hv) => response = response.header(name.as_str(), hv),
             Err(_) => tracing::warn!(
                 service_key = %service.name, rule = %rule.name, header = %name,

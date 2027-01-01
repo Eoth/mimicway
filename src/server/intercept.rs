@@ -960,7 +960,8 @@ async fn handle_service(
         log(answering, status.as_u16(), captured);
         let mut response = axum::http::Response::builder().status(status);
         for (name, value) in &resp_headers {
-            match HeaderValue::from_str(value) {
+            // From its bytes: an accented letter is one that a header may carry, and `from_str` refuses it.
+            match HeaderValue::from_bytes(value.as_bytes()) {
                 Ok(hv) => response = response.header(name.as_str(), hv),
                 // A rendered value may hold a line break or a control character taken from the request, which no
                 // header can carry: the header is left out rather than the response failing.
@@ -1800,6 +1801,10 @@ mod tests {
                         name: "X-Echo".into(),
                         value: "{{body./note}}".into(),
                     },
+                    HeaderEntry {
+                        name: "X-Author".into(),
+                        value: "Zoé, {{path.job}}".into(),
+                    },
                 ],
                 body: vec![],
                 chaos: None,
@@ -1827,6 +1832,8 @@ mod tests {
                 .unwrap();
             assert_eq!(resp.status().as_u16(), 201);
             assert!(resp.headers().get("x-echo").is_none());
+            let author = resp.headers()["x-author"].as_bytes();
+            assert_eq!(author, format!("Zoé, {job}").as_bytes());
             locations.push(resp.headers()["location"].to_str().unwrap().to_string());
         }
         assert_eq!(

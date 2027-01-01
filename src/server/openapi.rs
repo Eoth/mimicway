@@ -437,8 +437,9 @@ impl<'a> Reader<'a> {
                 _ => sampler.plain(header.get("schema").unwrap_or(header), Some(name))?,
             };
             let sendable = axum::http::HeaderName::from_bytes(name.as_bytes()).is_ok();
-            match value.filter(|value| sendable && axum::http::HeaderValue::from_str(value).is_ok())
-            {
+            match value.filter(|value| {
+                sendable && axum::http::HeaderValue::from_bytes(value.as_bytes()).is_ok()
+            }) {
                 Some(value) => headers.push(HeaderEntry {
                     name: name.to_string(),
                     value,
@@ -570,7 +571,8 @@ fn preferred<'a>(types: impl Iterator<Item = &'a str>) -> Option<&'a str> {
     let types: Vec<&str> = types
         .take(MAX_LISTED)
         .filter(|media| {
-            media.len() <= MAX_MEDIA && axum::http::HeaderValue::from_str(media).is_ok()
+            media.len() <= MAX_MEDIA
+                && axum::http::HeaderValue::from_bytes(media.as_bytes()).is_ok()
         })
         .collect();
     types

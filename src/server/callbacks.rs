@@ -192,7 +192,7 @@ fn render_one(callback: &Callback, mark: &HeaderValue, ctx: &TemplateContext) ->
         // As for the headers of a response, a value that no header can carry is left out.
         let read = (
             HeaderName::from_bytes(name.trim().as_bytes()),
-            HeaderValue::from_str(&value),
+            HeaderValue::from_bytes(value.as_bytes()),
         );
         if let (Ok(name), Ok(value)) = read
             && may_be_written(&name)

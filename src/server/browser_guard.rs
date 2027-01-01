@@ -261,7 +261,7 @@ pub async fn security_headers(
     ];
     for (name, value) in defaults {
         if !headers.contains_key(name)
-            && let Ok(value) = HeaderValue::from_str(&value)
+            && let Ok(value) = HeaderValue::from_bytes(value.as_bytes())
         {
             headers.insert(name, value);
         }

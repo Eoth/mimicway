@@ -261,7 +261,7 @@ fn header_rewrites(
         read += found.len();
         let replacements = replacements(&found, covers);
         let new = (!replacements.is_empty())
-            .then(|| HeaderValue::from_str(&written(text, own, &replacements)).ok())
+            .then(|| HeaderValue::from_bytes(written(text, own, &replacements).as_bytes()).ok())
             .flatten();
         if new.is_some() {
             replaced += replacements.len();

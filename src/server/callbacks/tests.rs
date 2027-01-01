@@ -101,7 +101,8 @@ async fn callbacks_carry_the_values_of_the_request_in_the_order_written() {
         json!([
             {
                 "url": "{{body.callback_url}}/{{body.id}}?token=s3cret", "delay_ms": 300,
-                "headers": [{"name": "X-Order", "value": "{{query.order}}"}, {"name": "X-Bad", "value": "{{body.lines}}"}],
+                "headers": [{"name": "X-Order", "value": "{{query.order}}"}, {"name": "X-Bad", "value": "{{body.lines}}"},
+                            {"name": "X-Author", "value": "Zoé"}],
                 "body": "{\"id\": \"{{body.id}}\", \"status\": \"processing\"}"
             },
             {"url": format!("{there}/done"), "method": "PUT", "body": "done {{body.id}}"}
@@ -123,6 +124,7 @@ async fn callbacks_carry_the_values_of_the_request_in_the_order_written() {
     assert_eq!(first.body, r#"{"id": "p-42", "status": "processing"}"#);
     assert_eq!(first.headers["x-order"], "7");
     assert!(!first.headers.contains_key("x-bad"), "{:?}", first.headers);
+    assert_eq!(first.headers["x-author"].as_bytes(), "Zoé".as_bytes());
     assert_eq!(first.headers["content-type"], "application/json");
     assert_eq!(first.headers[HOP_HEADER], "callback");
     assert_eq!(second.line, "PUT /done");

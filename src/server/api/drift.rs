@@ -157,7 +157,7 @@ pub(super) async fn compare(
     let authorization = match asked.authorization.as_deref().map(str::trim) {
         None | Some("") => None,
         Some(value) => {
-            let mut value = HeaderValue::from_str(value).map_err(|_| {
+            let mut value = HeaderValue::from_bytes(value.as_bytes()).map_err(|_| {
                 AppError::Validation(tr(
                     "The authorization holds a character that no header can carry.",
                     &[],
@@ -470,7 +470,7 @@ fn header_map(headers: &HashMap<String, String>) -> HeaderMap {
     let headers = headers.iter().filter(|(_, value)| *value != REDACTED);
     let headers = headers.filter_map(|(name, value)| {
         let name = HeaderName::from_bytes(name.as_bytes()).ok()?;
-        Some((name, HeaderValue::from_str(value).ok()?))
+        Some((name, HeaderValue::from_bytes(value.as_bytes()).ok()?))
     });
     headers.collect()
 }

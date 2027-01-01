@@ -236,6 +236,10 @@ async fn the_rule_headers_are_rendered_and_override_the_stream_defaults() {
             name: "X-Run".into(),
             value: "{{path.run}}".into(),
         },
+        crate::models::HeaderEntry {
+            name: "X-Author".into(),
+            value: "Zoé".into(),
+        },
     ];
     let (base, _log) = start(config, Limits::default()).await;
     let resp = reqwest::Client::new()
@@ -249,6 +253,7 @@ async fn the_rule_headers_are_rendered_and_override_the_stream_defaults() {
         "text/event-stream; charset=utf-8"
     );
     assert_eq!(resp.headers()["x-run"], "9");
+    assert_eq!(resp.headers()["x-author"].as_bytes(), "Zoé".as_bytes());
     assert_eq!(resp.text().await.unwrap(), "data: from the request\n\n");
 }
 
