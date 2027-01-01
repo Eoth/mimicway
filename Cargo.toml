@@ -106,7 +106,7 @@ schemars = "1"
 tokio = { version = "1", features = ["process", "io-util"] }
 # The judge of the values made from an API description (src/server/openapi/judge.rs): a JSON Schema validator written by
 # others. Without its default features, which fetch references from the network.
-jsonschema = { version = "0.66", default-features = false }
+jsonschema = { version = "0.67", default-features = false }
 # Property-based tests of the code that reads untrusted backend responses (rule suggestions). Pure Rust, runs on
 # stable toolchains on every platform, never part of the shipped binary.
 proptest = "1"
