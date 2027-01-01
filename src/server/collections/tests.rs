@@ -567,6 +567,25 @@ async fn an_item_is_created_then_read() {
     assert_eq!(app.call("GET", "/shop/v1/orders/9", None).await.0, 200);
 }
 
+/// A client may write its path in UTF-8 as it is, without `%C3%A9`: the item made is announced at that path.
+#[tokio::test]
+async fn an_item_made_under_an_accented_path_is_announced() {
+    use tokio::io::{AsyncReadExt, AsyncWriteExt};
+    let app = app(service("/commandés/{id}", json!([]))).await;
+    let address = app.base.trim_start_matches("http://");
+    let mut stream = tokio::net::TcpStream::connect(address).await.unwrap();
+    let request = "POST /shop/commandés HTTP/1.1\r\nhost: localhost\r\ncontent-type: application/json\r\n\
+                   content-length: 8\r\nconnection: close\r\n\r\n{\"id\":7}";
+    stream.write_all(request.as_bytes()).await.unwrap();
+    let mut answer = String::new();
+    stream.read_to_string(&mut answer).await.unwrap();
+    assert!(answer.starts_with("HTTP/1.1 201 "), "{answer}");
+    assert!(
+        answer.contains("location: /shop/commandés/7\r\n"),
+        "{answer}"
+    );
+}
+
 /// A change of the service puts its examples back, a change of another one does not; nothing is written to the
 /// configuration.
 #[tokio::test]

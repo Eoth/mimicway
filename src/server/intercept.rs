@@ -538,7 +538,8 @@ async fn answer_from_collection(
         let id: String = url::form_urlencoded::byte_serialize(id.as_bytes()).collect();
         // Two slashes at its start would name another host.
         let location = format!("/{}/{}", path.trim_matches('/'), id.replace('+', "%20"));
-        response = response.header("location", location);
+        // Its path is the one of the request, which may hold an accented letter: read from its bytes, as below.
+        response = response.header("location", location.as_bytes());
     }
     if let Some(allow) = answered.allow {
         response = response.header("allow", allow);

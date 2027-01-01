@@ -67,7 +67,7 @@ impl BrowserGuard {
             .split(',')
             .map(|o| o.trim().trim_end_matches('/'))
             .filter(|o| !o.is_empty())
-            .filter_map(|o| match HeaderValue::from_str(o) {
+            .filter_map(|o| match HeaderValue::from_bytes(o.as_bytes()) {
                 Ok(v) => Some(v),
                 Err(_) => {
                     tracing::warn!(

@@ -35,6 +35,8 @@ fn parses_a_comma_separated_list_and_ignores_blanks_and_trailing_slashes() {
     assert!(guard.allows(&HeaderValue::from_static("http://localhost:5173")));
     assert!(!guard.allows(&HeaderValue::from_static("http://localhost:5174")));
     assert!(BrowserGuard::new("").allowed_origins.is_empty());
+    let accented = BrowserGuard::new("http://café.test");
+    assert!(accented.allows(&HeaderValue::from_bytes("http://café.test".as_bytes()).unwrap()));
 }
 
 #[test]
