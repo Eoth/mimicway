@@ -1095,17 +1095,17 @@ fn recognise(fields: &Fields, depth: usize, known: &Known) -> Vec<Vec<Found>> {
             let named = named.filter(|(named, _)| {
                 !about[leaf.parent] || matches!(named, Named::Chosen(_)) || known.has(value)
             });
-            let (named, field) = match named {
-                None if let Some(name) = &chosen_as => (own, name.as_ref()),
+            let (named, field) = match (named, &chosen_as) {
+                (None, Some(name)) => (own, name.as_ref()),
                 // The name written beside may say more than a name.
-                Some((named, at)) => match leaves[at].value.text.as_ref() {
+                (Some((named, at)), _) => match leaves[at].value.text.as_ref() {
                     name if matches!(named, Named::Chosen(_)) || is_only_a_name(name) => {
                         (Some(named), name)
                     }
                     _ => (Some(named), leaf.name.as_ref()),
                 },
-                None if leaf.is_name => (None, ""),
-                None => (own, telling(holders, &leaf.name, leaf.parent)),
+                (None, None) if leaf.is_name => (None, ""),
+                (None, None) => (own, telling(holders, &leaf.name, leaf.parent)),
             };
             // By its name or its form, whatever the user chose and whatever else it is.
             let is_credential = || {
