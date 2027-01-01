@@ -375,9 +375,10 @@ jobs:
         run: bash scripts/check-installs.sh compose mimicway:ci
       - name: The Helm chart gives a working instance
         run: bash scripts/check-installs.sh helm mimicway:ci
-      # The end-to-end suite runs the same tests against a server that is already there.
+      # The end-to-end suite runs the same tests against a server that is already there, with the JUnit 6 of the pom:
+      # here with the last JUnit 5, which the helpers work with too.
       - name: The Java helpers, against an instance started by Testcontainers
-        run: mvn --batch-mode --no-transfer-progress --strict-checksums --file helpers/java test -Dmimicway.image=mimicway:ci
+        run: mvn --batch-mode --no-transfer-progress --strict-checksums --file helpers/java test -Djunit.version=5.14.5 -Dmimicway.image=mimicway:ci
       # Its budgets (scripts/budgets.mjs). The image holds the release's Linux binary and nothing else.
       # Last, so that a budget to change hides nothing of what the other steps find.
       - name: What the image and its binary weigh

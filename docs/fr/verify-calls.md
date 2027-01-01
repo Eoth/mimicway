@@ -8,9 +8,9 @@ Un mock dit ce que l'application reçoit. Un test a souvent besoin de savoir aus
 
 Mimicway fournit deux petits clients, pour Java et pour JavaScript, qui chargent les simulations, [repartent de zéro](#repartir-de-zéro-entre-deux-tests) et vérifient. Copiez leurs fichiers source dans vos tests : ils n'ont besoin de rien d'autre que du cadre de test. Les exemples tournent tels quels avec [examples/payment-flow.json](../../examples/payment-flow.json) ; `placeOrder` tient la place de votre application.
 
-### Java et JUnit 5
+### Java et JUnit
 
-Copiez [`Mimicway.java`, `Calls.java` et `MimicwayExtension.java`](../../helpers/java/src/main/java/io/github/eoth/mimicway/) (Java 11 ou plus récent). L'extension charge les simulations une fois, et repart de zéro avant chaque test :
+Copiez [`Mimicway.java`, `Calls.java` et `MimicwayExtension.java`](../../helpers/java/src/main/java/io/github/eoth/mimicway/) (Java 11 ou plus récent, JUnit 5 ou 6). L'extension charge les simulations une fois, et repart de zéro avant chaque test :
 
 ```java
 import static io.github.eoth.mimicway.Calls.to;
