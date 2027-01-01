@@ -39,7 +39,7 @@ indexmap = "2"
 regex-syntax = "0.8"
 
 # XML/SOAP parsing
-quick-xml = "0.42"
+quick-xml = "0.43"
 
 # Regex (NFA, compiled once)
 regex = "1"
