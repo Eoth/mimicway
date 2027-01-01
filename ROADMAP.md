@@ -394,7 +394,7 @@ Defects and debts found on the way. They are taken by bundle: the items of a bun
 
 | Bundle | Items | Goes with |
 |---|---|---|
-| The judges | E49 waits for the maintainer | first, before the themes |
+| The judges | E93; E49 waits for the maintainer | first, before the themes |
 | Where the relay goes | E83 | E80, which it waits for |
 | Screen reader | E15 | "Accessible" (0.6) |
 | Proxy path and suggestions | E7, E34, E35, E36, E46, E59, E61, E64, E65, E66, E68, E70, E75, E48, E82, E89 | "Recorded, without personal data" (0.7) |
@@ -581,6 +581,16 @@ Size S
 **What.** The four editors read and write a value by its path with `get` and `update` of `@yaltaan/core/object` (npm, MIT, no dependency of its own), which copy only what the path goes through. Tried on 2026-12-27 with a build that preceded its 1.0: the 718 interface tests stayed green unchanged, and the editors with their shared module lost 92 lines; with a few other small replacements, the compressed scripts went from 108,704 to 110,950 bytes (Brotli). The raw TCP form stays as it is: the same trial made it longer, for 7,435 bytes more. A new dependency in the page is justified in the commit message, as [CONTRIBUTING](CONTRIBUTING.md) asks.
 
 **Done when.** No `deepClone` is left in the four editors, a test on a large document shows that a change copies only the path it goes through, the interface tests pass unchanged, and the weight of the page is measured before and after.
+
+### E93. A push says when the fuzz targets no longer build
+
+Size XS
+
+**Why.** The image that builds the fuzz targets holds a compiler older than the one of the CI (Rust 1.91 of September 2025 in December 2026), and only a pull request or the weekly campaign uses it. A syntax that it refuses (an `if let` guard, on 2026-12-28) reached `develop` with a green run, and every pull request opened since failed on a file it had not touched.
+
+**What.** When a push changes the Rust sources, the fuzz targets or `.clusterfuzzlite/`, a job of the CI checks the library with the `RUSTUP_TOOLCHAIN` of that image and `--cfg fuzzing` (under two minutes without a cache), and the local CI plays it too. The version is written once, and a test compares it with the one the pinned image declares, or says that it could not be read.
+
+**Done when.** An `if let` guard put back in `src/` turns the run of a push red, and the plan keeps the job off a change of documentation.
 
 ### E46. `OPTIONS` requests that reach the services
 
