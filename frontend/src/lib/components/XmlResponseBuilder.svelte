@@ -134,15 +134,15 @@
   </div>
 
   {#snippet renderValueControls(field, path, idx)}
-    {@const testPath = [...path, idx].join('-')}
+    {const testPath = $derived([...path, idx].join('-'))}
     <FieldValue xml {field} {testPath} update={(prop, value) => updateProp(path, idx, prop, value)} />
   {/snippet}
 
   {#snippet renderNodes(nodeList, path, depth)}
     {#each nodeList as field, idx}
-      {@const nt = field.nodeType || 'value'}
-      {@const testPath = [...path, idx].join('-')}
-      {@const collapsed = nt === 'parent' && isCollapsed(testPath)}
+      {const nt = $derived(field.nodeType || 'value')}
+      {const testPath = $derived([...path, idx].join('-'))}
+      {const collapsed = $derived(nt === 'parent' && isCollapsed(testPath))}
       <div class="field-row" style:margin-left="{depth * 1.25}rem">
         <div class="field-main">
           {#if nt === 'parent'}

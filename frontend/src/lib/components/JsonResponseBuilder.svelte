@@ -213,7 +213,7 @@
   {/if}
 
   {#snippet renderValueControls(field, path, idx)}
-    {@const testPath = [...path, idx].join('-')}
+    {const testPath = $derived([...path, idx].join('-'))}
     <FieldValue {field} {testPath} update={(prop, value) => updateProp(path, idx, prop, value)} />
     <label class="number-toggle" title={t('Render without quotes (JSON number)')}>
       <input
@@ -228,10 +228,10 @@
 
   {#snippet renderFields(fieldList, path, depth)}
     {#each fieldList as field, idx}
-      {@const ft = field.fieldType || 'value'}
-      {@const testPath = [...path, idx].join('-')}
-      {@const hasNested = ft === 'object' || ft === 'array-values' || ft === 'array-objects'}
-      {@const collapsed = hasNested && isCollapsed(testPath)}
+      {const ft = $derived(field.fieldType || 'value')}
+      {const testPath = $derived([...path, idx].join('-'))}
+      {const hasNested = $derived(ft === 'object' || ft === 'array-values' || ft === 'array-objects')}
+      {const collapsed = $derived(hasNested && isCollapsed(testPath))}
       <div class="field-row" style:margin-left="{depth * 1.25}rem">
         <div class="field-main">
           {#if hasNested}

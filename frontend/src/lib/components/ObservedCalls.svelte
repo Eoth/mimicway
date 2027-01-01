@@ -223,14 +223,14 @@
     <p class="call-count">{tCount(calls.length, '{0} call kept.', '{0} calls kept.')}</p>
     <ul class="call-list" aria-labelledby="observed-calls-title-{domKey}">
       {#each calls as call (call.id)}
-        {@const open = openId === call.id}
-        {@const detail = details[call.id]}
+        {const open = $derived(openId === call.id)}
+        {const detail = $derived(details[call.id])}
         <li class="call" data-testid="observed-call-{serviceName}-{call.id}">
           <div class="call-row">
             <span class="call-time">{formatDateTimePrecise(call.timestamp)}</span>
             <span class="call-method">{call.method}</span>
             <span class="call-address" title={address(call)}>{address(call)}</span>
-            <span class="call-outcome" class:call-failed={!!call.failure}>{outcome(call)}</span>
+            <span class={['call-outcome', { 'call-failed': !!call.failure }]}>{outcome(call)}</span>
             <button
               type="button"
               class="btn btn-sm btn-outline call-toggle"
@@ -258,7 +258,7 @@
             {:else if open && !detail}
               <p class="call-note">{t('Loading...')}</p>
             {:else if detail}
-              {@const command = curlCommand(withService(detail), window.location.origin)}
+              {const command = $derived(curlCommand(withService(detail), window.location.origin))}
               <h6>{t('Request')}</h6>
               <p class="call-line">
                 <code data-testid="observed-call-address-{serviceName}-{call.id}">

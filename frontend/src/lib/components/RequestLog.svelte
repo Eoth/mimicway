@@ -298,15 +298,17 @@
               </button>
             </span>
           {:else}
-            {@const did = log.collection
-              ? whatWasDone(log.collection)
-              : (!log.callback && log.rule_matched) || log.target_url || '-'}
+            {const did = $derived(
+              log.collection
+                ? whatWasDone(log.collection)
+                : (!log.callback && log.rule_matched) || log.target_url || '-',
+            )}
             <span class="entry-detail cut" translate={log.collection ? undefined : 'no'} title={did}>
               <span class="sr-only">{t('Rule / target')}</span>
               <span>{did}{log.captured?.state ? ` [${log.captured.state}]` : ''}</span>
             </span>
           {/if}
-          <span class="status" class:status-ok={isFine(log)} class:status-err={!isFine(log)}>
+          <span class={['status', { 'status-ok': isFine(log), 'status-err': !isFine(log) }]}>
             <span class="sr-only">{t('Status')}</span> <span>{log.status || '—'}</span>
           </span>
           <button
@@ -426,7 +428,7 @@
         <div class="detail-row">
           <dt>{t('Status')}</dt>
           <dd>
-            <span class="status" class:status-ok={isFine(detailLog)} class:status-err={!isFine(detailLog)}>
+            <span class={['status', { 'status-ok': isFine(detailLog), 'status-err': !isFine(detailLog) }]}>
               {detailLog.status || '—'}
             </span>
           </dd>

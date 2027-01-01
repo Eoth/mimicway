@@ -30,7 +30,7 @@
     onclick={onToggleGroup}
     data-testid="service-group-header-{groupId}"
   >
-    <span class="group-chevron" class:expanded aria-hidden="true">&#9654;</span>
+    <span class={['group-chevron', { expanded }]} aria-hidden="true">&#9654;</span>
     <h3 class="group-name">{groupName ?? t('No group')}</h3>
     <span class="group-count">{tCount(services.length, '{0} service', '{0} services')}</span>
   </button>
@@ -43,7 +43,7 @@
       class="group-panel"
       data-testid="service-group-panel-{groupId}"
     >
-      <ul class="service-list" class:compact role="list">
+      <ul class={['service-list', { compact }]} role="list">
         {#each services as service (service.name)}
           <li>
             <ServiceCard {service} {groupCode} {compact} {onToggle} {onSelect} {onClone} />

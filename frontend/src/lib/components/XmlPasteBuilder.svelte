@@ -288,10 +288,10 @@
 
     {#snippet renderNodes(nodeList, path, depth)}
       {#each nodeList as field, idx}
-        {@const nt = field.nodeType || 'value'}
-        {@const testPath = [...path, idx].join('-')}
-        {@const hasChildren = nt === 'parent'}
-        {@const collapsed = hasChildren && isCollapsed(testPath)}
+        {const nt = $derived(field.nodeType || 'value')}
+        {const testPath = $derived([...path, idx].join('-'))}
+        {const hasChildren = $derived(nt === 'parent')}
+        {const collapsed = $derived(hasChildren && isCollapsed(testPath))}
         <div class="paste-field" style:margin-left="{depth * 1.25}rem">
           <div class="paste-field-main">
             {#if hasChildren}

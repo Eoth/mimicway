@@ -136,7 +136,7 @@
 
     {#if result}
       <div class="tester-result" role="status" data-testid="rule-tester-result">
-        <p class="result-banner" class:result-ok={result.overall_matched} class:result-fail={!result.overall_matched}>
+        <p class={['result-banner', { 'result-ok': result.overall_matched, 'result-fail': !result.overall_matched }]}>
           {#if result.overall_matched}
             {t('✓ This rule would match this request')}
           {:else}
@@ -237,7 +237,7 @@
               <h4>{title}</h4>
               <ul class="condition-eval-list">
                 {#each evaluations as ev}
-                  <li class="condition-eval" class:eval-ok={ev.matched} class:eval-fail={!ev.matched}>
+                  <li class={['condition-eval', { 'eval-ok': ev.matched, 'eval-fail': !ev.matched }]}>
                     <div class="eval-line">
                       <span class="eval-icon" aria-hidden="true">{ev.matched ? '✓' : '✗'}</span>
                       <span class="eval-text">

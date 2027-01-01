@@ -44,10 +44,9 @@
 <svelte:window onfocus={() => having.length && read()} />
 
 {#each shown as group (group.name)}
-  {@const now = on.get(group.name) ?? null}
+  {const now = $derived(on.get(group.name) ?? null)}
   <div
-    class="situation"
-    class:on={now}
+    class={['situation', { on: now }]}
     role="group"
     aria-label={t('Situation of the group {0}', group.name)}
     data-testid="situation-bar-{group.name}"

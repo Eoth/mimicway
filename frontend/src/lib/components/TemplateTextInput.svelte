@@ -120,7 +120,7 @@
   }
 </script>
 
-<div class="template-text" class:pipe={kind === 'pipe'}>
+<div class={['template-text', { pipe: kind === 'pipe' }]}>
   <input
     bind:this={inputEl}
     type="text"
@@ -161,8 +161,7 @@
           id="{listboxId}-{i}"
           role="option"
           aria-selected={i === activeIndex}
-          class="template-suggestion"
-          class:active={i === activeIndex}
+          class={['template-suggestion', { active: i === activeIndex }]}
           onmousedown={(e) => {
             e.preventDefault();
             pick(item);

@@ -48,7 +48,7 @@
 >
   {#if refused}<div class="form-error" role="alert">{textOf(refused)}</div>{/if}
   {#each fields as field, at}
-    {@const choices = choicesOf(services, field)}
+    {const choices = $derived(choicesOf(services, field))}
     <fieldset class="section">
       <legend>{t('Situation {0}', at + 1)}</legend>
       <div class="form-field">

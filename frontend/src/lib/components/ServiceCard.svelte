@@ -29,9 +29,7 @@
 </script>
 
 <article
-  class="service-card"
-  class:compact
-  class:mocked={service.is_mocked}
+  class={['service-card', { compact, mocked: service.is_mocked }]}
   aria-label={t('Service {0}', service.name)}
   data-testid="service-card-{service.name}"
 >
@@ -47,7 +45,7 @@
             onclick={() => setServiceUnfolded(service.group_name, service.name, !unfolded)}
             data-testid="service-card-fold-button-{service.name}"
           >
-            <span class="fold-chevron" class:unfolded aria-hidden="true">&#9654;</span>
+            <span class={['fold-chevron', { unfolded }]} aria-hidden="true">&#9654;</span>
             {service.name}
           </button>
         </h3>

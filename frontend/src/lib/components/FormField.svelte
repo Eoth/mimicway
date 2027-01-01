@@ -10,7 +10,7 @@
   let describedBy = $derived([hintId, errorId].filter(Boolean).join(' ') || undefined);
 </script>
 
-<div class="form-field" class:form-field-check={checkbox}>
+<div class={['form-field', { 'form-field-check': checkbox }]}>
   <label for={id}>
     {label}{#if required}<span aria-hidden="true"> *</span>{/if}
   </label>

@@ -26,8 +26,7 @@
     role="switch"
     aria-checked={checked}
     aria-labelledby="{uid}-label"
-    class="toggle-switch"
-    class:active={checked}
+    class={['toggle-switch', { active: checked }]}
     {disabled}
     onclick={handleClick}
     onkeydown={handleKeydown}

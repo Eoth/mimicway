@@ -32,7 +32,7 @@
 
 <svelte:window onfocus={ask} />
 
-<div class="callout" class:callout-danger={problems.length} role="note" data-testid="source-notice">
+<div class={['callout', { 'callout-danger': problems.length }]} role="note" data-testid="source-notice">
   <p>
     <strong>{t('These mocks come from files: they are changed there, not here.')}</strong>
     {#if now.directory}{t('Directory: {0}', now.directory)}{/if}

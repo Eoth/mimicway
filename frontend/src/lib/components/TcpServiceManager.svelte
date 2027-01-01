@@ -316,7 +316,7 @@
                     {id}
                     type="text"
                     bind:value={rule.matcherValue}
-                    class:mono-input={rule.matcherMode === 'hex'}
+                    class={{ 'mono-input': rule.matcherMode === 'hex' }}
                     data-testid="tcp-manager-rule-{i}-matcher-value-input"
                   />
                 {/snippet}
@@ -361,7 +361,7 @@
                   {id}
                   type="text"
                   bind:value={rule.responseValue}
-                  class:mono-input={rule.responseMode === 'hex'}
+                  class={{ 'mono-input': rule.responseMode === 'hex' }}
                   data-testid="tcp-manager-rule-{i}-response-value-input"
                 />
               {/snippet}
@@ -398,7 +398,7 @@
   {:else}
     <ul class="tcp-list">
       {#each services as svc (svc.name)}
-        {@const st = statusFor(svc.name)}
+        {const st = $derived(statusFor(svc.name))}
         <li class="tcp-card" data-testid="tcp-manager-item-{svc.name}">
           <div class="tcp-info">
             <div class="tcp-info-line">

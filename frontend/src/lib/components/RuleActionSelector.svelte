@@ -14,7 +14,7 @@
     </p>
   {/if}
   <div class="action-selector">
-    <label class="action-option mock" class:selected={action === 'mock'} data-testid="rule-form-action-mock-option">
+    <label class={['action-option mock', { selected: action === 'mock' }]} data-testid="rule-form-action-mock-option">
       <input
         type="radio"
         name="rule-action"
@@ -27,8 +27,7 @@
     </label>
     {#if !isPurelyMocked}
       <label
-        class="action-option proxy"
-        class:selected={action === 'proxy'}
+        class={['action-option proxy', { selected: action === 'proxy' }]}
         data-testid="rule-form-action-proxy-option"
       >
         <input

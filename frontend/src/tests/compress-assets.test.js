@@ -4,7 +4,8 @@ import { mkdirSync, mkdtempSync, readdirSync, readFileSync, rmSync, writeFileSyn
 import { tmpdir } from 'node:os';
 import path from 'node:path';
 import { gunzipSync } from 'node:zlib';
-import { compressAssets } from '../../compress-assets.js';
+import { build } from 'vite';
+import { compressAssets, compressAssetsPlugin } from '../../compress-assets.js';
 
 describe('the compressed copies of the built assets', () => {
   let dir;
@@ -33,5 +34,22 @@ describe('the compressed copies of the built assets', () => {
     compressAssets(dir);
     expect(readFileSync(path.join(dir, 'assets', 'index.js.gz')).equals(first)).toBe(true);
     expect(readdirSync(path.join(dir, 'assets'))).toHaveLength(3);
+  });
+
+  it('leaves a build that failed its own error', async () => {
+    const root = mkdtempSync(path.join(tmpdir(), 'mimicway-build-'));
+    writeFileSync(path.join(root, 'index.html'), '<script type="module" src="/main.js"></script>');
+    writeFileSync(path.join(root, 'main.js'), 'console.log(1);');
+    const refuses = {
+      name: 'refuses',
+      transform(code, id) {
+        if (id.endsWith('main.js')) throw new Error('the real reason');
+      },
+    };
+    const failing = build({ root, configFile: false, logLevel: 'silent', plugins: [refuses, compressAssetsPlugin()] });
+    await expect(failing).rejects.toThrow('the real reason');
+    await build({ root, configFile: false, logLevel: 'silent', plugins: [compressAssetsPlugin()] });
+    expect(readdirSync(path.join(root, 'dist', 'assets')).some((name) => name.endsWith('.js'))).toBe(true);
+    rmSync(root, { recursive: true });
   });
 });

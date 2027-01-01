@@ -155,10 +155,10 @@
 
     {#snippet renderFields(fieldList, path, depth)}
       {#each fieldList as field, idx}
-        {@const currentPath = [...path, idx]}
-        {@const testPath = currentPath.join('-')}
-        {@const isObject = field.fieldType === 'object'}
-        {@const collapsed = isObject && isCollapsed(testPath)}
+        {const currentPath = $derived([...path, idx])}
+        {const testPath = $derived(currentPath.join('-'))}
+        {const isObject = $derived(field.fieldType === 'object')}
+        {const collapsed = $derived(isObject && isCollapsed(testPath))}
         <div class="paste-field" style:margin-left="{depth * 1.25}rem">
           <div class="paste-field-main">
             {#if isObject}

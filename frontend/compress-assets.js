@@ -24,7 +24,8 @@ export function compressAssetsPlugin() {
     configResolved(config) {
       outDir = path.resolve(config.root, config.build.outDir);
     },
-    closeBundle() {
+    // Not closeBundle, which Vite also runs after a build that failed: what it threw hid the error of the build.
+    writeBundle() {
       compressAssets(outDir);
     },
   };

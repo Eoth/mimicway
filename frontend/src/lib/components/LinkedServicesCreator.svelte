@@ -168,7 +168,7 @@
           {/if}
           <ul class="creator-lines">
             {#each linesOf(o) as l (l.key)}
-              {@const id = `creator-${serviceName}-${l.key}`}
+              {const id = $derived(`creator-${serviceName}-${l.key}`)}
               <li class="creator-line" data-testid="observation-create-all-line-{serviceName}-{l.key}">
                 <label class="creator-check">
                   <input
@@ -205,8 +205,7 @@
                 </label>
                 {#if l.message}
                   <p
-                    class="creator-result"
-                    class:refused={l.status === 'refused'}
+                    class={['creator-result', { refused: l.status === 'refused' }]}
                     id="{id}-result"
                     data-testid="observation-create-all-result-{serviceName}-{l.key}"
                   >

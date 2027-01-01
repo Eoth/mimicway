@@ -318,8 +318,8 @@
   {:else}
     <div class="group-list">
       {#each groups as group}
-        {@const groupServices = servicesOfGroup(group.name)}
-        {@const internalPrefix = internalRoutePrefix(group.code)}
+        {const groupServices = $derived(servicesOfGroup(group.name))}
+        {const internalPrefix = $derived(internalRoutePrefix(group.code))}
         <div class="group-card" data-testid="group-manager-card-{group.name}">
           <div class="group-header-row">
             <h3>{group.name}</h3>

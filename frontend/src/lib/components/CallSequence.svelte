@@ -132,12 +132,12 @@
         <text class="name" x={lane.x} y="20" text-anchor="middle"><title>{lane.whole}</title>{lane.name}</text>
       {/each}
       {#each layout.rows as { log, number, y, from, to, request } (number)}
-        {@const back = log.mode === 'callback'}
-        <g class="call" class:mock={isImitation(log)} class:real={isRelayed(log)} data-testid="call-sequence-call">
+        {const back = $derived(log.mode === 'callback')}
+        <g class={['call', { mock: isImitation(log), real: isRelayed(log) }]} data-testid="call-sequence-call">
           <text class="request" x={from + 10} y={y - 6}>{request}</text>
           <line class="asked" x1={from} x2={to} y1={y} y2={y} />
           <path class="head" d={back ? `M${from} ${y}l8-4v8z` : `M${to} ${y}l-8-4v8z`} />
-          <text class="outcome" class:failure={isFailure(log)} x={to - 10} y={y + 15} text-anchor="end">
+          <text class={['outcome', { failure: isFailure(log) }]} x={to - 10} y={y + 15} text-anchor="end">
             {outcome(log)}
           </text>
         </g>

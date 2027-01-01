@@ -732,7 +732,7 @@
   {/if}
 
   {#if importPending}
-    {@const { config, files, comparison, ConfigImport } = importPending}
+    {const { config, files, comparison, ConfigImport } = $derived(importPending)}
     <ConfigImport
       file={config}
       {files}

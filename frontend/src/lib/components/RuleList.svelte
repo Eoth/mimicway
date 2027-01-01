@@ -125,10 +125,10 @@
     <ol class="rule-list" aria-describedby="rule-order-hint" role="list">
       {#each rules as rule, idx (rule.name)}
         <li
-          class="rule-item"
-          class:proxied={rule.action === 'proxy'}
-          class:dragging={dragIdx === idx}
-          class:drag-over={dragOverIdx === idx}
+          class={[
+            'rule-item',
+            { proxied: rule.action === 'proxy', dragging: dragIdx === idx, 'drag-over': dragOverIdx === idx },
+          ]}
           data-testid="rule-list-item-{rule.name}"
         >
           <div
@@ -166,7 +166,7 @@
               {/if}
             </span>
             {#if hits}
-              <span class="rule-hits" class:unused={!hits.rules[rule.name]} data-testid="rule-list-hits-{rule.name}">
+              <span class={['rule-hits', { unused: !hits.rules[rule.name] }]} data-testid="rule-list-hits-{rule.name}">
                 {hits.rules[rule.name]
                   ? tCount(hits.rules[rule.name], '{0} request', '{0} requests')
                   : t('No request yet')}

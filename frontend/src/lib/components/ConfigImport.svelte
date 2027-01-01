@@ -127,7 +127,7 @@
     </p>
     <ul class="items" data-testid="config-import-items">
       {#each comparison.groups as verdict, i}
-        {@const code = otherCode(verdict, i)}
+        {const code = $derived(otherCode(verdict, i))}
         <li data-testid="config-import-group-{i}">
           <span class="item-state state-{verdict.state}">{STATES[verdict.state]}</span>
           <span>{t('Group')} <strong>{verdict.name}</strong></span>
