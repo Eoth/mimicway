@@ -18,7 +18,7 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/) and 
 - Every sign-in that does not succeed counts in `LOGIN_FAILURES_PER_MINUTE`: one that Keycloak could not judge did not.
 - The `KEYCLOAK_*` variables and the password form keep working. A line of the log advises the new way in.
 - The sign-in through a provider makes the program 1.4 % larger (about 0.3 MB) and the first load of the interface 0.7 % (1.1 kB). Their budgets are raised by as much.
-- The audit log makes the program 1.1 % larger (about 0.23 MB), the first load of the interface 0.5 % (0.8 kB) and the screens loaded when they open 2.9 kB. Their budgets are raised by as much.
+- The audit log makes the program 1.1 to 1.8 % larger (0.2 to 0.4 MB, the most on Windows), the first load of the interface 0.5 % (0.8 kB) and the screens loaded when they open 2.9 kB. Their budgets are raised by as much.
 
 ### Fixed
 - A change whose client left at the very moment it was applied, while the disk was too slow to take more, was in memory and never written to the file: it was lost at the next restart. It is now either made and written, or not made.

@@ -42,8 +42,8 @@ export const BUDGETS = {
     'x86_64-unknown-linux-musl': 21_780_000,
     'aarch64-unknown-linux-musl': 18_124_000,
     'x86_64-apple-darwin': 20_183_000,
-    'aarch64-apple-darwin': 18_146_000,
-    'x86_64-pc-windows-msvc': 23_869_000,
+    'aarch64-apple-darwin': 18_232_000,
+    'x86_64-pc-windows-msvc': 24_026_000,
   },
   // Bytes of every file of the image. Its layers are compressed on the way: a pull costs less.
   image: 21_780_000,
