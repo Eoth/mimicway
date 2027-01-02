@@ -3,8 +3,8 @@
 //! The groups and `SUPER_ADMINS` hold names, which people read; the only stable identity of someone is the `sub` their
 //! provider gives them. A name may change hands there: someone leaves, and a newcomer takes it. So the first account
 //! that signs in under a name keeps it, and another one is refused for as long as the name is held, that is, for as long
-//! as it opens something here. A name that opens nothing goes to whoever comes: refusing them too would let anyone keep
-//! its owner out. Every session is the one of the account its name belongs to: those of the account before end first.
+//! as it opens something here (`Names::sign_in` says what counts, and the one who is not refused for a group). A name
+//! that opens nothing goes to whoever comes: refusing them too would let anyone keep its owner out. Every session is the one of the account its name belongs to: those of the account before end first.
 //!
 //! Kept in the data directory, in a file of its own: the SHA-256 of each `sub`, the names, and the issuer they are true
 //! for.
@@ -379,6 +379,7 @@ mod tests {
         fn who_is_let_in_and_whose_sessions_last_are_those_of_the_rule(
             steps in proptest::collection::vec(step(), 1..20),
             carol_is_named in proptest::bool::ANY,
+            admins_the_group in proptest::array::uniform3(proptest::bool::ANY),
         ) {
             const NAMES: [&str; 3] = ["alice", "bob", "carol"];
             let (accounts, sessions) = (Accounts::default(), Sessions::default());
@@ -409,8 +410,11 @@ mod tests {
                         let by_right = open.iter().any(of_a_super_admin) || (carol_is_named && name == 2);
                         let held = by_right || (in_a_group[name] && !is_super_admin);
                         let refused = held && had_by[name].is_some_and(|had| had != sub);
-                        let members = (0..3).filter(|n| in_a_group[*n]).map(|n| NAMES[n].to_string());
-                        let groups = [Group { members: members.collect(), ..group.clone() }];
+                        let listed = |admins: bool| {
+                            let listed = (0..3).filter(|n| in_a_group[*n] && admins_the_group[*n] == admins);
+                            listed.map(|n| NAMES[n].to_string()).collect()
+                        };
+                        let groups = [Group { admins: listed(true), members: listed(false), ..group.clone() }];
                         let person = Person { username: NAMES[name].into(), is_super_admin };
                         let sub_there = format!("s-{sub}");
                         let let_in = names(&accounts).sign_in(person, &sub_there, &config, &groups, &sessions);
