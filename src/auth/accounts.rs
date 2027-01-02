@@ -8,10 +8,11 @@
 //!
 //! Kept in the data directory, in a file of its own: the SHA-256 of each `sub`, the names, and the issuer they are true
 //! for.
+use super::sessions::{Person, Sessions};
 use super::tokens::{now_ms, replace_file};
 use crate::store::Digest;
 use serde::{Deserialize, Serialize};
-use std::collections::BTreeMap;
+use std::collections::{BTreeMap, HashSet};
 use std::path::{Path, PathBuf};
 use std::sync::Arc;
 use tokio::sync::{Mutex, OwnedMutexGuard};
@@ -101,9 +102,28 @@ impl Accounts {
 }
 
 impl Names {
+    /// Opens the session of `person`, whom the account `sub` is, and ends those of the account that had their name;
+    /// `None` when the system gives no random numbers. `opening`: the names that open something here.
+    pub fn sign_in(
+        &mut self,
+        person: Person,
+        sub: &str,
+        opening: &HashSet<&str>,
+        sessions: &Sessions,
+    ) -> Result<Option<String>, Taken> {
+        let signed_in = sessions.names();
+        // A right that the provider gave opens something too, for as long as its session lasts.
+        let held = |name: &str| opening.contains(name) || signed_in.get(name) == Some(&true);
+        let in_use = |name: &str| held(name) || signed_in.contains_key(name);
+        if !self.take(&person.username, sub, held, in_use)? {
+            sessions.end_all_of(&person.username);
+        }
+        Ok(sessions.open(person))
+    }
+
     /// Gives `name` to the account `sub`, unless it is another's and `held`. Whether it was that account's already: if
     /// not, the sessions under this name are not its own. `in_use`: the names that are not forgotten to make room.
-    pub fn take(
+    fn take(
         &mut self,
         name: &str,
         sub: &str,
@@ -156,6 +176,7 @@ impl Names {
 mod tests {
     use super::*;
     use futures_util::FutureExt;
+    use proptest::prelude::*;
 
     const HERE: &str = "https://id.example.com";
 
@@ -303,5 +324,88 @@ mod tests {
         assert_eq!(taken, Ok(false));
         let kept = |name: &str| names.kept.names.contains_key(name);
         assert!(kept("user4") && !kept("user5"));
+    }
+
+    /// What happens to a server, name and account being numbers.
+    #[derive(Debug, Clone)]
+    enum Step {
+        SignIn {
+            name: usize,
+            sub: usize,
+            is_super_admin: bool,
+        },
+        /// Of the session that was opened so many sign-ins ago.
+        SignOut(usize),
+        /// A group takes the name in, or lets it go.
+        Group(usize),
+    }
+
+    fn step() -> impl Strategy<Value = Step> {
+        prop_oneof![
+            5 => (0usize..3, 0usize..3, proptest::bool::weighted(0.3)).prop_map(
+                |(name, sub, is_super_admin)| Step::SignIn { name, sub, is_super_admin }
+            ),
+            2 => (0usize..6).prop_map(Step::SignOut),
+            2 => (0usize..3).prop_map(Step::Group),
+        ]
+    }
+
+    /// A session as the rule of decision 8 sees it.
+    struct Open {
+        secret: String,
+        name: usize,
+        sub: usize,
+        is_super_admin: bool,
+        lasts: bool,
+    }
+
+    proptest! {
+        #![proptest_config(crate::test_seed::config(1024, 0xacc0_0475))]
+
+        // The rule said over plain lists: a name that opens something, by a group or by a session of a super-admin, is
+        // refused to any account but the one that had it last; otherwise whoever comes has it, and the sessions of the
+        // others under it end. Fewer steps than one name may have sessions: their bound is judged in `sessions`.
+        #[test]
+        fn who_is_let_in_and_whose_sessions_last_are_those_of_the_rule(
+            steps in proptest::collection::vec(step(), 1..20),
+        ) {
+            const NAMES: [&str; 3] = ["alice", "bob", "carol"];
+            let (accounts, sessions) = (Accounts::default(), Sessions::default());
+            let mut open: Vec<Open> = Vec::new();
+            let mut in_a_group = [false; 3];
+            let mut had_by = [None; 3];
+            for step in steps {
+                match step {
+                    Step::Group(name) => in_a_group[name] ^= true,
+                    Step::SignOut(ago) => {
+                        if let Some(one) = open.iter_mut().rev().nth(ago) {
+                            sessions.end(&one.secret);
+                            one.lasts = false;
+                        }
+                    }
+                    Step::SignIn { name, sub, is_super_admin } => {
+                        let of_a_super_admin = |one: &Open| one.name == name && one.lasts && one.is_super_admin;
+                        let opens = in_a_group[name] || open.iter().any(of_a_super_admin);
+                        let refused = opens && had_by[name].is_some_and(|had| had != sub);
+                        let opening = (0..3).filter(|n| in_a_group[*n]).map(|n| NAMES[n]).collect();
+                        let person = Person { username: NAMES[name].into(), is_super_admin };
+                        let sub_there = format!("s-{sub}");
+                        let let_in = names(&accounts).sign_in(person, &sub_there, &opening, &sessions);
+                        prop_assert_eq!(let_in.is_err(), refused);
+                        if let Ok(secret) = let_in {
+                            had_by[name] = Some(sub);
+                            for one in open.iter_mut().filter(|one| one.name == name && one.sub != sub) {
+                                one.lasts = false;
+                            }
+                            open.push(Open { secret: secret.unwrap(), name, sub, is_super_admin, lasts: true });
+                        }
+                    }
+                }
+                for one in &open {
+                    let lasts = sessions.check(&one.secret).is_some();
+                    prop_assert_eq!(lasts, one.lasts, "s-{} as {}", one.sub, NAMES[one.name]);
+                }
+            }
+        }
     }
 }

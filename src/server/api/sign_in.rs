@@ -194,9 +194,8 @@ pub(super) async fn finish(
     }))
 }
 
-/// The session of `person`, `None` when the system gives no random numbers. One at a time, and as one step: the groups are
-/// read, the name taken, the sessions of the account that had it ended and this one opened, so that no name ever has the
-/// sessions of two accounts.
+/// The session of `person`, `None` when the system gives no random numbers. One at a time, from the reading of the groups
+/// to the opening.
 async fn open_session(
     state: &AppState,
     openid: &OpenIdClient,
@@ -209,14 +208,7 @@ async fn open_session(
     // To its end, even if the browser leaves meanwhile; and the disk may be slow.
     let opened = tokio::task::spawn_blocking(move || {
         let opening = auth_config.names_that_open(&config.groups);
-        let signed_in = sessions.names();
-        // A right that the provider gave opens something too, for as long as its session lasts.
-        let held = |name: &str| opening.contains(name) || signed_in.get(name) == Some(&true);
-        let in_use = |name: &str| held(name) || signed_in.contains_key(name);
-        if !names.take(&person.username, &sub, held, in_use)? {
-            sessions.end_all_of(&person.username);
-        }
-        let session = sessions.open(person);
+        let session = names.sign_in(person, &sub, &opening, &sessions)?;
         names.write();
         Ok(session)
     });
