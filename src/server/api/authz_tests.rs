@@ -1,7 +1,6 @@
 //! Authorization of the management API with authentication enabled, through the real router and real tokens.
 //! Users: `root` is a super-admin; `alice` administers `team-a`, `bob` is a member of it; `carol` administers
 //! `team-b`.
-use crate::auth::keycloak::KeycloakClient;
 use crate::auth::test_realm::FakeRealm;
 use crate::models::{Group, MockConfig, Service};
 use crate::server::AppState;
@@ -72,7 +71,6 @@ async fn start_as(config: MockConfig, with: impl FnOnce(&mut AppState)) -> App {
     let auth_config = realm.auth_config(vec!["root".into()]);
     let data_dir = temp_data_dir("authz");
     let mut state = test_state(&data_dir, config, auth_config.clone()).await;
-    state.keycloak = Some(KeycloakClient::new(auth_config));
     with(&mut state);
     let root = serve(crate::server::build_router(state, &data_dir)).await;
     App {

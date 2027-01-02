@@ -1,16 +1,15 @@
 use super::*;
 use crate::auth::test_realm::{FakeRealm, SigningKey};
+use jsonwebtoken::Algorithm;
+use std::sync::Arc;
 use std::sync::atomic::Ordering;
 
-fn test_config() -> AuthConfig {
-    AuthConfig {
-        enabled: true,
-        keycloak_url: "https://keycloak.example.com".into(),
+fn test_config() -> Settings {
+    Settings {
+        url: "https://keycloak.example.com".into(),
         realm: "entreprise".into(),
         client_id: "mimicway".into(),
         issuer: String::new(),
-        super_admins: vec!["admin".into()],
-        show_reset_button: false,
     }
 }
 
@@ -38,7 +37,7 @@ fn issuer_defaults_to_the_realm_url_and_can_be_overridden() {
         KeycloakClient::new(test_config()).issuer(),
         "https://keycloak.example.com/realms/entreprise"
     );
-    let cfg = AuthConfig {
+    let cfg = Settings {
         issuer: "https://sso.example.com/realms/entreprise".into(),
         ..test_config()
     };
@@ -50,8 +49,8 @@ fn issuer_defaults_to_the_realm_url_and_can_be_overridden() {
 
 #[test]
 fn trailing_slash_in_url_handled() {
-    let cfg = AuthConfig {
-        keycloak_url: "https://keycloak.example.com/".into(),
+    let cfg = Settings {
+        url: "https://keycloak.example.com/".into(),
         ..test_config()
     };
     let client = KeycloakClient::new(cfg);
@@ -81,7 +80,7 @@ fn parse_token_response_minimal() {
 
 async fn realm_and_client() -> (FakeRealm, KeycloakClient) {
     let realm = FakeRealm::start().await;
-    let client = KeycloakClient::new(realm.auth_config(vec![]));
+    let client = KeycloakClient::new(realm.settings());
     (realm, client)
 }
 
@@ -257,14 +256,14 @@ async fn skips_unreadable_keys_of_the_key_set() {
 
 #[tokio::test]
 async fn an_unreachable_keycloak_is_reported_as_unavailable() {
-    let client = KeycloakClient::new(AuthConfig {
-        keycloak_url: "http://127.0.0.1:1".into(),
+    let client = KeycloakClient::new(Settings {
+        url: "http://127.0.0.1:1".into(),
         ..test_config()
     });
     let token = SigningKey::generate("k1").sign(&serde_json::json!({"preferred_username": "a"}));
     assert!(matches!(
         client.validate_token(&token).await,
-        Err(AuthError::KeycloakUnavailable(_))
+        Err(AuthError::ProviderUnavailable(_))
     ));
 }
 
@@ -284,17 +283,12 @@ async fn a_redirect_never_takes_a_password_or_the_key_set_to_another_address() {
         async move { (StatusCode::TEMPORARY_REDIRECT, [(header::LOCATION, to)]) }
     }))
     .await;
-    let client = KeycloakClient::new(AuthConfig {
-        enabled: true,
-        keycloak_url: keycloak,
-        realm: "r".into(),
-        client_id: "c".into(),
-        issuer: String::new(),
-        super_admins: vec![],
-        show_reset_button: false,
+    let client = KeycloakClient::new(Settings {
+        url: keycloak,
+        ..test_config()
     });
     assert!(client.login("user", "password").await.is_err());
     assert!(client.refresh("token").await.is_err());
-    assert!(client.fetch_jwks().await.is_err());
+    assert!(client.keys.fetch(&client.certs_url()).await.is_err());
     assert_eq!(reached.load(Ordering::SeqCst), 0);
 }

@@ -89,7 +89,7 @@ In scope:
 
 Out of scope:
 - the services that users choose to mock or proxy (`real_target_url`): Mimicway does not control their security;
-- Keycloak or Kafka deployments provided by the user;
+- identity providers or Kafka deployments provided by the user;
 - vulnerabilities of third-party dependencies with no demonstrated impact on Mimicway: please report them upstream. Dependencies are checked continuously in CI (`cargo deny`, `npm audit`, image scan).
 
 ## How Mimicway is secured

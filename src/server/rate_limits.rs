@@ -2,9 +2,9 @@
 //! are never counted here: this middleware sits on the routes of the API alone.
 //!
 //! - **Failed sign-ins** (`LOGIN_FAILURES_PER_MINUTE`, 10), per address: that many at once, then one more each time a
-//!   share of the minute has passed. A sign-in takes its place before Keycloak is asked and gets it back unless the
+//!   share of the minute has passed. A sign-in takes its place before the provider is asked and gets it back unless the
 //!   answer is 401: a thousand guesses sent together are refused past the tenth, and a sign-in that succeeds, or that
-//!   Keycloak could not judge, costs nothing. One whose client left before the answer
+//!   the provider could not judge, costs nothing. One whose client left before the answer
 //!   keeps its place.
 //! - **Calls that change something** (`API_WRITES_PER_MINUTE`, 1,200: every method but `GET`, `HEAD` and `OPTIONS`),
 //!   per signed-in user, or per address without authentication. They are counted once the token is checked: a flood of
@@ -35,7 +35,8 @@ use std::time::{Duration, Instant};
 
 const DEFAULT_LOGIN_FAILURES: u32 = 10;
 const DEFAULT_API_WRITES: u32 = 1200;
-const SIGN_IN: &str = "/auth/login";
+/// The routes that a guess goes through: a password, or a code of the provider, which costs a call to it.
+const SIGN_IN: [&str; 2] = ["/auth/login", "/auth/finish"];
 pub(super) const PROXIES_SETTING: &str = "TRUSTED_PROXIES";
 const MINUTE: Duration = Duration::from_secs(60);
 const MAX_CLIENTS: usize = 4096;
@@ -347,7 +348,7 @@ pub(crate) async fn throttle_changes(
     let reads = matches!(*req.method(), Method::GET | Method::HEAD | Method::OPTIONS);
     if let Some(rate) = &limits.writes
         && !reads
-        && req.uri().path() != SIGN_IN
+        && !SIGN_IN.contains(&req.uri().path())
     {
         let client = match req.extensions().get::<AuthUser>() {
             Some(user) if user.signed_in() => Client::User(user.username.clone()),
@@ -361,7 +362,7 @@ pub(crate) async fn throttle_changes(
 }
 
 /// The layer that counts failed sign-ins, inside the reading of the body: a sign-in takes its place for the time of
-/// Keycloak's answer only, so that bodies sent slowly hold no place of those who share the address.
+/// the provider's answer only, so that bodies sent slowly hold no place of those who share the address.
 pub(crate) async fn throttle_sign_ins(
     State(limits): State<RateLimits>,
     req: Request,
@@ -370,7 +371,7 @@ pub(crate) async fn throttle_sign_ins(
     let Some(rate) = limits
         .login_failures
         .as_ref()
-        .filter(|_| *req.method() == Method::POST && req.uri().path() == SIGN_IN)
+        .filter(|_| *req.method() == Method::POST && SIGN_IN.contains(&req.uri().path()))
     else {
         return next.run(req).await;
     };

@@ -48,6 +48,46 @@
         "enabled": {
           "type": "boolean"
         },
+        "openid": {
+          "type": "object",
+          "additionalProperties": false,
+          "properties": {
+            "issuer": {
+              "type": "string"
+            },
+            "clientId": {
+              "type": "string"
+            },
+            "redirectUri": {
+              "type": "string"
+            },
+            "existingSecret": {
+              "type": "string"
+            },
+            "caConfigMap": {
+              "type": "string"
+            },
+            "signInGroups": {
+              "type": "array",
+              "items": {
+                "type": "string",
+                "pattern": "^[^,]+$"
+              }
+            },
+            "adminGroups": {
+              "type": "array",
+              "items": {
+                "type": "string",
+                "pattern": "^[^,]+$"
+              }
+            }
+          },
+          "required": [
+            "issuer",
+            "clientId",
+            "redirectUri"
+          ]
+        },
         "keycloak": {
           "type": "object",
           "additionalProperties": false,
@@ -81,6 +121,7 @@
       },
       "required": [
         "enabled",
+        "openid",
         "keycloak"
       ]
     },
@@ -361,6 +402,34 @@
           ]
         },
         "TCP_MOCK_MAX_MESSAGE_SIZE": {
+          "type": [
+            "string",
+            "integer",
+            "boolean"
+          ]
+        },
+        "OIDC_SCOPES": {
+          "type": [
+            "string",
+            "integer",
+            "boolean"
+          ]
+        },
+        "OIDC_USERNAME_CLAIM": {
+          "type": [
+            "string",
+            "integer",
+            "boolean"
+          ]
+        },
+        "OIDC_GROUPS_CLAIM": {
+          "type": [
+            "string",
+            "integer",
+            "boolean"
+          ]
+        },
+        "OIDC_FORMER_ISSUER": {
           "type": [
             "string",
             "integer",

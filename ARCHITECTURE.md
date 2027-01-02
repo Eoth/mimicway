@@ -31,7 +31,7 @@ Mimicway is one Rust program (`src/`, built with Cargo) that also serves its web
 | Service traffic | `src/server/intercept.rs` | Finds the service from the path (`/{name}/...` or `/{group code}/{name}/...`), asks the matcher for the first rule that applies, then renders the mock response or forwards the request. |
 | Engine | `src/engine/` | `matcher.rs` evaluates conditions on paths, query, headers, JSON, XML and forms; `renderer.rs` and `template.rs` build responses (fake data, chaos); `script.rs` runs Rhai scripts in a sandbox, within the limits of `script_budget.rs`; `proxy.rs` is the HTTP client of proxying and of the availability check (`server/ping.rs`). |
 | Store | `src/store/` | The configuration (services and groups): reads take a snapshot, changes swap in a modified copy, and a background task writes the YAML file; a backup before an overwrite, one per burst of changes. |
-| Authentication | `src/auth/` | Local validation of Keycloak tokens against the realm's keys (`keycloak.rs`), group permissions (`mod.rs`). Off unless `AUTH_ENABLED=true`. |
+| Authentication | `src/auth/` | Sign-in on the page of an OpenID Connect provider (`openid.rs`) or by a Keycloak password (`keycloak.rs`), both checked against the keys the provider publishes (`keys.rs`); the sessions of the first (`sessions.rs`), which account a name belongs to (`accounts.rs`), API tokens (`tokens.rs`), group permissions (`mod.rs`). Off unless `AUTH_ENABLED=true`. |
 | Observation and suggestions | `src/server/observation.rs`, `suggestion.rs` | On demand, bounded copies of what a proxied service exchanges, and the rules suggested from them; memory only. |
 | Request log | `src/server/request_log.rs`, `redaction.rs` | The last 200 requests, in memory, credential headers replaced by `[redacted]`. |
 | Settings | `src/settings.rs`, the `*_in` functions next to each setting | Reading environment variables through a lookup, so that tests pass their own values. |
@@ -59,7 +59,7 @@ Mimicway is one Rust program (`src/`, built with Cargo) that also serves its web
 
 - **No request waits on disk.** Reads use the current snapshot, writes go through a bounded queue (64 jobs) to one writer task.
 - **Memory is bounded.** Request log, observation, message log and queues all have fixed or configurable limits; bodies kept for display are truncated.
-- **Three places open a connection.** `engine/proxy.rs` (proxy and availability check), `auth/keycloak.rs` and `messaging/`; `tcp/` only listens.
+- **Three places open a connection.** `engine/proxy.rs` (proxy and availability check), `auth/` (`openid.rs`, `keycloak.rs`, `keys.rs`: the identity provider) and `messaging/`; `tcp/` only listens.
 - **No `unsafe` Rust** in the application, tests included (the global allocator of `alloc/` is the one exception, checked under Miri), and no code generation besides the table of embedded interface files that `build.rs` writes.
 - **One source of truth per message**: an English sentence written where it is used, translated by catalogues that tests keep complete.
 

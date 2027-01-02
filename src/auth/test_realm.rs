@@ -131,12 +131,18 @@ impl FakeRealm {
     pub(crate) fn auth_config(&self, super_admins: Vec<String>) -> crate::auth::AuthConfig {
         crate::auth::AuthConfig {
             enabled: true,
-            keycloak_url: self.url.clone(),
+            provider: Some(crate::auth::Provider::Keycloak(self.settings())),
+            super_admins,
+            ..Default::default()
+        }
+    }
+
+    pub(crate) fn settings(&self) -> crate::auth::keycloak::Settings {
+        crate::auth::keycloak::Settings {
+            url: self.url.clone(),
             realm: REALM.into(),
             client_id: CLIENT_ID.into(),
             issuer: String::new(),
-            super_admins,
-            show_reset_button: false,
         }
     }
 }

@@ -1,6 +1,7 @@
-use crate::auth::AuthConfig;
-use crate::auth::keycloak::KeycloakClient;
+use crate::auth::keys::AuthError;
+use crate::auth::sessions::Person;
 use crate::auth::tokens::{self, ApiToken, ApiTokens, Scope};
+use crate::auth::{AuthConfig, SignIn};
 use crate::i18n::tr;
 use axum::body::Body;
 use axum::extract::{Request, State};
@@ -8,7 +9,7 @@ use axum::http::{Method, StatusCode};
 use axum::middleware::Next;
 use axum::response::{IntoResponse, Response};
 
-const ANONYMOUS: &str = "anonymous";
+pub(super) const ANONYMOUS: &str = "anonymous";
 
 #[derive(Debug, Clone)]
 pub struct AuthUser {
@@ -53,7 +54,7 @@ impl AuthUser {
 
 /// The routes that read although they are asked by POST, because the question is in a body. A route left out is refused
 /// to a token that only reads.
-const READ_BY_POST: [&str; 8] = [
+const READ_BY_POST: [&str; 9] = [
     "/api/verify",
     "/api/rule-test",
     "/api/rule-explanation",
@@ -62,6 +63,8 @@ const READ_BY_POST: [&str; 8] = [
     "/api/import/openapi",
     "/api/import/wsdl",
     "/api/script/validate",
+    // Ends the session of a person, and does nothing to a token.
+    "/api/auth/logout",
 ];
 
 fn only_reads(method: &Method, path: &str) -> bool {
@@ -79,21 +82,34 @@ fn refused_token(why: tokens::Refused) -> Response {
     (StatusCode::UNAUTHORIZED, said).into_response()
 }
 
-/// Judges an API token again once the body of its call has come, which takes as long as the caller wants: a token revoked
-/// meanwhile, or that lost a group, does nothing more.
-pub async fn api_token_still_opens(
-    State(api_tokens): State<ApiTokens>,
+/// Judges an API token or a session again once the body of its call has come, which takes as long as the caller wants: a
+/// token revoked meanwhile, or that lost a group, does nothing more, nor does a session that ended.
+pub async fn still_opens(
+    State((api_tokens, sign_in)): State<(ApiTokens, Option<SignIn>)>,
     mut req: Request<Body>,
     next: Next,
 ) -> Response {
     let user = req.extensions().get::<AuthUser>();
-    if user.is_some_and(|user| user.token.is_some()) {
-        match api_tokens.check(&bearer(&req).unwrap_or_default()) {
-            Ok(token) => drop(req.extensions_mut().insert(AuthUser::of_token(token))),
-            Err(why) => return refused_token(why),
+    if let Some(user) = user.filter(|user| user.signed_in()) {
+        let secret = bearer(&req).unwrap_or_default();
+        if user.token.is_some() {
+            match api_tokens.check(&secret) {
+                Ok(token) => drop(req.extensions_mut().insert(AuthUser::of_token(token))),
+                Err(why) => return refused_token(why),
+            }
+        } else if let Some(SignIn::Redirect(openid)) = &sign_in
+            && openid.sessions.check(&secret).is_none()
+        {
+            return refused_person();
         }
     }
     next.run(req).await
+}
+
+fn refused_person() -> Response {
+    let said = tr("Invalid or expired token.", &[]);
+    let said = axum::Json(serde_json::json!({ "error": said }));
+    (StatusCode::UNAUTHORIZED, said).into_response()
 }
 
 fn bearer(req: &Request<Body>) -> Option<String> {
@@ -103,7 +119,7 @@ fn bearer(req: &Request<Body>) -> Option<String> {
 
 pub async fn auth_middleware(
     auth_config: AuthConfig,
-    keycloak: Option<KeycloakClient>,
+    sign_in: Option<SignIn>,
     api_tokens: ApiTokens,
     mut req: Request<Body>,
     next: Next,
@@ -115,6 +131,8 @@ pub async fn auth_middleware(
         "/api/auth/status",
         "/api/auth/login",
         "/api/auth/validate",
+        "/api/auth/start",
+        "/api/auth/finish",
     ];
     // Only the management API is protected. Every other path is either the SPA shell, which must load without a
     // token to show the login screen, or traffic of the mocked/proxied services: that traffic comes from the
@@ -132,9 +150,8 @@ pub async fn auth_middleware(
         return next.run(req).await;
     }
 
-    let kc = match keycloak.as_ref() {
-        Some(kc) => kc,
-        None => return StatusCode::INTERNAL_SERVER_ERROR.into_response(),
+    let Some(sign_in) = sign_in else {
+        return StatusCode::INTERNAL_SERVER_ERROR.into_response();
     };
 
     let Some(token) = bearer(&req) else {
@@ -159,11 +176,23 @@ pub async fn auth_middleware(
         return next.run(req).await;
     }
 
-    match kc.validate_token(&token).await {
-        Ok(username) => {
-            let is_super_admin = auth_config.is_super_admin(&username);
-            req.extensions_mut().insert(AuthUser {
+    let person = match &sign_in {
+        SignIn::Password(keycloak) => {
+            let username = keycloak.validate_token(&token).await;
+            username.map(|username| Person {
                 username,
+                is_super_admin: false,
+            })
+        }
+        // A session of Mimicway's own, never a token of the provider: one issued for another use would open the API.
+        SignIn::Redirect(openid) => openid.sessions.check(&token).ok_or(AuthError::TokenExpired),
+    };
+    match person {
+        Ok(person) => {
+            let is_super_admin =
+                person.is_super_admin || auth_config.is_super_admin(&person.username);
+            req.extensions_mut().insert(AuthUser {
+                username: person.username,
                 is_super_admin,
                 token: None,
             });
@@ -171,8 +200,8 @@ pub async fn auth_middleware(
         }
         // The details stay in the log: they would tell a caller how its token was judged, and expose
         // Keycloak's internal address when it is unreachable.
-        Err(crate::auth::keycloak::AuthError::KeycloakUnavailable(detail)) => {
-            tracing::warn!(error = %detail, "token not checked: Keycloak unavailable");
+        Err(AuthError::ProviderUnavailable(detail)) => {
+            tracing::warn!(error = %detail, "token not checked: provider unavailable");
             (
                 StatusCode::SERVICE_UNAVAILABLE,
                 axum::Json(
@@ -183,11 +212,7 @@ pub async fn auth_middleware(
         }
         Err(e) => {
             tracing::debug!(error = %e, "token validation failed");
-            (
-                StatusCode::UNAUTHORIZED,
-                axum::Json(serde_json::json!({"error": tr("Invalid or expired token.", &[])})),
-            )
-                .into_response()
+            refused_person()
         }
     }
 }
@@ -199,38 +224,36 @@ pub async fn auth_middleware(
 mod tests {
     use super::*;
     use crate::auth::test_realm::FakeRealm;
+    use crate::auth::{Provider, keycloak};
 
     fn enabled_auth_config(keycloak_url: String, super_admins: Vec<String>) -> AuthConfig {
         AuthConfig {
             enabled: true,
-            keycloak_url,
-            realm: "test-realm".into(),
-            client_id: "mimicway".into(),
+            provider: Some(Provider::Keycloak(keycloak::Settings {
+                url: keycloak_url,
+                realm: "test-realm".into(),
+                client_id: "mimicway".into(),
+                issuer: String::new(),
+            })),
             super_admins,
-            issuer: String::new(),
-            show_reset_button: false,
+            ..Default::default()
         }
     }
 
-    fn disabled_auth_config() -> AuthConfig {
+    /// Authentication on, and nobody to ask: a state that the settings never give.
+    fn no_provider() -> AuthConfig {
         AuthConfig {
-            enabled: false,
-            keycloak_url: String::new(),
-            realm: String::new(),
-            client_id: String::new(),
-            super_admins: vec![],
-            issuer: String::new(),
-            show_reset_button: false,
+            enabled: true,
+            ..Default::default()
         }
     }
 
-    async fn spawn_test_app(auth_config: AuthConfig, keycloak: Option<KeycloakClient>) -> String {
-        spawn_test_app_with_config(auth_config, keycloak, crate::models::MockConfig::empty()).await
+    async fn spawn_test_app(auth_config: AuthConfig) -> String {
+        spawn_test_app_with_config(auth_config, crate::models::MockConfig::empty()).await
     }
 
     async fn spawn_test_app_with_config(
         auth_config: AuthConfig,
-        keycloak: Option<KeycloakClient>,
         config: crate::models::MockConfig,
     ) -> String {
         let data_dir = crate::server::test_support::temp_data_dir("auth-mw-test");
@@ -248,6 +271,7 @@ mod tests {
         #[cfg(feature = "tcp-mock")]
         let tcp_runtime =
             crate::tcp::TcpRuntime::load_and_spawn(&data_dir, crate::tcp::LOOPBACK).await;
+        let sign_in = SignIn::open(&auth_config, &data_dir).unwrap();
         let state = crate::server::AppState {
             store,
             proxy: crate::engine::ProxyClient::new(),
@@ -259,7 +283,7 @@ mod tests {
             call_limits: Default::default(),
             callbacks: Default::default(),
             auth_config,
-            keycloak,
+            sign_in,
             api_tokens: Default::default(),
             script_engine: crate::engine::script::ScriptEngine::new(),
             ping_cache: crate::server::ping::PingCache::new(),
@@ -283,8 +307,7 @@ mod tests {
         // No Authorization header on a protected route: 401, without asking Keycloak anything.
         let realm = FakeRealm::start().await;
         let auth_config = realm.auth_config(vec![]);
-        let keycloak = Some(KeycloakClient::new(auth_config.clone()));
-        let base = spawn_test_app(auth_config, keycloak).await;
+        let base = spawn_test_app(auth_config).await;
 
         let client = reqwest::Client::new();
         let resp = client.get(format!("{base}/services")).send().await.unwrap();
@@ -298,8 +321,7 @@ mod tests {
         // Another scheme than Bearer (Basic, for instance) counts as no token.
         let realm = FakeRealm::start().await;
         let auth_config = realm.auth_config(vec![]);
-        let keycloak = Some(KeycloakClient::new(auth_config.clone()));
-        let base = spawn_test_app(auth_config, keycloak).await;
+        let base = spawn_test_app(auth_config).await;
 
         let client = reqwest::Client::new();
         let resp = client
@@ -318,8 +340,7 @@ mod tests {
         // An invalid token: 401, without saying why.
         let realm = FakeRealm::start().await;
         let auth_config = realm.auth_config(vec![]);
-        let keycloak = Some(KeycloakClient::new(auth_config.clone()));
-        let base = spawn_test_app(auth_config, keycloak).await;
+        let base = spawn_test_app(auth_config).await;
 
         let client = reqwest::Client::new();
         let resp = client
@@ -336,8 +357,7 @@ mod tests {
     #[tokio::test]
     async fn unreachable_keycloak_answers_503_without_internal_details() {
         let auth_config = enabled_auth_config("http://127.0.0.1:1".into(), vec![]);
-        let keycloak = Some(KeycloakClient::new(auth_config.clone()));
-        let base = spawn_test_app(auth_config, keycloak).await;
+        let base = spawn_test_app(auth_config).await;
         let token = crate::auth::test_realm::SigningKey::generate("k1")
             .sign(&serde_json::json!({"preferred_username": "alice"}));
         let resp = reqwest::Client::new()
@@ -355,8 +375,7 @@ mod tests {
         // A valid token: the handlers receive the user it names (GET /api/auth/me echoes it back).
         let realm = FakeRealm::start().await;
         let auth_config = realm.auth_config(vec!["alice".into()]);
-        let keycloak = Some(KeycloakClient::new(auth_config.clone()));
-        let base = spawn_test_app(auth_config, keycloak).await;
+        let base = spawn_test_app(auth_config).await;
 
         let client = reqwest::Client::new();
         let resp = client
@@ -378,8 +397,8 @@ mod tests {
     async fn bypass_routes_accessible_without_any_token() {
         // The routes open without a token answer even with no Keycloak client at all, which proves they are let
         // through before anything depends on Keycloak (they would answer 500 otherwise).
-        let auth_config = enabled_auth_config("http://127.0.0.1:1".into(), vec![]);
-        let base = spawn_test_app(auth_config, None).await;
+        let auth_config = no_provider();
+        let base = spawn_test_app(auth_config).await;
         let client = reqwest::Client::new();
 
         let health = client.get(format!("{base}/health")).send().await.unwrap();
@@ -431,8 +450,8 @@ mod tests {
     async fn static_asset_routes_accessible_without_any_token() {
         // The UI's own files load without a token, or a browser would never get the login screen. The test serves
         // an empty directory, so the files answer 404: what matters is that the middleware does not answer 401.
-        let auth_config = enabled_auth_config("http://127.0.0.1:1".into(), vec![]);
-        let base = spawn_test_app(auth_config, None).await;
+        let auth_config = no_provider();
+        let base = spawn_test_app(auth_config).await;
         let root = base.trim_end_matches("/api");
         let client = reqwest::Client::new();
 
@@ -451,8 +470,7 @@ mod tests {
         // Letting the UI's files through never opens another /api route.
         let realm = FakeRealm::start().await;
         let auth_config = realm.auth_config(vec![]);
-        let keycloak = Some(KeycloakClient::new(auth_config.clone()));
-        let base = spawn_test_app(auth_config, keycloak).await;
+        let base = spawn_test_app(auth_config).await;
         let client = reqwest::Client::new();
 
         let resp = client.get(format!("{base}/services")).send().await.unwrap();
@@ -469,8 +487,7 @@ mod tests {
         // probe reads without a token and which therefore never names it, /api/version needs one.
         let realm = FakeRealm::start().await;
         let auth_config = realm.auth_config(vec![]);
-        let keycloak = Some(KeycloakClient::new(auth_config.clone()));
-        let base = spawn_test_app(auth_config, keycloak).await;
+        let base = spawn_test_app(auth_config).await;
         let client = reqwest::Client::new();
 
         let anonymous = client.get(format!("{base}/version")).send().await.unwrap();
@@ -513,7 +530,7 @@ mod tests {
     #[tokio::test]
     async fn auth_disabled_injects_anonymous_super_admin() {
         // Authentication off: every route, /api/auth/me included, gets the anonymous super-admin.
-        let base = spawn_test_app(disabled_auth_config(), None).await;
+        let base = spawn_test_app(AuthConfig::default()).await;
         let client = reqwest::Client::new();
         let resp = client.get(format!("{base}/auth/me")).send().await.unwrap();
         assert_eq!(resp.status().as_u16(), 200);
@@ -526,8 +543,8 @@ mod tests {
     async fn misconfigured_auth_without_keycloak_fails_closed() {
         // Authentication on but no Keycloak client (an inconsistent state): fail closed with 500, before even
         // looking for a token, rather than let the request through.
-        let auth_config = enabled_auth_config("http://127.0.0.1:1".into(), vec![]);
-        let base = spawn_test_app(auth_config, None).await;
+        let auth_config = no_provider();
+        let base = spawn_test_app(auth_config).await;
         let client = reqwest::Client::new();
         let resp = client.get(format!("{base}/services")).send().await.unwrap();
         assert_eq!(resp.status().as_u16(), 500);
@@ -551,12 +568,11 @@ mod tests {
         .unwrap();
         let realm = FakeRealm::start().await;
         let auth_config = realm.auth_config(vec![]);
-        let keycloak = Some(KeycloakClient::new(auth_config.clone()));
         let config = crate::models::MockConfig {
             services: vec![service],
             groups: vec![],
         };
-        let base = spawn_test_app_with_config(auth_config, keycloak, config).await;
+        let base = spawn_test_app_with_config(auth_config, config).await;
         let root = base.trim_end_matches("/api");
         let client = reqwest::Client::new();
 

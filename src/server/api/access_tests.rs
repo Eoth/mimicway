@@ -7,7 +7,6 @@
 //! A call is refused when it answers 401, 403 or 404 (a service of others is not found, so that its existence is not
 //! told). What this does not see: what an allowed call then shows (lists are filtered per user) or accepts (moving a
 //! service, automatic observation), judged in `authz_tests.rs`; TCP and Kafka routes in a build without them.
-use crate::auth::keycloak::KeycloakClient;
 use crate::auth::test_realm::FakeRealm;
 use crate::auth::tokens::{ApiToken, Scope};
 use crate::models::{Group, MockConfig, Service};
@@ -171,8 +170,7 @@ async fn allowed(caller: Caller, method: &str, path: &str, body: Option<&Value>)
         ],
     };
     let data_dir = temp_data_dir("access");
-    let mut state = test_state(&data_dir, config.clone(), auth_config.clone()).await;
-    state.keycloak = Some(KeycloakClient::new(auth_config));
+    let state = test_state(&data_dir, config.clone(), auth_config.clone()).await;
     let store = state.store.clone();
     let observation = state.observation.clone();
     let tokens = state.api_tokens.clone();

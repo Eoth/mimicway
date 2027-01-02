@@ -2,9 +2,8 @@
 // No unsafe Rust, tests included (lib.rs says why).
 #![forbid(unsafe_code)]
 
-use mimicway::auth::AuthConfig;
-use mimicway::auth::keycloak::KeycloakClient;
 use mimicway::auth::tokens::ApiTokens;
+use mimicway::auth::{AuthConfig, SignIn};
 use mimicway::engine::script::ScriptEngine;
 use mimicway::engine::{AllowedTargets, ProxyClient};
 use mimicway::server::browser_guard::BrowserGuard;
@@ -20,7 +19,7 @@ use std::io::Write;
 static ALLOCATOR: mimicway_alloc::Counting = mimicway_alloc::Counting;
 use mimicway::store::MockStore;
 
-// Reads the configuration from the environment, loads the stored mocks, builds the proxy, the Keycloak client (when
+// Reads the configuration from the environment, loads the stored mocks, builds the proxy, the client of the identity provider (when
 // authentication is on) and the script engine, then serves HTTP until SIGTERM or Ctrl+C.
 #[tokio::main]
 async fn main() {
@@ -119,17 +118,27 @@ async fn main() {
 
     let port = mimicway::server::listen_port();
 
-    let keycloak = if auth_config.enabled {
-        tracing::info!(
-            keycloak_url = %auth_config.keycloak_url,
-            realm = %auth_config.realm,
-            "auth enabled, connecting to Keycloak"
-        );
-        Some(KeycloakClient::new(auth_config.clone()))
-    } else {
-        tracing::info!("auth disabled");
-        None
-    };
+    let sign_in =
+        SignIn::open(&auth_config, &data_dir).unwrap_or_else(|message| exit_with(&message));
+    match &sign_in {
+        None => tracing::info!("auth disabled"),
+        Some(SignIn::Password(keycloak)) => tracing::warn!(
+            realm = %keycloak.realm_url(),
+            "auth enabled: people type their Keycloak password in Mimicway, a way of signing in that OAuth 2.1 drops; \
+             OIDC_ISSUER sends them to the page of Keycloak instead"
+        ),
+        Some(SignIn::Redirect(openid)) => {
+            let settings = openid.settings();
+            tracing::info!(issuer = %settings.issuer, "auth enabled: people sign in on the page of their provider");
+            if settings.sign_in_groups.is_empty() {
+                tracing::warn!(
+                    "OIDC_SIGN_IN_GROUPS is empty: whoever the provider lets in may sign in"
+                );
+            }
+            let openid = openid.clone();
+            tokio::spawn(async move { openid.check().await });
+        }
+    }
     // Read with authentication off too: the tokens follow the groups that change meanwhile.
     let config = store.snapshot().await;
     let api_tokens = ApiTokens::open(&data_dir, store.source().is_none().then_some(&config))
@@ -178,7 +187,7 @@ async fn main() {
         call_limits: Default::default(),
         callbacks: Default::default(),
         auth_config,
-        keycloak,
+        sign_in,
         api_tokens,
         script_engine: ScriptEngine::new(),
         ping_cache: PingCache::new(),

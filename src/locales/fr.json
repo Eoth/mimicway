@@ -261,5 +261,13 @@
   "A service says \"is_mocked\" and a group its \"code\": this file says neither.": "Un service dit « is_mocked » et un groupe son « code » : ce fichier ne dit ni l'un ni l'autre.",
   "{0} is not a number of JSON": "{0} n'est pas un nombre en JSON",
   "This service has no target: write the address of the real service in it, then compare.": "Ce service n'a pas de cible : écrivez-y l'adresse du vrai service, puis comparez.",
-  "The authorization holds a character that no header can carry.": "L'autorisation contient un caractère qu'aucun en-tête ne peut porter."
+  "The authorization holds a character that no header can carry.": "L'autorisation contient un caractère qu'aucun en-tête ne peut porter.",
+  "No password is typed here: people sign in on the page of their identity provider.": "Aucun mot de passe ne se saisit ici : la connexion se fait sur la page du fournisseur d'identité.",
+  "People sign in here with a password: no page of an identity provider is configured.": "La connexion se fait ici par mot de passe : aucune page de fournisseur d'identité n'est configurée.",
+  "The name \"{0}\" is the one of another account, which signed in here before you. If that person left, ask an administrator to take the name out of the groups, sign in, then have it added again.": "Le nom « {0} » est celui d'un autre compte, qui s'est connecté ici avant vous. Si cette personne est partie, demandez à un administrateur de retirer ce nom des groupes, connectez-vous, puis faites-le ajouter de nouveau.",
+  "This sign-in took too long, or was started in another window: sign in again.": "Cette connexion a pris trop de temps, ou a été commencée dans une autre fenêtre : connectez-vous de nouveau.",
+  "Mimicway could not check the answer of the identity provider. The log of the server says why.": "Mimicway n'a pas pu vérifier la réponse du fournisseur d'identité. Le journal du serveur dit pourquoi.",
+  "Your account is not one of those that may use this Mimicway: ask whoever runs it.": "Votre compte ne fait pas partie de ceux qui peuvent utiliser ce Mimicway : adressez-vous à la personne qui l'exploite.",
+  "The identity provider does not give a name that Mimicway can use (\"{0}\"): ask whoever runs this Mimicway.": "Le fournisseur d'identité ne donne pas de nom utilisable par Mimicway (« {0} ») : adressez-vous à la personne qui exploite ce Mimicway.",
+  "The identity provider does not say that your e-mail address is verified: Mimicway cannot tell that it is yours.": "Le fournisseur d'identité ne dit pas que votre adresse e-mail est vérifiée : Mimicway ne peut pas savoir qu'elle est à vous."
 }

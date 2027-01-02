@@ -14,10 +14,28 @@ image:
 
 # On by default: whoever reaches the Service could otherwise change every mock and use the proxy towards any host the
 # pod reaches. Off, for a cluster of one's own only; a route to the pod (`ingress`) is then refused.
+# When it is on, people sign in one of the two ways below, and the other is left empty.
 auth:
   enabled: true
+  # On the page of any OpenID Connect provider, Keycloak included (docs/en/authentication.md).
+  openid:
+    # Required, all three. The address of Mimicway, as browsers open it, is also declared at the provider.
+    issuer: ""
+    clientId: ""
+    redirectUri: ""
+    # A Secret you create, whose key `client-secret` holds the client's secret, when the provider gives one. Restart the
+    # pod when it changes.
+    existingSecret: ""
+    # A ConfigMap you create, whose key `ca.crt` holds the authority that signed the provider's certificate, when it is
+    # not a public one.
+    caConfigMap: ""
+    # The groups or roles without which nobody signs in; empty, everyone the provider lets in does.
+    signInGroups: []
+    # The groups or roles that give full rights, besides `superAdmins`.
+    adminGroups: []
+  # By a password typed in Mimicway, which Keycloak judges.
   keycloak:
-    # Required, all three, when authentication is on.
+    # Required, all three.
     url: ""
     realm: ""
     clientId: ""
@@ -27,6 +45,7 @@ auth:
   superAdmins: []
 
 # Any other setting of the README's configuration table, by its name; another name is refused. For instance:
+#   OIDC_USERNAME_CLAIM: email
 #   TRUSTED_PROXIES: "10.244.3.17"   # the addresses the ingress controller connects from, and no wider
 #   PROXY_ALLOWED_TARGETS: "*.example.com"
 config: {}
@@ -57,8 +76,8 @@ ingress:
   tlsSecret: ""
 
 networkPolicy:
-  # What the pod may connect to besides name resolution: Keycloak, the backends you proxy. Rules of a NetworkPolicy,
-  # as Kubernetes writes them. For instance:
+  # What the pod may connect to besides name resolution: your identity provider, the backends you proxy. Rules of a
+  # NetworkPolicy, as Kubernetes writes them. For instance:
   #   - to: [{ namespaceSelector: { matchLabels: { kubernetes.io/metadata.name: keycloak } } }]
   #     ports: [{ port: 8443 }]
   egress: []

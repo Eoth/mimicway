@@ -1284,15 +1284,7 @@ mod tests {
     use crate::server::test_support::capture_one_raw_request;
 
     fn disabled_auth_config() -> crate::auth::AuthConfig {
-        crate::auth::AuthConfig {
-            enabled: false,
-            keycloak_url: String::new(),
-            realm: String::new(),
-            client_id: String::new(),
-            super_admins: vec![],
-            issuer: String::new(),
-            show_reset_button: false,
-        }
+        crate::auth::AuthConfig::default()
     }
 
     #[tokio::test]
@@ -1349,7 +1341,7 @@ mod tests {
             call_limits: Default::default(),
             callbacks: Default::default(),
             auth_config: disabled_auth_config(),
-            keycloak: None,
+            sign_in: None,
             api_tokens: Default::default(),
             script_engine: ScriptEngine::new(),
             ping_cache: crate::server::ping::PingCache::new(),
@@ -1480,7 +1472,7 @@ mod tests {
             call_limits: Default::default(),
             callbacks: Default::default(),
             auth_config: disabled_auth_config(),
-            keycloak: None,
+            sign_in: None,
             api_tokens: Default::default(),
             script_engine: ScriptEngine::new(),
             ping_cache: crate::server::ping::PingCache::new(),
@@ -1615,7 +1607,7 @@ mod tests {
             call_limits: Default::default(),
             callbacks: Default::default(),
             auth_config: disabled_auth_config(),
-            keycloak: None,
+            sign_in: None,
             api_tokens: Default::default(),
             script_engine: ScriptEngine::new(),
             ping_cache: crate::server::ping::PingCache::new(),
@@ -1692,7 +1684,7 @@ mod tests {
             call_limits: Default::default(),
             callbacks: Default::default(),
             auth_config: disabled_auth_config(),
-            keycloak: None,
+            sign_in: None,
             api_tokens: Default::default(),
             script_engine: ScriptEngine::new(),
             ping_cache: crate::server::ping::PingCache::new(),

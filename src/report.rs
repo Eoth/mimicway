@@ -7,7 +7,7 @@
 //! docs/en/security.md, and the limits, without any setting, the numbers of the configuration table of README.md. Not
 //! seen: a flow missing from both, which the system-call trace of the end-to-end job is there to catch
 //! (scripts/syscall-trace.mjs).
-use crate::auth::AuthConfig;
+use crate::auth::{AuthConfig, Provider};
 use crate::engine::{AllowedTargets, ProxyClient};
 use crate::models::MockConfig;
 use crate::server::callbacks::written_origins;
@@ -243,11 +243,14 @@ fn flows(
             },
         },
         Flow {
-            name: "Keycloak",
-            leads_to: if auth.enabled {
-                origin_of(&auth.keycloak_url)
-            } else {
-                "never, AUTH_ENABLED being off".into()
+            name: "Identity provider",
+            leads_to: match &auth.provider {
+                Some(Provider::Keycloak(keycloak)) => origin_of(&keycloak.url, "KEYCLOAK_URL"),
+                Some(Provider::OpenId(openid)) => format!(
+                    "{}, and the addresses its discovery document names",
+                    origin_of(&openid.issuer, "OIDC_ISSUER")
+                ),
+                None => "never, AUTH_ENABLED being off".into(),
             },
         },
         Flow {
@@ -257,9 +260,9 @@ fn flows(
     ]
 }
 
-fn origin_of(address: &str) -> String {
+fn origin_of(address: &str, setting: &str) -> String {
     url::Url::parse(address).map_or_else(
-        |_| "nowhere, KEYCLOAK_URL cannot be read".into(),
+        |_| format!("nowhere, {setting} cannot be read"),
         |url| {
             let origin = url.origin().ascii_serialization();
             if crate::settings::http_proxy_named(url.scheme()) {

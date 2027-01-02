@@ -40,6 +40,7 @@ mod files;
 mod recordings;
 #[cfg(test)]
 mod runtime_tests;
+mod sign_in;
 mod source;
 mod tokens;
 #[cfg(test)]
@@ -49,9 +50,12 @@ pub fn routes() -> Router<AppState> {
     let router = Router::new()
         .route("/health", get(health))
         .route("/version", get(version))
-        .route("/auth/status", get(auth_status))
-        .route("/auth/login", post(login))
-        .route("/auth/validate", post(validate_token))
+        .route("/auth/status", get(sign_in::status))
+        .route("/auth/login", post(sign_in::login))
+        .route("/auth/validate", post(sign_in::validate_token))
+        .route("/auth/start", post(sign_in::start))
+        .route("/auth/finish", post(sign_in::finish))
+        .route("/auth/logout", post(sign_in::logout))
         .route("/auth/me", get(get_me))
         .route("/tokens", get(tokens::list).post(tokens::create))
         .route("/tokens/{name}", delete_route(tokens::revoke))
@@ -263,122 +267,6 @@ async fn version() -> Json<VersionResponse> {
 }
 
 // --------------- Auth ---------------
-
-#[derive(serde::Serialize)]
-struct AuthStatusResponse {
-    enabled: bool,
-    show_reset_button: bool,
-}
-
-async fn auth_status(State(state): State<AppState>) -> Json<AuthStatusResponse> {
-    Json(AuthStatusResponse {
-        enabled: state.auth_config.enabled,
-        show_reset_button: state.auth_config.show_reset_button,
-    })
-}
-
-#[derive(serde::Deserialize)]
-struct LoginRequest {
-    username: String,
-    password: String,
-}
-
-#[derive(serde::Serialize)]
-struct LoginResponse {
-    access_token: String,
-    refresh_token: Option<String>,
-    expires_in: u64,
-    username: String,
-    is_super_admin: bool,
-}
-
-async fn login(
-    State(state): State<AppState>,
-    JsonBody(req): JsonBody<LoginRequest>,
-) -> Result<Json<LoginResponse>, AppError> {
-    if !state.auth_config.enabled {
-        return Err(AppError::Validation(tr(
-            "Authentication is not enabled.",
-            &[],
-        )));
-    }
-
-    let kc = state
-        .keycloak
-        .as_ref()
-        .ok_or_else(|| AppError::Validation(tr("Authentication is not configured.", &[])))?;
-
-    use crate::auth::keycloak::AuthError;
-    let tokens = kc
-        .login(&req.username, &req.password)
-        .await
-        .map_err(|e| match e {
-            AuthError::InvalidCredentials => AppError::Unauthorized,
-            other => {
-                tracing::warn!(error = %other, "login: Keycloak unavailable");
-                AppError::Unavailable
-            }
-        })?;
-    // The identity is the one Keycloak put in the token (it normalizes user names), checked the way every API
-    // call will check it: a token refused here (wrong KEYCLOAK_ISSUER or client) would be refused right after.
-    let username = kc
-        .validate_token(&tokens.access_token)
-        .await
-        .map_err(|e| {
-            tracing::error!(error = %e, "login: Keycloak issued a token that Mimicway refuses (check KEYCLOAK_ISSUER and KEYCLOAK_CLIENT_ID)");
-            match e {
-                AuthError::KeycloakUnavailable(_) => AppError::Unavailable,
-                _ => AppError::Unauthorized,
-            }
-        })?;
-
-    let is_super_admin = state.auth_config.is_super_admin(&username);
-
-    Ok(Json(LoginResponse {
-        access_token: tokens.access_token,
-        refresh_token: tokens.refresh_token,
-        expires_in: tokens.expires_in,
-        username,
-        is_super_admin,
-    }))
-}
-
-#[derive(serde::Deserialize)]
-struct ValidateRequest {
-    token: String,
-}
-
-async fn validate_token(
-    State(state): State<AppState>,
-    JsonBody(req): JsonBody<ValidateRequest>,
-) -> Result<Json<LoginResponse>, AppError> {
-    if !state.auth_config.enabled {
-        return Err(AppError::Validation(tr(
-            "Authentication is not enabled.",
-            &[],
-        )));
-    }
-
-    let kc = state
-        .keycloak
-        .as_ref()
-        .ok_or_else(|| AppError::Validation(tr("Authentication is not configured.", &[])))?;
-
-    let username = kc.validate_token(&req.token).await.map_err(|e| match e {
-        crate::auth::keycloak::AuthError::KeycloakUnavailable(_) => AppError::Unavailable,
-        _ => AppError::Unauthorized,
-    })?;
-
-    let is_super_admin = state.auth_config.is_super_admin(&username);
-
-    Ok(Json(LoginResponse {
-        access_token: req.token,
-        refresh_token: None,
-        expires_in: 0,
-        username,
-        is_super_admin,
-    }))
-}
 
 #[derive(serde::Serialize)]
 struct MeResponse {
@@ -3103,6 +2991,8 @@ pub(super) enum AppError {
     Unauthorized,
     Forbidden,
     Unavailable,
+    /// Someone who came back from their provider and is not signed in, and what to tell them.
+    NotSignedIn(StatusCode, String),
 }
 
 impl IntoResponse for AppError {
@@ -3141,6 +3031,9 @@ impl IntoResponse for AppError {
                 Json(serde_json::json!({ "error": tr("Access denied.", &[]) })),
             )
                 .into_response(),
+            AppError::NotSignedIn(status, said) => {
+                (status, Json(serde_json::json!({ "error": said }))).into_response()
+            }
             AppError::Unavailable => (
                 StatusCode::SERVICE_UNAVAILABLE,
                 Json(
@@ -3281,16 +3174,8 @@ mod tests {
             situations: Default::default(),
             call_limits: Default::default(),
             callbacks: Default::default(),
-            auth_config: crate::auth::AuthConfig {
-                enabled: false,
-                keycloak_url: String::new(),
-                realm: String::new(),
-                client_id: String::new(),
-                super_admins: vec![],
-                issuer: String::new(),
-                show_reset_button: false,
-            },
-            keycloak: None,
+            auth_config: Default::default(),
+            sign_in: None,
             api_tokens: Default::default(),
             script_engine: crate::engine::script::ScriptEngine::new(),
             ping_cache: crate::server::ping::PingCache::new(),
@@ -3480,16 +3365,8 @@ mod tests {
             situations: Default::default(),
             call_limits: Default::default(),
             callbacks: Default::default(),
-            auth_config: crate::auth::AuthConfig {
-                enabled: false,
-                keycloak_url: String::new(),
-                realm: String::new(),
-                client_id: String::new(),
-                super_admins: vec![],
-                issuer: String::new(),
-                show_reset_button: false,
-            },
-            keycloak: None,
+            auth_config: Default::default(),
+            sign_in: None,
             api_tokens: Default::default(),
             script_engine: crate::engine::script::ScriptEngine::new(),
             ping_cache: crate::server::ping::PingCache::new(),

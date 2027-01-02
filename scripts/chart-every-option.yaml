@@ -6,14 +6,18 @@ image:
   pullPolicy: Always
   pullSecrets: [registry]
 auth:
-  keycloak:
-    url: https://keycloak.example.com
-    realm: my-realm
-    clientId: mimicway
+  openid:
     issuer: https://login.example.com/realms/my-realm
+    clientId: mimicway
+    redirectUri: https://mimicway.example.com/
+    existingSecret: mimicway-openid
+    caConfigMap: company-ca
+    signInGroups: [testers, operators]
+    adminGroups: [operators]
   superAdmins: [alice, bob]
 config:
   RUST_LOG: mimicway=debug
+  OIDC_USERNAME_CLAIM: email
   MAX_CONFIG_BYTES: 4194304
   TRUSTED_PROXIES: '10.244.3.17,10.244.5.9'
   SHOW_RESET_BUTTON: true

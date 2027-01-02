@@ -8,8 +8,8 @@ metadata:
 spec:
   # Editors choose where the proxy connects: without this policy, any host the pod reaches, the cluster's internal
   # services and the cloud's metadata endpoint included. Outbound traffic is refused but name resolution; allow
-  # Keycloak and the backends you proxy with a policy of your own next to this one (k8s/README.md), since policies add
-  # up. Inbound traffic is left to the routing in front of the Service.
+  # your identity provider and the backends you proxy with a policy of your own next to this one (k8s/README.md), since
+  # policies add up. Inbound traffic is left to the routing in front of the Service.
   podSelector:
     matchLabels:
       app.kubernetes.io/name: mimicway

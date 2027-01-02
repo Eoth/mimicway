@@ -77,6 +77,15 @@ fn table() -> Vec<Case> {
             J(json!({"token": "t"})),
             Other,
         ),
+        case("POST", "/auth/start", "/auth/start", N, Other),
+        case(
+            "POST",
+            "/auth/finish",
+            "/auth/finish",
+            J(json!({"code": "c", "state": "s", "attempt": "a"})),
+            Other,
+        ),
+        case("POST", "/auth/logout", "/auth/logout", N, Other),
         case(
             "POST",
             "/tokens",

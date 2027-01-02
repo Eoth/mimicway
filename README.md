@@ -32,7 +32,7 @@ Mimicway is meant for corporate networks where every outbound flow has to be jus
 | Question | Answer |
 |---|---|
 | Does it phone home? | No. There is no telemetry, no update check and no vendor server. |
-| What does it connect to? | Only what you configure: the backend of a proxied service, the TCP check of that backend when you click "Test", your Keycloak if authentication is on, your Kafka brokers if that feature is compiled in and enabled. While automatic observation is on for a service, also the addresses its responses name. |
+| What does it connect to? | Only what you configure: the backend of a proxied service, the TCP check of that backend when you click "Test", your identity provider if authentication is on, your Kafka brokers if that feature is compiled in and enabled. While automatic observation is on for a service, also the addresses its responses name. |
 | Can I check it on my instance? | Yes. `mimicway report` lists its outbound flows, the directory it writes in and its limits, without starting it. The CI runs every instance of its end-to-end tests under a system-call trace, and fails if one changes a file outside its data directory, reaches a host it was not given or starts a program. |
 | Who can reach it? | By default it listens on `127.0.0.1` only. Containers opt in to every interface with `BIND_ADDRESS=0.0.0.0`. |
 | Can a web page drive it? | No. The management API refuses cross-site writes, foreign CORS origins and, without authentication, requests addressed to a name other than `localhost`, an IP address or the names of `ALLOWED_HOSTS` (DNS rebinding). |
@@ -136,7 +136,7 @@ The top bar keeps Logs and Groups in reach. Open **Configuration** for import, e
 | Backups | Automatic rotation before every change, one-click restore | [Backups](docs/en/backups-and-restore.md) |
 | Mocks as files | Mocks reviewed and versioned with the application: read from a directory, followed when it changes, checked in CI | [Mocks written as files](docs/en/mocks-as-files.md) |
 | Administration | Import, export, reset, dark mode | [Administration](docs/en/administration.md) |
-| Authentication | Optional Keycloak login, roles per group, super-admins, API tokens for scripts and CI | [Authentication](docs/en/authentication.md) |
+| Authentication | Optional sign-in through your identity provider (Keycloak, Entra ID, Okta, Google, GitLab…), roles per group, super-admins, API tokens for scripts and CI | [Authentication](docs/en/authentication.md) |
 | Kafka (optional) | The same rules applied to Kafka messages, with a message log and a simulator | [Kafka](docs/en/kafka-messaging.md) |
 | Import of an API description | An OpenAPI 3 or Swagger 2 document, or the WSDL of a SOAP service, becomes a service: one rule per operation and status, with a body made from its example or its schema | [API description](docs/en/api-description.md) |
 | Raw TCP (optional) | Fixed answers to binary protocols matched by prefix or regex | [Raw TCP](docs/en/raw-tcp.md) |
@@ -170,7 +170,7 @@ Everything is set through environment variables; none is required.
 | `MAX_REQUESTS_IN_FLIGHT` | `1024` | Requests handled at once; the next one gets 503 with `Retry-After: 1` at once instead of waiting. `/api/health` is never refused. |
 | `MAX_OPEN_STREAMS` | `256` | Responses sent as server-sent events, or slowly by the chaos mode, open at once; each holds its connection until its end (ten minutes at most). The next one gets 503 with `Retry-After: 1`. |
 | `MAX_BUFFERED_BODY_SIZE` | `50331648` | Bytes of request bodies held in memory at once (48 MiB) by mocked services, which read up to 10 MiB to evaluate their conditions, and by the management API; past it, 503 at once. A request proxied to its backend is streamed and counts nothing. Leave the process about three times this value of memory (a request with a script holds its body more than once), plus 20 MiB; the Kubernetes manifests give it 256 MiB. |
-| `LOGIN_FAILURES_PER_MINUTE` | `10` | Failed sign-ins one address may make at once, given back evenly over a minute; the next attempt gets 429 with `Retry-After`. A sign-in counts while Keycloak judges it, then no longer if it succeeds. `0`: no limit. |
+| `LOGIN_FAILURES_PER_MINUTE` | `10` | Failed sign-ins one address may make at once, given back evenly over a minute; the next attempt gets 429 with `Retry-After`. A sign-in counts while the provider judges it, then no longer if it succeeds. `0`: no limit. |
 | `API_WRITES_PER_MINUTE` | `1200` | Management API calls other than reads that one signed-in user (one address without authentication) may make at once, given back evenly over a minute; the next one gets 429 with `Retry-After`. Mocked and proxied services are never limited. `0`: no limit. |
 | `TRUSTED_PROXIES` | *(empty)* | Addresses and ranges, comma-separated, of the reverse proxies whose `X-Forwarded-For` is believed, for these two limits. Set it behind an ingress or a reverse proxy: otherwise everyone behind it shares one limit on failed sign-ins. Name the proxies only, never a range clients connect from: whoever is in this list chooses the address it is counted as. |
 | `PROXY_ALLOWED_TARGETS` | *(unset)* | Where proxies may connect: comma-separated host names (`api.example.com`), subdomains (`*.example.com`), addresses (`10.0.0.5`) and ranges (`10.0.0.0/8`), checked on the addresses each relay and availability check really connects to, after DNS, and when a target is saved. Link-local addresses and cloud metadata endpoints need an entry of their own. Unset, any target is allowed; set but empty, none. See the [security model](docs/en/security.md#where-the-proxy-may-connect). |
@@ -184,7 +184,18 @@ Everything is set through environment variables; none is required.
 | `TRAFFIC_OBSERVATION_MAX_KEYS` | `200` | Distinct paths (method and path, and SOAP operation) followed at once, across all observed services; the least recently called makes room. |
 | `TRAFFIC_OBSERVATION_SAMPLES_PER_KEY` | `8` | Exchanges kept per path (per operation for a SOAP address). |
 | `TRAFFIC_OBSERVATION_MIN_SAMPLES` | `3` | Exchanges of a route (the paths grouped under one pattern) needed before a rule is suggested. |
-| `AUTH_ENABLED` | `false` | Turns Keycloak authentication on. `KEYCLOAK_URL`, `KEYCLOAK_REALM` and `KEYCLOAK_CLIENT_ID` then become required; the server refuses to start without them. |
+| `AUTH_ENABLED` | `false` | Turns [authentication](docs/en/authentication.md) on. People sign in on the page of an OpenID Connect provider (`OIDC_ISSUER`, `OIDC_CLIENT_ID` and `OIDC_REDIRECT_URI`), or type a password that Keycloak judges (`KEYCLOAK_URL`, `KEYCLOAK_REALM` and `KEYCLOAK_CLIENT_ID`). The server refuses to start with neither, with both, or with a part of one. |
+| `OIDC_ISSUER` | *(empty)* | Address of the provider, over `https`, exactly as its discovery document names it. |
+| `OIDC_CLIENT_ID` | *(empty)* | Client declared for Mimicway at the provider. |
+| `OIDC_CLIENT_SECRET` | *(empty)* | Its secret, when the provider gives one. Without it, the provider must announce PKCE (`S256`). |
+| `OIDC_REDIRECT_URI` | *(empty)* | Address of the interface as browsers open it, over `https` (`https://mimicway.example.com/`). Declare the same one at the provider. |
+| `OIDC_SCOPES` | `openid profile` | Scopes asked for, separated by spaces. `email` is one of them by default when it names the person. |
+| `OIDC_USERNAME_CLAIM` | `preferred_username` | Claim that names a person in the groups and in `SUPER_ADMINS`. `email` is accepted only when the provider says that the address is verified. |
+| `OIDC_GROUPS_CLAIM` | `groups` | Claim that holds the groups or roles of a person at the provider. One that starts with `/` is a path inside the claims (`/realm_access/roles`). |
+| `OIDC_SIGN_IN_GROUPS` | *(empty)* | Comma-separated values of that claim, one of which is needed to sign in. Empty, whoever the provider lets in may sign in. |
+| `OIDC_ADMIN_GROUPS` | *(empty)* | Comma-separated values of that claim that give full rights, besides `SUPER_ADMINS`. |
+| `OIDC_CA_FILE` | *(empty)* | PEM file of the authority that signed the provider's certificate, when it is not a public one. |
+| `OIDC_FORMER_ISSUER` | *(empty)* | The issuer that `OIDC_ISSUER` replaces, needed when it changes: the names in your groups may be those of other people at the new provider, so look at them first. |
 | `KEYCLOAK_URL` | *(empty)* | Base URL Mimicway uses to reach Keycloak. |
 | `KEYCLOAK_REALM` | *(empty)* | Realm. |
 | `KEYCLOAK_CLIENT_ID` | *(empty)* | Client the tokens must be issued for (`azp` or `aud`). |
@@ -200,7 +211,7 @@ Everything is set through environment variables; none is required.
 | `MESSAGE_LOG_MAX_BODY_SIZE` | `16384` | Bytes of each message kept in that log. |
 | `TCP_MOCK_MAX_MESSAGE_SIZE` | `16384` | Largest message read by a raw TCP mock (binary built with `tcp-mock`). |
 
-An invalid value (a malformed `BIND_ADDRESS`, authentication on without its Keycloak settings) stops the server at startup with a message saying which variable to fix, and exit code 2.
+An invalid value (a malformed `BIND_ADDRESS`, authentication on without its settings) stops the server at startup with a message saying which variable to fix, and exit code 2.
 
 ## Management API
 
@@ -253,7 +264,9 @@ All under `/api`, JSON in and out. Error messages follow the request's `Accept-L
 | PUT | `/api/groups/{name}/situations` | Set the [situations](docs/en/situations.md) of a group: `{"situations": [...]}`. |
 | PUT | `/api/groups/{name}/situation` | Turn one on, or none: `{"situation": "bank-down"}`, `{"situation": null}`. |
 | GET | `/api/situations` | The situation that is on, by group. |
-| POST | `/api/auth/login`, `/api/auth/validate` | Keycloak login, token check. |
+| POST | `/api/auth/start`, `/api/auth/finish` | Sign-in on the page of the provider: the address to go to, then the session of whoever comes back. |
+| POST | `/api/auth/login`, `/api/auth/validate` | Sign-in with a Keycloak password, token check. |
+| POST | `/api/auth/logout` | End the session of the caller. |
 | GET | `/api/auth/me`, `/api/auth/status` | Current user, whether authentication is on. |
 | GET, POST | `/api/tokens` | The [API tokens](docs/en/authentication.md#api-tokens): list, create with `{"name": "ci", "scope": "write", "groups": ["orders"], "expires_in_days": 90}`; the answer holds the `secret`, once (super-admin in person). |
 | DELETE | `/api/tokens/{name}` | Revoke one (super-admin in person). |
@@ -303,13 +316,13 @@ The Helm chart ([charts/mimicway](charts/mimicway/values.yaml)) is published wit
 
 ```bash
 helm install mimicway oci://ghcr.io/eoth/charts/mimicway --version 0.6.0 --namespace mimicway --create-namespace \
-  --set auth.keycloak.url=https://keycloak.example.com \
-  --set auth.keycloak.realm=my-realm --set auth.keycloak.clientId=mimicway
+  --set auth.openid.issuer=https://keycloak.example.com/realms/my-realm \
+  --set auth.openid.clientId=mimicway --set auth.openid.redirectUri=https://mimicway.example.com/
 ```
 
-Authentication is on, and the pod may connect to nothing but name resolution: `networkPolicy.egress` opens the way to Keycloak and to the backends you proxy, `ingress` the route to the interface, over TLS. On a cluster of your own, `--set auth.enabled=false` is enough. [k8s/README.md](k8s/README.md#with-helm) has an example of each.
+Authentication is on, and the pod may connect to nothing but name resolution: `networkPolicy.egress` opens the way to your identity provider and to the backends you proxy, `ingress` the route to the interface, over TLS. On a cluster of your own, `--set auth.enabled=false` is enough. [k8s/README.md](k8s/README.md#with-helm) has an example of each.
 
-Without Helm, [k8s/](k8s/) holds a Kustomize base (a single-replica Deployment with a read-only root file system, no privilege escalation, every capability dropped and no service account token, a PersistentVolumeClaim, a Service, a NetworkPolicy that refuses outbound traffic but name resolution) and three overlays: a standard `Ingress` or Gloo Edge, both over TLS, and `local`, without routing nor authentication, for a cluster of one's own. The base turns authentication on: set the Keycloak settings first, or Mimicway refuses to start. See [k8s/README.md](k8s/README.md).
+Without Helm, [k8s/](k8s/) holds a Kustomize base (a single-replica Deployment with a read-only root file system, no privilege escalation, every capability dropped and no service account token, a PersistentVolumeClaim, a Service, a NetworkPolicy that refuses outbound traffic but name resolution) and three overlays: a standard `Ingress` or Gloo Edge, both over TLS, and `local`, without routing nor authentication, for a cluster of one's own. The base turns authentication on: set those of your identity provider first, or Mimicway refuses to start. See [k8s/README.md](k8s/README.md).
 
 ```bash
 cd k8s/ingress
@@ -378,7 +391,7 @@ src/
   lib.rs        the modules below, as a library for the binary and the fuzz targets
   server/       Axum router, management API, interception, browser guard, logs, observation, suggestions
   engine/       matcher, proxy, template renderer, Rhai sandbox
-  auth/         Keycloak client (JWKS validation), middleware, roles
+  auth/         sign-in (OpenID Connect, Keycloak password), sessions, API tokens, middleware, roles
   store/        YAML persistence, write-behind, backups
   models/       configuration schema
   settings.rs   settings read from environment variables
@@ -409,6 +422,7 @@ English is the source language: every message is written once, in English, in th
 | 429 "Too many failed sign-ins" or "Too many changes in a short time" | `LOGIN_FAILURES_PER_MINUTE` or `API_WRITES_PER_MINUTE` is reached: wait for the seconds given, or raise the limit. If it happens to people who did nothing, they share the address of a reverse proxy: name it in `TRUSTED_PROXIES` (the log says when that seems to be the case). |
 | 408 "The request body arrived too slowly" | A request body must arrive at 16 KiB/s on average after 10 seconds; request headers within 10 seconds. These bounds stop a client from holding connections by sending slowly. |
 | 403 "this Mimicway does not answer to the name …" | Call it through `localhost` or an IP address, or add that name to `ALLOWED_HOSTS`. |
+| Nobody can sign in: "Authentication service unavailable" | The server log says why the provider cannot be used: its address names another issuer (a final slash is enough), the client secret is wrong, its certificate comes from an authority to give in `OIDC_CA_FILE`, or the network stops the server on its way there. |
 | Login refused although the password is right | Keycloak issues tokens under another URL than `KEYCLOAK_URL`, or for another client: set `KEYCLOAK_ISSUER`, check `KEYCLOAK_CLIENT_ID` (the server log names the cause). |
 | `link.exe not found` on Windows | Install the Visual Studio Build Tools with the C++ workload. |
 | Kafka build fails on Windows with a path length error | Set `CARGO_TARGET_DIR` to a short path such as `C:\lm-target`. |

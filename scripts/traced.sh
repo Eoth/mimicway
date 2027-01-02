@@ -2,8 +2,8 @@
 # Runs Mimicway under strace, for scripts/syscall-trace.mjs to judge once it has exited:
 #   scripts/traced.sh <empty directory> <command> [argument...]
 #
-# What the judge holds the server to (its data directory, its address, its Keycloak, its mocks as files) is noted in `instance`, from the
-# environment given here, not from what the server says.
+# What the judge holds the server to (its data directory, its address, its identity provider, its mocks as files) is noted in
+# `instance`, from the environment given here, not from what the server says.
 #
 # The command takes the place of this script (same process id, so that whoever started it can stop it) and strace
 # watches from aside (-D). One file per thread (-ff), whole buffers (-s: the configuration written and the names looked
@@ -33,6 +33,6 @@ auth=${AUTH_ENABLED:-false}
   echo "data=$(realpath -m "${DATA_PATH:-./data}")"
   echo "listen=${BIND_ADDRESS:-127.0.0.1}:${PORT:-7342}"
   if [ -n "${MOCKS_DIR:-}" ]; then echo "mocks=$(realpath -m "$MOCKS_DIR")"; fi
-  if [ "${auth,,}" = true ]; then echo "keycloak=${KEYCLOAK_URL:-}"; fi
+  if [ "${auth,,}" = true ]; then echo "provider=${OIDC_ISSUER:-${KEYCLOAK_URL:-}}"; fi
 } > "$out/instance"
 exec strace -D --seccomp-bpf -ff -y -s 4194304 -e signal=none -e "trace=$calls" -o "$out/thread" -- "$@"

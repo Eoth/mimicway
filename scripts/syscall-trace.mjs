@@ -1,7 +1,7 @@
 #!/usr/bin/env node
 // Judges what Mimicway did while the end-to-end suite used it, from the system calls recorded by scripts/traced.sh:
 // it wrote under its data directory only, listened on its address only, connected to the targets of its services (and
-// its Keycloak) only, and started no program. Anything the rules below do not name is a finding, an unknown call included.
+// its identity provider) only, and started no program. Anything the rules below do not name is a finding, an unknown call included.
 //
 //   node scripts/syscall-trace.mjs <trace directory>...
 //
@@ -15,8 +15,8 @@
 // whose every thread was followed to its end. A server whose mocks are files (MOCKS_DIR) is held to the reverse: it
 // writes no configuration, and no target is known of it, so that any connection is a finding.
 //
-// Not seen: other systems than Linux; what the suite does not reach (Keycloak, Kafka, raw TCP mocks, the settings it
-// does not change); what the process reads; what it answers to those who call it; the standard output and error, which
+// Not seen: other systems than Linux; what the suite does not reach (Kafka, raw TCP mocks, the settings it does not
+// change, a provider whose endpoints are on another host than itself); what the process reads; what it answers to those who call it; the standard output and error, which
 // belong to whoever starts it.
 import { readdirSync, readFileSync } from 'node:fs';
 import path from 'node:path';
@@ -116,11 +116,11 @@ const OPEN_CALLS = new Set(['open', 'openat', 'openat2']);
 const WRITES = /\bO_(WRONLY|RDWR|CREAT|TRUNC|APPEND|TMPFILE)\b/;
 
 // The findings of a trace: `threads` maps a file name to its text; `resolvers` are the machine's DNS servers.
-export function judge({ threads, cwd = '/', data, listen, keycloak, mocks, resolvers, search = [] }) {
+export function judge({ threads, cwd = '/', data, listen, provider, mocks, resolvers, search = [] }) {
   const findings = new Set();
   const connections = [];
   const names = [];
-  const targets = keycloak ? [hostAndPort(keycloak)] : [];
+  const targets = provider ? [hostAndPort(provider)] : [];
   let programs = 0;
   let bound = false;
   let configured = false;

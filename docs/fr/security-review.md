@@ -15,8 +15,8 @@ Une page pour qui doit approuver Mimicway : les questions habituelles, une répo
 | Garde-t-il des secrets ? | Les en-têtes d'identification habituels, et ceux que vous listez dans `REDACT_HEADERS`, sont remplacés par `[redacted]` avant toute conservation. Un secret dans une URL, un corps ou un autre en-tête est gardé tel quel, avec la requête. Un secret saisi dans une réponse, un script ou l'adresse d'une cible est enregistré en clair dans le fichier de configuration. | `src/server/redaction.rs` |
 | Les données sont-elles chiffrées ? | Pas par Mimicway : chiffrez le disque, et placez un ingress avec TLS devant. Ses appels HTTPS sortants vérifient les certificats. | [Limites connues](security.md#limites-connues) |
 | Où écrit-il ? | Dans `DATA_PATH` seulement. Il ne lance aucun programme et n'installe rien. | `scripts/syscall-trace.mjs`, joué par la CI sur les appels système de ses tests de bout en bout |
-| À quoi se connecte-t-il ? | [Cette liste](#flux-sortants) : les cibles que donnent ses utilisateurs, votre Keycloak, vos brokers Kafka. Tant que l'observation automatique est active pour un service, aussi les adresses que ce service nomme dans ses réponses. `PROXY_ALLOWED_TARGETS` borne toutes les cibles. Ni télémétrie, ni recherche de mise à jour. | `mimicway report`, sur votre propre instance |
-| Qui se connecte, et avec quoi ? | Personne par défaut. Le binaire n'écoute alors que sur cette machine (`127.0.0.1`) ; l'image de conteneur et les manifestes Kubernetes écoutent sur toutes les interfaces du conteneur. Partagé, avec Keycloak : activez `AUTH_ENABLED`. | [Authentification](authentication.md) |
+| À quoi se connecte-t-il ? | [Cette liste](#flux-sortants) : les cibles que donnent ses utilisateurs, votre fournisseur d'identité, vos brokers Kafka. Tant que l'observation automatique est active pour un service, aussi les adresses que ce service nomme dans ses réponses. `PROXY_ALLOWED_TARGETS` borne toutes les cibles. Ni télémétrie, ni recherche de mise à jour. | `mimicway report`, sur votre propre instance |
+| Qui se connecte, et avec quoi ? | Personne par défaut. Le binaire n'écoute alors que sur cette machine (`127.0.0.1`) ; l'image de conteneur et les manifestes Kubernetes écoutent sur toutes les interfaces du conteneur. Partagé : activez `AUTH_ENABLED`, et chacun se connecte sur la page de votre fournisseur d'identité (OpenID Connect), second facteur compris. | [Authentification](authentication.md) |
 | Les services mockés sont-ils protégés aussi ? | Non. `AUTH_ENABLED` protège l'interface et l'API de gestion. Les services mockés et relayés répondent à quiconque atteint le port : ils portent les identifiants des applications elles-mêmes. Restreignez ce port par le réseau. | [Ce qu'il expose](security.md#ce-quil-expose) |
 | Qui peut faire quoi ? | [Le tableau plus bas](#qui-peut-appeler-quoi) : membres, admins de groupe, super-admins. | `src/server/api/access_tests.rs` appelle chaque route avec chaque rôle |
 | Qu'écrit-il dans ses journaux ? | Ses propres événements et erreurs, sur la sortie standard, sans corps ni identifiants. Qui a changé quoi n'est pas encore consigné. | [Limites connues](security.md#limites-connues) |
@@ -42,7 +42,7 @@ Ce qui borne chacun (délais, redirections, refus) est dans [le modèle de sécu
 | Comparaison | Quelqu'un qui voit un service mocké clique sur « Comparer avec le vrai service » | La `real_target_url` de ce service, comme pour le proxy |
 | Rappels | Une règle mockée qui a des [rappels](callbacks.md) a répondu | L'adresse écrite dans la règle, ou donnée par la requête à laquelle elle a répondu, dans `PROXY_ALLOWED_TARGETS` quand elle est fixée ; sans cette liste, partout sauf les adresses de lien local et de métadonnées du cloud, et, pour une adresse donnée par la requête, sauf la boucle locale quand Mimicway écoute au-delà de sa machine ; jamais à travers un proxy HTTP |
 | Résolution de la cible | Enregistrer une cible de proxy nouvelle ou changée quand `PROXY_ALLOWED_TARGETS` est fixée ; en observation automatique, une réponse qui nomme une adresse qu'aucun service n'atteint, avant qu'un service soit créé devant elle | Le résolveur DNS du système, pour le nom de la cible |
-| Keycloak | `AUTH_ENABLED=true` seulement | `KEYCLOAK_URL`, jamais un autre hôte ; par le proxy HTTP que nomme `HTTP_PROXY`, `HTTPS_PROXY` ou `ALL_PROXY`, si l'opérateur en règle un |
+| Fournisseur d'identité | `AUTH_ENABLED=true` seulement | `OIDC_ISSUER` et les adresses que nomme son document de découverte, en HTTPS ; ou `KEYCLOAK_URL`, jamais un autre hôte ; par le proxy HTTP que nomme `HTTP_PROXY`, `HTTPS_PROXY` ou `ALL_PROXY`, si l'opérateur en règle un |
 | Kafka | Compilé avec `--features messaging-kafka` **et** `KAFKA_ENABLED=true` | `KAFKA_BROKERS`, et les brokers que nomme leur cluster |
 <!-- flows:end -->
 
@@ -53,8 +53,8 @@ Les listes (`GET /api/services`, `/api/config`, `/api/logs`…) ne montrent que 
 <!-- access:start -->
 | Qui peut, authentification activée | Appels |
 |---|---|
-| N'importe qui, sans jeton | `POST /api/auth/login`<br>`GET /api/auth/status`<br>`POST /api/auth/validate`<br>`GET /api/health` |
-| Tout utilisateur connecté | `GET /api/auth/me`<br>`GET /api/config`<br>`POST /api/config/compare`<br>`GET /api/config/source`<br>`POST /api/files`<br>`GET /api/files/{sha256}`<br>`GET, POST /api/groups`<br>`POST /api/import/openapi`<br>`POST /api/import/wsdl`<br>`DELETE, GET /api/logs`<br>`GET /api/messaging/status`<br>`GET /api/observation/status`<br>`POST /api/rule-conflicts`<br>`POST /api/rule-explanation`<br>`POST /api/rule-test`<br>`POST /api/runtime/reset`<br>`POST /api/script/validate`<br>`GET /api/services`<br>`GET /api/situations`<br>`POST /api/verify`<br>`GET /api/version` |
+| N'importe qui, sans jeton | `POST /api/auth/finish`<br>`POST /api/auth/login`<br>`POST /api/auth/start`<br>`GET /api/auth/status`<br>`POST /api/auth/validate`<br>`GET /api/health` |
+| Tout utilisateur connecté | `POST /api/auth/logout`<br>`GET /api/auth/me`<br>`GET /api/config`<br>`POST /api/config/compare`<br>`GET /api/config/source`<br>`POST /api/files`<br>`GET /api/files/{sha256}`<br>`GET, POST /api/groups`<br>`POST /api/import/openapi`<br>`POST /api/import/wsdl`<br>`DELETE, GET /api/logs`<br>`GET /api/messaging/status`<br>`GET /api/observation/status`<br>`POST /api/rule-conflicts`<br>`POST /api/rule-explanation`<br>`POST /api/rule-test`<br>`POST /api/runtime/reset`<br>`POST /api/script/validate`<br>`GET /api/services`<br>`GET /api/situations`<br>`POST /api/verify`<br>`GET /api/version` |
 | Membres et admins du groupe, super-admins | `GET, PUT /api/groups/{group}/services/{name}`<br>`GET /api/groups/{group}/services/{name}/collections`<br>`POST /api/groups/{group}/services/{name}/collections/reset`<br>`POST /api/groups/{group}/services/{name}/drift`<br>`GET /api/groups/{group}/services/{name}/hits`<br>`GET /api/groups/{group}/services/{name}/linked-backends`<br>`DELETE, POST /api/groups/{group}/services/{name}/observe`<br>`GET /api/groups/{group}/services/{name}/observed-calls`<br>`GET /api/groups/{group}/services/{name}/observed-calls/{id}`<br>`POST /api/groups/{group}/services/{name}/ping`<br>`DELETE, GET, POST /api/groups/{group}/services/{name}/recording`<br>`PUT /api/groups/{group}/services/{name}/recording/fields`<br>`POST /api/groups/{group}/services/{name}/recording/save`<br>`PUT /api/groups/{group}/services/{name}/rules/reorder`<br>`GET, PUT /api/groups/{group}/services/{name}/state`<br>`GET /api/groups/{group}/services/{name}/suggestions`<br>`PUT /api/groups/{group}/services/{name}/toggle`<br>`GET /api/groups/{name}`<br>`PUT /api/groups/{name}/situation` |
 | Admins du groupe, super-admins | `POST /api/groups/{group}/services/{name}/observe/undo`<br>`DELETE, PUT /api/groups/{name}`<br>`PUT /api/groups/{name}/members`<br>`PUT /api/groups/{name}/situations`<br>`PUT /api/groups/{name}/tables`<br>`POST /api/services` dans un groupe |
 | Super-admins | `PUT /api/config`<br>`GET /api/config/backups`<br>`POST /api/config/reload`<br>`DELETE /api/config/reset`<br>`POST /api/config/restore/{filename}`<br>`DELETE /api/groups/{group}/services/{name}`<br>`GET /api/messaging/logs`<br>`POST /api/messaging/simulate`<br>`POST /api/services`<br>`DELETE, GET, PUT /api/services/{name}`<br>`GET /api/services/{name}/collections`<br>`POST /api/services/{name}/collections/reset`<br>`POST /api/services/{name}/drift`<br>`GET /api/services/{name}/hits`<br>`GET /api/services/{name}/linked-backends`<br>`DELETE, POST /api/services/{name}/observe`<br>`POST /api/services/{name}/observe/undo`<br>`GET /api/services/{name}/observed-calls`<br>`GET /api/services/{name}/observed-calls/{id}`<br>`POST /api/services/{name}/ping`<br>`DELETE, GET, POST /api/services/{name}/recording`<br>`PUT /api/services/{name}/recording/fields`<br>`POST /api/services/{name}/recording/save`<br>`PUT /api/services/{name}/rules/reorder`<br>`GET, PUT /api/services/{name}/state`<br>`GET /api/services/{name}/suggestions`<br>`PUT /api/services/{name}/toggle`<br>`GET, POST /api/tcp/services`<br>`DELETE, PUT /api/tcp/services/{name}`<br>`GET /api/tcp/status`<br>`GET, POST /api/tokens`<br>`DELETE /api/tokens/{name}` |
@@ -65,7 +65,7 @@ Un script se connecte avec un [jeton d'API](authentication.md#jetons-dapi) au li
 <!-- tokens:start -->
 | Portée | Ce qu'elle permet |
 |---|---|
-| `read` | Ce qu'un membre de ses groupes peut lire, par `GET`, et par `POST /api/config/compare`, `POST /api/import/openapi`, `POST /api/import/wsdl`, `POST /api/rule-conflicts`, `POST /api/rule-explanation`, `POST /api/rule-test`, `POST /api/script/validate`, `POST /api/verify` |
+| `read` | Ce qu'un membre de ses groupes peut lire, par `GET`, et par `POST /api/auth/logout`, `POST /api/config/compare`, `POST /api/import/openapi`, `POST /api/import/wsdl`, `POST /api/rule-conflicts`, `POST /api/rule-explanation`, `POST /api/rule-test`, `POST /api/script/validate`, `POST /api/verify` |
 | `write` | Ce que peut faire un admin de ses groupes, sauf `DELETE /api/groups/{name}`, `POST /api/groups`, `PUT /api/groups/{name}/members`, `PUT /api/groups/{name}` |
 | `admin` | Ce que peut faire un super-admin, sauf `DELETE /api/tokens/{name}`, `GET /api/tokens`, `POST /api/tokens` |
 <!-- tokens:end -->
@@ -113,6 +113,17 @@ Chaque variable d'environnement lue, avec sa valeur quand elle n'est pas fixée 
 | `TRAFFIC_OBSERVATION_SAMPLES_PER_KEY` | `8` |
 | `TRAFFIC_OBSERVATION_MIN_SAMPLES` | `3` |
 | `AUTH_ENABLED` | `false` |
+| `OIDC_ISSUER` | *(vide)* |
+| `OIDC_CLIENT_ID` | *(vide)* |
+| `OIDC_CLIENT_SECRET` | *(vide)* |
+| `OIDC_REDIRECT_URI` | *(vide)* |
+| `OIDC_SCOPES` | `openid profile` |
+| `OIDC_USERNAME_CLAIM` | `preferred_username` |
+| `OIDC_GROUPS_CLAIM` | `groups` |
+| `OIDC_SIGN_IN_GROUPS` | *(vide)* |
+| `OIDC_ADMIN_GROUPS` | *(vide)* |
+| `OIDC_CA_FILE` | *(vide)* |
+| `OIDC_FORMER_ISSUER` | *(vide)* |
 | `KEYCLOAK_URL` | *(vide)* |
 | `KEYCLOAK_REALM` | *(vide)* |
 | `KEYCLOAK_CLIENT_ID` | *(vide)* |

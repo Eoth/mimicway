@@ -18,7 +18,7 @@ Read along the path a request takes, from the outside in. Production code lives 
 | 1 | `src/main.rs`, `src/server/limits.rs` | Configuration from the environment, bind address (loopback by default), graceful shutdown on SIGTERM; the connection loop with its header read timeout, the body deadline, the limits of requests in flight and of bodies held in memory. `src/server/rate_limits.rs`: failed sign-ins and changes counted per client, and which address a client is (`TRUSTED_PROXIES`). |
 | 2 | `src/server/mod.rs`, `src/server/ui_files.rs`, `build.rs` | Router and middleware order: CORS, admission, security headers, browser guard, authentication, service interception, API routes; the UI files embedded at build time and served by exact name. |
 | 3 | `src/server/browser_guard.rs` | CORS per path, refusal of cross-site writes, DNS-rebinding guard, response headers. |
-| 4 | `src/auth/middleware.rs`, `src/auth/keycloak.rs` | Which paths require a token; local JWT validation (algorithms, issuer, expiry, client); key-set refresh limits. |
+| 4 | `src/auth/middleware.rs`, `src/auth/openid.rs`, `src/auth/keys.rs`, `src/auth/sessions.rs`, `src/auth/accounts.rs`, `src/auth/keycloak.rs` | Which paths require a token; the sign-in on the page of a provider (state, nonce, PKCE, what is checked of its answers), the sessions it opens, whose a name is; local JWT validation (algorithms, issuer, expiry, client); key-set refresh limits. |
 | 5 | `src/server/api.rs` | Authorization of each endpoint (matrix below); validation of every mutation, done under the store's write lock (`try_update`). |
 | 6 | `src/server/validation.rs` | Names, reserved routes, dot segments, regular expressions, backup file names (path traversal). |
 | 7 | `src/server/intercept.rs`, `src/server/callbacks.rs`, `src/engine/proxy.rs`, `src/engine/proxy/targets.rs` | Service traffic: matching, mock rendering, the calls a rule makes once it has answered, proxying (the only outbound HTTP), timeouts, hop-by-hop headers; where the proxy may connect (`PROXY_ALLOWED_TARGETS`, judged by the resolver handed to the HTTP client and before sending to an address, [decision 3](decisions/0003-where-the-proxy-may-connect.md)); `src/server/suggestion/links/relay.rs`, the one relay that changes a response, in automatic observation ([decision 4](decisions/0004-automatic-observation-rewrites-the-relayed-addresses.md)). |
@@ -90,7 +90,7 @@ grep -rhn "env::var(\"" src --include=*.rs | grep -o "\"[A-Z_]*\"" | sort -u
 | Crate | Purpose |
 |---|---|
 | `axum`, `tower-http`, `http`, `http-body-util`, `tower`, `tokio`, `futures-util` | HTTP server, middleware (CORS, static files), async runtime |
-| `reqwest` (rustls, no OpenSSL) | Proxy and Keycloak client |
+| `reqwest` (rustls, no OpenSSL) | Proxy and identity provider client |
 | `jsonwebtoken` | Access token validation; its cryptography is AWS-LC (C and assembly), through `aws-lc-rs` |
 | `serde`, `serde_json`, `yaml_serde` | API payloads and configuration file |
 | `quick-xml` | XPath-like conditions and XML helpers on request bodies |

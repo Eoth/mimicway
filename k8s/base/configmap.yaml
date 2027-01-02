@@ -12,14 +12,15 @@ data:
   BIND_ADDRESS: "0.0.0.0"
   RUST_LOG: mimicway=info
   # On by default: whoever reaches the Service could otherwise change every mock and use the proxy towards any host
-  # the pod reaches. Mimicway refuses to start until the three Keycloak settings below are set; the local overlay
+  # the pod reaches. Mimicway refuses to start until the three required settings below are set; the local overlay
   # (../local) turns authentication off for a cluster of one's own.
   AUTH_ENABLED: "true"
-  # KEYCLOAK_URL: "https://keycloak.example.com"   # required
-  # KEYCLOAK_REALM: "my-realm"                     # required
-  # KEYCLOAK_CLIENT_ID: "mimicway"                 # required
-  # KEYCLOAK_ISSUER: "https://login.example.com/realms/my-realm"   # only when tokens carry another URL
-  # SUPER_ADMINS: "alice,bob"
+  # OIDC_ISSUER: "https://login.example.com/realms/my-realm"   # required: any OpenID Connect provider
+  # OIDC_CLIENT_ID: "mimicway"                                 # required
+  # OIDC_REDIRECT_URI: "https://mimicway.example.com/"         # required: the address of the interface
+  # OIDC_SIGN_IN_GROUPS: "testers"     # who may sign in; whoever the provider lets in when unset
+  # OIDC_ADMIN_GROUPS: "platform"      # who has every right
+  # The client's secret, OIDC_CLIENT_SECRET, comes from a Secret (envFrom of the Deployment), never from here.
   # The addresses the ingress controller connects from, so that failed sign-ins are counted for the client that made them;
   # unset, everyone behind the ingress shares one limit. Those addresses only: a client in this list chooses the address
   # it is counted as.

@@ -1,21 +1,27 @@
+pub mod accounts;
 pub mod keycloak;
+pub mod keys;
 pub mod middleware;
+pub mod openid;
+pub mod sessions;
+#[cfg(test)]
+pub(crate) mod test_provider;
 #[cfg(test)]
 pub(crate) mod test_realm;
 pub mod tokens;
 
 use crate::models::{Group, MockConfig};
+use keycloak::KeycloakClient;
 use middleware::AuthUser;
+use openid::OpenIdClient;
+use std::collections::HashSet;
 use tokens::Scope;
 
-#[derive(Debug, Clone)]
+#[derive(Debug, Clone, Default)]
 pub struct AuthConfig {
     pub enabled: bool,
-    pub keycloak_url: String,
-    pub realm: String,
-    pub client_id: String,
-    /// Expected `iss` of the tokens; empty means the realm URL derived from `keycloak_url` (`KEYCLOAK_ISSUER`).
-    pub issuer: String,
+    /// Where people sign in; there is one when `enabled`.
+    pub provider: Option<Provider>,
     pub super_admins: Vec<String>,
     /// Whether the UI shows the full reset button when authentication is off (`SHOW_RESET_BUTTON`, hidden by
     /// default); with authentication on, the user's super-admin role decides. Display only: the server checks the
@@ -23,57 +29,131 @@ pub struct AuthConfig {
     pub show_reset_button: bool,
 }
 
+#[derive(Debug, Clone)]
+pub enum Provider {
+    /// `KEYCLOAK_*`: the password typed in Mimicway's own form.
+    Keycloak(keycloak::Settings),
+    /// `OIDC_*`: the page of the provider.
+    OpenId(openid::Settings),
+}
+
+/// The provider at work.
+#[derive(Clone)]
+pub enum SignIn {
+    Password(KeycloakClient),
+    Redirect(OpenIdClient),
+}
+
+impl SignIn {
+    /// `None` without authentication. `data_dir` holds who signed in under which name.
+    pub fn open(config: &AuthConfig, data_dir: &std::path::Path) -> Result<Option<Self>, String> {
+        Ok(match config.provider.clone().filter(|_| config.enabled) {
+            None => None,
+            Some(Provider::Keycloak(settings)) => {
+                Some(Self::Password(KeycloakClient::new(settings)))
+            }
+            Some(Provider::OpenId(settings)) => {
+                Some(Self::Redirect(OpenIdClient::open(settings, data_dir)?))
+            }
+        })
+    }
+}
+
+const KEYCLOAK: [&str; 3] = ["KEYCLOAK_URL", "KEYCLOAK_REALM", "KEYCLOAK_CLIENT_ID"];
+const KEYCLOAK_ISSUER: &str = "KEYCLOAK_ISSUER";
+
 impl AuthConfig {
-    /// The authentication settings, or a message naming what is missing when authentication is enabled without
-    /// the Keycloak settings it needs (Mimicway then refuses to start rather than run half-protected).
+    /// The authentication settings, or a message naming what is missing when authentication is enabled without a
+    /// provider (Mimicway then refuses to start rather than run half-protected).
     pub fn from_env() -> Result<Self, String> {
         Self::from_lookup(crate::settings::env)
     }
 
     fn from_lookup(lookup: impl Fn(&str) -> Option<String>) -> Result<Self, String> {
-        let enabled = lookup("AUTH_ENABLED")
-            .unwrap_or_else(|| "false".into())
-            .eq_ignore_ascii_case("true");
-
-        let keycloak_url = lookup("KEYCLOAK_URL").unwrap_or_default();
-        let realm = lookup("KEYCLOAK_REALM").unwrap_or_default();
-        let client_id = lookup("KEYCLOAK_CLIENT_ID").unwrap_or_default();
-        let issuer = lookup("KEYCLOAK_ISSUER")
-            .unwrap_or_default()
-            .trim()
-            .trim_end_matches('/')
-            .to_string();
-        let super_admins: Vec<String> = lookup("SUPER_ADMINS")
-            .unwrap_or_default()
-            .split(',')
-            .map(|s| s.trim().to_string())
-            .filter(|s| !s.is_empty())
-            .collect();
-        let show_reset_button = lookup("SHOW_RESET_BUTTON")
-            .unwrap_or_else(|| "false".into())
-            .eq_ignore_ascii_case("true");
-
-        if enabled && (keycloak_url.is_empty() || realm.is_empty() || client_id.is_empty()) {
-            return Err(
-                "AUTH_ENABLED=true requires KEYCLOAK_URL, KEYCLOAK_REALM and KEYCLOAK_CLIENT_ID"
-                    .into(),
-            );
-        }
-
+        let is_true = |name: &str| lookup(name).is_some_and(|v| v.eq_ignore_ascii_case("true"));
+        let enabled = is_true("AUTH_ENABLED");
         Ok(Self {
             enabled,
-            keycloak_url,
-            realm,
-            client_id,
-            issuer,
-            super_admins,
-            show_reset_button,
+            provider: match enabled {
+                true => Some(Provider::from_lookup(&lookup)?),
+                false => None,
+            },
+            super_admins: list(lookup("SUPER_ADMINS")),
+            show_reset_button: is_true("SHOW_RESET_BUTTON"),
         })
     }
 
     pub fn is_super_admin(&self, username: &str) -> bool {
         self.super_admins.iter().any(|sa| sa == username)
     }
+
+    /// The names that open something: those of the groups, and the super-admins.
+    pub fn names_that_open<'a>(&'a self, groups: &'a [Group]) -> HashSet<&'a str> {
+        let of_groups = groups
+            .iter()
+            .flat_map(|g| g.admins.iter().chain(&g.members));
+        let names = of_groups.chain(&self.super_admins);
+        names.map(String::as_str).collect()
+    }
+}
+
+impl Provider {
+    /// The table of decision 8: which way in the variables turn on, an empty one counting as not set.
+    fn from_lookup(lookup: impl Fn(&str) -> Option<String>) -> Result<Self, String> {
+        let set = |name: &str| {
+            let value = lookup(name)?.trim().to_string();
+            (!value.is_empty()).then_some(value)
+        };
+        let any = |names: &[&str]| names.iter().any(|name| set(name).is_some());
+        let missing = |names: &[&str]| {
+            let missing = names.iter().filter(|name| set(name).is_none());
+            missing.copied().collect::<Vec<_>>().join(", ")
+        };
+        let keycloak = any(&KEYCLOAK) || any(&[KEYCLOAK_ISSUER]);
+        let openid = any(&openid::REQUIRED) || any(&openid::OPTIONAL);
+        if keycloak && openid {
+            return Err(
+                "AUTH_ENABLED=true with both KEYCLOAK_* and OIDC_* variables: keep one of the two ways to sign in"
+                    .into(),
+            );
+        }
+        let required = match (keycloak, openid) {
+            (false, false) => {
+                return Err(format!(
+                    "AUTH_ENABLED=true requires a provider: {}, or {} for Keycloak by password",
+                    openid::REQUIRED.join(", "),
+                    KEYCLOAK.join(", ")
+                ));
+            }
+            (true, _) => KEYCLOAK,
+            _ => openid::REQUIRED,
+        };
+        let missing = missing(&required);
+        if !missing.is_empty() {
+            return Err(format!(
+                "AUTH_ENABLED=true requires {}: missing {missing}",
+                required.join(", ")
+            ));
+        }
+        if openid {
+            return openid::Settings::read(set).map(Self::OpenId);
+        }
+        let [url, realm, client_id] = KEYCLOAK.map(|name| set(name).unwrap_or_default());
+        let issuer = set(KEYCLOAK_ISSUER).unwrap_or_default();
+        Ok(Self::Keycloak(keycloak::Settings {
+            url,
+            realm,
+            client_id,
+            issuer: issuer.trim_end_matches('/').into(),
+        }))
+    }
+}
+
+/// The entries of a setting, separated by commas.
+fn list(value: Option<String>) -> Vec<String> {
+    let value = value.unwrap_or_default();
+    let entries = value.split(',').map(|s| s.trim().to_string());
+    entries.filter(|s| !s.is_empty()).collect()
 }
 
 /// Whether `user` may read a service, and change it: whoever belongs to its group, and an API token that names it.
@@ -135,12 +215,8 @@ mod tests {
     fn test_config() -> AuthConfig {
         AuthConfig {
             enabled: true,
-            keycloak_url: "https://kc.example.com".into(),
-            realm: "test".into(),
-            client_id: "mimicway".into(),
             super_admins: vec!["admin1".into()],
-            issuer: String::new(),
-            show_reset_button: false,
+            ..Default::default()
         }
     }
 
@@ -310,14 +386,75 @@ mod tests {
         assert!(cfg.show_reset_button);
     }
 
+    /// The table of decision 8, every combination of its variables: each set, empty or absent.
     #[test]
-    fn authentication_without_its_keycloak_settings_is_refused() {
-        let error = AuthConfig::from_lookup(vars(&[("AUTH_ENABLED", "true")])).unwrap_err();
-        assert!(error.contains("KEYCLOAK_URL"), "{error}");
+    fn the_way_to_sign_in_follows_from_the_settings_alone() {
+        let values = [
+            ("KEYCLOAK_URL", "https://kc.example.com"),
+            ("KEYCLOAK_REALM", "realm"),
+            ("KEYCLOAK_CLIENT_ID", "mimicway"),
+            ("OIDC_ISSUER", "https://id.example.com"),
+            ("OIDC_CLIENT_ID", "mimicway"),
+            ("OIDC_REDIRECT_URI", "https://mimicway.example.com/"),
+        ];
+        for auth in [None, Some("false"), Some("1"), Some("TRUE")] {
+            for set in 0..1_u32 << values.len() {
+                let given = |n: usize| set & (1 << n) != 0;
+                let mut pairs: Vec<(&str, &str)> = values
+                    .iter()
+                    .enumerate()
+                    .map(|(n, (name, value))| (*name, if given(n) { *value } else { " " }))
+                    .collect();
+                pairs.extend(auth.map(|value| ("AUTH_ENABLED", value)));
+                let read = AuthConfig::from_lookup(vars(&pairs));
+                let of = |from: usize| (from..from + 3).filter(|n| given(*n)).count();
+                let way = match (&read, auth) {
+                    (Err(_), _) => "refused",
+                    (Ok(config), _) if !config.enabled => "open",
+                    (Ok(config), _) => match config.provider {
+                        Some(Provider::Keycloak(_)) => "password",
+                        Some(Provider::OpenId(_)) => "redirect",
+                        None => "half-protected",
+                    },
+                };
+                let expected = match (auth, of(0), of(3)) {
+                    (None | Some("false" | "1"), ..) => "open",
+                    (_, 3, 0) => "password",
+                    (_, 0, 3) => "redirect",
+                    _ => "refused",
+                };
+                assert_eq!(way, expected, "AUTH_ENABLED {auth:?}, {pairs:?}: {read:?}");
+                // What is missing is named, and nothing else.
+                if let (Err(said), Some("TRUE"), true) = (&read, auth, of(0) == 0 || of(3) == 0) {
+                    for (n, (name, _)) in values.iter().enumerate() {
+                        let asked = (of(0) == 0 && of(3) == 0) || (of(0) > 0) == (n < 3);
+                        assert_eq!(said.contains(name), asked, "{said}");
+                        if let (Some((_, missing)), true) = (said.split_once("missing"), asked) {
+                            assert_eq!(missing.contains(name), !given(n), "{said}");
+                        }
+                    }
+                }
+            }
+        }
     }
 
     #[test]
-    fn authentication_settings_are_read_and_trimmed() {
+    fn an_option_of_one_way_never_goes_unread_in_the_other() {
+        let keycloak = [
+            ("AUTH_ENABLED", "true"),
+            ("KEYCLOAK_URL", "https://kc.example.com"),
+            ("KEYCLOAK_REALM", "realm"),
+            ("KEYCLOAK_CLIENT_ID", "mimicway"),
+        ];
+        for option in openid::OPTIONAL {
+            let pairs = [&keycloak[..], &[(option, "x")]].concat();
+            let said = AuthConfig::from_lookup(vars(&pairs)).unwrap_err();
+            assert!(said.contains("both"), "{option}: {said}");
+        }
+    }
+
+    #[test]
+    fn the_keycloak_settings_are_read_and_trimmed() {
         let cfg = AuthConfig::from_lookup(vars(&[
             ("AUTH_ENABLED", "TRUE"),
             ("KEYCLOAK_URL", "https://kc.example.com"),
@@ -331,7 +468,10 @@ mod tests {
         ]))
         .unwrap();
         assert!(cfg.enabled);
-        assert_eq!(cfg.issuer, "https://login.example.com/realms/realm");
+        let Some(Provider::Keycloak(settings)) = cfg.provider else {
+            panic!("not Keycloak");
+        };
+        assert_eq!(settings.issuer, "https://login.example.com/realms/realm");
         assert_eq!(cfg.super_admins, vec!["alice", "bob"]);
     }
 }

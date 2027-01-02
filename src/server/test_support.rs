@@ -49,15 +49,7 @@ pub(crate) fn temp_data_dir(prefix: &str) -> PathBuf {
 }
 
 pub(crate) fn auth_disabled() -> AuthConfig {
-    AuthConfig {
-        enabled: false,
-        keycloak_url: String::new(),
-        realm: String::new(),
-        client_id: String::new(),
-        super_admins: vec![],
-        issuer: String::new(),
-        show_reset_button: false,
-    }
+    AuthConfig::default()
 }
 
 /// An ungrouped, mocked service whose single `GET` rule answers `body` on any path.
@@ -94,8 +86,8 @@ pub(crate) async fn test_state(
         situations: Default::default(),
         call_limits: Default::default(),
         callbacks: Default::default(),
+        sign_in: crate::auth::SignIn::open(&auth_config, data_dir).unwrap(),
         auth_config,
-        keycloak: None,
         api_tokens: Default::default(),
         script_engine: crate::engine::script::ScriptEngine::new(),
         ping_cache: crate::server::ping::PingCache::new(),

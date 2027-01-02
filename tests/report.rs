@@ -126,7 +126,7 @@ fn the_settings_and_the_stored_targets_show_without_their_credentials() {
         "within PROXY_ALLOWED_TARGETS (*.test, 10.0.0.0/8); now: https://orders.test:8443\n",
         "or that the requests give them, within PROXY_ALLOWED_TARGETS (*.test, 10.0.0.0/8); now: https://hooks.test\n",
         "- Target lookup: the system's DNS resolver, when a target is saved and for the addresses that a service observed in automatic mode names\n",
-        "- Keycloak: https://login.test, through the HTTP proxy the environment names\n",
+        "- Identity provider: https://login.test, through the HTTP proxy the environment names\n",
         "- API_WRITES_PER_MINUTE: unlimited\n",
         "- MAX_OPEN_STREAMS: 7\n",
     ] {

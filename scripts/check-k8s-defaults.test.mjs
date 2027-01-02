@@ -12,6 +12,7 @@ import {
   overlays,
   parseDocuments,
   podSecurity,
+  signInCases,
 } from './check-k8s-defaults.mjs';
 
 // What kubectl kustomize writes for an overlay with an Ingress, in its own layout (lists not indented under their key).
@@ -171,6 +172,16 @@ test('every directory with a kustomization but the base is an overlay to check',
   } finally {
     rmSync(dir, { recursive: true, force: true });
   }
+});
+
+test('the settings of the two sign-ins are tried in every combination, and two of them open one way in', () => {
+  const cases = signInCases();
+  assert.equal(new Set(cases.map(({ set }) => JSON.stringify(Object.keys(set)))).size, 64);
+  const open = cases.filter(({ says }) => says === null).map(({ set }) => Object.keys(set));
+  assert.deepEqual(open, [
+    ['auth.keycloak.url', 'auth.keycloak.realm', 'auth.keycloak.clientId'],
+    ['auth.openid.issuer', 'auth.openid.clientId', 'auth.openid.redirectUri'],
+  ]);
 });
 
 test('the chart may add what Helm wants, and nothing else', () => {

@@ -6,13 +6,13 @@ This page is meant for whoever has to decide whether Mimicway may run in their e
 
 ## In one paragraph
 
-Mimicway is a single process with no database, no telemetry and no outbound traffic of its own. It listens on one HTTP port (and optionally on raw TCP ports you configure), serves its UI and management API there, and answers the traffic of the services you define: from rules (mock) or by forwarding to the backend you configured (proxy). It only calls out to that backend, to Keycloak if you enable authentication, and to Kafka if you build and enable it.
+Mimicway is a single process with no database, no telemetry and no outbound traffic of its own. It listens on one HTTP port (and optionally on raw TCP ports you configure), serves its UI and management API there, and answers the traffic of the services you define: from rules (mock) or by forwarding to the backend you configured (proxy). It only calls out to that backend, to your identity provider if you enable authentication, and to Kafka if you build and enable it.
 
 ## What it exposes
 
 | Surface | Path or port | Who is expected to call it |
 |---|---|---|
-| Management API | `/api/...` | The UI and your automation. Protected by Keycloak tokens when `AUTH_ENABLED=true`. |
+| Management API | `/api/...` | The UI and your automation. Protected by a sign-in when `AUTH_ENABLED=true`. |
 | UI shell | `/`, `/index.html`, `/assets/...`, `/runtime-config.json` | Browsers. Public on purpose: it shows the login screen. |
 | Service traffic | `/{service}/...`, `/{group code}/{service}/...` | The applications under test. Never requires a Mimicway token: it carries the applications' own credentials. |
 | Raw TCP mocks | ports you configure, on the `BIND_ADDRESS` interface (`tcp-mock` feature, off by default) | Clients of binary protocols. |
@@ -21,7 +21,7 @@ By default the binary listens on `127.0.0.1` only (`BIND_ADDRESS`). The containe
 
 ## Every outbound network flow
 
-There is no other one: no telemetry, no update check, no hard-coded host. Outbound calls are made in `src/engine/proxy.rs` (proxy, comparison, callbacks and ping), `src/auth/keycloak.rs` (Keycloak) and `src/messaging/` (Kafka, feature-gated); `src/tcp/` only listens.
+There is no other one: no telemetry, no update check, no hard-coded host. Outbound calls are made in `src/engine/proxy.rs` (proxy, comparison, callbacks and ping), `src/auth/openid.rs`, `src/auth/keycloak.rs` and `src/auth/keys.rs` (identity provider) and `src/messaging/` (Kafka, feature-gated); `src/tcp/` only listens.
 
 | Flow | Trigger | Destination | Bounds |
 |---|---|---|---|
@@ -30,7 +30,7 @@ There is no other one: no telemetry, no update check, no hard-coded host. Outbou
 | Comparison | Someone who may see a mocked service clicks "Compare with the real service" | `real_target_url` of that service, as for the proxy | GET and HEAD, and the methods the person names; 3 requests for each rule and 20 in all, the ones of the request log, without their credentials; 10 s each, 30 s in all; 1 MiB read of each answer, no value of which is shown or kept; redirects are not followed |
 | Callbacks | A mocked rule that has [callbacks](callbacks.md) has answered | The address written in the rule, or given by the request it answered, within `PROXY_ALLOWED_TARGETS` when set; with that list unset, anywhere but link-local and cloud metadata addresses, and, for an address the request gives, but loopback ones while Mimicway listens beyond its machine; never through an HTTP proxy | 5 callbacks per response, 1 MiB each with an address of 8 KiB, 32 MiB waiting in all (8 KiB at least each), 10 minutes of delay at most; 10 s overall; the answer is not read; redirects are not followed; refused by the management API of any Mimicway; three in a chain at most |
 | Target lookup | Saving a new or changed proxy target while `PROXY_ALLOWED_TARGETS` is set; in automatic observation, a response that names an address no service reaches, before a service is created in front of it | The system's DNS resolver, for the target's name | 5 s; no connection to the target |
-| Keycloak | `AUTH_ENABLED=true` only | `KEYCLOAK_URL`, never another host; through the HTTP proxy that `HTTP_PROXY`, `HTTPS_PROXY` or `ALL_PROXY` names, if the operator sets one | Login, token refresh, realm key set (cached 5 minutes); 5 s to connect, 10 s overall; redirects are not followed |
+| Identity provider | `AUTH_ENABLED=true` only | `OIDC_ISSUER` and the addresses that its discovery document names, over HTTPS; or `KEYCLOAK_URL`, never another host; through the HTTP proxy that `HTTP_PROXY`, `HTTPS_PROXY` or `ALL_PROXY` names, if the operator sets one | Discovery document, codes and passwords to exchange, UserInfo, key set (cached 5 minutes); 5 s to connect, 10 s overall; redirects are not followed |
 | Kafka | Built with `--features messaging-kafka` **and** `KAFKA_ENABLED=true` | `KAFKA_BROKERS`, and the brokers their cluster names | Consumer and producer on the configured topics |
 
 `mimicway report` prints what an instance does with the settings and the data it is given, without starting it: its version, the commit and the optional features it was built with, the address it listens on, the directory it writes in, each flow of this table with where it leads now, and the limits in force. Run it with the environment of the server, in its container for instance; it prints no secret, and `tests/report.rs` holds its flows to this table.
@@ -56,7 +56,7 @@ Tests: `src/engine/proxy/targets/tests.rs` resolves real names and sends spellin
 
 **The operator** (environment variables, container, network) is fully trusted.
 
-**Configuration editors** (UI and API users) define responses, proxy targets and scripts. Without authentication, anyone who can reach the management API is an editor with every right: that is the intended mode for a developer's machine, which is why the binary only listens on loopback by default. With `AUTH_ENABLED=true`, editors are Keycloak users and rights follow groups: a group admin manages the group's services and members, a member edits its services, and only super-admins (`SUPER_ADMINS`) manage ungrouped services and the raw TCP mocks, read the Kafka message log or simulate messages, reset the configuration or restore backups. These boundaries are checked on every endpoint, including moves between groups, the full configuration export and the request log (`src/server/api.rs`, tests in `src/server/api/authz_tests.rs`).
+**Configuration editors** (UI and API users) define responses, proxy targets and scripts. Without authentication, anyone who can reach the management API is an editor with every right: that is the intended mode for a developer's machine, which is why the binary only listens on loopback by default. With `AUTH_ENABLED=true`, editors are users of your identity provider and rights follow groups: a group admin manages the group's services and members, a member edits its services, and only super-admins (`SUPER_ADMINS`) manage ungrouped services and the raw TCP mocks, read the Kafka message log or simulate messages, reset the configuration or restore backups. These boundaries are checked on every endpoint, including moves between groups, the full configuration export and the request log (`src/server/api.rs`, tests in `src/server/api/authz_tests.rs`).
 
 Because an editor chooses proxy targets, Mimicway sends HTTP requests to any host an editor configures, unless the operator lists the allowed ones in `PROXY_ALLOWED_TARGETS` ([above](#where-the-proxy-may-connect)). Decide who may edit (authentication), set that list, and keep a network policy as the outer fence.
 
@@ -66,7 +66,7 @@ Because an editor chooses proxy targets, Mimicway sends HTTP requests to any hos
 
 **Every client** is bounded in time and memory (`src/server/limits.rs`): request headers within 10 seconds (which also closes a keep-alive connection idle that long), request bodies at 16 KiB/s on average after 10 seconds of grace (else 408), at most `MAX_REQUESTS_IN_FLIGHT` requests at once (1,024) and `MAX_BUFFERED_BODY_SIZE` bytes of request bodies held in memory (48 MiB); past either, 503 at once rather than a queue. A response sent as server-sent events keeps its connection after its request is done, for ten minutes at most (the bounds of a stream are checked when its rule is saved), with at most 1 MiB of rendered events and no request body: at most `MAX_OPEN_STREAMS` streams are open at once (256), and the next one gets 503 at once too. A body that the chaos mode sends slowly takes ten minutes at most (eleven for a client that reads late) and holds the same places, one more for each 256 KiB of it: 64 MiB for them all. A client that takes nothing more of what is written to it for 60 seconds is disconnected, as reverse proxies do, whatever it asked for. One that reads only a few KB/s, with much already waiting on its side, may look the same: the system tells the sender only once a good part of it is read. A server asked to stop gives the responses in progress 8 seconds, then writes its configuration and ends. Measured with 10 MiB bodies sent in parallel to a mocked service whose rule has a JSON condition, a script and a `{{body.…}}` variable: the process peaks at 130 MB, within the 256 MiB of the Kubernetes manifests (it reached 2.5 GB for ten such requests before these bounds).
 
-**Repeated calls to the management API** are slowed down per client (`src/server/rate_limits.rs`): 10 failed sign-ins at once per address, then one every 6 seconds (`LOGIN_FAILURES_PER_MINUTE`), and 1,200 calls that change something per signed-in user, or per address without authentication, then 20 a second (`API_WRITES_PER_MINUTE`); past either, 429 with the seconds to wait in `Retry-After`. Guesses sent together are refused past the limit like those sent one by one, and a sign-in that succeeds gives its place back. The address is the one of the connection, or, when that is one of the `TRUSTED_PROXIES`, the last one a trusted proxy wrote in `X-Forwarded-For`: what a client writes there itself is not read, unless its own address is in that list, which must therefore hold the proxies and no client. Mocked and proxied services are never limited. These limits slow one address down; many addresses guessing the password of one account are for Keycloak to stop (its brute force detection, off by default in a realm).
+**Repeated calls to the management API** are slowed down per client (`src/server/rate_limits.rs`): 10 failed sign-ins at once per address, then one every 6 seconds (`LOGIN_FAILURES_PER_MINUTE`), and 1,200 calls that change something per signed-in user, or per address without authentication, then 20 a second (`API_WRITES_PER_MINUTE`); past either, 429 with the seconds to wait in `Retry-After`. Guesses sent together are refused past the limit like those sent one by one, and a sign-in that succeeds gives its place back. The address is the one of the connection, or, when that is one of the `TRUSTED_PROXIES`, the last one a trusted proxy wrote in `X-Forwarded-For`: what a client writes there itself is not read, unless its own address is in that list, which must therefore hold the proxies and no client. Mocked and proxied services are never limited. These limits slow one address down; many addresses guessing the password of one account are for the provider to stop (in Keycloak, its brute force detection, off by default in a realm).
 
 **What users create and keep** is capped too (`src/store/quotas.rs`), so that one signed-in user cannot grow the configuration, the disk and the time of every write: 2 MiB of configuration (`MAX_CONFIG_BYTES`), 100 services and 1,000 rules per group (`MAX_SERVICES_PER_GROUP`, `MAX_RULES_PER_GROUP`), 20 groups administered per user (`MAX_GROUPS_PER_USER`), 10 copies kept by full resets (`PROTECTED_BACKUP_MAX_COUNT`), 20 MiB of files that rules answer with (`MAX_FILES_BYTES`), 10 MiB each. Such a file is read from the disk 64 KiB at a time, so that a slow client holds no more of it in memory, and the management API gives it back as a download only, never as a page of the interface. A change past a cap is refused with 409 and a message that names it.
 
@@ -80,11 +80,13 @@ Because an editor chooses proxy targets, Mimicway sends HTTP requests to any hos
 
 ## Authentication
 
-When enabled, Mimicway validates Keycloak access tokens locally against the realm's published keys: asymmetric signature (RSA, RSA-PSS, ECDSA, EdDSA; never HMAC or `none`), issuer (`KEYCLOAK_ISSUER` if tokens carry another URL than `KEYCLOAK_URL`), expiry, and the client the token was issued to (`azp` or `aud` must name `KEYCLOAK_CLIENT_ID`). Keycloak is never asked to validate a token on Mimicway's behalf. An unknown key id refreshes the key set at most once every 30 seconds. Error responses carry no internal detail. Tests run against a fake realm signing real tokens (`src/auth/keycloak/tests.rs`).
+When enabled, people sign in on the page of an OpenID Connect provider ([decision 8](../../decisions/0008-sign-in-through-any-openid-provider.md)). The server runs the authorization code flow itself (`src/auth/openid.rs`), with PKCE (S256), a state and a nonce, all three derived from a secret that only the browser that started holds: a code read in a log or put in a link opens nothing. The discovery document must name the configured issuer, letter for letter; the issuer and every address it names must be HTTPS (but on the loopback); no redirect is followed; the ID token must be signed by a published key of the provider (asymmetric, never HMAC or `none`), for this client, this sign-in and now. The page then holds a session of Mimicway's own (`src/auth/sessions.rs`), 256 random bits of which the server keeps the SHA-256 in memory, for 8 hours at most: no token of the provider opens the API, and no cookie is set, since a backend behind the proxy could set one too.
 
-Scripts use [API tokens](authentication.md#api-tokens) (`src/auth/tokens.rs`, [decision 7](../../decisions/0007-api-tokens.md)): 256 random bits, of which the server keeps only the SHA-256, in `api-tokens.json` (readable by its own account alone); a scope, groups, and an end that is mandatory. Mimicway checks them itself, and never sends one to Keycloak. A token never does more than a person with the same rights, and `src/server/api/access_tests.rs` tries every route of the API with each kind.
+Groups and `SUPER_ADMINS` hold names, which a provider may give to someone else: the first account that signs in under a name keeps it as long as the name opens something (`src/auth/accounts.rs`, the SHA-256 of its subject in `accounts.json`). Whoever puts a name in a group before its owner ever signed in trusts the provider not to give it to another person first. The tests run against a provider written by others (`frontend/e2e/openid.spec.js`), and the conformance suite of the OpenID Foundation is run by hand (`scripts/openid-conformance.mjs`).
 
-The login form uses Keycloak's password grant. Replacing it with the authorization code flow with PKCE, and supporting any OpenID Connect provider, are planned (see [ROADMAP.md](../../ROADMAP.md)).
+With the `KEYCLOAK_*` variables, a password is typed in Mimicway instead and exchanged by Keycloak's password grant, which OAuth 2.1 drops. Mimicway then validates Keycloak access tokens locally against the realm's published keys: asymmetric signature (RSA, RSA-PSS, ECDSA, EdDSA; never HMAC or `none`), issuer (`KEYCLOAK_ISSUER` if tokens carry another URL than `KEYCLOAK_URL`), expiry, and the client the token was issued to (`azp` or `aud` must name `KEYCLOAK_CLIENT_ID`). Keycloak is never asked to validate a token on Mimicway's behalf. An unknown key id refreshes the key set at most once every 30 seconds. Error responses carry no internal detail. Tests run against a fake realm signing real tokens (`src/auth/keycloak/tests.rs`).
+
+Scripts use [API tokens](authentication.md#api-tokens) (`src/auth/tokens.rs`, [decision 7](../../decisions/0007-api-tokens.md)): 256 random bits, of which the server keeps only the SHA-256, in `api-tokens.json` (readable by its own account alone); a scope, groups, and an end that is mandatory. Mimicway checks them itself, and never sends one to the provider. A token never does more than a person with the same rights, and `src/server/api/access_tests.rs` tries every route of the API with each kind.
 
 ## Data
 
@@ -110,19 +112,19 @@ The login form uses Keycloak's password grant. Replacing it with the authorizati
 
 ## Hardening checklist
 
-1. Shared instance: set `AUTH_ENABLED=true` with Keycloak and list `SUPER_ADMINS`.
+1. Shared instance: set `AUTH_ENABLED=true` with your identity provider, say who may sign in (`OIDC_SIGN_IN_GROUPS`) and who has every right (`OIDC_ADMIN_GROUPS` or `SUPER_ADMINS`).
 2. Keep the default loopback binding on workstations; in a cluster, expose Mimicway through your ingress with TLS (Mimicway itself serves plain HTTP).
-3. List the backends you actually proxy in `PROXY_ALLOWED_TARGETS`, and restrict egress (Kubernetes `NetworkPolicy`, firewall) to them and to Keycloak. The Kubernetes base refuses everything but name resolution: add a policy of your own for those ([k8s/README.md](../../k8s/README.md#network-policy)).
+3. List the backends you actually proxy in `PROXY_ALLOWED_TARGETS`, and restrict egress (Kubernetes `NetworkPolicy`, firewall) to them and to your identity provider. The Kubernetes base refuses everything but name resolution: add a policy of your own for those ([k8s/README.md](../../k8s/README.md#network-policy)).
 4. Set `CORS_ALLOWED_ORIGINS` only if the UI is served from another origin than the API.
 5. Add your own credential header names to `REDACT_HEADERS`.
 6. Use the provided image and manifests, or reproduce their restrictions (non-root, read-only root filesystem, no capabilities).
-7. Behind an ingress or a reverse proxy, name it (its own addresses, never a range clients connect from) in `TRUSTED_PROXIES`, so that failed sign-ins are counted for the client that made them, and turn on the brute force detection of the Keycloak realm.
+7. Behind an ingress or a reverse proxy, name it (its own addresses, never a range clients connect from) in `TRUSTED_PROXIES`, so that failed sign-ins are counted for the client that made them, and turn on what your provider has against guessed passwords (the brute force detection of a Keycloak realm).
 
 ## Known limits
 
 - No built-in TLS or audit trail of configuration changes (the backups keep previous versions; an audit log is planned).
 - Without authentication, every user is a super-admin. This is intended for local use only.
-- Authentication supports Keycloak only for now.
+- A session keeps the rights that the provider's groups gave at sign-in until its end, 8 hours at most: nothing tells Mimicway that someone left one of them there.
 
 ## Why these guarantees hold
 
@@ -143,7 +145,7 @@ The sections above state the facts. This one ties them into an argument, the pro
 | Who | What they could try | What stops them |
 |---|---|---|
 | A website that a developer visits while Mimicway runs on their machine | Cross-site requests to the management API, DNS rebinding | The browser guard: CORS allow-list, refusal of cross-site writes, host name check without authentication |
-| Anyone on a network the port is exposed to | Reading or changing the mocks | Loopback by default; authentication with Keycloak; TLS at the ingress |
+| Anyone on a network the port is exposed to | Reading or changing the mocks | Loopback by default; authentication by your provider; TLS at the ingress |
 | An authenticated user, or an API token | Reaching another group's services, or administration | Authorization on every endpoint, tested through the real router with signed tokens |
 | An editor, trusted to configure | Pointing a proxy at internal services or the cloud metadata endpoint | `PROXY_ALLOWED_TARGETS`, judged on the addresses connected, after DNS; link-local addresses only when listed on their own; an egress policy |
 | Whoever calls a service whose rule calls back the address that the request gives | Making Mimicway send that call to an internal service, or to itself | `PROXY_ALLOWED_TARGETS`; without it, no link-local nor metadata address, no loopback one once Mimicway listens beyond its machine, and a management API that refuses every callback; the method, the headers and the body are those the editor wrote; the caller learns nothing of the answer; an egress policy |
@@ -160,7 +162,7 @@ The operator (environment, container, network) is trusted. Editors are trusted t
 - **The browser's origin.** The management API answers another origin only when `CORS_ALLOWED_ORIGINS` lists it.
 - **Roles.** Anonymous caller, authenticated user, group member, group admin, super-admin; the [authorization matrix](../../REVIEWING.md#authorization-matrix) says which one each endpoint needs.
 - **The script sandbox.** Rhai code written by editors runs inside the process, without access to anything outside its sandbox.
-- **Outbound answers.** Proxied backends and Keycloak are untrusted: their answers are streamed back or parsed as data, within timeouts.
+- **Outbound answers.** Proxied backends and the identity provider are untrusted: their answers are streamed back or parsed as data, within timeouts.
 - **The file system.** Mimicway writes under `DATA_PATH` only, to file names it generates or checks against their pattern.
 
 ### Secure design principles
@@ -168,9 +170,9 @@ The operator (environment, container, network) is trusted. Editors are trusted t
 | Principle | How it applies |
 |---|---|
 | Economy of mechanism | One process, no database, one module for every outbound HTTP call, one store for the configuration. |
-| Fail-safe defaults | Loopback only, no CORS origin, redirects not followed. With `AUTH_ENABLED=true` but its Keycloak settings missing, Mimicway refuses to start; when Keycloak cannot be reached, protected routes refuse the request. |
+| Fail-safe defaults | Loopback only, no CORS origin, redirects not followed. With `AUTH_ENABLED=true` but its settings missing or contradictory, Mimicway refuses to start; when the provider cannot be reached, nobody signs in. |
 | Complete mediation | Every management endpoint but the four public ones checks the caller's right on each request, moves between groups and the full configuration export included. |
-| Open design | The code and this model are public; protection rests on Keycloak's keys and on the network policy, not on secrecy. |
+| Open design | The code and this model are public; protection rests on the provider's keys and on the network policy, not on secrecy. |
 | Separation of privilege | Resetting, restoring backups and managing ungrouped services or raw TCP mocks, like reading the Kafka message log and simulating messages, need the super-admin role; a group admin manages their own group only. |
 | Least privilege | The image runs as a non-root user, on a read-only root filesystem, without Linux capabilities; CI jobs get read-only tokens, and write access only where a job needs it. |
 | Least common mechanism | State kept per service (sequence counters, observations), and shared views (configuration, request log) filtered per user. |
@@ -188,12 +190,12 @@ The operator (environment, container, network) is trusted. Editors are trusted t
 | Insecure design (A04) | This model, the [reviewer guide](../../REVIEWING.md) and the fuzzed parsers. |
 | Security misconfiguration (A05) | Safe defaults, the hardening checklist and manifests that apply it. |
 | Vulnerable and outdated components (A06, CWE-1104) | Lock files, advisories checked on every change of a manifest and weekly, Dependabot updates. |
-| Identification and authentication failures (A07, CWE-287) | Delegated to Keycloak; tokens checked locally for signature, issuer, expiry and client. |
+| Identification and authentication failures (A07, CWE-287) | Delegated to the provider; its tokens checked locally for signature, issuer, expiry, client and sign-in. |
 | Software and data integrity failures (A08, CWE-502) | Typed deserialization only; actions and base images pinned; releases signed, with their provenance; configuration written atomically, with backups. |
 | Security logging and monitoring failures (A09) | Request log and server logs without credentials; an audit log of configuration changes is planned. |
 | Server-side request forgery (A10, CWE-918) | Requests go only to the target an editor configured, or that automatic observation created from an address a proxied backend named (never from the request of the caller), and only within `PROXY_ALLOWED_TARGETS` when it is set, judged on the addresses connected; redirects are not followed and dot segments are refused. A callback alone may go to an address that the request gives, when an editor wrote the rule so: the row of the callbacks, in the table of the flows, says where it may not. |
 | Path traversal (CWE-22) | Backup names checked before any disk access; embedded interface files served from a fixed table, a `STATIC_DIR` through tower-http's `ServeDir`, which refuses parent segments. |
-| Uncontrolled resource consumption (CWE-400) | Limits on bodies, logs, observations and queues; size-limited regular expressions; bounded script operations; timeouts on proxying and Keycloak. |
+| Uncontrolled resource consumption (CWE-400) | Limits on bodies, logs, observations and queues; size-limited regular expressions; bounded script operations; timeouts on proxying and on the provider. |
 | Cross-site request forgery (CWE-352) | Cross-site writes refused by the browser guard. |
 | Memory safety (CWE-787, CWE-125) | Mimicway's own code is Rust without `unsafe` but its allocator (four methods that call the system's, checked under Miri), and its parsers of untrusted input are fuzzed with AddressSanitizer. |
 

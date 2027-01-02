@@ -47,8 +47,7 @@ pub fn listen_port() -> u16 {
     crate::settings::listen_port()
 }
 
-use crate::auth::AuthConfig;
-use crate::auth::keycloak::KeycloakClient;
+use crate::auth::{AuthConfig, SignIn};
 use crate::engine::ProxyClient;
 use crate::engine::script::ScriptEngine;
 use crate::store::{ConfigChange, MockStore};
@@ -69,7 +68,7 @@ pub struct AppState {
     pub call_limits: faults::CallLimits,
     pub callbacks: callbacks::Waiting,
     pub auth_config: AuthConfig,
-    pub keycloak: Option<KeycloakClient>,
+    pub sign_in: Option<SignIn>,
     pub api_tokens: crate::auth::tokens::ApiTokens,
     pub script_engine: ScriptEngine,
     pub ping_cache: PingCache,
@@ -173,8 +172,8 @@ pub fn build_router_with(
             rate_limits::throttle_sign_ins,
         ))
         .layer(axum::middleware::from_fn_with_state(
-            state.api_tokens.clone(),
-            crate::auth::middleware::api_token_still_opens,
+            (state.api_tokens.clone(), state.sign_in.clone()),
+            crate::auth::middleware::still_opens,
         ))
         .layer(axum::middleware::from_fn(limits::buffer_api_body))
         .layer(axum::middleware::from_fn_with_state(
@@ -183,7 +182,7 @@ pub fn build_router_with(
         ));
 
     let auth_config = state.auth_config.clone();
-    let keycloak = state.keycloak.clone();
+    let sign_in = state.sign_in.clone();
     let api_tokens = state.api_tokens.clone();
 
     let router = Router::new()
@@ -215,7 +214,7 @@ pub fn build_router_with(
         .layer(axum::middleware::from_fn(move |req, next| {
             crate::auth::middleware::auth_middleware(
                 auth_config.clone(),
-                keycloak.clone(),
+                sign_in.clone(),
                 api_tokens.clone(),
                 req,
                 next,
@@ -292,7 +291,7 @@ mod tests {
             call_limits: Default::default(),
             callbacks: Default::default(),
             auth_config,
-            keycloak: None,
+            sign_in: None,
             api_tokens: Default::default(),
             script_engine: crate::engine::script::ScriptEngine::new(),
             ping_cache: PingCache::new(),
@@ -317,12 +316,7 @@ mod tests {
         // still answer without a token, since the UI reads it before anyone signs in.
         let auth_config = crate::auth::AuthConfig {
             enabled: true,
-            keycloak_url: "http://127.0.0.1:1".into(),
-            realm: "test-realm".into(),
-            client_id: "mimicway".into(),
-            super_admins: vec![],
-            issuer: String::new(),
-            show_reset_button: false,
+            ..Default::default()
         };
         let base = spawn_test_app(auth_config).await;
         let client = reqwest::Client::new();
@@ -339,15 +333,7 @@ mod tests {
     #[tokio::test]
     async fn runtime_config_route_not_intercepted_as_a_mock_service() {
         // Through the real router: the interception layer lets it pass (is_internal_route) even when services exist.
-        let auth_config = crate::auth::AuthConfig {
-            enabled: false,
-            keycloak_url: String::new(),
-            realm: String::new(),
-            client_id: String::new(),
-            super_admins: vec![],
-            issuer: String::new(),
-            show_reset_button: false,
-        };
+        let auth_config = crate::auth::AuthConfig::default();
         let base = spawn_test_app(auth_config).await;
         let client = reqwest::Client::new();
         let resp = client

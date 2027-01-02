@@ -146,9 +146,7 @@ impl ApiTokens {
 
     /// Adds a token and gives its secret, to be told once `keep` has written it.
     pub fn add(&self, token: ApiToken) -> Result<String, NotCreated> {
-        let mut secret = [0; SECRET_BYTES];
-        ring::rand::SecureRandom::fill(&ring::rand::SystemRandom::new(), &mut secret)
-            .map_err(|_| NotCreated::NoRandomNumbers)?;
+        let secret = random_bytes().ok_or(NotCreated::NoRandomNumbers)?;
         let secret: String = secret.iter().map(|byte| format!("{byte:02x}")).collect();
         let secret = format!("{PREFIX}{secret}");
         let mut kept = self.0.kept.write().unwrap_or_else(|e| e.into_inner());
@@ -265,30 +263,38 @@ impl ApiTokens {
             (serde_json::to_vec_pretty(&stay)?, gone)
         };
         if let Some(file) = &self.0.file {
-            Self::replace(file, &json)?;
+            replace_file(file, &json)?;
         }
         let mut kept = self.0.kept.write().unwrap_or_else(|e| e.into_inner());
         kept.retain(|one| !gone.contains(&one.sha256));
         Ok(())
     }
+}
 
-    fn replace(file: &Path, json: &[u8]) -> std::io::Result<()> {
-        let writing = file.with_extension("json.tmp");
-        let mut options = std::fs::OpenOptions::new();
-        options.write(true).create(true).truncate(true);
-        #[cfg(unix)]
-        std::os::unix::fs::OpenOptionsExt::mode(&mut options, 0o600);
-        let mut new = options.open(&writing)?;
-        new.write_all(json)?;
-        new.sync_all()?;
-        std::fs::rename(&writing, file)?;
-        // Without it, a power cut could bring back a token that was revoked.
-        #[cfg(unix)]
-        if let Some(dir) = file.parent() {
-            std::fs::File::open(dir)?.sync_all()?;
-        }
-        Ok(())
+/// 256 bits that nobody guesses; `None` when the system gives none.
+pub(super) fn random_bytes() -> Option<[u8; SECRET_BYTES]> {
+    let mut bytes = [0; SECRET_BYTES];
+    ring::rand::SecureRandom::fill(&ring::rand::SystemRandom::new(), &mut bytes).ok()?;
+    Some(bytes)
+}
+
+/// Replaces a file at once, readable by the account of the server alone.
+pub(super) fn replace_file(file: &Path, json: &[u8]) -> std::io::Result<()> {
+    let writing = file.with_extension("json.tmp");
+    let mut options = std::fs::OpenOptions::new();
+    options.write(true).create(true).truncate(true);
+    #[cfg(unix)]
+    std::os::unix::fs::OpenOptionsExt::mode(&mut options, 0o600);
+    let mut new = options.open(&writing)?;
+    new.write_all(json)?;
+    new.sync_all()?;
+    std::fs::rename(&writing, file)?;
+    // Without it, a power cut could bring back a token that was revoked.
+    #[cfg(unix)]
+    if let Some(dir) = file.parent() {
+        std::fs::File::open(dir)?.sync_all()?;
     }
+    Ok(())
 }
 
 /// The groups that have another name, by the one they had: `PUT /groups/{name}` leaves the others where they are.
@@ -303,7 +309,7 @@ fn renamed<'a>(before: &'a MockConfig, after: &'a MockConfig) -> HashMap<&'a str
         .collect()
 }
 
-fn now_ms() -> u64 {
+pub(super) fn now_ms() -> u64 {
     let since = SystemTime::now().duration_since(UNIX_EPOCH);
     since.unwrap_or_default().as_millis() as u64
 }

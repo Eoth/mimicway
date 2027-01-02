@@ -50,9 +50,22 @@ spec:
           envFrom:
             - configMapRef:
                 name: {{ include "mimicway.fullname" . }}-config
+          {{- if include "mimicway.openidSetting" (list . "existingSecret") }}
+          env:
+            - name: OIDC_CLIENT_SECRET
+              valueFrom:
+                secretKeyRef:
+                  name: {{ .Values.auth.openid.existingSecret | quote }}
+                  key: client-secret
+          {{- end }}
           volumeMounts:
             - name: data
               mountPath: /data
+            {{- if include "mimicway.openidSetting" (list . "caConfigMap") }}
+            - name: provider-ca
+              mountPath: /provider-ca
+              readOnly: true
+            {{- end }}
             {{- if .Values.mocks.existingConfigMap }}
             - name: mocks
               mountPath: /mocks
@@ -84,6 +97,11 @@ spec:
         - name: data
           persistentVolumeClaim:
             claimName: {{ .Values.persistence.existingClaim | default (printf "%s-data" (include "mimicway.fullname" .)) | quote }}
+        {{- if include "mimicway.openidSetting" (list . "caConfigMap") }}
+        - name: provider-ca
+          configMap:
+            name: {{ .Values.auth.openid.caConfigMap | quote }}
+        {{- end }}
         {{- with .Values.mocks.existingConfigMap }}
         - name: mocks
           configMap:

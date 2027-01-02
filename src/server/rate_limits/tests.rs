@@ -1,5 +1,4 @@
 use super::*;
-use crate::auth::keycloak::KeycloakClient;
 use crate::auth::test_realm::{FakeRealm, PASSWORD};
 use crate::models::MockConfig;
 use crate::server::limits::Limits;
@@ -281,8 +280,7 @@ impl App {
     async fn start(rates: RateLimits) -> Self {
         let realm = FakeRealm::start().await;
         let config = realm.auth_config(vec!["root".into(), "alice".into()]);
-        let mut state = test_state(&temp_data_dir("rates"), one_service(), config.clone()).await;
-        state.keycloak = Some(KeycloakClient::new(config));
+        let state = test_state(&temp_data_dir("rates"), one_service(), config).await;
         Self {
             root: serve(state, rates.with_proxies("127.0.0.1").unwrap()).await,
             realm,

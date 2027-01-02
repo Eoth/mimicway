@@ -15,8 +15,8 @@ One page for whoever has to approve Mimicway: the questions usually asked, a sho
 | Does it keep secrets? | The usual credential headers, and those you list in `REDACT_HEADERS`, are replaced by `[redacted]` before anything is kept. A secret in a URL, a body or any other header is kept as it came, with the request. One typed in a response, a script or a target address is saved in clear in the configuration file. | `src/server/redaction.rs` |
 | Is the data encrypted? | Not by Mimicway: encrypt the disk, and put an ingress with TLS in front. Its outbound HTTPS checks certificates. | [Known limits](security.md#known-limits) |
 | Where does it write? | In `DATA_PATH` only. It starts no program and installs nothing. | `scripts/syscall-trace.mjs`, run by the CI on the system calls of its end-to-end tests |
-| What does it connect to? | [This list](#outbound-flows): the targets its users give, your Keycloak, your Kafka brokers. While automatic observation is on for a service, also the addresses that service names in its responses. `PROXY_ALLOWED_TARGETS` bounds all targets. No telemetry, no update check. | `mimicway report`, on your own instance |
-| Who signs in, and with what? | Nobody by default. The binary then listens on this machine only (`127.0.0.1`); the container image and the Kubernetes manifests listen on every interface of the container. Shared, with Keycloak: turn on `AUTH_ENABLED`. | [Authentication](authentication.md) |
+| What does it connect to? | [This list](#outbound-flows): the targets its users give, your identity provider, your Kafka brokers. While automatic observation is on for a service, also the addresses that service names in its responses. `PROXY_ALLOWED_TARGETS` bounds all targets. No telemetry, no update check. | `mimicway report`, on your own instance |
+| Who signs in, and with what? | Nobody by default. The binary then listens on this machine only (`127.0.0.1`); the container image and the Kubernetes manifests listen on every interface of the container. Shared: turn on `AUTH_ENABLED`, and people sign in on the page of your identity provider (OpenID Connect), second factor included. | [Authentication](authentication.md) |
 | Are the mocked services protected too? | No. `AUTH_ENABLED` protects the interface and the management API. The mocked and relayed services answer whoever reaches the port: they carry the applications' own credentials. Restrict that port by the network. | [What it exposes](security.md#what-it-exposes) |
 | Who may do what? | [The table below](#who-may-call-what): members, group admins, super-admins. | `src/server/api/access_tests.rs` calls every route with every role |
 | What does it log? | Its own events and errors, on the standard output, without bodies or credentials. Who changed what is not recorded yet. | [Known limits](security.md#known-limits) |
@@ -42,7 +42,7 @@ What bounds each of them (time, redirects, refusals) is in [the security model](
 | Comparison | Someone who may see a mocked service clicks "Compare with the real service" | `real_target_url` of that service, as for the proxy |
 | Callbacks | A mocked rule that has [callbacks](callbacks.md) has answered | The address written in the rule, or given by the request it answered, within `PROXY_ALLOWED_TARGETS` when set; with that list unset, anywhere but link-local and cloud metadata addresses, and, for an address the request gives, but loopback ones while Mimicway listens beyond its machine; never through an HTTP proxy |
 | Target lookup | Saving a new or changed proxy target while `PROXY_ALLOWED_TARGETS` is set; in automatic observation, a response that names an address no service reaches, before a service is created in front of it | The system's DNS resolver, for the target's name |
-| Keycloak | `AUTH_ENABLED=true` only | `KEYCLOAK_URL`, never another host; through the HTTP proxy that `HTTP_PROXY`, `HTTPS_PROXY` or `ALL_PROXY` names, if the operator sets one |
+| Identity provider | `AUTH_ENABLED=true` only | `OIDC_ISSUER` and the addresses that its discovery document names, over HTTPS; or `KEYCLOAK_URL`, never another host; through the HTTP proxy that `HTTP_PROXY`, `HTTPS_PROXY` or `ALL_PROXY` names, if the operator sets one |
 | Kafka | Built with `--features messaging-kafka` **and** `KAFKA_ENABLED=true` | `KAFKA_BROKERS`, and the brokers their cluster names |
 <!-- flows:end -->
 
@@ -53,8 +53,8 @@ Lists (`GET /api/services`, `/api/config`, `/api/logs`…) only show what the ca
 <!-- access:start -->
 | Who may, with authentication on | Calls |
 |---|---|
-| Anyone, without a token | `POST /api/auth/login`<br>`GET /api/auth/status`<br>`POST /api/auth/validate`<br>`GET /api/health` |
-| Any signed-in user | `GET /api/auth/me`<br>`GET /api/config`<br>`POST /api/config/compare`<br>`GET /api/config/source`<br>`POST /api/files`<br>`GET /api/files/{sha256}`<br>`GET, POST /api/groups`<br>`POST /api/import/openapi`<br>`POST /api/import/wsdl`<br>`DELETE, GET /api/logs`<br>`GET /api/messaging/status`<br>`GET /api/observation/status`<br>`POST /api/rule-conflicts`<br>`POST /api/rule-explanation`<br>`POST /api/rule-test`<br>`POST /api/runtime/reset`<br>`POST /api/script/validate`<br>`GET /api/services`<br>`GET /api/situations`<br>`POST /api/verify`<br>`GET /api/version` |
+| Anyone, without a token | `POST /api/auth/finish`<br>`POST /api/auth/login`<br>`POST /api/auth/start`<br>`GET /api/auth/status`<br>`POST /api/auth/validate`<br>`GET /api/health` |
+| Any signed-in user | `POST /api/auth/logout`<br>`GET /api/auth/me`<br>`GET /api/config`<br>`POST /api/config/compare`<br>`GET /api/config/source`<br>`POST /api/files`<br>`GET /api/files/{sha256}`<br>`GET, POST /api/groups`<br>`POST /api/import/openapi`<br>`POST /api/import/wsdl`<br>`DELETE, GET /api/logs`<br>`GET /api/messaging/status`<br>`GET /api/observation/status`<br>`POST /api/rule-conflicts`<br>`POST /api/rule-explanation`<br>`POST /api/rule-test`<br>`POST /api/runtime/reset`<br>`POST /api/script/validate`<br>`GET /api/services`<br>`GET /api/situations`<br>`POST /api/verify`<br>`GET /api/version` |
 | Members and admins of the group, super-admins | `GET, PUT /api/groups/{group}/services/{name}`<br>`GET /api/groups/{group}/services/{name}/collections`<br>`POST /api/groups/{group}/services/{name}/collections/reset`<br>`POST /api/groups/{group}/services/{name}/drift`<br>`GET /api/groups/{group}/services/{name}/hits`<br>`GET /api/groups/{group}/services/{name}/linked-backends`<br>`DELETE, POST /api/groups/{group}/services/{name}/observe`<br>`GET /api/groups/{group}/services/{name}/observed-calls`<br>`GET /api/groups/{group}/services/{name}/observed-calls/{id}`<br>`POST /api/groups/{group}/services/{name}/ping`<br>`DELETE, GET, POST /api/groups/{group}/services/{name}/recording`<br>`PUT /api/groups/{group}/services/{name}/recording/fields`<br>`POST /api/groups/{group}/services/{name}/recording/save`<br>`PUT /api/groups/{group}/services/{name}/rules/reorder`<br>`GET, PUT /api/groups/{group}/services/{name}/state`<br>`GET /api/groups/{group}/services/{name}/suggestions`<br>`PUT /api/groups/{group}/services/{name}/toggle`<br>`GET /api/groups/{name}`<br>`PUT /api/groups/{name}/situation` |
 | Admins of the group, super-admins | `POST /api/groups/{group}/services/{name}/observe/undo`<br>`DELETE, PUT /api/groups/{name}`<br>`PUT /api/groups/{name}/members`<br>`PUT /api/groups/{name}/situations`<br>`PUT /api/groups/{name}/tables`<br>`POST /api/services` in a group |
 | Super-admins | `PUT /api/config`<br>`GET /api/config/backups`<br>`POST /api/config/reload`<br>`DELETE /api/config/reset`<br>`POST /api/config/restore/{filename}`<br>`DELETE /api/groups/{group}/services/{name}`<br>`GET /api/messaging/logs`<br>`POST /api/messaging/simulate`<br>`POST /api/services`<br>`DELETE, GET, PUT /api/services/{name}`<br>`GET /api/services/{name}/collections`<br>`POST /api/services/{name}/collections/reset`<br>`POST /api/services/{name}/drift`<br>`GET /api/services/{name}/hits`<br>`GET /api/services/{name}/linked-backends`<br>`DELETE, POST /api/services/{name}/observe`<br>`POST /api/services/{name}/observe/undo`<br>`GET /api/services/{name}/observed-calls`<br>`GET /api/services/{name}/observed-calls/{id}`<br>`POST /api/services/{name}/ping`<br>`DELETE, GET, POST /api/services/{name}/recording`<br>`PUT /api/services/{name}/recording/fields`<br>`POST /api/services/{name}/recording/save`<br>`PUT /api/services/{name}/rules/reorder`<br>`GET, PUT /api/services/{name}/state`<br>`GET /api/services/{name}/suggestions`<br>`PUT /api/services/{name}/toggle`<br>`GET, POST /api/tcp/services`<br>`DELETE, PUT /api/tcp/services/{name}`<br>`GET /api/tcp/status`<br>`GET, POST /api/tokens`<br>`DELETE /api/tokens/{name}` |
@@ -65,7 +65,7 @@ A script signs in with an [API token](authentication.md#api-tokens) instead of a
 <!-- tokens:start -->
 | Scope | It may do |
 |---|---|
-| `read` | What a member of its groups may read, by `GET`, and by `POST /api/config/compare`, `POST /api/import/openapi`, `POST /api/import/wsdl`, `POST /api/rule-conflicts`, `POST /api/rule-explanation`, `POST /api/rule-test`, `POST /api/script/validate`, `POST /api/verify` |
+| `read` | What a member of its groups may read, by `GET`, and by `POST /api/auth/logout`, `POST /api/config/compare`, `POST /api/import/openapi`, `POST /api/import/wsdl`, `POST /api/rule-conflicts`, `POST /api/rule-explanation`, `POST /api/rule-test`, `POST /api/script/validate`, `POST /api/verify` |
 | `write` | What an admin of its groups may do, but `DELETE /api/groups/{name}`, `POST /api/groups`, `PUT /api/groups/{name}/members`, `PUT /api/groups/{name}` |
 | `admin` | What a super-admin may do, but `DELETE /api/tokens/{name}`, `GET /api/tokens`, `POST /api/tokens` |
 <!-- tokens:end -->
@@ -113,6 +113,17 @@ Every environment variable read, with its value when unset; `HTTP_PROXY`, `HTTPS
 | `TRAFFIC_OBSERVATION_SAMPLES_PER_KEY` | `8` |
 | `TRAFFIC_OBSERVATION_MIN_SAMPLES` | `3` |
 | `AUTH_ENABLED` | `false` |
+| `OIDC_ISSUER` | *(empty)* |
+| `OIDC_CLIENT_ID` | *(empty)* |
+| `OIDC_CLIENT_SECRET` | *(empty)* |
+| `OIDC_REDIRECT_URI` | *(empty)* |
+| `OIDC_SCOPES` | `openid profile` |
+| `OIDC_USERNAME_CLAIM` | `preferred_username` |
+| `OIDC_GROUPS_CLAIM` | `groups` |
+| `OIDC_SIGN_IN_GROUPS` | *(empty)* |
+| `OIDC_ADMIN_GROUPS` | *(empty)* |
+| `OIDC_CA_FILE` | *(empty)* |
+| `OIDC_FORMER_ISSUER` | *(empty)* |
 | `KEYCLOAK_URL` | *(empty)* |
 | `KEYCLOAK_REALM` | *(empty)* |
 | `KEYCLOAK_CLIENT_ID` | *(empty)* |

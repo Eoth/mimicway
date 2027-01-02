@@ -141,14 +141,14 @@ test('each thing the server never does is one finding', () => {
   }
 });
 
-test('the Keycloak given to the server is a target, no other is', () => {
+test('the identity provider given to the server is a target, no other is', () => {
   const lines = (port) => ({
     'thread.1': [...MAIN, connectTo('127.0.0.1', port), END].join('\n'),
   });
   const settings = {
     data: '/data',
     listen: '127.0.0.1:7342',
-    keycloak: 'http://127.0.0.1:8081/auth',
+    provider: 'http://127.0.0.1:8081/auth',
     resolvers: [],
   };
   assert.deepEqual(judge({ ...settings, threads: lines(8081) }).findings, []);

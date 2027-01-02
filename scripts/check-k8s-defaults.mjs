@@ -8,10 +8,11 @@
 // - every overlay keeps the pod without a service account token and under the runtime's default seccomp profile.
 // Every directory of k8s/ with a kustomization.yaml but base/ is an overlay: a new one is checked without being listed.
 //
-// The Helm chart (charts/mimicway) is held to the same manifests: rendered with nothing but the Keycloak settings it
-// requires, it must give what k8s/base gives, but for what Helm adds (CHART_ADDS). With every option of
+// The Helm chart (charts/mimicway) is held to the same manifests: rendered with nothing but the settings of a sign-in,
+// which it requires, it must give what k8s/base gives, but for what Helm adds (CHART_ADDS). With every option of
 // scripts/chart-every-option.yaml, its pod keeps the same security. It refuses the settings that would open it
-// (REFUSED), and carries the version of Cargo.toml, which is also the tag of the image it runs.
+// (REFUSED), takes one way to sign in and one only (signInCases), and carries the version of Cargo.toml, which is also
+// the tag of the image it runs.
 // Run with: node scripts/check-k8s-defaults.mjs (kubectl and helm on the PATH); its tests: node --test
 // scripts/*.test.mjs
 import { execFileSync } from 'node:child_process';
@@ -158,6 +159,33 @@ const KEYCLOAK = {
   'auth.keycloak.realm': 'my-realm',
   'auth.keycloak.clientId': 'mimicway',
 };
+const OPENID = {
+  'auth.openid.issuer': 'https://login.example.com',
+  'auth.openid.clientId': 'mimicway',
+  'auth.openid.redirectUri': 'https://mimicway.example.com/',
+};
+
+/**
+ * Every way to give the required settings of the two sign-ins, or leave them out, with the words of its refusal: `null`
+ * for the two that open one way in, and only one (decisions/0008-sign-in-through-any-openid-provider.md).
+ */
+export function signInCases() {
+  const subsets = (all) =>
+    Object.entries(all).reduce((sets, entry) => [...sets, ...sets.map((set) => [...set, entry])], [[]]);
+  const says = (openid, keycloak) => {
+    if (openid.length > 0 && keycloak.length > 0) return 'keep one of the two ways to sign in';
+    if (openid.length + keycloak.length === 0) return 'auth.openid or auth.keycloak is required';
+    const all = Object.keys(openid.length > 0 ? OPENID : KEYCLOAK);
+    const missing = all.find((name) => ![...openid, ...keycloak].some(([given]) => given === name));
+    return missing ? `${missing} is required` : null;
+  };
+  return subsets(OPENID).flatMap((openid) =>
+    subsets(KEYCLOAK).map((keycloak) => ({
+      set: Object.fromEntries([...openid, ...keycloak]),
+      says: says(openid, keycloak),
+    })),
+  );
+}
 
 // What the chart may have that the base has not: the labels Helm wants and the pod is also selected by, the pod's
 // restart when a setting changes, the claim kept when the release goes, the settings the base leaves to fill in, and
@@ -172,6 +200,9 @@ const CHART_ADDS = [
   'KEYCLOAK_URL',
   'KEYCLOAK_REALM',
   'KEYCLOAK_CLIENT_ID',
+  'OIDC_ISSUER',
+  'OIDC_CLIENT_ID',
+  'OIDC_REDIRECT_URI',
   'imagePullPolicy',
 ];
 
@@ -225,9 +256,6 @@ export function podSecurity(documents) {
 
 // Settings that would open Mimicway, or that would be dropped in silence: each is refused, with these words.
 const REFUSED = [
-  { set: {}, says: 'auth.keycloak.url is required' },
-  { set: { ...KEYCLOAK, 'auth.keycloak.realm': '' }, says: 'auth.keycloak.realm is required' },
-  { set: { ...KEYCLOAK, 'auth.keycloak.clientId': '' }, says: 'auth.keycloak.clientId is required' },
   {
     set: { 'auth.enabled': 'false', 'ingress.enabled': 'true', 'ingress.host': 'a.example', 'ingress.tlsSecret': 't' },
     says: 'without authentication',
@@ -238,6 +266,8 @@ const REFUSED = [
   },
   { set: { ...KEYCLOAK, 'ingress.enabled': 'true', 'ingress.tlsSecret': 't' }, says: 'ingress.host is required' },
   { set: { ...KEYCLOAK, 'config.AUTH_ENABLED': 'false' }, says: "'AUTH_ENABLED' not allowed" },
+  // A secret written there would be read by whoever reads the ConfigMap.
+  { set: { ...OPENID, 'config.OIDC_CLIENT_SECRET': 's' }, says: "'OIDC_CLIENT_SECRET' not allowed" },
   { set: { ...KEYCLOAK, 'config.MAX_CONFIG_BYTE': '3' }, says: "'MAX_CONFIG_BYTE' not allowed" },
   { set: { ...KEYCLOAK, 'auth.enabled': 'null' }, says: "missing property 'enabled'" },
   { set: { ...KEYCLOAK, 'service.port': 'null' }, says: "missing property 'port'" },
@@ -273,11 +303,11 @@ export function checkVersions(chart, cargo) {
 
 /**
  * The settings `config` of the chart may name: those of the configuration table of README.md, but the ones the chart
- * writes itself (_helpers.tpl).
+ * writes itself (_helpers.tpl, or deployment.yaml for a secret).
  */
-export function checkSettings(schema, helpers, readme) {
+export function checkSettings(schema, templates, readme) {
   const listed = [...readme.matchAll(/^\| `([A-Z_]+)` \|/gm)].map(([, name]) => name);
-  const written = [...helpers.matchAll(/^([A-Z_]+): /gm)].map(([, name]) => name);
+  const written = [...templates.matchAll(/^(?: *- name: )?([A-Z_]+)(?:: |$)/gm)].map(([, name]) => name);
   const expected = listed.filter((name) => !written.includes(name));
   const found = Object.keys(schema.properties.config.properties);
   const problem = (what, names) =>
@@ -303,15 +333,19 @@ function checkChart(root) {
   problems.push(
     ...checkSettings(
       JSON.parse(readFileSync(path.join(chartDir, 'values.schema.json'), 'utf8')),
-      readFileSync(path.join(chartDir, 'templates', '_helpers.tpl'), 'utf8'),
+      ['_helpers.tpl', 'deployment.yaml']
+        .map((name) => readFileSync(path.join(chartDir, 'templates', name), 'utf8'))
+        .join('\n'),
       readFileSync(path.join(root, 'README.md'), 'utf8'),
     ),
   );
   const base = parseDocuments(
     execFileSync('kubectl', ['kustomize', path.join(root, 'k8s', 'base')], { encoding: 'utf8' }),
   );
-  const byDefault = renderChart(chartDir, setting(KEYCLOAK));
-  problems.push(...checkOverlay('charts/mimicway', byDefault), ...compareWithBase(byDefault, base));
+  for (const signIn of [KEYCLOAK, OPENID]) {
+    const byDefault = renderChart(chartDir, setting(signIn));
+    problems.push(...checkOverlay('charts/mimicway', byDefault), ...compareWithBase(byDefault, base));
+  }
 
   const everyOption = renderChart(chartDir, ['--values', path.join(root, 'scripts', 'chart-every-option.yaml')]);
   const wanted = JSON.stringify(podSecurity(base));
@@ -319,13 +353,15 @@ function checkChart(root) {
   if (found !== wanted)
     problems.push(`charts/mimicway: with every option, the pod's security is ${found}, not ${wanted}`);
 
-  for (const { set, says } of REFUSED) {
+  for (const { set, says } of [...REFUSED, ...signInCases()]) {
     const what = `charts/mimicway: ${JSON.stringify(set)}`;
     try {
       helmTemplate(chartDir, setting(set));
-      problems.push(`${what} is not refused`);
+      if (says !== null) problems.push(`${what} is not refused`);
     } catch (error) {
-      if (!String(error.stderr).includes(says)) problems.push(`${what} is not refused with "${says}": ${error.stderr}`);
+      if (says === null) problems.push(`${what} is refused: ${error.stderr}`);
+      else if (!String(error.stderr).includes(says))
+        problems.push(`${what} is not refused with "${says}": ${error.stderr}`);
     }
   }
   return problems;
