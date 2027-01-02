@@ -31,22 +31,22 @@ export const SLACK = 0.0099;
 
 export const BUDGETS = {
   // Bytes, compressed as they are sent: what the first load may ask for, with the catalogue of another language.
-  interface: 170_850,
+  interface: 171_500,
   // The parts loaded when they open: the tutorial, the example, the import of a file, the explanation of an answer
   // and its report, the grid of the data tables, the scenarios of a rule, its callbacks and its file, the
-  // situations of a group, the API tokens, the comparison with the real service, the calls drawn, the Kafka and TCP screens.
-  onDemand: 52_100,
+  // situations of a group, the API tokens, the audit log, the comparison with the real service, the calls drawn, the Kafka and TCP screens.
+  onDemand: 54_750,
   // Bytes of the release binary, by target: those .github/workflows/release.yml builds. Each is the measure and
   // half a percent, room for corrections.
   binary: {
-    'x86_64-unknown-linux-musl': 21_550_000,
-    'aarch64-unknown-linux-musl': 17_905_000,
-    'x86_64-apple-darwin': 19_955_000,
-    'aarch64-apple-darwin': 18_080_000,
-    'x86_64-pc-windows-msvc': 23_585_000,
+    'x86_64-unknown-linux-musl': 21_780_000,
+    'aarch64-unknown-linux-musl': 18_124_000,
+    'x86_64-apple-darwin': 20_183_000,
+    'aarch64-apple-darwin': 18_146_000,
+    'x86_64-pc-windows-msvc': 23_869_000,
   },
   // Bytes of every file of the image. Its layers are compressed on the way: a pull costs less.
-  image: 21_550_000,
+  image: 21_780_000,
   // The memory an instance holds for itself at rest, in KiB (RssAnon). The rest of its resident memory is pages of the
   // binary, weighed above, that the system takes back when it needs room and counts differently from one file to the
   // next (9 to 11 MiB for the same code). It moves by 1 % from one start to the next, and with the number of

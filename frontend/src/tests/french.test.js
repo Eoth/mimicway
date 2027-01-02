@@ -21,6 +21,7 @@ vi.mock('../lib/api.js');
 
 // A few texts each screen shows in French: the catalogue seen in context, on every screen.
 const FRENCH_TEXTS = {
+  'audit-log': ['Modifications', 'Exporter le journal'],
   app: ['+ Ajouter un service', 'Sans groupe', 'Configurer'],
   'service-form': ['Nom du service', 'URL cible réelle'],
   'service-form-collections': ['Éléments au départ (liste JSON, facultatif)', 'Retirer la collection 1'],

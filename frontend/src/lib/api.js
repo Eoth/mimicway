@@ -111,6 +111,17 @@ export function revokeToken(name) {
   return request('DELETE', `/tokens/${encodeURIComponent(name)}`);
 }
 
+// The audit log (src/store/audit.rs), for super-admins: `{ entries, before, kept }`, the latest first.
+export function getAudit(before = null) {
+  return request('GET', before === null ? '/audit' : `/audit?before=${before}`);
+}
+
+/** The whole log, one JSON object per line, the oldest first. */
+export async function exportAudit() {
+  const res = await ask('GET', '/audit/export');
+  return res.ok ? res.text() : read(res);
+}
+
 // Services
 //
 // A service is identified by its group and its name together: two groups may each hold a service of the same name.

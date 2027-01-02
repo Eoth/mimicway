@@ -176,6 +176,32 @@ export function answerApi(api) {
   });
   api.getGroups.mockResolvedValue([group]);
   api.getBackups.mockResolvedValue([{ filename: 'f1.yaml', created_at_ms: 1, size_bytes: 2048, protected: true }]);
+  api.getAudit.mockResolvedValue({
+    entries: [
+      {
+        seq: 2,
+        at: '2027-01-02T10:00:00.000Z',
+        who: { kind: 'user', name: 'u1' },
+        via: 'PUT /api/services/s1',
+        changes: [
+          {
+            kind: 'service',
+            name: 's1',
+            did: 'changed',
+            was: { name: 's0' },
+            diff: '@@ -1,1 +1,1 @@\n-a\n+b\n',
+            cut: true,
+          },
+        ],
+        more: 1,
+        reordered: true,
+        missed: 1,
+      },
+      { seq: 1, unreadable: true },
+    ],
+    before: 1,
+    kept: true,
+  });
   api.getLogs.mockResolvedValue(logs);
   api.getVersion.mockResolvedValue({ version: '1' });
   api.explainAnswer.mockResolvedValue({ explanation });
@@ -609,6 +635,7 @@ export const SCREEN_GROUPS = [
         component: component('BackupManager'),
         open: (c) => appeared(c, 'backup-manager-item-f1.yaml'),
       },
+      { id: 'audit-log', component: component('AuditLog'), open: (c) => appeared(c, 'audit-log-entry-1') },
       { id: 'tcp-manager', component: component('TcpServiceManager'), open: (c) => appeared(c, 'tcp-manager-item-t1') },
       {
         id: 'tcp-manager-new',

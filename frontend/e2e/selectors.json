@@ -12,6 +12,7 @@
     "importButton": "[data-testid=\"app-import-button\"]",
     "navBackupsButton": "[data-testid=\"app-nav-backups-button\"]",
     "navTokensButton": "[data-testid=\"app-nav-tokens-button\"]",
+    "navAuditButton": "[data-testid=\"app-nav-audit-button\"]",
     "resetButton": "[data-testid=\"app-reset-button\"]",
     "themeToggleButton": "[data-testid=\"app-theme-toggle-button\"]",
     "userBadge": "[data-testid=\"app-user-badge\"]",

@@ -7,6 +7,7 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/) and 
 ## [Unreleased]
 
 ### Added
+- **Who changed what.** Every change of a service, a group or a TCP service, and every API token created or revoked, is written down with its author, its time and the lines that differ. **Configuration**, then **Changes**, shows them to super-admins and exports them; scripts read `GET /api/audit` and `GET /api/audit/export` (JSON lines). The log is in `audit/`, in the data directory, and takes 4 MiB at most (`AUDIT_MAX_BYTES`, `0` for none). See [Who changed what](docs/en/audit-log.md).
 - **Sign in through any OpenID Connect provider.** With `OIDC_ISSUER`, `OIDC_CLIENT_ID` and `OIDC_REDIRECT_URI`, the login screen leads to the page of your provider (Keycloak, Entra ID, Okta, Auth0, Google, GitLab…), second factor included, and Mimicway never sees a password. Groups or roles of the provider say who may sign in (`OIDC_SIGN_IN_GROUPS`) and who has every right (`OIDC_ADMIN_GROUPS`). A session lasts 8 hours at most, in place of the few minutes of a Keycloak token. [Authentication](docs/en/authentication.md#connecting-your-provider) has a line for each provider.
 - A name in a group belongs to the first account that signs in under it: one that the provider later gives to someone else opens nothing. The accounts are in `accounts.json`, in the data directory: copy that file too when you move Mimicway.
 - The Helm chart takes these settings in `auth.openid`, the client's secret from a Secret and a company's certificate authority from a ConfigMap. It refuses `auth.openid` and `auth.keycloak` together, down to a single option.
@@ -17,6 +18,10 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/) and 
 - Every sign-in that does not succeed counts in `LOGIN_FAILURES_PER_MINUTE`: one that Keycloak could not judge did not.
 - The `KEYCLOAK_*` variables and the password form keep working. A line of the log advises the new way in.
 - The sign-in through a provider makes the program 1.4 % larger (about 0.3 MB) and the first load of the interface 0.7 % (1.1 kB). Their budgets are raised by as much.
+- The audit log makes the program 1.1 % larger (about 0.23 MB), the first load of the interface 0.5 % (0.8 kB) and the screens loaded when they open 2.9 kB. Their budgets are raised by as much.
+
+### Fixed
+- A change whose client left at the very moment it was applied, while the disk was too slow to take more, was in memory and never written to the file: it was lost at the next restart. It is now either made and written, or not made.
 
 ## [0.6.0] - 2026-12-29
 

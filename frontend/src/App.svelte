@@ -51,6 +51,7 @@
   // These screens are loaded when they open: most instances have none of them.
   const messagingLog = () => import('./lib/components/MessagingLog.svelte');
   const apiTokenManager = () => import('./lib/components/ApiTokenManager.svelte');
+  const auditLog = () => import('./lib/components/AuditLog.svelte');
   const tcpServiceManager = () => import('./lib/components/TcpServiceManager.svelte');
   let notification = $state({ message: '', type: 'info', visible: false });
   let selectedService = $state(null);
@@ -672,6 +673,18 @@
               >
                 {t('Backups')}
               </button>
+              <button
+                type="button"
+                class="btn btn-sm btn-outline"
+                onclick={() => {
+                  closeConfiguration();
+                  view = 'audit';
+                }}
+                title={t('Who changed what, and when')}
+                data-testid="app-nav-audit-button"
+              >
+                {t('Changes')}
+              </button>
             {/if}
             {#if auth.enabled && auth.isSuperAdmin}
               <button
@@ -742,6 +755,7 @@
           {:else if view === 'groups'}{t('Service groups')}
           {:else if view === 'backups'}{t('Configuration backups')}
           {:else if view === 'tokens'}{t('API tokens')}
+          {:else if view === 'audit'}{t('Changes')}
           {:else if view === 'add'}{t('Add a service')}
           {:else if view === 'import'}{t('Import an API')}
           {:else if view === 'detail' && currentService}{t('Details: {0}', currentService.name)}
@@ -805,6 +819,8 @@
       <BackupManager onNotify={showNotification} onBack={handleBack} />
     {:else if view === 'tokens'}
       {@render onDemand(apiTokenManager)}
+    {:else if view === 'audit'}
+      {@render onDemand(auditLog)}
     {:else if view === 'add'}
       <ServiceForm
         service={clonedService}
