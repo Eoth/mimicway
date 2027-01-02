@@ -140,29 +140,19 @@ Size S
 
 | Theme | Items, in order | Taken together because |
 |---|---|---|
-| Traces | T3, T16, U23 | who did what: the log every change writes, then the sign-ins |
+| Traces | T16, U23 | who did what: the sign-ins in the log that every change writes, then its sentences |
 | Deployed anywhere | T11, T12, T7, G4 | how the instance is exposed and what it reports about itself |
 | Confined | T14 | the process itself, once its flows are final |
 | Stated | T18 | the manual audit, once the screens of 1.0 exist |
 | Frozen formats | T19, U16 | what an upgrade may no longer break; languages come as they are contributed |
 
-### T3. Audit log of configuration changes
-
-Size M
-
-**Why.** "Who changed this mock, and when?" is the first question on a shared instance, and reviewers ask for traceability.
-
-**What.** An append-only log of every change (who, when, what, a diff of the service or group), stored next to the configuration with rotation, visible to admins, exportable as JSON lines.
-
-**Done when.** Every mutating endpoint writes one entry, which a test asserts for each of them.
-
 ### T16. An audit log whose edits show
 
 Size S
 
-**Why.** An audit log (T3) that an administrator of the machine can edit proves little to an auditor. And T3 records the changes of the configuration, not who signed in or was refused.
+**Why.** An audit log that an administrator of the machine can edit proves little to an auditor. And today's ([decision 9](decisions/0009-who-changed-what.md)) records the changes of the configuration, not who signed in or was refused.
 
-**What.** Sign-ins, accepted and refused, become entries of the log. Each entry carries the hash of the one before it; `mimicway report --audit` and the audit screen check the chain and name the first entry that breaks it. Rotation keeps the last hash of the file it closes. The hash of the last entry is printed by `mimicway report` and written to the server log at each rotation, so that it can be kept elsewhere; without that copy, a rewrite of the whole chain or a cut at its end is not seen, and the page says so.
+**What.** Sign-ins, accepted and refused, become entries of the log. Each entry carries the hash of the one before it; `mimicway report --audit` and the audit screen check the chain and name the first entry that breaks it. Rotation keeps the last hash of the file it closes. The hash of the last entry is printed by `mimicway report` and written to the server log at each rotation, so that it can be kept elsewhere; without that copy, a rewrite of the whole chain or a cut at its end is not seen, and the page says so. Each entry also carries the hash of the configuration file it leaves: at the start, a file that has another one (changed by hand while the server was stopped, or while the log was off) becomes an entry that says so.
 
 **Done when.** A line changed or removed before the last entry is reported, with its position, by the command and by the screen, and a cut at the end is reported against a head hash kept aside.
 
@@ -172,7 +162,7 @@ Size M
 
 **Why.** On a shared instance, "it worked yesterday" is answered today by restoring the whole configuration from a backup, which undoes everybody's work.
 
-**What.** The entries of the audit log read as sentences ("Marie changed the answer of rule `vip` of service `users`"), filtered by service. "Restore this service as it was then" brings one service back and leaves the others as they are, after a preview of what changes. For that, the log keeps the whole service after each change, not only its difference (an addition to T3); history goes back as far as the rotation.
+**What.** The entries of the audit log read as sentences ("Marie changed the answer of rule `vip` of service `users`"), filtered by service. "Restore this service as it was then" brings one service back and leaves the others as they are, after a preview of what changes. For that, the log keeps the whole service after each change, not only its difference, which is cut when it is long ([decision 9](decisions/0009-who-changed-what.md)); history goes back as far as the rotation.
 
 **Done when.** A test restores one service from its history and finds a later change of another service intact.
 
@@ -384,10 +374,10 @@ Defects and debts found on the way. They are taken by bundle: the items of a bun
 
 | Bundle | Items | Goes with |
 |---|---|---|
-| The judges | E93; E49 waits for the maintainer | first, before the themes |
+| The judges | E93, E94; E49 waits for the maintainer | first, before the themes |
 | Where the relay goes | E83 | E80, which it waits for |
 | Screen reader | E15 | "Accessible" (0.6) |
-| Proxy path and suggestions | E7, E34, E35, E36, E46, E59, E61, E64, E65, E66, E68, E70, E75, E48, E82, E89 | "Recorded, without personal data" (0.7) |
+| Proxy path and suggestions | E7, E34, E35, E36, E46, E59, E61, E64, E65, E66, E68, E70, E75, E48, E82, E89, E95 | "Recorded, without personal data" (0.7) |
 | Builders and rule engine | E2, E28, E45, E87, E88, E91, E92, and E9, E54 and E67 once decided | "Guided and explained" (0.7) |
 | Tests | E6 | the first theme that touches them |
 | Memory and time bounds | E90 | the first theme that touches the imports |
@@ -581,6 +571,26 @@ Size XS
 **What.** When a push changes the Rust sources, the fuzz targets or `.clusterfuzzlite/`, a job of the CI checks the library with the `RUSTUP_TOOLCHAIN` of that image and `--cfg fuzzing` (under two minutes without a cache), and the local CI plays it too. The version is written once, and a test compares it with the one the pinned image declares, or says that it could not be read.
 
 **Done when.** An `if let` guard put back in `src/` turns the run of a push red, and the plan keeps the job off a change of documentation.
+
+### E94. The run of `main` judges a release once, and never the network
+
+Size S
+
+**Why.** A release reaches `main` in one push that holds every commit since the last one. Mutation testing then counts 355 mutants for the 151 a run has the time for, and fails (run 52617452392, 0.6.0), although `develop` judged the same lines push by push. In the same run, "Kubernetes manifests" failed because raw.githubusercontent.com did not serve a schema: nothing was wrong with the manifests. `main` is red after each large release, so a real failure there would not be seen.
+
+**What.** `scripts/ci-plan.mjs` leaves mutation testing out of a push to `main` whose commit already has a green run on `develop`, and says so in the plan; without that run, or when it cannot be read, the job runs. The schemas that kubeconform reads come with the job (pinned and cached, or kept in the repository), and one that is missing says that it is the network.
+
+**Done when.** A test of the plan covers the commit that is green on `develop`, the one that is red and the one that is unknown; the run of `main` of the next release is green; and the manifests are judged with the network of the job cut.
+
+### E95. A browser still shows the real answer after a switch to mock
+
+Size S. **Decision needed** once reproduced.
+
+**Why.** A relayed response keeps the `Cache-Control` of the backend, as it should. When the service is then switched to its mocks, a browser that kept the response goes on showing it, ten minutes with GitHub Pages, until the page is reloaded: the switch seems to do nothing (seen on 2026-12-29).
+
+**What.** Reproduce it with a real browser and a backend that answers `Cache-Control: max-age=600`. Then choose: say it beside the switch and in the guide, or something else. The relay stays faithful: what it relays is what the backend sent, its caching included.
+
+**Done when.** The reproduction is a scenario of the end-to-end suite, and a user who switches learns why the old answer may stay, and how to see the new one.
 
 ### E46. `OPTIONS` requests that reach the services
 
