@@ -8,11 +8,13 @@
 //!
 //! Kept in the data directory, in a file of its own: the SHA-256 of each `sub`, the names, and the issuer they are true
 //! for.
+use super::AuthConfig;
 use super::sessions::{Person, Sessions};
 use super::tokens::{now_ms, replace_file};
+use crate::models::Group;
 use crate::store::Digest;
 use serde::{Deserialize, Serialize};
-use std::collections::{BTreeMap, HashSet};
+use std::collections::BTreeMap;
 use std::path::{Path, PathBuf};
 use std::sync::Arc;
 use tokio::sync::{Mutex, OwnedMutexGuard};
@@ -103,18 +105,25 @@ impl Accounts {
 
 impl Names {
     /// Opens the session of `person`, whom the account `sub` is, and ends those of the account that had their name;
-    /// `None` when the system gives no random numbers. `opening`: the names that open something here.
+    /// `None` when the system gives no random numbers.
     pub fn sign_in(
         &mut self,
         person: Person,
         sub: &str,
-        opening: &HashSet<&str>,
+        config: &AuthConfig,
+        groups: &[Group],
         sessions: &Sessions,
     ) -> Result<Option<String>, Taken> {
-        let signed_in = sessions.names();
-        // A right that the provider gave opens something too, for as long as its session lasts.
-        let held = |name: &str| opening.contains(name) || signed_in.get(name) == Some(&true);
-        let in_use = |name: &str| held(name) || signed_in.contains_key(name);
+        let (opening, signed_in) = (config.names_that_open(groups), sessions.names());
+        // Whoever signs in may make a group and put any name in it: that alone does not keep out someone whom the
+        // provider gives every right, the one to change that group included. A right that the provider gave holds the
+        // name for as long as its session lasts.
+        let held = |name: &str| {
+            config.is_super_admin(name)
+                || signed_in.get(name) == Some(&true)
+                || (opening.contains(name) && !person.is_super_admin)
+        };
+        let in_use = |name: &str| opening.contains(name) || signed_in.contains_key(name);
         if !self.take(&person.username, sub, held, in_use)? {
             sessions.end_all_of(&person.username);
         }
@@ -362,16 +371,28 @@ mod tests {
     proptest! {
         #![proptest_config(crate::test_seed::config(1024, 0xacc0_0475))]
 
-        // The rule said over plain lists: a name that opens something, by a group or by a session of a super-admin, is
-        // refused to any account but the one that had it last; otherwise whoever comes has it, and the sessions of the
-        // others under it end. Fewer steps than one name may have sessions: their bound is judged in `sessions`.
+        // The rule said over plain lists: another account than the one that had it last is refused a name of
+        // SUPER_ADMINS, or one under which a super-admin is signed in, or, unless the provider makes a super-admin of
+        // them, one that a group holds. Otherwise whoever comes has it, and the sessions of the others under it end.
+        // Fewer steps than one name may have sessions: their bound is judged in `sessions`.
         #[test]
         fn who_is_let_in_and_whose_sessions_last_are_those_of_the_rule(
             steps in proptest::collection::vec(step(), 1..20),
+            carol_is_named in proptest::bool::ANY,
         ) {
             const NAMES: [&str; 3] = ["alice", "bob", "carol"];
             let (accounts, sessions) = (Accounts::default(), Sessions::default());
             let mut open: Vec<Open> = Vec::new();
+            let super_admins: Vec<String> = carol_is_named.then(|| "carol".into()).into_iter().collect();
+            let config = AuthConfig { super_admins, ..Default::default() };
+            let group = Group {
+                name: "team".into(),
+                code: "team1".into(),
+                admins: Vec::new(),
+                members: Vec::new(),
+                tables: Default::default(),
+                situations: Vec::new(),
+            };
             let mut in_a_group = [false; 3];
             let mut had_by = [None; 3];
             for step in steps {
@@ -385,12 +406,14 @@ mod tests {
                     }
                     Step::SignIn { name, sub, is_super_admin } => {
                         let of_a_super_admin = |one: &Open| one.name == name && one.lasts && one.is_super_admin;
-                        let opens = in_a_group[name] || open.iter().any(of_a_super_admin);
-                        let refused = opens && had_by[name].is_some_and(|had| had != sub);
-                        let opening = (0..3).filter(|n| in_a_group[*n]).map(|n| NAMES[n]).collect();
+                        let by_right = open.iter().any(of_a_super_admin) || (carol_is_named && name == 2);
+                        let held = by_right || (in_a_group[name] && !is_super_admin);
+                        let refused = held && had_by[name].is_some_and(|had| had != sub);
+                        let members = (0..3).filter(|n| in_a_group[*n]).map(|n| NAMES[n].to_string());
+                        let groups = [Group { members: members.collect(), ..group.clone() }];
                         let person = Person { username: NAMES[name].into(), is_super_admin };
                         let sub_there = format!("s-{sub}");
-                        let let_in = names(&accounts).sign_in(person, &sub_there, &opening, &sessions);
+                        let let_in = names(&accounts).sign_in(person, &sub_there, &config, &groups, &sessions);
                         prop_assert_eq!(let_in.is_err(), refused);
                         if let Ok(secret) = let_in {
                             had_by[name] = Some(sub);

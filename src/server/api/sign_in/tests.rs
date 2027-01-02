@@ -285,8 +285,18 @@ async fn a_super_admin_of_the_provider_neither_loses_their_name_nor_waits_for_it
         app.get(&first, "/services").await.0,
         StatusCode::UNAUTHORIZED
     );
-    assert_eq!(app.sign_in(another).await.0, StatusCode::FORBIDDEN);
+    assert_eq!(app.sign_in(another.clone()).await.0, StatusCode::FORBIDDEN);
     assert_eq!(app.get(&olivia, "/services").await.0, StatusCode::OK);
+
+    // Whoever signs in may make a group, whose name for them is then in it: it holds nothing against her.
+    app.call(&olivia, Method::POST, "/auth/logout", None).await;
+    let first = app.session(another).await;
+    let own = json!({ "name": "mine", "code": "mineo", "admins": [], "members": [] });
+    let (status, said) = app.call(&first, Method::POST, "/groups", Some(own)).await;
+    assert_eq!(status, StatusCode::CREATED, "{said}");
+    app.call(&first, Method::POST, "/auth/logout", None).await;
+    let olivia = json!({ "preferred_username": "olivia", "groups": ["ops"] });
+    assert_eq!(app.sign_in(olivia).await.0, StatusCode::OK);
 }
 
 /// Accounts that sign in at the same moment under one new name: it ends with one of them, whichever came last.

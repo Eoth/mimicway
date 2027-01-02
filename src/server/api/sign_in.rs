@@ -207,8 +207,7 @@ async fn open_session(
     let (auth_config, sessions) = (state.auth_config.clone(), openid.sessions.clone());
     // To its end, even if the browser leaves meanwhile; and the disk may be slow.
     let opened = tokio::task::spawn_blocking(move || {
-        let opening = auth_config.names_that_open(&config.groups);
-        let session = names.sign_in(person, &sub, &opening, &sessions)?;
+        let session = names.sign_in(person, &sub, &auth_config, &config.groups, &sessions)?;
         names.write();
         Ok(session)
     });
