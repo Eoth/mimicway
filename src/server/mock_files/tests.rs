@@ -1,6 +1,7 @@
 //! The judges: the import of `PUT /api/config`, for what the files hold together, and a JSON Schema validator written by
 //! others, for the keys. Not seen: a change of the files on a network file system.
 use super::*;
+use crate::i18n::in_language;
 use crate::server::test_support::temp_data_dir;
 use serde_json::{Value, json};
 
@@ -251,6 +252,37 @@ async fn the_files_of_the_rules_come_from_their_directory_or_from_an_export() {
     let wrong = json!({"services": [], "files": {digest(b"three"): "AAAA"}}).to_string();
     write(&directory, &[("wrong.json", &wrong)]);
     assert!(listed(&reload(&store).await.unwrap()).contains("are not its bytes"));
+}
+
+#[tokio::test]
+async fn what_the_files_change_is_told_with_who_had_them_read() {
+    use crate::store::audit::{Who, acting};
+    let directory = dir(&[("shop.yaml", SHOP)]);
+    let store = open(&temp_data_dir("mock-files-data"), directory.clone())
+        .await
+        .unwrap();
+    write(&directory, &[("new.yaml", "name: new\nis_mocked: true")]);
+    let marie = Who::User("marie".into());
+    acting(marie, "POST /api/config/reload".into(), reload(&store)).await;
+    std::fs::remove_file(directory.join("new.yaml")).unwrap();
+    acting(Who::Server, "the files of MOCKS_DIR".into(), reload(&store)).await;
+    let page = store.audit_page(None, 10).await.unwrap();
+    let told: Vec<Value> = page
+        .entries
+        .iter()
+        .map(|one| {
+            let one: Value = serde_json::from_str(one.get()).unwrap();
+            json!([one["who"], one["via"], one["changes"][0]["did"]])
+        })
+        .collect();
+    let marie = json!({"kind": "user", "name": "marie"});
+    assert_eq!(
+        told,
+        [
+            json!([{"kind": "server"}, "the files of MOCKS_DIR", "removed"]),
+            json!([marie, "POST /api/config/reload", "created"]),
+        ]
+    );
 }
 
 #[tokio::test]

@@ -212,6 +212,13 @@
             "boolean"
           ]
         },
+        "AUDIT_MAX_BYTES": {
+          "type": [
+            "string",
+            "integer",
+            "boolean"
+          ]
+        },
         "API_BASE_URL": {
           "type": [
             "string",

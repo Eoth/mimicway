@@ -134,6 +134,7 @@ The top bar keeps Logs and Groups in reach. Open **Configuration** for import, e
 | Traffic observation | Watch a proxied service and turn what it really returns into rules | [Traffic observation](docs/en/traffic-observation.md) |
 | Availability check | A TCP connection test to the backend, never an HTTP request | [Availability check](docs/en/availability-check.md) |
 | Backups | Automatic rotation before every change, one-click restore | [Backups](docs/en/backups-and-restore.md) |
+| Audit log | Who changed which mock, and when, with the lines that differ; exported as JSON lines | [Who changed what](docs/en/audit-log.md) |
 | Mocks as files | Mocks reviewed and versioned with the application: read from a directory, followed when it changes, checked in CI | [Mocks written as files](docs/en/mocks-as-files.md) |
 | Administration | Import, export, reset, dark mode | [Administration](docs/en/administration.md) |
 | Authentication | Optional sign-in through your identity provider (Keycloak, Entra ID, Okta, Google, GitLab…), roles per group, super-admins, API tokens for scripts and CI | [Authentication](docs/en/authentication.md) |
@@ -152,7 +153,7 @@ Everything is set through environment variables; none is required.
 | `PORT` | `7342` | HTTP port. |
 | `BIND_ADDRESS` | `127.0.0.1` | Interface to listen on. `0.0.0.0` (or `::`) accepts remote connections; the container image sets it. |
 | `ALLOWED_HOSTS` | *(empty)* | Comma-separated host names the management API answers to, besides `localhost` and IP addresses, which it always answers; `*` for any name. Empty, it answers no other name, except when listening beyond loopback with authentication on, where it answers any. This is what stops a web page from reaching the API through a name of its own (DNS rebinding). The host of `API_BASE_URL` is always answered. |
-| `DATA_PATH` | `./data` | Directory of `mock-config.yaml`, its `backups/` and the `files/` that rules answer with. |
+| `DATA_PATH` | `./data` | Directory of `mock-config.yaml`, its `backups/`, its `audit/` log and the `files/` that rules answer with. |
 | `MOCKS_DIR` | *(empty)* | Directory of [mocks written as files](docs/en/mocks-as-files.md), read in place of the configuration of `DATA_PATH`; the interface and the API then change none. |
 | `DISPOSABLE_DATA` | `false` | `true` reports in `/api/health` that the data of this server may be wiped: the end-to-end suite refuses any server that does not, so that it never resets a configuration someone keeps. Never set it on an instance whose data matters. |
 | `STATIC_DIR` | *(the UI embedded in the binary)* | A directory to serve the UI from instead, for UI development or a customized UI. A binary built without the UI reads `./frontend/dist`. |
@@ -165,6 +166,7 @@ Everything is set through environment variables; none is required.
 | `MAX_GROUPS_PER_USER` | `20` | Groups one user may administer; whoever creates a group is its first admin. |
 | `PROTECTED_BACKUP_MAX_COUNT` | `10` | Copies kept in `{DATA_PATH}/backups/protected/` by full resets, the oldest removed first. |
 | `MAX_FILES_BYTES` | `20971520` | Bytes of the files that rules answer with (20 MiB), each of 10 MiB at most; one that neither a rule nor a backup names any more goes when the room is needed. |
+| `AUDIT_MAX_BYTES` | `4194304` | Bytes of the [audit log](docs/en/audit-log.md), kept in `{DATA_PATH}/audit/` (4 MiB): the oldest entries go first; `0` keeps none, and 64 KiB is the least. |
 | `API_BASE_URL` | *(empty)* | Where the UI calls the API when they are served from different origins; see [Split UI and API](#split-ui-and-api). |
 | `CORS_ALLOWED_ORIGINS` | *(empty)* | Comma-separated origins allowed to call the management API from a browser, besides the UI's own origin. Needed only with `API_BASE_URL`. Mocked services always answer any origin. |
 | `MAX_REQUESTS_IN_FLIGHT` | `1024` | Requests handled at once; the next one gets 503 with `Retry-After: 1` at once instead of waiting. `/api/health` is never refused. |
@@ -226,6 +228,7 @@ All under `/api`, JSON in and out. Error messages follow the request's `Accept-L
 | DELETE | `/api/config/reset` | Remove every service and group (super-admin; a protected backup is kept). |
 | GET | `/api/config/backups` | List backups (super-admin). |
 | POST | `/api/config/restore/{file}` | Restore a backup (super-admin). |
+| GET | `/api/audit`, `/api/audit/export` | The [audit log](docs/en/audit-log.md) (super-admin): a page, the latest first (`?limit=50&before={seq}`), or all of it as JSON lines. |
 | GET | `/api/config/source` | Whether the mocks come from [files](docs/en/mocks-as-files.md), and, for a super-admin, what is wrong with them. |
 | POST | `/api/config/reload` | Read these files again (super-admin). |
 | GET, POST | `/api/services` | List, create ungrouped services. |

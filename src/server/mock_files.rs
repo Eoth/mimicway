@@ -10,11 +10,11 @@
 //!
 //! The system tells when a file changes (`watch`). Not seen: a change made on another machine of a network file system, for which
 //! `POST /api/config/reload` reads the files again.
-use crate::i18n::{Language, current, in_language, tr, work_in_language};
+use crate::i18n::{Language, current, tr, work_in_language};
 use crate::models::{Group, MockConfig, Service};
 use crate::server::api::{Entry, check_entries, reason_of};
 use crate::store::{
-    Digest, FileProblem, FilesSource, MAX_FILE_BYTES, MockStore, Quotas, room_taken, saved,
+    Digest, FileProblem, FilesSource, MAX_FILE_BYTES, MockStore, Quotas, audit, room_taken, saved,
 };
 use base64::Engine;
 use serde::Deserialize;
@@ -530,7 +530,7 @@ pub fn problems_of(source: &FilesSource) -> Vec<FileProblem> {
 pub async fn reload(store: &MockStore) -> Option<Vec<FileProblem>> {
     store.source()?;
     // To its end, even when whoever asks for it leaves.
-    let again = tokio::spawn(in_language(current(), read_again(store.clone())));
+    let again = tokio::spawn(audit::as_now(read_again(store.clone())));
     match again.await {
         Ok(problems) => Some(problems),
         Err(e) => Some(vec![problem("", e.to_string())]),

@@ -667,6 +667,8 @@ pub struct Observed {
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct Owner {
     pub username: String,
+    /// The same, as the audit log names them.
+    pub who: crate::store::audit::Who,
     pub super_admin: bool,
 }
 
@@ -1116,10 +1118,12 @@ mod tests {
         let toggle = ObservationToggle::new();
         let alice = Owner {
             username: "alice".into(),
+            who: crate::store::audit::Who::User("alice".into()),
             super_admin: false,
         };
         let carol = Owner {
             username: "carol".into(),
+            who: crate::store::audit::Who::User("carol".into()),
             super_admin: false,
         };
         assert_eq!(toggle.watch(None, "svc"), None);

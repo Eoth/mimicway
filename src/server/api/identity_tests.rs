@@ -541,6 +541,8 @@ async fn no_call_outlives_the_identity_of_its_service_whatever_the_route() {
             );
         }
 
+        let entries = async || store.audit_page(None, 200).await.unwrap().entries.len();
+        let entries_before = entries().await;
         let path = case.path.replace("{filename}", &backup);
         let mut request = client.request(case.method.parse().unwrap(), format!("{root}/api{path}"));
         request = match &case.body {
@@ -561,6 +563,12 @@ async fn no_call_outlives_the_identity_of_its_service_whatever_the_route() {
         }
 
         let after = store.snapshot().await;
+        // One change, one entry in the audit log, whatever the answer was; and none without a change.
+        assert_eq!(
+            entries().await - entries_before,
+            usize::from(before != after),
+            "{case_name}"
+        );
         let (old, new) = (identities(&before), identities(&after));
         let stopped_by_the_user = case.path.ends_with("/observe") && case.method == "DELETE";
         for identity in old.union(&new) {

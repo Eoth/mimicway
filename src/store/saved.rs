@@ -6,7 +6,7 @@
 //! release since 0.3.0 already fills in the same way, and a YAML reader follows anchors by itself: a file saved now
 //! still loads in these releases, and the files they saved, which hold no version, load here.
 use crate::i18n::tr;
-use crate::models::MockConfig;
+use crate::models::{Group, MockConfig, Service};
 use crate::store::Digest;
 use std::collections::{HashMap, HashSet};
 use yaml_serde::{Mapping, Value};
@@ -59,6 +59,25 @@ pub fn text(config: &MockConfig) -> Result<String, yaml_serde::Error> {
     text_within(config, usize::MAX).map(Option::unwrap_or_default)
 }
 
+/// The text of one service, as the file of the configuration has it but for its bodies: each is written where it is, or a
+/// change of one response would show in the other that has the same body.
+pub(super) fn text_of_service(service: &Service) -> String {
+    let mut one = yaml_serde::to_value(service).unwrap_or_default();
+    leave_out_of_service(&mut one, |_| {});
+    alone(one)
+}
+
+pub(super) fn text_of_group(group: &Group) -> String {
+    let mut one = yaml_serde::to_value(group).unwrap_or_default();
+    leave_out(&mut one, GROUP);
+    alone(one)
+}
+
+/// What came from a configuration in memory has a text: no key of it is a list.
+fn alone(one: Value) -> String {
+    yaml_serde::to_string(&one).unwrap_or_default()
+}
+
 /// The text of `config`, none when it is longer than `most` bytes: the writing stops there, whatever the length would
 /// have been.
 pub(super) fn text_within(
@@ -69,22 +88,15 @@ pub(super) fn text_within(
     each(&mut whole, "groups", |group| leave_out(group, GROUP));
     let mut bodies = HashMap::new();
     each(&mut whole, "services", |service| {
-        leave_out(service, SERVICE);
-        each(service, "rules", |rule| {
-            leave_out(rule, RULE);
-            member(rule, "conditions", |one| leave_out(one, CONDITIONS));
-            each_response(rule, |response| {
-                leave_out(response, RESPONSE);
-                member(response, "chaos", |chaos| leave_out(chaos, CHAOS));
-                if let Some(body) = response.get("body") {
-                    match bodies.get_mut(body) {
-                        Some(times) => *times += 1,
-                        None => {
-                            bodies.insert(body.clone(), 1);
-                        }
+        leave_out_of_service(service, |response| {
+            if let Some(body) = response.get("body") {
+                match bodies.get_mut(body) {
+                    Some(times) => *times += 1,
+                    None => {
+                        bodies.insert(body.clone(), 1);
                     }
                 }
-            });
+            }
         });
     });
     let mut names = HashMap::new();
@@ -105,6 +117,20 @@ pub(super) fn text_within(
         return Ok(None);
     };
     Ok(with_anchors(whole, &names, most)?.map(|text| version + text.as_str()))
+}
+
+/// Leaves out of a service what a reader fills in, and gives `seen` each of its responses.
+fn leave_out_of_service(service: &mut Value, mut seen: impl FnMut(&Value)) {
+    leave_out(service, SERVICE);
+    each(service, "rules", |rule| {
+        leave_out(rule, RULE);
+        member(rule, "conditions", |one| leave_out(one, CONDITIONS));
+        each_response(rule, |response| {
+            leave_out(response, RESPONSE);
+            member(response, "chaos", |chaos| leave_out(chaos, CHAOS));
+            seen(response);
+        });
+    });
 }
 
 /// The YAML of `value`, none when it is longer than `most` bytes.

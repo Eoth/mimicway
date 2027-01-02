@@ -24,6 +24,7 @@
 //   objects in objects would take more than the 256 MiB there are. In examples of usual size, 2 MiB hold fewer.
 // - MAX_FILES_BYTES, 20 MiB: the files the rules answer with (files.rs), in what the copies of the configuration leave
 //   of the volume.
+// - AUDIT_MAX_BYTES, 4 MiB: the audit log (audit.rs), in what is left then; 0 keeps none, and 64 KiB is the least.
 use crate::i18n::tr;
 use crate::models::MockConfig;
 use std::collections::BTreeMap;
@@ -34,6 +35,9 @@ const DEFAULT_RULES_PER_GROUP: usize = 1_000;
 const DEFAULT_GROUPS_PER_USER: usize = 20;
 const DEFAULT_PROTECTED_BACKUPS: usize = 10;
 const DEFAULT_FILES_BYTES: usize = 20 * 1024 * 1024;
+const DEFAULT_AUDIT_BYTES: usize = 4 * 1024 * 1024;
+/// Under it, an entry of the audit log has no room to name what changed.
+const LEAST_AUDIT_BYTES: usize = 64 * 1024;
 
 const MAX_EXAMPLE_OBJECTS: usize = 50_000;
 
@@ -45,6 +49,7 @@ pub struct Quotas {
     pub groups_per_user: usize,
     pub protected_backups: usize,
     pub files_bytes: usize,
+    pub audit_bytes: usize,
 }
 
 impl Quotas {
@@ -61,10 +66,14 @@ impl Quotas {
             groups_per_user: number("MAX_GROUPS_PER_USER", DEFAULT_GROUPS_PER_USER),
             protected_backups: number("PROTECTED_BACKUP_MAX_COUNT", DEFAULT_PROTECTED_BACKUPS),
             files_bytes: number("MAX_FILES_BYTES", DEFAULT_FILES_BYTES),
+            audit_bytes: match number("AUDIT_MAX_BYTES", DEFAULT_AUDIT_BYTES) {
+                0 => 0,
+                most => most.max(LEAST_AUDIT_BYTES),
+            },
         }
     }
 
-    pub(super) fn in_force(&self) -> [(&'static str, usize); 6] {
+    pub(super) fn in_force(&self) -> [(&'static str, usize); 7] {
         [
             ("MAX_CONFIG_BYTES", self.config_bytes),
             ("MAX_SERVICES_PER_GROUP", self.services_per_group),
@@ -72,6 +81,7 @@ impl Quotas {
             ("MAX_GROUPS_PER_USER", self.groups_per_user),
             ("PROTECTED_BACKUP_MAX_COUNT", self.protected_backups),
             ("MAX_FILES_BYTES", self.files_bytes),
+            ("AUDIT_MAX_BYTES", self.audit_bytes),
         ]
     }
 

@@ -123,6 +123,14 @@ pub const FAMILIES: &[Family] = &[
         run: save_shared,
     },
     Family {
+        name: "save-differing",
+        n: 100,
+        growth: Growth::Linear,
+        about: "saving a change to every other one of the n rules of a service, whose lines the audit log compares",
+        env: &[],
+        run: save_differing,
+    },
+    Family {
         name: "suggestions",
         n: 200,
         growth: Growth::Linear,
@@ -764,7 +772,9 @@ fn load(n: usize) {
 }
 
 fn save(n: usize) {
-    save_one_change(&config_of_services(n));
+    save_one_change(&config_of_services(n), |c| {
+        c.services[0].rules[0].name = "renamed".into()
+    });
 }
 
 fn save_shared(n: usize) {
@@ -777,10 +787,20 @@ fn save_shared(n: usize) {
                     .expect("a body");
         }
     }
-    save_one_change(&config);
+    save_one_change(&config, |c| c.services[0].rules[0].name = "renamed".into());
 }
 
-fn save_one_change(config: &MockConfig) {
+fn save_differing(n: usize) {
+    let rules = (0..n).map(numbered_rule).collect();
+    let config = config(vec![service("svc", None, rules)], Vec::new());
+    save_one_change(&config, |c| {
+        for rule in c.services[0].rules.iter_mut().step_by(2) {
+            rule.name.push_str(" renamed");
+        }
+    });
+}
+
+fn save_one_change(config: &MockConfig, change: impl Fn(&mut MockConfig)) {
     let dir = DataDir::new();
     let rt = runtime();
     let store = rt.block_on(async {
@@ -794,10 +814,7 @@ fn save_one_change(config: &MockConfig) {
     // Counted cold: a second change in the same burst would skip the backup, which saving pays.
     measured(&mut || {
         rt.block_on(async {
-            let saved = store
-                .update(|c| c.services[0].rules[0].name = "renamed".into())
-                .await
-                .expect("save");
+            let saved = store.update(&change).await.expect("save");
             black_box(saved);
             store.flush().await;
         });

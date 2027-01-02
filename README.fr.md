@@ -134,6 +134,7 @@ La barre du haut garde les boutons Logs et Groupes à portée de main. Ouvrez **
 | Observation de trafic | Observer un service relayé et transformer ce qu'il renvoie vraiment en règles | [Observation de trafic](docs/fr/traffic-observation.md) |
 | Test de disponibilité | Un test de connexion TCP vers le backend, jamais une requête HTTP | [Test de disponibilité](docs/fr/availability-check.md) |
 | Sauvegardes | Rotation automatique avant chaque changement, restauration en un clic | [Sauvegardes](docs/fr/backups-and-restore.md) |
+| Journal des modifications | Qui a modifié quel mock, et quand, avec les lignes qui changent ; s'exporte en lignes JSON | [Qui a modifié quoi](docs/fr/audit-log.md) |
 | Mocks en fichiers | Des mocks relus et versionnés avec l'application : lus dans un dossier, suivis quand il change, vérifiés en CI | [Des mocks écrits dans des fichiers](docs/fr/mocks-as-files.md) |
 | Administration | Import, export, réinitialisation, mode sombre | [Administration](docs/fr/administration.md) |
 | Authentification | Connexion optionnelle par votre fournisseur d'identité (Keycloak, Entra ID, Okta, Google, GitLab…), rôles par groupe, super-admins | [Authentification](docs/fr/authentication.md) |
@@ -152,7 +153,7 @@ Tout se règle par des variables d'environnement ; aucune n'est obligatoire.
 | `PORT` | `7342` | Port HTTP. |
 | `BIND_ADDRESS` | `127.0.0.1` | Interface d'écoute. `0.0.0.0` (ou `::`) accepte les connexions distantes ; l'image de conteneur la fixe. |
 | `ALLOWED_HOSTS` | *(vide)* | Noms d'hôte, séparés par des virgules, auxquels l'API de gestion répond, en plus de `localhost` et des adresses IP, auxquels elle répond toujours ; `*` pour tout nom. Vide, elle ne répond à aucun autre nom, sauf en écoute au-delà de la boucle locale avec l'authentification activée, où elle répond à tous. C'est ce qui empêche une page web d'atteindre l'API par un nom à elle (DNS rebinding). L'hôte d'`API_BASE_URL` est toujours accepté. |
-| `DATA_PATH` | `./data` | Répertoire de `mock-config.yaml`, de ses `backups/` et des `files/` avec lesquels les règles répondent. |
+| `DATA_PATH` | `./data` | Répertoire de `mock-config.yaml`, de ses `backups/`, de son journal `audit/` et des `files/` avec lesquels les règles répondent. |
 | `MOCKS_DIR` | *(vide)* | Dossier de [mocks écrits dans des fichiers](docs/fr/mocks-as-files.md), lus à la place de la configuration de `DATA_PATH` ; l'interface et l'API n'en changent alors aucun. |
 | `DISPOSABLE_DATA` | `false` | `true` signale dans `/api/health` que les données de ce serveur peuvent être effacées : la suite de bout en bout refuse tout serveur qui ne le signale pas, pour ne jamais remettre à zéro une configuration que quelqu'un garde. Ne jamais le fixer sur une instance dont les données comptent. |
 | `STATIC_DIR` | *(l'interface intégrée au binaire)* | Un répertoire d'où servir l'interface à la place, pour développer l'interface ou en servir une version personnalisée. Un binaire construit sans l'interface lit `./frontend/dist`. |
@@ -165,6 +166,7 @@ Tout se règle par des variables d'environnement ; aucune n'est obligatoire.
 | `MAX_GROUPS_PER_USER` | `20` | Groupes qu'un même utilisateur peut administrer ; qui crée un groupe en est le premier administrateur. |
 | `PROTECTED_BACKUP_MAX_COUNT` | `10` | Copies conservées dans `{DATA_PATH}/backups/protected/` par les réinitialisations complètes, les plus anciennes retirées d'abord. |
 | `MAX_FILES_BYTES` | `20971520` | Octets des fichiers avec lesquels les règles répondent (20 Mio), de 10 Mio au plus chacun ; celui que ni une règle ni une sauvegarde ne nomme plus s'en va quand la place manque. |
+| `AUDIT_MAX_BYTES` | `4194304` | Octets du [journal des modifications](docs/fr/audit-log.md), gardé dans `{DATA_PATH}/audit/` (4 Mio) : les entrées les plus anciennes partent en premier ; `0` n'en garde aucune, et 64 Kio sont le minimum. |
 | `API_BASE_URL` | *(vide)* | Où l'interface appelle l'API quand elles sont servies depuis des origines différentes ; voir [Interface et API séparées](#interface-et-api-séparées). |
 | `CORS_ALLOWED_ORIGINS` | *(vide)* | Origines, séparées par des virgules, autorisées à appeler l'API de gestion depuis un navigateur, en plus de l'origine de l'interface. Nécessaire seulement avec `API_BASE_URL`. Les services simulés répondent toujours à toute origine. |
 | `MAX_REQUESTS_IN_FLIGHT` | `1024` | Requêtes traitées en même temps ; la suivante reçoit aussitôt 503 avec `Retry-After: 1` au lieu d'attendre. `/api/health` n'est jamais refusé. |
@@ -226,6 +228,7 @@ Tout est sous `/api`, en JSON à l'entrée comme à la sortie. Les messages d'er
 | DELETE | `/api/config/reset` | Supprimer tous les services et groupes (super-admin ; une sauvegarde protégée est conservée). |
 | GET | `/api/config/backups` | Lister les sauvegardes (super-admin). |
 | POST | `/api/config/restore/{file}` | Restaurer une sauvegarde (super-admin). |
+| GET | `/api/audit`, `/api/audit/export` | Le [journal des modifications](docs/fr/audit-log.md) (super-admin) : une page, la plus récente en premier (`?limit=50&before={seq}`), ou tout le journal en lignes JSON. |
 | GET | `/api/config/source` | Si les mocks viennent de [fichiers](docs/fr/mocks-as-files.md) et, pour un super-admin, ce qui y est faux. |
 | POST | `/api/config/reload` | Relire ces fichiers (super-admin). |
 | GET, POST | `/api/services` | Lister, créer des services hors groupe. |

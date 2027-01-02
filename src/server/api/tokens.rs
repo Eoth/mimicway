@@ -7,6 +7,7 @@ use crate::i18n::tr;
 use crate::models::MockConfig;
 use crate::server::AppState;
 use crate::store::StoreError;
+use crate::store::audit;
 use axum::extract::{Path, State};
 use axum::http::StatusCode;
 use axum::response::{IntoResponse, Response};
@@ -84,9 +85,21 @@ pub(super) async fn create(
         })?;
         Ok((token, secret))
     };
+    let in_order = state.store.changing_outside().await;
     let (token, secret) = state.store.with_current(add).await?;
-    let tokens = state.api_tokens.clone();
-    let written = tokio::task::spawn_blocking(move || tokens.keep(&secret).map(|()| secret)).await;
+    // Goes on to its end, the entry in the audit log included, when the client leaves.
+    let (tokens, store, new) = (state.api_tokens.clone(), state.store.clone(), token.clone());
+    let keep = audit::as_now(async move {
+        let _in_order = in_order;
+        let kept = tokio::task::spawn_blocking(move || tokens.keep(&secret).map(|()| secret)).await;
+        if let Ok(Ok(_)) = kept {
+            store.record_token(None, Some(&new)).await;
+        }
+        kept
+    });
+    let written = tokio::spawn(keep)
+        .await
+        .map_err(|_| AppError::Unavailable)?;
     let written = written.map_err(|_| AppError::Unavailable)?;
     let secret = written.map_err(|e| AppError::Store(StoreError::Io(e.to_string())))?;
     tracing::info!(user = %token.created_by, token = %token.name, scope = ?token.scope, groups = ?token.groups, "API token created");
@@ -99,9 +112,21 @@ pub(super) async fn revoke(
     Path(name): Path<String>,
 ) -> Result<Response, AppError> {
     check_rights(&state, &user)?;
-    let tokens = state.api_tokens.clone();
-    let revoked = name.clone();
-    let was_there = tokio::task::spawn_blocking(move || tokens.revoke(&revoked)).await;
+    let (tokens, store, revoked) = (state.api_tokens.clone(), state.store.clone(), name.clone());
+    let revoke = audit::as_now(async move {
+        let _in_order = store.changing_outside().await;
+        let mut listed = tokens.list().into_iter();
+        let was = listed.find(|one| one.name == revoked && !one.revoked);
+        let was_there = tokio::task::spawn_blocking(move || tokens.revoke(&revoked)).await;
+        // Refused from now on, even when the disk did not let it go.
+        if !matches!(was_there, Ok(Ok(false))) {
+            store.record_token(was.as_ref(), None).await;
+        }
+        was_there
+    });
+    let was_there = tokio::spawn(revoke)
+        .await
+        .map_err(|_| AppError::Unavailable)?;
     match was_there.map_err(|_| AppError::Unavailable)? {
         Ok(true) => {}
         Ok(false) => return Err(AppError::NotFound),

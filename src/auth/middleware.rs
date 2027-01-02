@@ -3,6 +3,7 @@ use crate::auth::sessions::Person;
 use crate::auth::tokens::{self, ApiToken, ApiTokens, Scope};
 use crate::auth::{AuthConfig, SignIn};
 use crate::i18n::tr;
+use crate::store::audit::{self, Who};
 use axum::body::Body;
 use axum::extract::{Request, State};
 use axum::http::{Method, StatusCode};
@@ -84,7 +85,8 @@ fn refused_token(why: tokens::Refused) -> Response {
 }
 
 /// Judges an API token or a session again once the body of its call has come, which takes as long as the caller wants: a
-/// token revoked meanwhile, or that lost a group, does nothing more, nor does a session that ended.
+/// token revoked meanwhile, or that lost a group, does nothing more, nor does a session that ended. What the call then
+/// changes is its user's in the audit log.
 pub async fn still_opens(
     State((api_tokens, sign_in)): State<(ApiTokens, Option<Arc<SignIn>>)>,
     mut req: Request<Body>,
@@ -104,7 +106,13 @@ pub async fn still_opens(
             return refused_person();
         }
     }
-    next.run(req).await
+    if only_reads(req.method(), &format!("/api{}", req.uri().path())) {
+        return next.run(req).await;
+    }
+    let who = req.extensions().get::<AuthUser>();
+    let who = who.map_or(Who::Anonymous, |user| Who::of(user, sign_in.is_some()));
+    let via = format!("{} /api{}", req.method(), req.uri().path());
+    audit::acting(who, via, next.run(req)).await
 }
 
 fn refused_person() -> Response {

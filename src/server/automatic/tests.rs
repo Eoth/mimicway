@@ -1425,6 +1425,7 @@ async fn a_creation_reads_the_owners_right_again_under_the_stores_lock() {
             ObservationMode::Automatic,
             Some(crate::server::observation::Owner {
                 username: who.into(),
+                who: crate::store::audit::Who::User(who.into()),
                 super_admin: false,
             }),
         );
@@ -1438,6 +1439,29 @@ async fn a_creation_reads_the_owners_right_again_under_the_stores_lock() {
             created,
             "{who}"
         );
+    }
+    // The change is that of the owner, as read under the lock: bob, who made none, has no entry. The first one is the
+    // server's, for the configuration this test starts from.
+    let read = |one: &serde_json::value::RawValue| serde_json::from_str(one.get()).unwrap();
+    let deadline = tokio::time::Instant::now() + std::time::Duration::from_secs(30);
+    let mut told: Vec<Value> = loop {
+        let page = state.store.audit_page(None, 200).await.unwrap();
+        let told: Vec<Value> = page.entries.iter().map(|one| read(one)).collect();
+        let did = |what: &str| told.iter().any(|one| one["changes"][0]["did"] == what);
+        // The service created, and the rules saved after the answer.
+        if did("created") && did("changed") {
+            break told;
+        }
+        assert!(tokio::time::Instant::now() < deadline, "{told:?}");
+        let again = client.get(format!("{root}/team1/directory/all")).send();
+        again.await.unwrap();
+        tokio::time::sleep(std::time::Duration::from_millis(100)).await;
+    };
+    assert_eq!(told.pop().unwrap()["via"], "server");
+    assert!(!told.is_empty());
+    for entry in told {
+        assert_eq!(entry["who"], json!({"kind": "user", "name": "alice"}));
+        assert_eq!(entry["via"], "automatic observation");
     }
 }
 

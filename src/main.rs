@@ -17,7 +17,7 @@ use std::io::Write;
 // (engine/script_budget.rs). The system allocator underneath, unchanged.
 #[global_allocator]
 static ALLOCATOR: mimicway_alloc::Counting = mimicway_alloc::Counting;
-use mimicway::store::MockStore;
+use mimicway::store::{MockStore, audit};
 
 // Reads the configuration from the environment, loads the stored mocks, builds the proxy, the client of the identity provider (when
 // authentication is on) and the script engine, then serves HTTP until SIGTERM or Ctrl+C.
@@ -216,7 +216,9 @@ async fn main() {
     tracing::info!(limits = %limits.describe(), "bounds on clients");
     let app = build_router_with(state, ui, guard, limits.clone());
     // Once the router listens to the changes of the store.
-    tokio::spawn(mock_files::follow(store_for_shutdown.clone()));
+    let (who, via) = (audit::Who::Server, "the files of MOCKS_DIR".into());
+    let following = mock_files::follow(store_for_shutdown.clone());
+    tokio::spawn(audit::acting(who, via, following));
     let addr = std::net::SocketAddr::new(bind_ip, port);
 
     let listener = tokio::net::TcpListener::bind(&addr)

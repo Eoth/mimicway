@@ -33,6 +33,7 @@ use axum::{Json, Router};
 use std::collections::HashMap;
 use std::sync::Arc;
 
+mod audit;
 mod comparison;
 pub(super) use comparison::reason_of;
 mod drift;
@@ -204,7 +205,9 @@ pub fn routes() -> Router<AppState> {
                 crate::store::MAX_FILE_BYTES,
             )),
         )
-        .route("/files/{sha256}", get(files::read));
+        .route("/files/{sha256}", get(files::read))
+        .route("/audit", get(audit::page))
+        .route("/audit/export", get(audit::export));
 
     #[cfg(feature = "messaging-kafka")]
     let router = router
@@ -1023,6 +1026,7 @@ async fn observe_service_impl(
             .enabled
             .then(|| crate::server::observation::Owner {
                 username: user.username.clone(),
+                who: crate::store::audit::Who::of(&user, true),
                 super_admin: user.is_super_admin,
             });
         let before = state.observation.toggle.watch(group.as_deref(), &name);
@@ -1486,9 +1490,10 @@ async fn create_tcp_service(
     // Stored as checked: `svc ` would otherwise sit next to `svc`.
     service.name = service.name.trim().to_string();
 
-    change_tcp_services(&state, |services| {
-        check_tcp_service(&service, services)?;
-        services.push(service.clone());
+    let asked = service.clone();
+    change_tcp_services(&state, move |services| {
+        check_tcp_service(&asked, services)?;
+        services.push(asked);
         Ok(())
     })
     .await?;
@@ -1507,7 +1512,8 @@ async fn update_tcp_service(
     }
     service.name = service.name.trim().to_string();
 
-    change_tcp_services(&state, |services| {
+    let asked = service.clone();
+    change_tcp_services(&state, move |services| {
         let Some(idx) = services.iter().position(|s| s.name == name) else {
             return Err(AppError::NotFound);
         };
@@ -1519,8 +1525,8 @@ async fn update_tcp_service(
             .filter(|(i, _)| *i != idx)
             .map(|(_, s)| s.clone())
             .collect();
-        check_tcp_service(&service, &others)?;
-        services[idx] = service.clone();
+        check_tcp_service(&asked, &others)?;
+        services[idx] = asked;
         Ok(())
     })
     .await?;
@@ -1537,7 +1543,7 @@ async fn delete_tcp_service(
         require_super_admin(&user)?;
     }
 
-    change_tcp_services(&state, |services| {
+    change_tcp_services(&state, move |services| {
         let before = services.len();
         services.retain(|s| s.name != name);
         if services.len() == before {
@@ -1550,17 +1556,33 @@ async fn delete_tcp_service(
 }
 
 // Checks and applies a change of the TCP mocks under the runtime's lock, so that two changes at the same time never
-// both pass a check against the same state (see `TcpRuntime::try_update`).
+// both pass a check against the same state (see `TcpRuntime::try_update`). Goes on to its end, its entry in the audit log
+// included, when the client leaves.
 #[cfg(feature = "tcp-mock")]
 async fn change_tcp_services(
     state: &AppState,
-    change: impl FnOnce(&mut Vec<crate::tcp::config::TcpService>) -> Result<(), AppError>,
+    change: impl FnOnce(&mut Vec<crate::tcp::config::TcpService>) -> Result<(), AppError>
+    + Send
+    + 'static,
 ) -> Result<(), AppError> {
-    state
-        .tcp_runtime
-        .try_update(|config| change(&mut config.services))
-        .await
-        .map_err(|e| AppError::Validation(e.to_string()))?
+    let state = state.clone();
+    let work = async move {
+        let _in_order = state.store.changing_outside().await;
+        let changed = state
+            .tcp_runtime
+            .try_update(|config| {
+                let before = config.services.clone();
+                change(&mut config.services)?;
+                Ok((before, config.services.clone()))
+            })
+            .await
+            .map_err(|e| AppError::Validation(e.to_string()))?;
+        let (before, after) = changed?;
+        state.store.record_tcp(&before, &after).await;
+        Ok(())
+    };
+    let done = tokio::spawn(crate::store::audit::as_now(work)).await;
+    done.map_err(|_| AppError::Unavailable)?
 }
 
 #[cfg(feature = "tcp-mock")]

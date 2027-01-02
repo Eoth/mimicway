@@ -27,6 +27,7 @@ use crate::server::recording::personal::Seeds;
 use crate::server::recording::suggested::{Cleaner, clean_all};
 use crate::server::suggestion::links::{self, relay::OwnBase};
 use crate::server::suggestion::{self, EndpointSuggestion, SuggestedRule, Suggestion};
+use crate::store::audit::{self, Who};
 use axum::http::{HeaderMap, StatusCode};
 use serde::Serialize;
 use std::collections::{BTreeSet, HashMap, VecDeque};
@@ -677,6 +678,16 @@ fn draft(target: String, group: &Option<String>) -> Service {
     }
 }
 
+/// Runs a change that automatic observation makes, in the name of the owner that `sign` reads under the store's lock.
+async fn for_owner<F: Future>(change: F) -> F::Output {
+    audit::acting(Who::Server, "automatic observation".into(), change).await
+}
+
+fn sign(watch: &Watch) {
+    let owner = watch.owner.as_ref();
+    audit::signed_by(owner.map_or(Who::Anonymous, |owner| owner.who.clone()));
+}
+
 /// Creates the service `draft` (judged already, `judge_target`) for the automatic observation of `root`, through the
 /// checks of `POST /api/services` under the store's lock, and observes it in automatic mode.
 async fn create_service(
@@ -692,41 +703,40 @@ async fn create_service(
     let toggle = state.observation.toggle.clone();
     let mut owner = None;
     let mut created = String::new();
-    let outcome = state
-        .store
-        .try_update(|cfg| {
-            // Read again under the write lock: the observation as the relay started it, the owner's right, the bound,
-            // and whether a service reaches the address by now (another relay may have created one).
-            let watch = toggle.watch(group.as_deref(), name);
-            let watch = automatic_since(watch.as_ref(), generation).ok_or(Stop::Ended)?;
-            if watch
-                .owner
-                .as_ref()
-                .is_some_and(|o| !o.may_create_in(cfg, group.as_deref()))
-            {
-                return Err(Stop::Ended);
-            }
-            if created_by(cfg, root).count() >= MAX_SERVICES_PER_OBSERVATION {
-                return Err(Stop::Bound);
-            }
-            if links::reaches(cfg, &target) {
-                return Err(Stop::Covered);
-            }
-            let mut service = draft.clone();
-            service.name = links::free_service_name(cfg, group.as_deref(), &segment);
-            service.automatic = Some(AutomaticMark {
-                observation: root.clone(),
-                fingerprint: service_fingerprint(&service),
-            });
-            let invalid = || Stop::Refused(target.clone(), NotCreated::Invalid);
-            crate::server::validation::validate_service(&service).map_err(|_| invalid())?;
-            crate::server::api::check_service_slot(cfg, &service, None).map_err(|_| invalid())?;
-            owner = watch.owner.clone();
-            created = service.name.clone();
-            cfg.services.push(service);
-            Ok(())
-        })
-        .await;
+    let change = state.store.try_update(|cfg| {
+        // Read again under the write lock: the observation as the relay started it, the owner's right, the bound,
+        // and whether a service reaches the address by now (another relay may have created one).
+        let watch = toggle.watch(group.as_deref(), name);
+        let watch = automatic_since(watch.as_ref(), generation).ok_or(Stop::Ended)?;
+        sign(watch);
+        if watch
+            .owner
+            .as_ref()
+            .is_some_and(|o| !o.may_create_in(cfg, group.as_deref()))
+        {
+            return Err(Stop::Ended);
+        }
+        if created_by(cfg, root).count() >= MAX_SERVICES_PER_OBSERVATION {
+            return Err(Stop::Bound);
+        }
+        if links::reaches(cfg, &target) {
+            return Err(Stop::Covered);
+        }
+        let mut service = draft.clone();
+        service.name = links::free_service_name(cfg, group.as_deref(), &segment);
+        service.automatic = Some(AutomaticMark {
+            observation: root.clone(),
+            fingerprint: service_fingerprint(&service),
+        });
+        let invalid = || Stop::Refused(target.clone(), NotCreated::Invalid);
+        crate::server::validation::validate_service(&service).map_err(|_| invalid())?;
+        crate::server::api::check_service_slot(cfg, &service, None).map_err(|_| invalid())?;
+        owner = watch.owner.clone();
+        created = service.name.clone();
+        cfg.services.push(service);
+        Ok(())
+    });
+    let outcome = for_owner(change).await;
     match outcome {
         Ok(Ok(_)) => {}
         Ok(Err(stop)) => return Err(stop),
@@ -1104,41 +1114,40 @@ async fn save_rules(state: &AppState, group: Option<&str>, name: &str) {
     };
     let toggle = state.observation.toggle.clone();
     let mut bound_reached = false;
-    let outcome = state
-        .store
-        .try_update(|cfg| {
-            // Read again under the write lock, as for a creation: the observation as it was, and its owner's right.
-            let watch = toggle.watch(group, name);
-            let watch = automatic_since(watch.as_ref(), generation).ok_or(NotSaved::Ended)?;
-            if watch
-                .owner
-                .as_ref()
-                .is_some_and(|o| !o.may_create_in(cfg, group))
-            {
-                return Err(NotSaved::Ended);
-            }
-            let Some(service) = cfg
-                .services
-                .iter_mut()
-                .find(|s| s.group_name.as_deref() == group && s.name == name && !s.is_mocked)
-            else {
-                return Err(NotSaved::Ended);
-            };
-            let (rules, reached) = merged(service, &wanted.rules, &root);
-            bound_reached = reached;
-            // The rules it adds are validated as the service form would; a rule of the user's that today's validation
-            // refuses (a file written by hand) is theirs to fix, and stops nothing.
-            let mut added = service.clone();
-            added.rules = rules
-                .iter()
-                .filter(|r| !service.rules.contains(r))
-                .cloned()
-                .collect();
-            crate::server::validation::validate_service(&added).map_err(|_| NotSaved::Invalid)?;
-            service.rules = rules;
-            Ok(())
-        })
-        .await;
+    let change = state.store.try_update(|cfg| {
+        // Read again under the write lock, as for a creation: the observation as it was, and its owner's right.
+        let watch = toggle.watch(group, name);
+        let watch = automatic_since(watch.as_ref(), generation).ok_or(NotSaved::Ended)?;
+        sign(watch);
+        if watch
+            .owner
+            .as_ref()
+            .is_some_and(|o| !o.may_create_in(cfg, group))
+        {
+            return Err(NotSaved::Ended);
+        }
+        let Some(service) = cfg
+            .services
+            .iter_mut()
+            .find(|s| s.group_name.as_deref() == group && s.name == name && !s.is_mocked)
+        else {
+            return Err(NotSaved::Ended);
+        };
+        let (rules, reached) = merged(service, &wanted.rules, &root);
+        bound_reached = reached;
+        // The rules it adds are validated as the service form would; a rule of the user's that today's validation
+        // refuses (a file written by hand) is theirs to fix, and stops nothing.
+        let mut added = service.clone();
+        added.rules = rules
+            .iter()
+            .filter(|r| !service.rules.contains(r))
+            .cloned()
+            .collect();
+        crate::server::validation::validate_service(&added).map_err(|_| NotSaved::Invalid)?;
+        service.rules = rules;
+        Ok(())
+    });
+    let outcome = for_owner(change).await;
     let refused = match outcome {
         Ok(Ok(_)) | Ok(Err(NotSaved::Ended)) => false,
         Ok(Err(NotSaved::Invalid)) => {

@@ -53,7 +53,8 @@ Mimicway is one Rust program (`src/`, built with Cargo) that also serves its web
 1. Authentication (when enabled) identifies the user; the handler checks that user's right on the service or group concerned.
 2. The new configuration is validated against the current one under the store's write lock (`try_update`), so two changes cannot interleave.
 3. Under the same lock, a change that alters nothing stops here; otherwise the previous file is copied to `backups/` when the last copy is `BACKUP_MIN_INTERVAL_SECS` old (always for a whole replacement; rotated, `BACKUP_MAX_COUNT`), and the new snapshot is swapped in: every later request sees it at once.
-4. The YAML file is written by the background writer (temporary file, then rename), never by the request.
+4. What changed, and who changed it, is made into an entry of the audit log (`store/audit.rs`), from the configuration before and after.
+5. The background writer adds the entry to the log, then writes the YAML file (temporary file, then rename); the request never does.
 
 ## Properties the design keeps
 

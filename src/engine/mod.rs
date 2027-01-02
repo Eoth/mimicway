@@ -14,6 +14,8 @@ mod shadowing;
 pub mod template;
 mod template_dates;
 
+pub(crate) use template_dates::format_millis;
+
 pub use matcher::{MatchEngine, RequestData};
 pub(crate) use proxy::AddressRange;
 pub(crate) use proxy::RelayedResponse;

@@ -72,6 +72,7 @@ fn the_defaults_are_the_documented_ones_and_each_setting_changes_its_cap() {
             groups_per_user: 20,
             protected_backups: 10,
             files_bytes: 20 * 1024 * 1024,
+            audit_bytes: 4 * 1024 * 1024,
         }
     );
     let set = Quotas::from_lookup(crate::settings::vars(&[
@@ -81,6 +82,7 @@ fn the_defaults_are_the_documented_ones_and_each_setting_changes_its_cap() {
         ("MAX_GROUPS_PER_USER", "4"),
         ("PROTECTED_BACKUP_MAX_COUNT", "5"),
         ("MAX_FILES_BYTES", "6"),
+        ("AUDIT_MAX_BYTES", "7"),
     ]));
     assert_eq!(
         set,
@@ -91,8 +93,12 @@ fn the_defaults_are_the_documented_ones_and_each_setting_changes_its_cap() {
             groups_per_user: 4,
             protected_backups: 5,
             files_bytes: 6,
+            // The least that has room to name a change.
+            audit_bytes: 64 * 1024,
         }
     );
+    let none = Quotas::from_lookup(crate::settings::vars(&[("AUDIT_MAX_BYTES", "0")]));
+    assert_eq!(none.audit_bytes, 0);
 }
 
 #[test]

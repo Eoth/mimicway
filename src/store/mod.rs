@@ -25,6 +25,7 @@
 //
 // Caps on what a change may grow (quotas.rs) are checked under the write lock, before anything is backed up or
 // queued: a refused change leaves no trace.
+pub mod audit;
 mod files;
 mod quotas;
 pub mod saved;
@@ -75,11 +76,15 @@ enum BackupWhen {
 const WRITE_QUEUE_CAPACITY: usize = 64;
 
 /// A job for the background writer.
-/// - `Write`: serialized YAML to write to `path`.
+/// - `Write`: the entry of the audit log of a change, then the serialized YAML to write to `path`, each when there is one.
 /// - `Barrier`: writes nothing; answers through its oneshot once every job queued before it is done. Used by
 ///   `flush()` (deterministic tests, draining on shutdown), never by the normal change path.
 enum WriteJob {
-    Write { path: PathBuf, yaml: String },
+    Write {
+        path: PathBuf,
+        yaml: Option<String>,
+        entry: Option<audit::Entry>,
+    },
     Barrier(oneshot::Sender<()>),
 }
 
@@ -87,6 +92,7 @@ enum WriteJob {
 struct WriterStats {
     last_write_ok_ms: AtomicU64,
     last_error: std::sync::RwLock<Option<WriterError>>,
+    last_audit_error: std::sync::RwLock<Option<WriterError>>,
 }
 
 /// The last write error of the background task, reported by GET /api/health so that a disk problem shows up in
@@ -97,6 +103,15 @@ pub struct WriterError {
     pub at_ms: u64,
 }
 
+impl WriterError {
+    fn now(error: &StoreError) -> Self {
+        Self {
+            message: error.to_string(),
+            at_ms: MockStore::now_ms() as u64,
+        }
+    }
+}
+
 /// State of the background writer, reported by GET /api/health.
 #[derive(Debug, Clone, serde::Serialize)]
 pub struct WriteQueueStatus {
@@ -104,6 +119,8 @@ pub struct WriteQueueStatus {
     pub capacity: usize,
     pub last_write_ok_ms: Option<u64>,
     pub last_error: Option<WriterError>,
+    /// Why the audit log could not write its last entry, until it writes one: the change is applied all the same.
+    pub last_audit_error: Option<WriterError>,
 }
 
 /// The sending side of the background writer: each `MockStore` holds a clone (sender and shared stats), the task
@@ -115,10 +132,11 @@ struct WriterHandle {
 }
 
 impl WriterHandle {
-    fn spawn() -> Self {
+    fn spawn(audit: &audit::Audit) -> Self {
         let (tx, rx) = mpsc::channel(WRITE_QUEUE_CAPACITY);
         let stats = Arc::new(WriterStats::default());
-        tokio::spawn(Self::run(rx, stats.clone()));
+        let audit = audit::Writer::new(audit.place.clone());
+        tokio::spawn(Self::run(rx, stats.clone(), audit));
         Self { tx, stats }
     }
 
@@ -128,27 +146,39 @@ impl WriterHandle {
     ///
     /// A failed write is logged and kept in `stats.last_error`, and the task goes on: the request already succeeded
     /// (the change is in memory), and one transient error must not stop every later write.
-    async fn run(mut rx: mpsc::Receiver<WriteJob>, stats: Arc<WriterStats>) {
+    async fn run(
+        mut rx: mpsc::Receiver<WriteJob>,
+        stats: Arc<WriterStats>,
+        mut audit: audit::Writer,
+    ) {
         while let Some(job) = rx.recv().await {
             match job {
-                WriteJob::Write { path, yaml } => match MockStore::write_to_disk(&path, &yaml) {
-                    Ok(()) => {
-                        stats
-                            .last_write_ok_ms
-                            .store(MockStore::now_ms() as u64, Ordering::Relaxed);
+                WriteJob::Write { path, yaml, entry } => {
+                    if let Some(entry) = entry {
+                        let failed = audit.write(&entry).err();
+                        if let Some(e) = &failed {
+                            tracing::error!(error = %e, "the audit log could not be written; the change is applied, and the next entry says that one is missing");
+                        }
+                        *stats.last_audit_error.write().unwrap() =
+                            failed.as_ref().map(WriterError::now);
                     }
-                    Err(e) => {
-                        tracing::error!(
-                            path = %path.display(),
-                            error = %e,
-                            "write-behind: writing the configuration to disk failed; memory is ahead of the disk, and changes may be lost if the process stops before the next successful write"
-                        );
-                        *stats.last_error.write().unwrap() = Some(WriterError {
-                            message: e.to_string(),
-                            at_ms: MockStore::now_ms() as u64,
-                        });
+                    match yaml.map(|yaml| MockStore::write_to_disk(&path, &yaml)) {
+                        None => {}
+                        Some(Ok(())) => {
+                            stats
+                                .last_write_ok_ms
+                                .store(MockStore::now_ms() as u64, Ordering::Relaxed);
+                        }
+                        Some(Err(e)) => {
+                            tracing::error!(
+                                path = %path.display(),
+                                error = %e,
+                                "write-behind: writing the configuration to disk failed; memory is ahead of the disk, and changes may be lost if the process stops before the next successful write"
+                            );
+                            *stats.last_error.write().unwrap() = Some(WriterError::now(&e));
+                        }
                     }
-                },
+                }
                 WriteJob::Barrier(done) => {
                     let _ = done.send(());
                 }
@@ -157,15 +187,11 @@ impl WriterHandle {
         tracing::warn!("write-behind: the writer task stopped (channel closed)");
     }
 
-    /// Queues a write. When the queue is full, `send().await` waits for a free slot: the only case where a change waits
-    /// on the writer, by design. If the task is gone (which should not happen), the error is logged rather than turned
-    /// into a panic: the change stays applied in memory.
-    async fn send_write(&self, path: PathBuf, yaml: String) {
-        if self.tx.send(WriteJob::Write { path, yaml }).await.is_err() {
-            tracing::error!(
-                "write-behind: the writer task is gone; the change is applied in memory only, not written to disk"
-            );
-        }
+    /// A place in the queue, asked for before the change is applied: a call whose client leaves while it waits here has
+    /// changed nothing, and past it nothing waits any more, so a change applied is always on its way to the disk. When the
+    /// queue is full, this waits for a free slot: the only case where a change waits on the writer, by design.
+    async fn room(&self) -> Slot<'_> {
+        Slot(self.tx.reserve().await.ok())
     }
 
     /// Waits until every job queued before this call is done, successful or not: for deterministic tests and for
@@ -196,11 +222,29 @@ impl WriterHandle {
             v => Some(v),
         };
         let last_error = self.stats.last_error.read().unwrap().clone();
+        let last_audit_error = self.stats.last_audit_error.read().unwrap().clone();
         WriteQueueStatus {
             pending,
             capacity: WRITE_QUEUE_CAPACITY,
             last_write_ok_ms,
             last_error,
+            last_audit_error,
+        }
+    }
+}
+
+/// A place in the queue of the writer; none when its task is gone (which should not happen).
+struct Slot<'a>(Option<mpsc::Permit<'a, WriteJob>>);
+
+impl Slot<'_> {
+    /// Queues a write. Without the task, the error is logged rather than turned into a panic: the change stays applied in
+    /// memory.
+    fn send(self, path: PathBuf, yaml: Option<String>, entry: Option<audit::Entry>) {
+        match self.0 {
+            Some(slot) => slot.send(WriteJob::Write { path, yaml, entry }),
+            None => tracing::error!(
+                "write-behind: the writer task is gone; the change is applied in memory only, not written to disk"
+            ),
         }
     }
 }
@@ -261,6 +305,7 @@ pub struct MockStore {
     /// against (`BackupDirs`).
     root: PathBuf,
     writer: WriterHandle,
+    audit: audit::Audit,
     backup_min_interval: Duration,
     /// When this process last backed up the file; None until the first change, which always backs up.
     last_backup: Arc<std::sync::Mutex<Option<Instant>>>,
@@ -303,14 +348,17 @@ impl MockStore {
     /// `load_or_init`). The directory of `path` has to exist: it is the root the backups are confined to.
     pub fn new(path: PathBuf) -> Result<Self, StoreError> {
         let root = Self::resolve_root(&path)?;
+        let quotas = Quotas::from_env();
+        let audit = audit::Audit::new(&root, quotas.audit_bytes);
         Ok(Self {
             config: Arc::new(RwLock::new(Arc::new(MockConfig::empty()))),
             path,
             root,
-            writer: WriterHandle::spawn(),
+            writer: WriterHandle::spawn(&audit),
+            audit,
             backup_min_interval: Self::backup_min_interval_in(crate::settings::env),
             last_backup: Arc::default(),
-            quotas: Quotas::from_env(),
+            quotas,
             length: Arc::default(),
             listener: Arc::default(),
             writing: Default::default(),
@@ -350,11 +398,14 @@ impl MockStore {
         if **guard == config {
             return;
         }
+        let slot = self.writer.room().await;
+        let entry = self.entry(&guard, &config, false);
         let before = std::mem::replace(&mut *guard, Arc::new(config));
         self.tell(ConfigChange::Edited {
             before: &before,
             after: &guard,
         });
+        slot.send(self.path.clone(), None, entry);
     }
 
     /// The data directory, resolved on disk.
@@ -491,15 +542,18 @@ impl MockStore {
         tracing::info!(path = %file.display(), services = config.services.len(), "config loaded");
 
         let root = Self::resolve_root(&file)?;
+        let quotas = Quotas::from_env();
+        let audit = audit::Audit::new(&root, quotas.audit_bytes);
         Ok(Self {
             length: Arc::new(AtomicUsize::new(saved::length(&config))),
             config: Arc::new(RwLock::new(Arc::new(config))),
             path: file,
             root,
-            writer: WriterHandle::spawn(),
+            writer: WriterHandle::spawn(&audit),
+            audit,
             backup_min_interval: Self::backup_min_interval_in(crate::settings::env),
             last_backup: Arc::default(),
-            quotas: Quotas::from_env(),
+            quotas,
             listener: Arc::default(),
             writing: Default::default(),
             source: None,
@@ -568,12 +622,15 @@ impl MockStore {
         if capped == Capped::Yes {
             self.check_quotas(&guard, &config)?;
         }
-        let yaml = self
+        let (yaml, length) = self
             .prepare_and_backup(&guard, &config, BackupWhen::Always, capped)
             .await?;
+        let slot = self.writer.room().await;
+        let entry = self.entry(&guard, &config, false);
+        self.length.store(length, Ordering::Relaxed);
         *guard = Arc::new(config);
         self.tell(ConfigChange::Replaced(&guard));
-        self.writer.send_write(self.path.clone(), yaml).await;
+        slot.send(self.path.clone(), Some(yaml), entry);
         Ok(())
     }
 
@@ -600,10 +657,12 @@ impl MockStore {
             tracing::info!(path = %dest.display(), "pre-reset backup created (protected, 30 days)");
             Self::rotate_protected_backups(&dirs.protected, self.quotas.protected_backups)?;
         }
+        let slot = self.writer.room().await;
+        let entry = self.entry(&guard, &empty, false);
         self.length.store(saved::length(&empty), Ordering::Relaxed);
         *guard = Arc::new(empty);
         self.tell(ConfigChange::Replaced(&guard));
-        self.writer.send_write(self.path.clone(), yaml).await;
+        slot.send(self.path.clone(), Some(yaml), entry);
         Ok(())
     }
 
@@ -657,15 +716,18 @@ impl MockStore {
             return Ok(guard.clone());
         }
         self.check_quotas(&guard, &cfg)?;
-        let yaml = self
+        let (yaml, length) = self
             .prepare_and_backup(&guard, &cfg, BackupWhen::OncePerBurst, Capped::Yes)
             .await?;
+        let slot = self.writer.room().await;
+        let entry = self.entry(&guard, &cfg, true);
+        self.length.store(length, Ordering::Relaxed);
         let before = std::mem::replace(&mut *guard, Arc::new(cfg));
         self.tell(ConfigChange::Edited {
             before: &before,
             after: &guard,
         });
-        self.writer.send_write(self.path.clone(), yaml).await;
+        slot.send(self.path.clone(), Some(yaml), entry);
         Ok(guard.clone())
     }
 
@@ -706,21 +768,26 @@ impl MockStore {
             return Ok(Ok(guard.clone()));
         }
         self.check_quotas(&guard, &cfg)?;
-        let yaml = self
+        let (yaml, length) = self
             .prepare_and_backup(&guard, &cfg, when, Capped::Yes)
             .await?;
+        let slot = self.writer.room().await;
+        let entry = self.entry(&guard, &cfg, true);
+        self.length.store(length, Ordering::Relaxed);
         let before = std::mem::replace(&mut *guard, Arc::new(cfg));
         self.tell(ConfigChange::Edited {
             before: &before,
             after: &guard,
         });
-        self.writer.send_write(self.path.clone(), yaml).await;
+        slot.send(self.path.clone(), Some(yaml), entry);
         Ok(Ok(guard.clone()))
     }
 
     /// Waits until every change submitted so far is written (or failed). For deterministic tests and for draining on
-    /// shutdown (main.rs); request handlers never call it.
+    /// shutdown (main.rs); of the request handlers, only those that read the audit log call it.
     pub async fn flush(&self) {
+        // A change outside of the configuration gives its entry before it lets go.
+        drop(self.changing_outside().await);
         self.writer.flush().await;
     }
 
@@ -838,14 +905,14 @@ impl MockStore {
     /// MAX_CONFIG_BYTES, purges expired protected backups, then backs up the current file when `when` says so. Runs
     /// under the write lock (see the top of this file: the backup always comes first). Before copying, it waits for the
     /// writes already queued: without that, a change made a moment before a restore was still only in memory, and the
-    /// restore's backup held the state before it.
+    /// restore's backup held the state before it. Gives the text, and its length for who applies the change to keep.
     async fn prepare_and_backup(
         &self,
         before: &MockConfig,
         config: &MockConfig,
         when: BackupWhen,
         capped: Capped,
-    ) -> Result<String, StoreError> {
+    ) -> Result<(String, usize), StoreError> {
         let length = saved::length(config);
         if capped == Capped::Yes
             && let Some(refusal) = self
@@ -869,8 +936,7 @@ impl MockStore {
             *self.last_backup.lock().unwrap_or_else(|e| e.into_inner()) = Some(Instant::now());
         }
 
-        self.length.store(length, Ordering::Relaxed);
-        Ok(yaml)
+        Ok((yaml, length))
     }
 
     fn backup_due(&self, when: BackupWhen) -> bool {
