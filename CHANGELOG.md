@@ -16,6 +16,7 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/) and 
 - `AUTH_ENABLED` is read without the blanks around it: `true` followed by the carriage return of a file written on Windows no longer leaves the server open. A line of the log warns when authentication is off although the settings seem to want it.
 - Every sign-in that does not succeed counts in `LOGIN_FAILURES_PER_MINUTE`: one that Keycloak could not judge did not.
 - The `KEYCLOAK_*` variables and the password form keep working. A line of the log advises the new way in.
+- The sign-in through a provider makes the program 1.4 % larger (about 0.3 MB) and the first load of the interface 0.7 % (1.1 kB). Their budgets are raised by as much.
 
 ## [0.6.0] - 2026-12-29
 
