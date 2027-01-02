@@ -65,7 +65,7 @@ Il travaille sur un service de démonstration qu'il crée, jamais sur l'un des v
 
 | Fonctionnalité | En bref |
 |---|---|
-| [Authentification](authentication.md) | Optionnelle : Mimicway peut exiger une connexion (Keycloak), avec des droits différents selon l'utilisateur et le groupe. |
+| [Authentification](authentication.md) | Optionnelle : Mimicway peut exiger une connexion, par votre fournisseur d'identité, avec des droits différents selon l'utilisateur et le groupe. |
 | [Messagerie Kafka](kafka-messaging.md) | Optionnelle : au-delà du HTTP, Mimicway peut aussi répondre à des messages Kafka (nécessite une version compilée avec ce support). |
 | [Mocks TCP bruts](raw-tcp.md) | Optionnels : remplacer un serveur qui parle un protocole binaire simple, une réponse fixe par message (nécessite une version compilée avec ce support). |
 | [L'API en six étapes](api-tour.md) | Tout ce que fait l'interface, scripté avec `curl` : un service simulé, une condition, une règle relayée, le journal des requêtes. |

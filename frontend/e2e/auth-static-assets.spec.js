@@ -107,11 +107,29 @@ test.describe('Auth: the files of the interface load without a token (AUTH_ENABL
   });
 
   test('a call to the management API without a token still gets 401', async ({ request }) => {
-    // Opening the files of the interface opens nothing of the API: outside its four open routes (health, auth status,
-    // login, token validation), it still asks for a token.
+    // Opening the files of the interface opens nothing of the API: outside its open routes (health, auth status, the
+    // two sign-ins, token validation), it still asks for a token.
     const res = await request.get(`${baseUrl}/api/services`);
     expect(res.status()).toBe(401);
     const body = await res.json();
     expect(body.error).toBe('Missing token.');
   });
+});
+
+test('with a provider, the login screen leads to its page, and holds no field', async ({ page, startInstance }) => {
+  // This provider is a name that leads nowhere; a real sign-in is in openid.spec.js.
+  const { baseUrl } = await startInstance({
+    AUTH_ENABLED: 'true',
+    OIDC_ISSUER: 'https://login.example.com',
+    OIDC_CLIENT_ID: 'mimicway',
+    OIDC_REDIRECT_URI: 'https://mimicway.example.com/',
+  });
+  await page.goto(baseUrl + '/');
+  await expect(page.locator('.login-card')).toContainText('login.example.com');
+  await expect(page.locator('input')).toHaveCount(0);
+  await docsScreenshot(page, 'authentication-provider-screen.png', '[data-testid="login-provider-button"]', {
+    reopenWaitingFor: '[data-testid="login-provider-button"]',
+  });
+  await page.getByTestId('login-provider-button').click();
+  await expect(page.getByTestId('login-form-error')).toContainText('Authentication service unavailable');
 });

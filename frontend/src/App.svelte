@@ -10,6 +10,7 @@
     createService,
     resetConfig,
     getAuthStatus,
+    endSession,
     validateToken,
     getGroups,
     getMessagingStatus,
@@ -18,6 +19,7 @@
     getConfigSource,
   } from './lib/api.js';
   import { auth, isLoggedIn, setAuth, logout } from './lib/auth.svelte.js';
+  import { comeBack, takeReturn } from './lib/sign-in.js';
   import ServiceList from './lib/components/ServiceList.svelte';
   import SituationBar from './lib/components/SituationBar.svelte';
   import ServiceDetail from './lib/components/ServiceDetail.svelte';
@@ -79,19 +81,33 @@
     saveTheme(darkMode ? 'dark' : 'light');
   });
 
+  // Why the return from the provider signed nobody in, and whether someone just signed out: the login screen says so.
+  let signInError = $state('');
+  let signedOut = $state(false);
+
   async function init() {
     try {
       const status = await getAuthStatus();
       auth.enabled = status.enabled;
       auth.showResetButton = status.show_reset_button;
+      auth.provider = status.provider ?? null;
     } catch {
       auth.enabled = false;
       auth.showResetButton = false;
     }
 
+    const back = auth.provider && takeReturn();
+    if (back) {
+      try {
+        setAuth(await comeBack(back));
+      } catch (e) {
+        signInError = reasonOf(e);
+      }
+    }
+
     const params = new URLSearchParams(window.location.search);
     const silentToken = params.get('token');
-    if (silentToken && auth.enabled) {
+    if (silentToken && auth.enabled && !auth.provider) {
       window.history.replaceState({}, '', window.location.pathname);
       try {
         const result = await validateToken(silentToken);
@@ -181,6 +197,10 @@
   }
 
   function handleLogout() {
+    // Sent with the token that is forgotten next. Without an answer, the session ends by itself on the server.
+    if (auth.provider) endSession().catch(() => {});
+    signInError = '';
+    signedOut = true;
     logout();
     services = [];
     groups = [];
@@ -577,7 +597,7 @@
 {#if loading}
   <div class="loading" role="status"><p>{t('Loading...')}</p></div>
 {:else if auth.enabled && !isLoggedIn()}
-  <LoginForm onLogin={handleLogin} />
+  <LoginForm onLogin={handleLogin} reason={signInError} {signedOut} />
 {:else}
   <header class="app-header">
     <div class="header-content">

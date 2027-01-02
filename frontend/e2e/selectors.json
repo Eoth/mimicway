@@ -323,7 +323,9 @@
     "error": "[data-testid=\"login-form-error\"]",
     "usernameInput": "[data-testid=\"login-form-username-input\"]",
     "passwordInput": "[data-testid=\"login-form-password-input\"]",
-    "submitButton": "[data-testid=\"login-form-submit-button\"]"
+    "submitButton": "[data-testid=\"login-form-submit-button\"]",
+    "providerButton": "[data-testid=\"login-provider-button\"]",
+    "signedOut": "[data-testid=\"login-signed-out\"]"
   },
 
   "removableList": {

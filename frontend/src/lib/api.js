@@ -75,6 +75,20 @@ export function login(username, password) {
   return request('POST', '/auth/login', { username, password });
 }
 
+/** The address of the provider's page, and what the browser keeps until it is back (sign-in.js). */
+export function startSignIn() {
+  return request('POST', '/auth/start');
+}
+
+export function finishSignIn(back) {
+  return request('POST', '/auth/finish', back);
+}
+
+/** Ends the session on the server: the token of the page opens nothing more. */
+export function endSession() {
+  return request('POST', '/auth/logout');
+}
+
 export function validateToken(token) {
   return request('POST', '/auth/validate', { token });
 }

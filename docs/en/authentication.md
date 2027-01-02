@@ -6,9 +6,11 @@ By default, Mimicway is **open to everyone** who can reach it: anyone can see an
 
 ## How it works once on
 
-With authentication on, Mimicway relies on **Keycloak** (an identity server your organization may already run) to check identities: a login screen appears, and access then follows the logged-in user.
+With authentication on, Mimicway relies on the **identity provider** your organization already runs (Keycloak, Entra ID, Okta, Auth0, Google, GitLab, or any other that speaks OpenID Connect). A login screen appears; its button leads to the page of the provider, where people sign in as they do for their other tools, second factor included, and come back signed in. Mimicway never sees a password.
 
-![The login screen shown when authentication is on](screenshots/authentication-login-screen.png)
+![The login screen, whose button leads to the page of the provider](screenshots/authentication-provider-screen.png)
+
+A Keycloak set up for an earlier version of Mimicway keeps its own way in, [a password typed in Mimicway](#signing-in-with-a-keycloak-password).
 
 Access rights then depend on:
 
@@ -20,6 +22,46 @@ The exact rights of each endpoint are listed in the [reviewer guide](../../REVIE
 ![The navigation bar once logged in, with the user name badge](screenshots/authentication-user-badge.png)
 
 After sign-in, the navigation bar shows your username. Super-admins can open **Configuration** to find **Reset**. On a narrow screen, **Menu** contains the username and the actions available to that user.
+
+## Connecting your provider
+
+Whoever runs Mimicway does this once, with environment variables read at startup:
+
+1. At the provider, declare a **web application** that uses the *authorization code* flow, and give it one redirect address: the one of Mimicway, such as `https://mimicway.example.com/`. It must be `https`, except on your own machine (`http://localhost:7342/`).
+2. Give Mimicway what the provider shows:
+
+   ```sh
+   AUTH_ENABLED=true
+   OIDC_ISSUER=https://keycloak.example.com/realms/my-realm
+   OIDC_CLIENT_ID=mimicway
+   OIDC_CLIENT_SECRET=…            # when the provider gives one
+   OIDC_REDIRECT_URI=https://mimicway.example.com/
+   OIDC_SIGN_IN_GROUPS=testers     # who may sign in: everyone, when it is not set
+   OIDC_ADMIN_GROUPS=platform      # who has every right, besides SUPER_ADMINS
+   ```
+
+3. Start it, and read its log: it says that the provider was found, or what is wrong.
+
+| Provider | `OIDC_ISSUER` | To know |
+|---|---|---|
+| Keycloak | `https://keycloak.example.com/realms/my-realm` | For the groups, add a *Group Membership* mapper named `groups` to the client, without the full path. For the roles of the realm, set `OIDC_GROUPS_CLAIM=/realm_access/roles` and turn on *Add to ID token* in the *realm roles* mapper of the `roles` scope. |
+| Entra ID | `https://login.microsoftonline.com/<tenant id>/v2.0` | Needs a client secret. The addresses `common` and `organizations`, where the accounts of any company sign in, are refused. The groups come as identifiers, not names; app roles are easier to read: `OIDC_GROUPS_CLAIM=roles`. |
+| Okta | `https://<company>.okta.com` | For the groups, add a *Groups claim filter* to the application, and `OIDC_SCOPES=openid profile groups`. |
+| Auth0 | `https://<tenant>.auth0.com/` | The final slash is part of the name. Groups and roles come in a claim that an Action adds, under the name you give it. |
+| Google | `https://accounts.google.com` | Needs a client secret, and `OIDC_USERNAME_CLAIM=email`. To let in your company alone: `OIDC_GROUPS_CLAIM=hd` and `OIDC_SIGN_IN_GROUPS=example.com`. |
+| GitLab | `https://gitlab.com`, or yours | Needs a client secret. The groups are the paths of those the person belongs to. |
+
+Keycloak is tried by hand for each change of this part, and the rules of OpenID Connect by [the conformance suite of the OpenID Foundation](https://openid.net/certification/testing/). The other lines come from what each provider publishes: nobody has tried them with a real account yet, so [tell us](https://github.com/Eoth/mimicway/issues) what differs.
+
+**Who is who.** Your groups and `SUPER_ADMINS` hold names: by default the `preferred_username` of the provider. The first account that signs in under a name keeps it. If the provider later gives that name to someone else, Mimicway refuses the newcomer as long as a group holds the name: take it out of the groups, let them sign in, then add it again. These accounts are in `accounts.json`, in the data directory; exports and backups leave them out.
+
+**When you change provider**, a name may belong to someone else over there. Mimicway refuses to start until `OIDC_FORMER_ISSUER` holds the former address: look at your groups first.
+
+### Signing in with a Keycloak password
+
+With the `KEYCLOAK_*` variables in place of the `OIDC_*` ones, Mimicway shows a form of its own and Keycloak judges the password. It keeps working, but a second factor cannot go through it, and the current standard (OAuth 2.1) drops it: prefer the page of Keycloak.
+
+![The form that takes a Keycloak password](screenshots/authentication-login-screen.png)
 
 ## API tokens
 
@@ -46,10 +88,11 @@ A leaked or useless token is **revoked** on the same screen, from its next call 
 ## Requirements and limits
 
 - **Off by default.** Turning it on is a decision of whoever runs Mimicway (environment variables at startup, see the README), not an option of the interface. If you do not know whether it is on for your instance, check whether a login screen appears when you open it.
-- It needs a Keycloak server that Mimicway can reach. When authentication is on but its settings are missing, Mimicway refuses to start rather than run half-protected.
+- It needs an identity provider that both Mimicway and the browsers can reach. When authentication is on but its settings are missing, Mimicway refuses to start rather than run half-protected.
 - **Mimicway needs no authentication gateway in front of it.** It serves its own login screen, including when authentication is on: the page itself (HTML, script, styles) is reachable without a token, and only the management API (services, groups, backups…) requires one. Running behind a reverse proxy or gateway is possible, never required.
 - The mocked services themselves never require a Mimicway token: they carry the credentials of the applications under test.
-- Tokens are checked by Mimicway itself against the realm's published keys (signature, issuer, expiry, client); see the [security model](security.md#authentication).
-- The interface keeps the session in the page's memory, never in the browser's storage: reloading the page or opening it in another tab asks to sign in again, and a session ends when Keycloak's access token expires (5 minutes by default, set in the realm). A script that a mocked page or a backend would slip in finds no token to steal.
-- Only Keycloak is supported today, through its password login. Other OpenID Connect providers and a browser redirect login (authorization code with PKCE) are on the [roadmap](../../ROADMAP.md).
+- What the provider says is checked by Mimicway itself against the keys the provider publishes; see the [security model](security.md#authentication).
+- The interface keeps the session in the page's memory, never in the browser's storage: reloading the page or opening it in another tab asks to sign in again, which takes one click while the provider remembers you. A script that a mocked page or a backend would slip in finds no token to steal.
+- A session lasts 8 hours at most, and ends when you sign out or when Mimicway restarts. The rights that the groups of the provider give are read at sign-in: someone taken out of one there keeps them until the end of the session. Those of the groups of Mimicway change at once. With a Keycloak password, a session ends with Keycloak's access token (5 minutes by default, set in the realm).
+- Signing out ends the session of Mimicway, not the one of the provider: on a shared machine, sign out there too.
 - The "Reset" button (full reset, see [Administration](administration.md)) can be shown or hidden independently of authentication, but its presence on screen is **never** the protection: the server always checks the permission.

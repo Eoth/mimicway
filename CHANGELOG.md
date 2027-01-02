@@ -6,6 +6,15 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/) and 
 
 ## [Unreleased]
 
+### Added
+- **Sign in through any OpenID Connect provider.** With `OIDC_ISSUER`, `OIDC_CLIENT_ID` and `OIDC_REDIRECT_URI`, the login screen leads to the page of your provider (Keycloak, Entra ID, Okta, Auth0, Google, GitLab…), second factor included, and Mimicway never sees a password. Groups or roles of the provider say who may sign in (`OIDC_SIGN_IN_GROUPS`) and who has every right (`OIDC_ADMIN_GROUPS`). A session lasts 8 hours at most, in place of the few minutes of a Keycloak token. [Authentication](docs/en/authentication.md#connecting-your-provider) has a line for each provider.
+- A name in a group belongs to the first account that signs in under it: one that the provider later gives to someone else opens nothing. The accounts are in `accounts.json`, in the data directory.
+- The Helm chart takes these settings in `auth.openid`, the client's secret from a Secret and a company's certificate authority from a ConfigMap.
+
+### Changed
+- `mimicway report` names the flow to your provider "Identity provider", in place of "Keycloak".
+- With the `KEYCLOAK_*` variables, everything works as before, the password form included. A line of the log advises the new way in.
+
 ## [0.6.0] - 2026-12-29
 
 ### Added

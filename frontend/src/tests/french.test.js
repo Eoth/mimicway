@@ -65,6 +65,8 @@ const FRENCH_TEXTS = {
   tutorial: ['Tutoriel : un premier mock', 'Étape 2 sur 5 : Appeler le service', 'Appeler le service'],
   'tutorial-closing': ['Le supprimer et fermer', 'Revenir au tutoriel'],
   'login-form': ['Connexion requise', 'Se connecter', "Le nom d'utilisateur est requis."],
+  'login-provider': ['Vous vous connectez sur la page de 10.0.0.1, puis vous revenez ici.'],
+  'login-signed-out': [/^Vous êtes déconnecté de Mimicway, pas de 10\.0\.0\.1/],
 };
 
 // The English messages whose French differs and that are no French text themselves: one of them on a French screen

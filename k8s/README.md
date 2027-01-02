@@ -7,30 +7,36 @@ Two ways to the same deployment: a [Helm chart](#with-helm), or the [Kustomize m
 The chart is published beside the image with each release: `oci://ghcr.io/eoth/charts/mimicway`, whose version is the one of the image it runs; [SECURITY.md](../SECURITY.md#verifying-a-release) says how to verify it. Every setting is described in [values.yaml](../charts/mimicway/values.yaml), and a key that is not there is refused.
 
 ```yaml
-# values.yaml: shared, behind an ingress controller, with Keycloak in the same cluster
+# values.yaml: shared, behind an ingress controller, with an identity provider outside the cluster
 auth:
-  keycloak: { url: "http://keycloak.keycloak.svc:8080", realm: my-realm, clientId: mimicway, issuer: "https://login.example.com/realms/my-realm" }
-  superAdmins: [alice]
+  openid:
+    issuer: https://login.example.com/realms/my-realm
+    clientId: mimicway
+    redirectUri: https://mimicway.example.com/
+    existingSecret: mimicway-openid   # kubectl create secret generic mimicway-openid --from-file=client-secret
+    signInGroups: [testers]
+    adminGroups: [platform]
 config:
   TRUSTED_PROXIES: "10.244.3.17"   # the addresses the ingress controller connects from, and no wider
 ingress: { enabled: true, host: mimicway.example.com, tlsSecret: mimicway-tls }
 networkPolicy:
   egress:
-    - to: [{ namespaceSelector: { matchLabels: { kubernetes.io/metadata.name: keycloak } } }]
-      ports: [{ port: 8080 }]
+    - to: [{ ipBlock: { cidr: 203.0.113.10/32 } }]   # login.example.com
+      ports: [{ port: 443 }]
 ```
 
 ```bash
 helm install mimicway oci://ghcr.io/eoth/charts/mimicway --version 0.6.0 --namespace mimicway --create-namespace --values values.yaml
 ```
 
-On a cluster of your own (kind, minikube, k3d), neither Keycloak nor certificate is needed; the chart then refuses to route traffic to the pod, which `kubectl port-forward` reaches:
+On a cluster of your own (kind, minikube, k3d), neither provider nor certificate is needed; the chart then refuses to route traffic to the pod, which `kubectl port-forward` reaches:
 
 ```bash
 helm install mimicway oci://ghcr.io/eoth/charts/mimicway --version 0.6.0 --set auth.enabled=false
 kubectl port-forward svc/mimicway 7342:80   # then open http://localhost:7342
 ```
 
+- [Authentication](../docs/en/authentication.md#connecting-your-provider) says what to declare at your provider. `auth.keycloak`, in place of `auth.openid`, keeps the form that takes a Keycloak password.
 - `config` takes any other setting of the configuration table of the [README](../README.md#configuration), by its name.
 - `mocks.existingConfigMap` names a ConfigMap whose keys are [mocks written as files](../docs/en/mocks-as-files.md): `kubectl create configmap my-mocks --from-file=mocks/`. The pod follows its changes, which Kubernetes brings to it within a minute or so.
 - `helm uninstall` keeps the volume and its mocks, which a release of the same name finds again; `kubectl delete pvc mimicway-data` in its namespace removes them.
@@ -66,9 +72,9 @@ kubectl -n mimicway get pods -l app.kubernetes.io/name=mimicway
 kubectl -n mimicway logs -l app.kubernetes.io/name=mimicway
 ```
 
-Edit the host name in `ingress/ingress.yaml` (or `gloo-edge/virtualservice.yaml`), and the settings in `base/configmap.yaml` (see the configuration table of the [README](../README.md#configuration)). Authentication is on: set `KEYCLOAK_URL`, `KEYCLOAK_REALM` and `KEYCLOAK_CLIENT_ID` there (and `SUPER_ADMINS`), or the pod stops at startup with a message naming what is missing, set `TRUSTED_PROXIES` to the addresses the ingress controller connects from (and no wider: a client in that list chooses the address it is counted as), so that failed sign-ins are counted per client, and allow the pod to reach Keycloak (see [Network policy](#network-policy)). The `mimicway-tls` secret may also come from cert-manager or any tool that writes a `kubernetes.io/tls` secret.
+Edit the host name in `ingress/ingress.yaml` (or `gloo-edge/virtualservice.yaml`), and the settings in `base/configmap.yaml` (see the configuration table of the [README](../README.md#configuration)). Authentication is on: set `OIDC_ISSUER`, `OIDC_CLIENT_ID` and `OIDC_REDIRECT_URI` there (and `OIDC_ADMIN_GROUPS` or `SUPER_ADMINS`), with `OIDC_CLIENT_SECRET` from a secret, or the pod stops at startup with a message naming what is missing, set `TRUSTED_PROXIES` to the addresses the ingress controller connects from (and no wider: a client in that list chooses the address it is counted as), so that failed sign-ins are counted per client, and allow the pod to reach your identity provider (see [Network policy](#network-policy)). The `mimicway-tls` secret may also come from cert-manager or any tool that writes a `kubernetes.io/tls` secret.
 
-On a cluster of your own, the `local` overlay needs neither Keycloak nor certificate:
+On a cluster of your own, the `local` overlay needs neither provider nor certificate:
 
 ```bash
 kubectl create namespace mimicway
@@ -100,7 +106,7 @@ The configuration is one file on one volume, written by one process. A second re
 
 ## Network policy
 
-Editors choose where the proxy connects, so the base's `mimicway-egress` policy refuses every outbound connection of the pod but name resolution (port 53). Allow Keycloak and the backends you proxy with a policy of your own, applied next to it: network policies add up. For instance, Keycloak in the `keycloak` namespace and one backend outside the cluster:
+Editors choose where the proxy connects, so the base's `mimicway-egress` policy refuses every outbound connection of the pod but name resolution (port 53). Allow your identity provider and the backends you proxy with a policy of your own, applied next to it: network policies add up. For instance, a Keycloak in the `keycloak` namespace and one backend outside the cluster:
 
 ```yaml
 apiVersion: networking.k8s.io/v1

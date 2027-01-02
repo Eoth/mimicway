@@ -65,7 +65,7 @@ It works on a demo service it creates, never on one of yours, and offers to dele
 
 | Feature | In short |
 |---|---|
-| [Authentication](authentication.md) | Optional: Mimicway can require a login (Keycloak), with different rights per user and group. |
+| [Authentication](authentication.md) | Optional: Mimicway can require a login, through your identity provider, with different rights per user and group. |
 | [Kafka messaging](kafka-messaging.md) | Optional: beyond HTTP, Mimicway can also answer Kafka messages (needs a build that includes it). |
 | [Raw TCP mocks](raw-tcp.md) | Optional: stand in for a server that speaks a simple binary protocol, one fixed answer per message (needs a build that includes it). |
 | [The API in six steps](api-tour.md) | Everything the interface does, scripted with `curl`: a mocked service, a condition, a forwarded rule, the request log. |

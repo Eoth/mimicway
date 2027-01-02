@@ -140,21 +140,11 @@ Size S
 
 | Theme | Items, in order | Taken together because |
 |---|---|---|
-| Sign-in and traces | T1, T3, T16, U23 | who did what: the login, then the log every change writes |
+| Traces | T3, T16, U23 | who did what: the log every change writes, then the sign-ins |
 | Deployed anywhere | T11, T12, T7, G4 | how the instance is exposed and what it reports about itself |
 | Confined | T14 | the process itself, once its flows are final |
 | Stated | T18 | the manual audit, once the screens of 1.0 exist |
 | Frozen formats | T19, U16 | what an upgrade may no longer break; languages come as they are contributed |
-
-### T1. Any OpenID Connect provider, browser login with PKCE
-
-Size L, to split (discovery and validation first, then the login flow)
-
-**Why.** Authentication works with Keycloak only, through the password grant: the UI sees users' passwords, and OAuth 2.1 drops that grant. Entra ID, Okta, Auth0, Google or GitLab users cannot log in at all.
-
-**What.** Configure an issuer URL and a client; read its discovery document and keys; log in with the authorization code flow and PKCE (the UI never sees a password); map groups or roles from a configurable claim to super-admins. Keycloak becomes one provider among others, and its current variables keep working.
-
-**Done when.** End-to-end tests log in against a fake provider through the redirect flow; the password form is gone when the new mode is configured.
 
 ### T3. Audit log of configuration changes
 

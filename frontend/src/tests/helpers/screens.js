@@ -413,6 +413,12 @@ async function pasteInvalidSample(container, prefix, sample) {
   expect(container.querySelector(`[data-testid="${prefix}-paste-builder-error"]`)).not.toBeNull();
 }
 
+// The login screen, for people who type a password (`null`) or go to the page of this provider.
+const loginForm = (provider) => async () => {
+  (await import('../../lib/auth.svelte.js')).auth.provider = provider;
+  return component('LoginForm')();
+};
+
 /**
  * The screens, in the groups the tests report: each has an `id`, loads its `component`, renders it with `props`, then
  * `open` clicks its way to the state to check.
@@ -634,13 +640,15 @@ export const SCREEN_GROUPS = [
       },
       {
         id: 'login-form',
-        component: component('LoginForm'),
+        component: loginForm(null),
         // Submitted empty: the form says what is missing.
         open: async (c) => {
           await fireEvent.submit(c.querySelector('form'));
           await appeared(c, 'login-form-error');
         },
       },
+      { id: 'login-provider', component: loginForm('10.0.0.1') },
+      { id: 'login-signed-out', component: loginForm('10.0.0.1'), props: { signedOut: true } },
     ],
   },
 ];
