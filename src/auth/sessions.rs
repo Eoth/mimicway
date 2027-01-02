@@ -73,7 +73,22 @@ impl Sessions {
         open.remove(&Digest::of(secret.as_bytes()));
     }
 
-    /// Ends every session under this name: it is another account's now.
+    /// The names under which someone is signed in now, and whether one of their sessions is a super-admin's.
+    pub fn names(&self) -> HashMap<String, bool> {
+        self.names_at(now_ms())
+    }
+
+    fn names_at(&self, now: u64) -> HashMap<String, bool> {
+        let open = self.0.read().unwrap_or_else(|e| e.into_inner());
+        let mut names = HashMap::new();
+        for session in open.values().filter(|session| now < session.ends_at) {
+            let person = &session.person;
+            *names.entry(person.username.clone()).or_default() |= person.is_super_admin;
+        }
+        names
+    }
+
+    /// Ends every session under this name, which is another account's now.
     pub fn end_all_of(&self, username: &str) {
         let mut open = self.0.write().unwrap_or_else(|e| e.into_inner());
         open.retain(|_, session| session.person.username != username);
@@ -126,6 +141,24 @@ mod tests {
         sessions.end(&here);
         assert_eq!(sessions.check(&here), None);
         assert_eq!(sessions.check(&there), Some(person("alice")));
+    }
+
+    #[test]
+    fn a_name_is_in_use_until_its_last_session_ends() {
+        let sessions = Sessions::default();
+        let admin = Person {
+            is_super_admin: true,
+            ..person("alice")
+        };
+        sessions.open_at(admin, 0).unwrap();
+        sessions.open_at(person("alice"), 1000).unwrap();
+        let alice = |is_super_admin| HashMap::from([("alice".to_string(), is_super_admin)]);
+        assert_eq!(sessions.names_at(LIFE_MS - 1), alice(true));
+        assert_eq!(sessions.names_at(LIFE_MS), alice(false));
+        assert_eq!(sessions.names_at(1000 + LIFE_MS), HashMap::new());
+        sessions.open_at(person("bob"), 1000).unwrap();
+        sessions.end_all_of("bob");
+        assert_eq!(sessions.names_at(1000), alice(true));
     }
 
     #[test]

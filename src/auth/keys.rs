@@ -75,9 +75,22 @@ pub async fn body_of(mut answer: reqwest::Response) -> Result<Vec<u8>, AuthError
     Ok(body)
 }
 
+/// What is wrong with the answer is said without a value of it, which may be a token.
 pub async fn json_of<T: DeserializeOwned>(answer: reqwest::Response) -> Result<T, AuthError> {
-    serde_json::from_slice(&body_of(answer).await?)
-        .map_err(|e| AuthError::ProviderUnavailable(format!("an answer that cannot be read: {e}")))
+    serde_json::from_slice(&body_of(answer).await?).map_err(|e| {
+        let said = e.to_string();
+        let missing = said.starts_with("missing field").then_some(said);
+        AuthError::ProviderUnavailable(format!(
+            "an answer that cannot be read: {}",
+            missing.unwrap_or_else(|| {
+                format!(
+                    "not the JSON expected, at line {} column {}",
+                    e.line(),
+                    e.column()
+                )
+            })
+        ))
+    })
 }
 
 /// The keys published at one address, kept for a while.

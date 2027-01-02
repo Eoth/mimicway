@@ -131,7 +131,7 @@ impl FakeRealm {
     pub(crate) fn auth_config(&self, super_admins: Vec<String>) -> crate::auth::AuthConfig {
         crate::auth::AuthConfig {
             enabled: true,
-            provider: Some(crate::auth::Provider::Keycloak(self.settings())),
+            provider: Some(crate::auth::Provider::Keycloak(self.settings()).into()),
             super_admins,
             ..Default::default()
         }

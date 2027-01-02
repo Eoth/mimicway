@@ -423,6 +423,9 @@ fn a_name_is_one_that_people_read_as_it_is() {
         "\u{0}",
         "\u{2028}",
         "\u{e0041}",
+        "\u{3164}",
+        "\u{fe0f}",
+        "\u{34f}",
     ];
     for unseen in unseen {
         assert!(!is_a_name(&format!("ali{unseen}ce")), "{unseen:?}");
@@ -662,6 +665,32 @@ fn the_scopes_always_hold_openid_and_ask_for_an_address_only_when_it_is_the_name
         scopes(&[("OIDC_SCOPES", "profile groups")]),
         "openid profile groups"
     );
+}
+
+/// A path could lead to an address whose verification nobody would ask for.
+#[test]
+fn the_name_is_a_claim_and_never_a_path() {
+    for name in ["/email", "/user/email", "/"] {
+        let given = [("OIDC_USERNAME_CLAIM", name)];
+        let why = settings("https://id.example.com", &given).err().unwrap();
+        assert!(why.contains("OIDC_USERNAME_CLAIM"), "{why}");
+    }
+}
+
+/// The log says what is wrong with an answer that may hold a token, and nothing of what it holds.
+#[tokio::test]
+async fn an_answer_that_cannot_be_read_is_not_quoted() {
+    let fake = Fake::start().await;
+    for answer in [json!("eyJ-a-token"), json!({ "id_token": ["eyJ-a-token"] })] {
+        fake.lie(Lies {
+            token_error: Some((StatusCode::OK, answer.clone())),
+            ..Default::default()
+        });
+        let said = fake.sign_in(&fake.client(&[])).await.unwrap_err();
+        let said = format!("{said:?}");
+        assert!(said.contains("cannot be read"), "{answer}: {said}");
+        assert!(!said.contains("a-token"), "{answer}: {said}");
+    }
 }
 
 #[test]

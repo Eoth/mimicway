@@ -2,7 +2,7 @@
 //! through the real router. What the client accepts from the provider is judged in `auth::openid::tests`.
 use crate::auth::test_provider::{Fake, Lies, asked, settings};
 use crate::auth::test_realm::{FakeRealm, PASSWORD};
-use crate::auth::{AuthConfig, Provider};
+use crate::auth::{AuthConfig, Provider, SignIn};
 use crate::models::{Group, MockConfig, Service};
 use crate::server::AppState;
 use crate::server::test_support::{mock_service, serve, temp_data_dir, test_state};
@@ -38,6 +38,7 @@ fn two_groups() -> MockConfig {
 
 struct App {
     root: String,
+    data_dir: std::path::PathBuf,
     fake: Fake,
     client: reqwest::Client,
 }
@@ -58,7 +59,7 @@ impl App {
         let fake = Fake::start().await;
         let auth_config = AuthConfig {
             enabled: true,
-            provider: Some(Provider::OpenId(settings(&fake.url, more).unwrap())),
+            provider: Some(Provider::OpenId(settings(&fake.url, more).unwrap()).into()),
             super_admins: super_admins.iter().map(|name| name.to_string()).collect(),
             ..Default::default()
         };
@@ -68,6 +69,7 @@ impl App {
         let root = serve(crate::server::build_router(state, &data_dir)).await;
         Self {
             root,
+            data_dir,
             fake,
             client: reqwest::Client::new(),
         }
@@ -116,6 +118,23 @@ impl App {
         let back = self.go().await;
         self.call("", Method::POST, "/auth/finish", Some(back))
             .await
+    }
+
+    /// As `go`, for the person whom the ID token names, whoever else is on the way.
+    async fn back_as(&self, mut person: Value) -> Value {
+        let mut back = self.go().await;
+        person["nonce"] = self.fake.heard.lock().unwrap().nonce.clone().into();
+        back["code"] = Fake::code_for(&person).into();
+        back
+    }
+
+    /// The end of a sign-in, which may run beside others.
+    fn finish(&self, back: Value) -> impl Future<Output = Answer> + use<> {
+        let request = self.client.post(format!("{}/api/auth/finish", self.root));
+        async move {
+            let answer = request.json(&back).send().await.unwrap();
+            (answer.status(), answer.json().await.unwrap_or(Value::Null))
+        }
     }
 
     async fn session(&self, id_token: Value) -> String {
@@ -222,8 +241,12 @@ async fn a_super_admin_is_named_here_or_by_a_group_of_the_provider() {
     }
 }
 
-/// A name that opens something is its first account's; one that opens nothing may change hands, and then nothing of the
-/// one before is left under it.
+fn dave(sub: &str) -> Value {
+    json!({ "sub": sub, "preferred_username": "dave" })
+}
+
+/// A name that opens something is its first account's; one that opens nothing goes to whoever comes, and then nothing of
+/// the account before is left under it.
 #[tokio::test]
 async fn a_name_opens_nothing_to_a_second_account() {
     let app = App::start(&[], &["root"]).await;
@@ -236,7 +259,6 @@ async fn a_name_opens_nothing_to_a_second_account() {
         "{said}"
     );
 
-    let dave = |sub: &str| json!({ "sub": sub, "preferred_username": "dave" });
     let before = app.session(dave("s-3")).await;
     let again = app.session(dave("s-3")).await;
     assert_eq!(app.get(&before, "/services").await.0, StatusCode::OK);
@@ -248,6 +270,134 @@ async fn a_name_opens_nothing_to_a_second_account() {
         );
     }
     assert_eq!(app.get(&after, "/services").await.0, StatusCode::OK);
+}
+
+/// The rights that the provider gives open something too, for as long as their session lasts: nobody ends it by taking the
+/// name, and nobody without rights keeps its owner out by having come first.
+#[tokio::test]
+async fn a_super_admin_of_the_provider_neither_loses_their_name_nor_waits_for_it() {
+    let app = App::start(&[("OIDC_ADMIN_GROUPS", "ops")], &[]).await;
+    let another = json!({ "sub": "s-2", "preferred_username": "olivia", "groups": [] });
+    let first = app.session(another.clone()).await;
+    let olivia = json!({ "preferred_username": "olivia", "groups": ["ops"] });
+    let olivia = app.session(olivia).await;
+    assert_eq!(
+        app.get(&first, "/services").await.0,
+        StatusCode::UNAUTHORIZED
+    );
+    assert_eq!(app.sign_in(another).await.0, StatusCode::FORBIDDEN);
+    assert_eq!(app.get(&olivia, "/services").await.0, StatusCode::OK);
+}
+
+/// Accounts that sign in at the same moment under one new name: it ends with one of them, whichever came last.
+#[tokio::test(flavor = "multi_thread")]
+async fn accounts_that_ask_for_a_name_at_once_never_share_it() {
+    let app = App::start(&[], &[]).await;
+    for round in 0..15 {
+        let mut tries = tokio::task::JoinSet::new();
+        for sub in 0..6 {
+            let person =
+                json!({ "sub": format!("s-{sub}"), "preferred_username": format!("new{round}") });
+            tries.spawn(app.finish(app.back_as(person).await));
+        }
+        let mut lasting = 0;
+        for (status, signed_in) in tries.join_all().await {
+            assert_eq!(status, StatusCode::OK, "{signed_in}");
+            let session = signed_in["access_token"].as_str().unwrap();
+            lasting += usize::from(app.get(session, "/services").await.0 == StatusCode::OK);
+        }
+        assert_eq!(lasting, 1);
+    }
+}
+
+/// A sign-in waits behind another one whose names the disk is slow to write. Meanwhile an admin puts the name in a group,
+/// for the person who had it: what holds the name is read when the turn comes.
+#[tokio::test(flavor = "multi_thread")]
+async fn what_holds_a_name_is_read_when_its_turn_comes() {
+    let mut there = None;
+    let app = App::start_with(&[], &[], |state| there = Some(state.clone())).await;
+    let there = there.unwrap();
+    let Some(SignIn::Redirect(openid)) = there.sign_in.as_deref() else {
+        panic!("people do not sign in on the page of a provider");
+    };
+    let session = app.session(dave("s-3")).await;
+    app.call(&session, Method::POST, "/auth/logout", None).await;
+
+    let newcomer = app.finish(app.back_as(dave("s-4")).await);
+    let turn = openid.accounts.lock().await;
+    let newcomer = tokio::spawn(newcomer);
+    // Long enough for the newcomer to wait; if not, the group is filled all the same when they come.
+    std::thread::sleep(std::time::Duration::from_millis(300));
+    let filled = there
+        .store
+        .update(|config| config.groups[0].members.push("dave".into()));
+    filled.await.unwrap();
+    drop(turn);
+    assert_eq!(newcomer.await.unwrap().0, StatusCode::FORBIDDEN);
+    let (_, services) = app.get(&app.session(dave("s-3")).await, "/services").await;
+    assert_eq!(names(&services), ["billing"]);
+}
+
+/// A disk that does not answer until this is dropped: the file it writes first is a pipe, and opening one to write in it
+/// waits for someone who reads it.
+#[cfg(unix)]
+struct SlowDisk(std::path::PathBuf);
+
+#[cfg(unix)]
+impl SlowDisk {
+    fn at(data_dir: &std::path::Path) -> Self {
+        let pipe = data_dir.join("accounts.json.tmp");
+        let made = std::process::Command::new("mkfifo").arg(&pipe).status();
+        assert!(made.unwrap().success());
+        Self(pipe)
+    }
+}
+
+#[cfg(unix)]
+impl Drop for SlowDisk {
+    fn drop(&mut self) {
+        // Opened both ways, a pipe makes nobody wait.
+        let both = std::fs::OpenOptions::new()
+            .read(true)
+            .write(true)
+            .open(&self.0);
+        drop((both, std::fs::remove_file(&self.0)));
+    }
+}
+
+/// The disk is slow to write whose name it is now, and the browser of the newcomer leaves meanwhile: the account before
+/// is out already, and the newcomer is in.
+#[cfg(unix)]
+#[tokio::test(flavor = "multi_thread")]
+async fn a_name_changes_hands_whole_before_the_disk_is_waited_for() {
+    let mut there = None;
+    let app = App::start_with(&[], &[], |state| there = Some(state.clone())).await;
+    let there = there.unwrap();
+    let Some(SignIn::Redirect(openid)) = there.sign_in.as_deref() else {
+        panic!("people do not sign in on the page of a provider");
+    };
+    let before = app.session(dave("s-3")).await;
+    let slow = SlowDisk::at(&app.data_dir);
+    let newcomer = tokio::spawn(app.finish(app.back_as(dave("s-4")).await));
+    for _ in 0..500 {
+        if app.get(&before, "/services").await.0 == StatusCode::UNAUTHORIZED {
+            break;
+        }
+        tokio::time::sleep(std::time::Duration::from_millis(10)).await;
+    }
+    assert_eq!(
+        app.get(&before, "/services").await.0,
+        StatusCode::UNAUTHORIZED
+    );
+    assert!(openid.sessions.names().contains_key("dave"));
+    assert!(!newcomer.is_finished());
+    newcomer.abort();
+    let fill = |config: &mut MockConfig| config.groups[0].members.push("dave".into());
+    there.store.update(fill).await.unwrap();
+    drop(slow);
+    // The one who came back later finds the turn free, and the name another's.
+    assert_eq!(app.sign_in(dave("s-3")).await.0, StatusCode::FORBIDDEN);
+    assert_eq!(app.sign_in(dave("s-4")).await.0, StatusCode::OK);
 }
 
 #[tokio::test]
@@ -411,22 +561,31 @@ async fn only_the_way_in_that_is_set_up_answers() {
     assert_eq!(app.get(token, "/services").await.0, StatusCode::OK);
 }
 
-/// Each code tried costs a call to the provider: those it refuses count as wrong passwords do.
+/// Each code tried costs a call to the provider, and anyone may have one tried: those that sign nobody in count as wrong
+/// passwords do, whatever the provider says of them.
 #[tokio::test]
-async fn codes_that_the_provider_refuses_are_counted() {
-    let app = App::start(&[], &[]).await;
-    let refused = json!({ "error": "invalid_grant" });
-    app.fake.lie(Lies {
-        token_error: Some((StatusCode::BAD_REQUEST, refused)),
-        ..Default::default()
-    });
-    let back = app.go().await;
-    let mut answers = Vec::new();
-    for _ in 0..12 {
-        let finish = app.call("", Method::POST, "/auth/finish", Some(back.clone()));
-        answers.push(finish.await.0.as_u16());
+async fn codes_that_sign_nobody_in_are_counted() {
+    for (status, error) in [
+        (StatusCode::BAD_REQUEST, "invalid_grant"),
+        (StatusCode::UNAUTHORIZED, "invalid_client"),
+        (StatusCode::BAD_REQUEST, "invalid_request"),
+        (StatusCode::TOO_MANY_REQUESTS, "slow_down"),
+        (StatusCode::INTERNAL_SERVER_ERROR, "server_error"),
+    ] {
+        let app = App::start(&[], &[]).await;
+        app.fake.lie(Lies {
+            token_error: Some((status, json!({ "error": error }))),
+            ..Default::default()
+        });
+        let back = app.go().await;
+        let mut answers = Vec::new();
+        for _ in 0..12 {
+            answers.push(app.finish(back.clone()).await.0.as_u16());
+        }
+        let said = if error == "invalid_grant" { 401 } else { 503 };
+        let expected = [[said; 10].as_slice(), &[429; 2]].concat();
+        assert_eq!(answers, expected, "{error}");
+        // Going to the provider is not a guess.
+        app.go().await;
     }
-    assert_eq!(answers, [[401; 10].as_slice(), &[429; 2]].concat());
-    // Going to the provider is not a guess.
-    app.go().await;
 }

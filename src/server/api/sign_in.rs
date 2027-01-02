@@ -6,7 +6,7 @@ use crate::auth::accounts::Taken;
 use crate::auth::keycloak::KeycloakClient;
 use crate::auth::keys::AuthError;
 use crate::auth::openid::{NotSignedIn, OpenIdClient, SignedIn, Start};
-use crate::auth::sessions::{LIFE_MS, PREFIX};
+use crate::auth::sessions::{LIFE_MS, PREFIX, Person};
 use crate::i18n::tr;
 use crate::server::AppState;
 use axum::Json;
@@ -27,7 +27,7 @@ pub(super) async fn status(State(state): State<AppState>) -> Json<Status> {
     Json(Status {
         enabled: state.auth_config.enabled,
         show_reset_button: state.auth_config.show_reset_button,
-        provider: match &state.sign_in {
+        provider: match state.sign_in.as_deref() {
             Some(SignIn::Redirect(openid)) => Some(openid.settings().provider_host()),
             _ => None,
         },
@@ -44,7 +44,7 @@ pub(super) struct LoggedIn {
 }
 
 fn keycloak(state: &AppState) -> Result<&KeycloakClient, AppError> {
-    match &state.sign_in {
+    match state.sign_in.as_deref() {
         Some(SignIn::Password(keycloak)) => Ok(keycloak),
         Some(SignIn::Redirect(_)) => Err(AppError::Validation(tr(
             "No password is typed here: people sign in on the page of their identity provider.",
@@ -55,7 +55,7 @@ fn keycloak(state: &AppState) -> Result<&KeycloakClient, AppError> {
 }
 
 fn openid(state: &AppState) -> Result<&OpenIdClient, AppError> {
-    match &state.sign_in {
+    match state.sign_in.as_deref() {
         Some(SignIn::Redirect(openid)) => Ok(openid),
         Some(SignIn::Password(_)) => Err(AppError::Validation(tr(
             "People sign in here with a password: no page of an identity provider is configured.",
@@ -171,28 +171,19 @@ pub(super) async fn finish(
     let SignedIn { mut person, sub } = found.map_err(refused)?;
     person.is_super_admin |= state.auth_config.is_super_admin(&person.username);
 
-    let (accounts, auth_config) = (openid.accounts.clone(), state.auth_config.clone());
-    let (username, config) = (person.username.clone(), state.store.snapshot().await);
-    let known = tokio::task::spawn_blocking(move || {
-        let opening = auth_config.names_that_open(&config.groups);
-        accounts.sign_in(&username, &sub, &opening)
-    });
-    let known = known.await.map_err(|_| AppError::Unavailable)?;
-    if let Err(Taken) = known {
-        tracing::warn!(user = %person.username, "sign-in refused: the name belongs to another account of the provider");
-        return Err(AppError::NotSignedIn(
-            StatusCode::FORBIDDEN,
-            tr(
-                "The name \"{0}\" is the one of another account, which signed in here before you. If that person left, ask an administrator to take the name out of the groups, sign in, then have it added again.",
-                &[&person.username],
-            ),
-        ));
-    }
-    if known == Ok(true) {
-        openid.sessions.end_all_of(&person.username);
-    }
-    let session = openid.sessions.open(person.clone());
-    let session = session.ok_or(AppError::Unavailable)?;
+    let session = match open_session(&state, openid, person.clone(), sub).await {
+        Ok(session) => session.ok_or(AppError::Unavailable)?,
+        Err(Taken) => {
+            tracing::warn!(user = %person.username, "sign-in refused: the name belongs to another account of the provider");
+            return Err(AppError::NotSignedIn(
+                StatusCode::FORBIDDEN,
+                tr(
+                    "The name \"{0}\" is the one of another account, which signed in here before you. If that person left, ask an administrator to take the name out of the groups, sign in, then have it added again.",
+                    &[&person.username],
+                ),
+            ));
+        }
+    };
     tracing::info!(user = %person.username, super_admin = person.is_super_admin, "signed in");
     Ok(unkept(LoggedIn {
         access_token: session,
@@ -201,6 +192,35 @@ pub(super) async fn finish(
         username: person.username,
         is_super_admin: person.is_super_admin,
     }))
+}
+
+/// The session of `person`, `None` when the system gives no random numbers. One at a time, and as one step: the groups are
+/// read, the name taken, the sessions of the account that had it ended and this one opened, so that no name ever has the
+/// sessions of two accounts.
+async fn open_session(
+    state: &AppState,
+    openid: &OpenIdClient,
+    person: Person,
+    sub: String,
+) -> Result<Option<String>, Taken> {
+    let mut names = openid.accounts.lock().await;
+    let config = state.store.snapshot().await;
+    let (auth_config, sessions) = (state.auth_config.clone(), openid.sessions.clone());
+    // To its end, even if the browser leaves meanwhile; and the disk may be slow.
+    let opened = tokio::task::spawn_blocking(move || {
+        let opening = auth_config.names_that_open(&config.groups);
+        let signed_in = sessions.names();
+        // A right that the provider gave opens something too, for as long as its session lasts.
+        let held = |name: &str| opening.contains(name) || signed_in.get(name) == Some(&true);
+        let in_use = |name: &str| held(name) || signed_in.contains_key(name);
+        if !names.take(&person.username, &sub, held, in_use)? {
+            sessions.end_all_of(&person.username);
+        }
+        let session = sessions.open(person);
+        names.write();
+        Ok(session)
+    });
+    opened.await.unwrap_or(Ok(None))
 }
 
 fn refused(why: NotSignedIn) -> AppError {
@@ -250,7 +270,7 @@ fn refused(why: NotSignedIn) -> AppError {
 pub(super) async fn logout(State(state): State<AppState>, headers: HeaderMap) -> Response {
     let sent = headers.get(header::AUTHORIZATION);
     let sent = sent.and_then(|value| value.to_str().ok()?.strip_prefix("Bearer "));
-    if let (Some(SignIn::Redirect(openid)), Some(secret)) = (&state.sign_in, sent)
+    if let (Some(SignIn::Redirect(openid)), Some(secret)) = (state.sign_in.as_deref(), sent)
         && secret.starts_with(PREFIX)
     {
         openid.sessions.end(secret);

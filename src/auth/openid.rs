@@ -95,6 +95,12 @@ impl Settings {
         }
         let username_claim =
             lookup("OIDC_USERNAME_CLAIM").unwrap_or_else(|| "preferred_username".into());
+        // A path could lead to an address under another name than the one whose verification is asked for.
+        if username_claim.starts_with('/') {
+            return Err(format!(
+                "OIDC_USERNAME_CLAIM: \"{username_claim}\" is a path, which only OIDC_GROUPS_CLAIM may be: give the name of a claim, as in email"
+            ));
+        }
         let scopes = match lookup("OIDC_SCOPES") {
             Some(asked) if asked.split_whitespace().any(|scope| scope == "openid") => asked,
             Some(asked) => format!("openid {asked}"),
@@ -186,7 +192,7 @@ impl Provider {
                 said(&document.issuer)
             ));
         }
-        // An issuer reached over the network never sends this server to its own machine.
+        // An issuer reached over the network never has this server speak in clear, not even to its own machine.
         let on_this_machine = Url::parse(issuer).is_ok_and(|url| is_loopback(&url));
         let endpoint = |address: &str| {
             let url = Url::parse(address).ok();
@@ -595,7 +601,7 @@ fn check_id_token(
         Some(Value::Array(many)) if many.iter().any(|one| one == client_id) => many.len() > 1,
         _ => return Err("the ID token is for another client".into()),
     };
-    // Named with others, this client must be the one the token was issued to.
+    // Named with others, this client must be the one the token was issued to; the others are the provider's affair.
     if (others || claims.contains_key("azp")) && text("azp") != Some(client_id) {
         return Err("the ID token was issued to another client".into());
     }
@@ -615,8 +621,9 @@ fn check_id_token(
     }
 }
 
-/// A claim by its name, or by its path when that starts with `/` (`/realm_access/roles`).
-fn claim<'a>(claims: &'a Map<String, Value>, name: &str) -> Option<&'a Value> {
+/// The claim of the groups, by its name, or by its path when that starts with `/` (`/realm_access/roles`).
+fn groups_of<'a>(claims: &'a Map<String, Value>, settings: &Settings) -> Option<&'a Value> {
+    let name = settings.groups_claim.as_str();
     match name.strip_prefix('/') {
         None => claims.get(name),
         Some(path) => {
@@ -632,11 +639,10 @@ fn claim<'a>(claims: &'a Map<String, Value>, name: &str) -> Option<&'a Value> {
 
 /// Whether the ID token leaves out something that the settings need: the provider then says it elsewhere.
 fn missing(claims: &Map<String, Value>, settings: &Settings) -> bool {
-    let has = |name: &str| claim(claims, name).is_some();
     let name = &settings.username_claim;
-    !has(name)
-        || (name == EMAIL && !has("email_verified"))
-        || (settings.needs_groups() && !has(&settings.groups_claim))
+    !claims.contains_key(name)
+        || (name == EMAIL && !claims.contains_key("email_verified"))
+        || (settings.needs_groups() && groups_of(claims, settings).is_none())
 }
 
 /// Who the claims describe, each read in the first of `sources` that holds it.
@@ -644,11 +650,11 @@ fn person_of(sources: &[&Map<String, Value>], settings: &Settings) -> Result<Per
     let named = &settings.username_claim;
     // An address and its verification are read in the same place: one says nothing of the other elsewhere.
     let held = |claims: &&&Map<String, Value>| {
-        claim(claims, named).is_some() && (named != EMAIL || claims.contains_key("email_verified"))
+        claims.contains_key(named) && (named != EMAIL || claims.contains_key("email_verified"))
     };
     let source = sources.iter().find(held).or_else(|| {
         let mut sources = sources.iter();
-        sources.find(|claims| claim(claims, named).is_some())
+        sources.find(|claims| claims.contains_key(named))
     });
     let source = source.ok_or_else(|| NotSignedIn::NoName(named.clone()))?;
     // Some providers write a boolean as a text.
@@ -660,13 +666,13 @@ fn person_of(sources: &[&Map<String, Value>], settings: &Settings) -> Result<Per
     if named == EMAIL && !verified(source) {
         return Err(NotSignedIn::EmailNotVerified);
     }
-    let username = claim(source, named).and_then(Value::as_str);
+    let username = source.get(named).and_then(Value::as_str);
     let username = username.filter(|name| is_a_name(name));
     let username = username.ok_or_else(|| NotSignedIn::NoName(named.clone()))?;
 
     let mut groups = sources
         .iter()
-        .filter_map(|claims| claim(claims, &settings.groups_claim));
+        .filter_map(|claims| groups_of(claims, settings));
     let groups: Vec<&str> = match groups.next() {
         Some(Value::String(one)) => vec![one],
         Some(Value::Array(many)) => many.iter().filter_map(Value::as_str).collect(),
@@ -685,8 +691,9 @@ fn person_of(sources: &[&Map<String, Value>], settings: &Settings) -> Result<Per
 /// A name that is read as it is: no letter that nobody sees, no blank at its ends, and not one of those Mimicway gives
 /// itself to an API token or to no one.
 fn is_a_name(name: &str) -> bool {
-    static UNSEEN: std::sync::LazyLock<regex::Regex> =
-        std::sync::LazyLock::new(|| regex::Regex::new(r"\p{C}|\p{Zl}|\p{Zp}").unwrap());
+    static UNSEEN: std::sync::LazyLock<regex::Regex> = std::sync::LazyLock::new(|| {
+        regex::Regex::new(r"\p{C}|\p{Zl}|\p{Zp}|\p{Default_Ignorable_Code_Point}").unwrap()
+    });
     !name.is_empty()
         && name.len() <= MAX_NAME
         && name.trim() == name

@@ -15,13 +15,14 @@ use keycloak::KeycloakClient;
 use middleware::AuthUser;
 use openid::OpenIdClient;
 use std::collections::HashSet;
+use std::sync::Arc;
 use tokens::Scope;
 
 #[derive(Debug, Clone, Default)]
 pub struct AuthConfig {
     pub enabled: bool,
-    /// Where people sign in; there is one when `enabled`.
-    pub provider: Option<Provider>,
+    /// Where people sign in; there is one when `enabled`. Shared: these settings are copied for each call.
+    pub provider: Option<Arc<Provider>>,
     pub super_admins: Vec<String>,
     /// Whether the UI shows the full reset button when authentication is off (`SHOW_RESET_BUTTON`, hidden by
     /// default); with authentication on, the user's super-admin role decides. Display only: the server checks the
@@ -46,16 +47,19 @@ pub enum SignIn {
 
 impl SignIn {
     /// `None` without authentication. `data_dir` holds who signed in under which name.
-    pub fn open(config: &AuthConfig, data_dir: &std::path::Path) -> Result<Option<Self>, String> {
-        Ok(match config.provider.clone().filter(|_| config.enabled) {
-            None => None,
-            Some(Provider::Keycloak(settings)) => {
-                Some(Self::Password(KeycloakClient::new(settings)))
+    pub fn open(
+        config: &AuthConfig,
+        data_dir: &std::path::Path,
+    ) -> Result<Option<Arc<Self>>, String> {
+        let Some(provider) = config.provider.as_deref().filter(|_| config.enabled) else {
+            return Ok(None);
+        };
+        Ok(Some(Arc::new(match provider {
+            Provider::Keycloak(settings) => Self::Password(KeycloakClient::new(settings.clone())),
+            Provider::OpenId(settings) => {
+                Self::Redirect(OpenIdClient::open(settings.clone(), data_dir)?)
             }
-            Some(Provider::OpenId(settings)) => {
-                Some(Self::Redirect(OpenIdClient::open(settings, data_dir)?))
-            }
-        })
+        })))
     }
 }
 
@@ -69,13 +73,31 @@ impl AuthConfig {
         Self::from_lookup(crate::settings::env)
     }
 
+    /// Whether authentication is off although the environment seems to want it.
+    pub fn off_by_mistake() -> bool {
+        Self::seems_off_by_mistake(crate::settings::env)
+    }
+
+    /// `AUTH_ENABLED` is neither `true` nor `false`, or a provider is named for nothing.
+    fn seems_off_by_mistake(lookup: impl Fn(&str) -> Option<String>) -> bool {
+        let is = |value: &str, word: &str| value.eq_ignore_ascii_case(word);
+        match set(&lookup, "AUTH_ENABLED") {
+            Some(value) if is(&value, "true") => false,
+            Some(value) if !is(&value, "false") => true,
+            _ => Provider::VARIABLES
+                .iter()
+                .any(|names| names.iter().any(|name| set(&lookup, name).is_some())),
+        }
+    }
+
     fn from_lookup(lookup: impl Fn(&str) -> Option<String>) -> Result<Self, String> {
-        let is_true = |name: &str| lookup(name).is_some_and(|v| v.eq_ignore_ascii_case("true"));
+        let is_true =
+            |name: &str| set(&lookup, name).is_some_and(|v| v.eq_ignore_ascii_case("true"));
         let enabled = is_true("AUTH_ENABLED");
         Ok(Self {
             enabled,
             provider: match enabled {
-                true => Some(Provider::from_lookup(&lookup)?),
+                true => Some(Arc::new(Provider::from_lookup(&lookup)?)),
                 false => None,
             },
             super_admins: list(lookup("SUPER_ADMINS")),
@@ -98,19 +120,23 @@ impl AuthConfig {
 }
 
 impl Provider {
+    const VARIABLES: [&[&str]; 4] = [
+        &KEYCLOAK,
+        &[KEYCLOAK_ISSUER],
+        &openid::REQUIRED,
+        &openid::OPTIONAL,
+    ];
+
     /// The table of decision 8: which way in the variables turn on, an empty one counting as not set.
     fn from_lookup(lookup: impl Fn(&str) -> Option<String>) -> Result<Self, String> {
-        let set = |name: &str| {
-            let value = lookup(name)?.trim().to_string();
-            (!value.is_empty()).then_some(value)
-        };
+        let set = |name: &str| set(&lookup, name);
         let any = |names: &[&str]| names.iter().any(|name| set(name).is_some());
         let missing = |names: &[&str]| {
             let missing = names.iter().filter(|name| set(name).is_none());
             missing.copied().collect::<Vec<_>>().join(", ")
         };
-        let keycloak = any(&KEYCLOAK) || any(&[KEYCLOAK_ISSUER]);
-        let openid = any(&openid::REQUIRED) || any(&openid::OPTIONAL);
+        let [keycloak, its_issuer, openid, its_options] = Self::VARIABLES.map(any);
+        let (keycloak, openid) = (keycloak || its_issuer, openid || its_options);
         if keycloak && openid {
             return Err(
                 "AUTH_ENABLED=true with both KEYCLOAK_* and OIDC_* variables: keep one of the two ways to sign in"
@@ -147,6 +173,12 @@ impl Provider {
             issuer: issuer.trim_end_matches('/').into(),
         }))
     }
+}
+
+/// The value of a setting without the blanks around it, an empty one counting as not set.
+fn set(lookup: impl Fn(&str) -> Option<String>, name: &str) -> Option<String> {
+    let value = lookup(name)?.trim().to_string();
+    (!value.is_empty()).then_some(value)
 }
 
 /// The entries of a setting, separated by commas.
@@ -397,7 +429,9 @@ mod tests {
             ("OIDC_CLIENT_ID", "mimicway"),
             ("OIDC_REDIRECT_URI", "https://mimicway.example.com/"),
         ];
-        for auth in [None, Some("false"), Some("1"), Some("TRUE")] {
+        // A file of variables written on Windows ends its lines with a carriage return.
+        let written = ["false", "1", "TRUE", "true\r"].map(Some);
+        for auth in [None].into_iter().chain(written) {
             for set in 0..1_u32 << values.len() {
                 let given = |n: usize| set & (1 << n) != 0;
                 let mut pairs: Vec<(&str, &str)> = values
@@ -411,7 +445,7 @@ mod tests {
                 let way = match (&read, auth) {
                     (Err(_), _) => "refused",
                     (Ok(config), _) if !config.enabled => "open",
-                    (Ok(config), _) => match config.provider {
+                    (Ok(config), _) => match config.provider.as_deref() {
                         Some(Provider::Keycloak(_)) => "password",
                         Some(Provider::OpenId(_)) => "redirect",
                         None => "half-protected",
@@ -424,6 +458,9 @@ mod tests {
                     _ => "refused",
                 };
                 assert_eq!(way, expected, "AUTH_ENABLED {auth:?}, {pairs:?}: {read:?}");
+                let warned = AuthConfig::seems_off_by_mistake(vars(&pairs));
+                let mistaken = way == "open" && (auth == Some("1") || set != 0);
+                assert_eq!(warned, mistaken, "AUTH_ENABLED {auth:?}, {pairs:?}");
                 // What is missing is named, and nothing else.
                 if let (Err(said), Some("TRUE"), true) = (&read, auth, of(0) == 0 || of(3) == 0) {
                     for (n, (name, _)) in values.iter().enumerate() {
@@ -468,7 +505,7 @@ mod tests {
         ]))
         .unwrap();
         assert!(cfg.enabled);
-        let Some(Provider::Keycloak(settings)) = cfg.provider else {
+        let Some(Provider::Keycloak(settings)) = cfg.provider.as_deref() else {
             panic!("not Keycloak");
         };
         assert_eq!(settings.issuer, "https://login.example.com/realms/realm");

@@ -68,7 +68,7 @@ pub struct AppState {
     pub call_limits: faults::CallLimits,
     pub callbacks: callbacks::Waiting,
     pub auth_config: AuthConfig,
-    pub sign_in: Option<SignIn>,
+    pub sign_in: Option<std::sync::Arc<SignIn>>,
     pub api_tokens: crate::auth::tokens::ApiTokens,
     pub script_engine: ScriptEngine,
     pub ping_cache: PingCache,

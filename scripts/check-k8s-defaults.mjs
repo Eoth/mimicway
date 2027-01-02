@@ -164,10 +164,19 @@ const OPENID = {
   'auth.openid.clientId': 'mimicway',
   'auth.openid.redirectUri': 'https://mimicway.example.com/',
 };
+// What goes with each, and would be dropped without a word if the other were the way in.
+const KEYCLOAK_OPTIONS = { 'auth.keycloak.issuer': 'https://login.example.com/realms/my-realm' };
+const OPENID_OPTIONS = {
+  'auth.openid.existingSecret': 'mimicway-openid',
+  'auth.openid.caConfigMap': 'company-ca',
+  'auth.openid.signInGroups[0]': 'testers',
+  'auth.openid.adminGroups[0]': 'platform',
+};
 
 /**
  * Every way to give the required settings of the two sign-ins, or leave them out, with the words of its refusal: `null`
- * for the two that open one way in, and only one (decisions/0008-sign-in-through-any-openid-provider.md).
+ * for the two that open one way in, and only one (decisions/0008-sign-in-through-any-openid-provider.md). Then each way
+ * in with one option of the other.
  */
 export function signInCases() {
   const subsets = (all) =>
@@ -179,12 +188,18 @@ export function signInCases() {
     const missing = all.find((name) => ![...openid, ...keycloak].some(([given]) => given === name));
     return missing ? `${missing} is required` : null;
   };
-  return subsets(OPENID).flatMap((openid) =>
+  const all = subsets(OPENID).flatMap((openid) =>
     subsets(KEYCLOAK).map((keycloak) => ({
       set: Object.fromEntries([...openid, ...keycloak]),
       says: says(openid, keycloak),
     })),
   );
+  const mixed = (way, options) =>
+    Object.entries(options).map(([name, value]) => ({
+      set: { ...way, [name]: value },
+      says: 'keep one of the two ways to sign in',
+    }));
+  return [...all, ...mixed(KEYCLOAK, OPENID_OPTIONS), ...mixed(OPENID, KEYCLOAK_OPTIONS)];
 }
 
 // What the chart may have that the base has not: the labels Helm wants and the pod is also selected by, the pod's

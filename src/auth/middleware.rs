@@ -8,6 +8,7 @@ use axum::extract::{Request, State};
 use axum::http::{Method, StatusCode};
 use axum::middleware::Next;
 use axum::response::{IntoResponse, Response};
+use std::sync::Arc;
 
 pub(super) const ANONYMOUS: &str = "anonymous";
 
@@ -85,7 +86,7 @@ fn refused_token(why: tokens::Refused) -> Response {
 /// Judges an API token or a session again once the body of its call has come, which takes as long as the caller wants: a
 /// token revoked meanwhile, or that lost a group, does nothing more, nor does a session that ended.
 pub async fn still_opens(
-    State((api_tokens, sign_in)): State<(ApiTokens, Option<SignIn>)>,
+    State((api_tokens, sign_in)): State<(ApiTokens, Option<Arc<SignIn>>)>,
     mut req: Request<Body>,
     next: Next,
 ) -> Response {
@@ -97,7 +98,7 @@ pub async fn still_opens(
                 Ok(token) => drop(req.extensions_mut().insert(AuthUser::of_token(token))),
                 Err(why) => return refused_token(why),
             }
-        } else if let Some(SignIn::Redirect(openid)) = &sign_in
+        } else if let Some(SignIn::Redirect(openid)) = sign_in.as_deref()
             && openid.sessions.check(&secret).is_none()
         {
             return refused_person();
@@ -119,7 +120,7 @@ fn bearer(req: &Request<Body>) -> Option<String> {
 
 pub async fn auth_middleware(
     auth_config: AuthConfig,
-    sign_in: Option<SignIn>,
+    sign_in: Option<Arc<SignIn>>,
     api_tokens: ApiTokens,
     mut req: Request<Body>,
     next: Next,
@@ -176,7 +177,7 @@ pub async fn auth_middleware(
         return next.run(req).await;
     }
 
-    let person = match &sign_in {
+    let person = match &*sign_in {
         SignIn::Password(keycloak) => {
             let username = keycloak.validate_token(&token).await;
             username.map(|username| Person {
@@ -229,12 +230,12 @@ mod tests {
     fn enabled_auth_config(keycloak_url: String, super_admins: Vec<String>) -> AuthConfig {
         AuthConfig {
             enabled: true,
-            provider: Some(Provider::Keycloak(keycloak::Settings {
+            provider: Some(Arc::new(Provider::Keycloak(keycloak::Settings {
                 url: keycloak_url,
                 realm: "test-realm".into(),
                 client_id: "mimicway".into(),
                 issuer: String::new(),
-            })),
+            }))),
             super_admins,
             ..Default::default()
         }

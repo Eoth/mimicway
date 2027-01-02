@@ -2,47 +2,56 @@
 //!
 //! The groups and `SUPER_ADMINS` hold names, which people read; the only stable identity of someone is the `sub` their
 //! provider gives them. A name may change hands there: someone leaves, and a newcomer takes it. So the first account
-//! that signs in under a name keeps it, and another one is refused for as long as the name opens something here.
+//! that signs in under a name keeps it, and another one is refused for as long as the name is held, that is, for as long
+//! as it opens something here. A name that opens nothing goes to whoever comes: refusing them too would let anyone keep
+//! its owner out. Every session is the one of the account its name belongs to: those of the account before end first.
 //!
 //! Kept in the data directory, in a file of its own: the SHA-256 of each `sub`, the names, and the issuer they are true
 //! for.
 use super::tokens::{now_ms, replace_file};
 use crate::store::Digest;
 use serde::{Deserialize, Serialize};
-use std::collections::{BTreeMap, HashSet};
+use std::collections::BTreeMap;
 use std::path::{Path, PathBuf};
-use std::sync::{Arc, Mutex};
+use std::sync::Arc;
+use tokio::sync::{Mutex, OwnedMutexGuard};
 
 const FILE: &str = "accounts.json";
-/// Past it, the oldest names that open nothing are forgotten.
+/// Past it, a name that is not in use is forgotten for each new one: the one whose last sign-in is the oldest.
 const MAX_ACCOUNTS: usize = 10_000;
 
 #[derive(Debug, Default, PartialEq, Serialize, Deserialize)]
 struct Kept {
     issuer: String,
     names: BTreeMap<String, Account>,
+    /// The file lacks a name: the disk refused it.
+    #[serde(skip)]
+    unwritten: bool,
 }
 
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 struct Account {
     sub_sha256: String,
-    /// In milliseconds since the epoch.
-    since: u64,
-}
-
-#[derive(Default)]
-struct Inner {
-    /// `None` keeps them in memory only, for tests.
-    file: Option<PathBuf>,
-    kept: Mutex<Kept>,
+    /// In milliseconds since the epoch; written along with the next new name.
+    last_sign_in: u64,
 }
 
 #[derive(Clone, Default)]
-pub struct Accounts(Arc<Inner>);
+pub struct Accounts {
+    /// `None` keeps them in memory only, for tests.
+    file: Option<PathBuf>,
+    kept: Arc<Mutex<Kept>>,
+}
 
-/// The name is another account's, and opens something.
+/// The name is another account's, and is held.
 #[derive(Debug, PartialEq, Eq)]
 pub struct Taken;
+
+/// The names, while no other sign-in reads or changes them.
+pub struct Names {
+    file: Option<PathBuf>,
+    kept: OwnedMutexGuard<Kept>,
+}
 
 impl Accounts {
     /// Reads who goes by which name with this issuer. A file that cannot be read stops the server: without it, whoever
@@ -72,62 +81,98 @@ impl Accounts {
             }
             kept = Kept {
                 issuer: issuer.into(),
-                names: BTreeMap::new(),
+                ..Kept::default()
             };
         }
-        Ok(Self(Arc::new(Inner {
+        Ok(Self {
             file: Some(file),
-            kept: Mutex::new(kept),
-        })))
+            kept: Arc::new(Mutex::new(kept)),
+        })
     }
 
-    /// The account `sub` signs in under `name`: whether it was another account's until now. `opening`: the names that open
-    /// something now. Waits for the disk when the account is new to the name.
-    pub fn sign_in(&self, name: &str, sub: &str, opening: &HashSet<&str>) -> Result<bool, Taken> {
+    /// One sign-in at a time: whoever holds this reads what holds a name, takes it and opens the session with nobody in
+    /// between.
+    pub async fn lock(&self) -> Names {
+        Names {
+            file: self.file.clone(),
+            kept: self.kept.clone().lock_owned().await,
+        }
+    }
+}
+
+impl Names {
+    /// Gives `name` to the account `sub`, unless it is another's and `held`. Whether it was that account's already: if
+    /// not, the sessions under this name are not its own. `in_use`: the names that are not forgotten to make room.
+    pub fn take(
+        &mut self,
+        name: &str,
+        sub: &str,
+        held: impl Fn(&str) -> bool,
+        in_use: impl Fn(&str) -> bool,
+    ) -> Result<bool, Taken> {
         let sub_sha256 = Digest::of(sub.as_bytes()).to_string();
-        // Held while the file is written: the last write holds the last change.
-        let mut kept = self.0.kept.lock().unwrap_or_else(|e| e.into_inner());
-        if let Some(account) = kept.names.get(name) {
-            if account.sub_sha256 == sub_sha256 {
-                return Ok(false);
+        let kept = &mut *self.kept;
+        let already = match kept.names.get(name) {
+            Some(account) if account.sub_sha256 == sub_sha256 => true,
+            Some(_) if held(name) => return Err(Taken),
+            Some(_) => false,
+            None => {
+                if kept.names.len() >= MAX_ACCOUNTS {
+                    let free = kept.names.iter().filter(|(name, _)| !in_use(name));
+                    let oldest = free.min_by_key(|(_, account)| account.last_sign_in);
+                    if let Some(oldest) = oldest.map(|(name, _)| name.clone()) {
+                        kept.names.remove(&oldest);
+                    }
+                }
+                false
             }
-            if opening.contains(name) {
-                return Err(Taken);
-            }
-        } else if kept.names.len() >= MAX_ACCOUNTS {
-            let useless = kept
-                .names
-                .iter()
-                .filter(|(name, _)| !opening.contains(name.as_str()));
-            let oldest = useless.min_by_key(|(_, account)| account.since);
-            if let Some(oldest) = oldest.map(|(name, _)| name.clone()) {
-                kept.names.remove(&oldest);
+        };
+        let account = Account {
+            sub_sha256,
+            last_sign_in: now_ms(),
+        };
+        kept.names.insert(name.into(), account);
+        kept.unwritten |= !already;
+        Ok(already)
+    }
+
+    /// Writes a name that the file lacks, and waits for the disk. One that is full must not lock out who would make room
+    /// on it: the name stays held in memory, and the next sign-in, whoever it is, writes it.
+    pub fn write(&mut self) {
+        let Some(file) = self.file.as_deref().filter(|_| self.kept.unwritten) else {
+            return;
+        };
+        let json = serde_json::to_vec_pretty(&*self.kept).map_err(std::io::Error::from);
+        match json.and_then(|json| replace_file(file, &json)) {
+            Ok(()) => self.kept.unwritten = false,
+            Err(error) => {
+                tracing::error!(%error, "who signed in under this name was not written: if the server stops before the next sign-in, the first account to use the name keeps it");
             }
         }
-        let since = now_ms();
-        let before = kept
-            .names
-            .insert(name.into(), Account { sub_sha256, since });
-        // A disk that is full must not lock out who would make room on it: the name stays held in memory.
-        if let Some(file) = &self.0.file
-            && let Err(error) = serde_json::to_vec_pretty(&*kept)
-                .map_err(std::io::Error::from)
-                .and_then(|json| replace_file(file, &json))
-        {
-            tracing::error!(%error, "who signed in under this name was not written: after a restart, the first account to use it keeps it");
-        }
-        Ok(before.is_some())
     }
 }
 
 #[cfg(test)]
 mod tests {
     use super::*;
+    use futures_util::FutureExt;
 
     const HERE: &str = "https://id.example.com";
 
-    fn opening(names: &[&'static str]) -> HashSet<&'static str> {
-        names.iter().copied().collect()
+    fn names(accounts: &Accounts) -> Names {
+        accounts
+            .lock()
+            .now_or_never()
+            .expect("nobody else has them")
+    }
+
+    /// Signs in while `held` are the names that open something. Whether the name was that account's already.
+    fn sign_in(accounts: &Accounts, name: &str, sub: &str, held: &[&str]) -> Result<bool, Taken> {
+        let mut names = names(accounts);
+        let is_held = |name: &str| held.contains(&name);
+        let already = names.take(name, sub, is_held, is_held)?;
+        names.write();
+        Ok(already)
     }
 
     fn data_dir() -> PathBuf {
@@ -135,33 +180,31 @@ mod tests {
     }
 
     #[test]
-    fn a_name_that_opens_something_stays_with_its_first_account() {
+    fn a_name_that_is_held_stays_with_its_first_account() {
         let accounts = Accounts::default();
-        let held = opening(&["alice"]);
-        assert_eq!(accounts.sign_in("alice", "1", &held), Ok(false));
-        assert_eq!(accounts.sign_in("alice", "2", &held), Err(Taken));
-        assert_eq!(accounts.sign_in("alice", "1", &held), Ok(false));
+        assert_eq!(sign_in(&accounts, "alice", "1", &["alice"]), Ok(false));
+        assert_eq!(sign_in(&accounts, "alice", "2", &["alice"]), Err(Taken));
+        assert_eq!(sign_in(&accounts, "alice", "1", &["alice"]), Ok(true));
         // Two names, one account: a person renamed at the provider.
-        assert_eq!(accounts.sign_in("alicia", "1", &held), Ok(false));
+        assert_eq!(sign_in(&accounts, "alicia", "1", &["alice"]), Ok(false));
     }
 
     #[test]
-    fn a_name_that_opens_nothing_goes_to_the_account_that_uses_it() {
+    fn a_name_that_nothing_holds_goes_to_the_account_that_uses_it() {
         let accounts = Accounts::default();
-        assert_eq!(accounts.sign_in("alice", "1", &opening(&[])), Ok(false));
-        assert_eq!(accounts.sign_in("alice", "2", &opening(&[])), Ok(true));
-        // Once a group holds it, the account that has it now keeps it.
-        let held = opening(&["alice"]);
-        assert_eq!(accounts.sign_in("alice", "1", &held), Err(Taken));
-        assert_eq!(accounts.sign_in("alice", "2", &held), Ok(false));
+        assert_eq!(sign_in(&accounts, "alice", "1", &[]), Ok(false));
+        assert_eq!(sign_in(&accounts, "alice", "2", &["bob"]), Ok(false));
+        // Once a group has it, the account that has it now keeps it.
+        assert_eq!(sign_in(&accounts, "alice", "1", &["alice"]), Err(Taken));
+        assert_eq!(sign_in(&accounts, "alice", "2", &["alice"]), Ok(true));
     }
 
     #[test]
     fn who_goes_by_a_name_outlives_a_restart_and_another_issuer_is_confirmed() {
         let dir = data_dir();
-        let held = opening(&["alice"]);
+        let held = ["alice"];
         let first = Accounts::open(&dir, HERE, None).unwrap();
-        assert_eq!(first.sign_in("alice", "secret-sub", &held), Ok(false));
+        assert_eq!(sign_in(&first, "alice", "secret-sub", &held), Ok(false));
         let written = std::fs::read_to_string(dir.join(FILE)).unwrap();
         assert!(
             written.contains("alice") && !written.contains("secret-sub"),
@@ -169,7 +212,7 @@ mod tests {
         );
 
         let again = Accounts::open(&dir, HERE, None).unwrap();
-        assert_eq!(again.sign_in("alice", "2", &held), Err(Taken));
+        assert_eq!(sign_in(&again, "alice", "2", &held), Err(Taken));
 
         let there = "https://id.example.org";
         for former in [None, Some(there), Some("https://id.example.net")] {
@@ -177,10 +220,26 @@ mod tests {
             assert!(why.contains(&format!("OIDC_FORMER_ISSUER={HERE}")), "{why}");
         }
         let elsewhere = Accounts::open(&dir, there, Some(HERE)).unwrap();
-        assert_eq!(elsewhere.sign_in("alice", "2", &held), Ok(false));
+        assert_eq!(sign_in(&elsewhere, "alice", "2", &held), Ok(false));
         // The former one left named does no harm: the accounts are those of the new one from now on.
         let again = Accounts::open(&dir, there, Some(HERE)).unwrap();
-        assert_eq!(again.sign_in("alice", "1", &held), Err(Taken));
+        assert_eq!(sign_in(&again, "alice", "1", &held), Err(Taken));
+    }
+
+    /// A team that is all there signs nobody new in: its own next sign-in is the one that writes.
+    #[test]
+    fn a_name_that_the_disk_refused_is_written_by_the_next_sign_in() {
+        let dir = data_dir();
+        let accounts = Accounts::open(&dir, HERE, None).unwrap();
+        // A directory of that name: the file cannot be put there.
+        let in_the_way = dir.join(FILE);
+        std::fs::create_dir(&in_the_way).unwrap();
+        assert_eq!(sign_in(&accounts, "alice", "1", &["alice"]), Ok(false));
+        assert_eq!(sign_in(&accounts, "alice", "2", &["alice"]), Err(Taken));
+        std::fs::remove_dir(&in_the_way).unwrap();
+        assert_eq!(sign_in(&accounts, "alice", "1", &["alice"]), Ok(true));
+        let again = Accounts::open(&dir, HERE, None).unwrap();
+        assert_eq!(sign_in(&again, "alice", "2", &["alice"]), Err(Taken));
     }
 
     #[test]
@@ -197,7 +256,7 @@ mod tests {
         use std::os::unix::fs::PermissionsExt;
         let dir = data_dir();
         let accounts = Accounts::open(&dir, HERE, None).unwrap();
-        accounts.sign_in("alice", "1", &opening(&[])).unwrap();
+        sign_in(&accounts, "alice", "1", &[]).unwrap();
         let mode = std::fs::metadata(dir.join(FILE))
             .unwrap()
             .permissions()
@@ -206,14 +265,43 @@ mod tests {
     }
 
     #[test]
-    fn the_names_kept_are_bounded_and_those_that_open_something_stay() {
+    fn the_names_kept_are_bounded_and_those_held_or_used_last_stay() {
         let accounts = Accounts::default();
-        let held = opening(&["first"]);
-        accounts.sign_in("first", "0", &held).unwrap();
-        for n in 1..MAX_ACCOUNTS + 5 {
-            accounts.sign_in(&format!("user{n}"), "1", &held).unwrap();
+        let long_ago = |n: usize| Account {
+            sub_sha256: Digest::of(b"1").to_string(),
+            last_sign_in: n as u64,
+        };
+        let numbered = (0..MAX_ACCOUNTS).map(|n| (format!("user{n}"), long_ago(n)));
+        names(&accounts).kept.names = numbered.collect();
+        // The first of them is held, and the second one signs in again.
+        let held = ["user0"];
+        sign_in(&accounts, "user1", "1", &held).unwrap();
+        for newcomer in ["one", "two"] {
+            sign_in(&accounts, newcomer, "2", &held).unwrap();
         }
-        assert_eq!(accounts.0.kept.lock().unwrap().names.len(), MAX_ACCOUNTS);
-        assert_eq!(accounts.sign_in("first", "2", &held), Err(Taken));
+        let kept = names(&accounts).kept.names.clone();
+        assert_eq!(kept.len(), MAX_ACCOUNTS);
+        for (name, stays) in [
+            ("user0", true),
+            ("user1", true),
+            ("user2", false),
+            ("user3", false),
+            ("user4", true),
+            ("one", true),
+        ] {
+            assert_eq!(kept.contains_key(name), stays, "{name}");
+        }
+        assert_eq!(sign_in(&accounts, "user0", "2", &held), Err(Taken));
+        // Someone is signed in under the oldest one: another account may take it, and it is not forgotten.
+        let mut names = names(&accounts);
+        let taken = names.take(
+            "three",
+            "2",
+            |_| false,
+            |name| ["user0", "user4"].contains(&name),
+        );
+        assert_eq!(taken, Ok(false));
+        let kept = |name: &str| names.kept.names.contains_key(name);
+        assert!(kept("user4") && !kept("user5"));
     }
 }

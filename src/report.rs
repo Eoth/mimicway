@@ -244,7 +244,7 @@ fn flows(
         },
         Flow {
             name: "Identity provider",
-            leads_to: match &auth.provider {
+            leads_to: match auth.provider.as_deref() {
                 Some(Provider::Keycloak(keycloak)) => origin_of(&keycloak.url, "KEYCLOAK_URL"),
                 Some(Provider::OpenId(openid)) => format!(
                     "{}, and the addresses its discovery document names",

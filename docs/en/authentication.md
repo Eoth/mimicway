@@ -53,9 +53,9 @@ Whoever runs Mimicway does this once, with environment variables read at startup
 
 Keycloak is tried by hand for each change of this part, and the rules of OpenID Connect by [the conformance suite of the OpenID Foundation](https://openid.net/certification/testing/). The other lines come from what each provider publishes: nobody has tried them with a real account yet, so [tell us](https://github.com/Eoth/mimicway/issues) what differs.
 
-**Who is who.** Your groups and `SUPER_ADMINS` hold names: by default the `preferred_username` of the provider. The first account that signs in under a name keeps it. If the provider later gives that name to someone else, Mimicway refuses the newcomer as long as a group holds the name: take it out of the groups, let them sign in, then add it again. These accounts are in `accounts.json`, in the data directory; exports and backups leave them out.
+**Who is who.** Your groups and `SUPER_ADMINS` hold names: by default the `preferred_username` of the provider. The first account that signs in under a name keeps it. If the provider later gives that name to someone else, Mimicway refuses the newcomer as long as a group holds the name: take it out of the groups, let the newcomer sign in, then add it again. Choose a name that your provider gives to one person at a time and that people cannot change themselves: one that anybody may take goes to whoever comes first. These accounts are in `accounts.json`, in the data directory; exports and backups leave them out: copy that file too when you move Mimicway to another machine. After restoring an old backup, read its groups again: a name in them may have changed hands since.
 
-**When you change provider**, a name may belong to someone else over there. Mimicway refuses to start until `OIDC_FORMER_ISSUER` holds the former address: look at your groups first.
+**When you change provider**, a name may belong to someone else over there. Mimicway refuses to start until `OIDC_FORMER_ISSUER` holds the former address: look at your groups first. With Entra ID, another application (`OIDC_CLIENT_ID`) changes the identity of everyone too, and nobody gets their name back: look at your groups, stop Mimicway, delete `accounts.json` and start it again.
 
 ### Signing in with a Keycloak password
 

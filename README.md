@@ -322,7 +322,7 @@ helm install mimicway oci://ghcr.io/eoth/charts/mimicway --version 0.6.0 --names
 
 Authentication is on, and the pod may connect to nothing but name resolution: `networkPolicy.egress` opens the way to your identity provider and to the backends you proxy, `ingress` the route to the interface, over TLS. On a cluster of your own, `--set auth.enabled=false` is enough. [k8s/README.md](k8s/README.md#with-helm) has an example of each.
 
-Without Helm, [k8s/](k8s/) holds a Kustomize base (a single-replica Deployment with a read-only root file system, no privilege escalation, every capability dropped and no service account token, a PersistentVolumeClaim, a Service, a NetworkPolicy that refuses outbound traffic but name resolution) and three overlays: a standard `Ingress` or Gloo Edge, both over TLS, and `local`, without routing nor authentication, for a cluster of one's own. The base turns authentication on: set those of your identity provider first, or Mimicway refuses to start. See [k8s/README.md](k8s/README.md).
+Without Helm, [k8s/](k8s/) holds a Kustomize base (a single-replica Deployment with a read-only root file system, no privilege escalation, every capability dropped and no service account token, a PersistentVolumeClaim, a Service, a NetworkPolicy that refuses outbound traffic but name resolution) and three overlays: a standard `Ingress` or Gloo Edge, both over TLS, and `local`, without routing nor authentication, for a cluster of one's own. The base turns authentication on: fill in the settings of your identity provider first, or Mimicway refuses to start. See [k8s/README.md](k8s/README.md).
 
 ```bash
 cd k8s/ingress

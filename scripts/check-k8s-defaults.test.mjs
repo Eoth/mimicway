@@ -176,7 +176,7 @@ test('every directory with a kustomization but the base is an overlay to check',
 
 test('the settings of the two sign-ins are tried in every combination, and two of them open one way in', () => {
   const cases = signInCases();
-  assert.equal(new Set(cases.map(({ set }) => JSON.stringify(Object.keys(set)))).size, 64);
+  assert.equal(new Set(cases.map(({ set }) => JSON.stringify(Object.keys(set)))).size, 64 + 5);
   const open = cases.filter(({ says }) => says === null).map(({ set }) => Object.keys(set));
   assert.deepEqual(open, [
     ['auth.keycloak.url', 'auth.keycloak.realm', 'auth.keycloak.clientId'],

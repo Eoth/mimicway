@@ -120,7 +120,11 @@ async fn main() {
 
     let sign_in =
         SignIn::open(&auth_config, &data_dir).unwrap_or_else(|message| exit_with(&message));
-    match &sign_in {
+    match sign_in.as_deref() {
+        None if AuthConfig::off_by_mistake() => tracing::warn!(
+            "auth disabled, although the settings seem to want it: AUTH_ENABLED must be true. Whoever reaches this \
+             server may change everything"
+        ),
         None => tracing::info!("auth disabled"),
         Some(SignIn::Password(keycloak)) => tracing::warn!(
             realm = %keycloak.realm_url(),

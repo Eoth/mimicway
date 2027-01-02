@@ -2,10 +2,9 @@
 //! are never counted here: this middleware sits on the routes of the API alone.
 //!
 //! - **Failed sign-ins** (`LOGIN_FAILURES_PER_MINUTE`, 10), per address: that many at once, then one more each time a
-//!   share of the minute has passed. A sign-in takes its place before the provider is asked and gets it back unless the
-//!   answer is 401: a thousand guesses sent together are refused past the tenth, and a sign-in that succeeds, or that
-//!   the provider could not judge, costs nothing. One whose client left before the answer
-//!   keeps its place.
+//!   share of the minute has passed. A sign-in takes its place before the provider is asked, and gets it back when it
+//!   succeeds: a thousand guesses sent together are refused past the tenth, and each call that one costs to the provider
+//!   is bounded, whatever it answers. One whose client left before the answer keeps its place.
 //! - **Calls that change something** (`API_WRITES_PER_MINUTE`, 1,200: every method but `GET`, `HEAD` and `OPTIONS`),
 //!   per signed-in user, or per address without authentication. They are counted once the token is checked: a flood of
 //!   calls without a valid one is answered 401 and takes nothing from anyone.
@@ -35,7 +34,7 @@ use std::time::{Duration, Instant};
 
 const DEFAULT_LOGIN_FAILURES: u32 = 10;
 const DEFAULT_API_WRITES: u32 = 1200;
-/// The routes that a guess goes through: a password, or a code of the provider, which costs a call to it.
+/// The routes that a guess goes through: a password, or a code of the provider. Each costs a call to it.
 const SIGN_IN: [&str; 2] = ["/auth/login", "/auth/finish"];
 pub(super) const PROXIES_SETTING: &str = "TRUSTED_PROXIES";
 const MINUTE: Duration = Duration::from_secs(60);
@@ -380,7 +379,7 @@ pub(crate) async fn throttle_sign_ins(
         return limits.refuse(Limit::FailedSignIns, &client, &req, wait);
     }
     let response = next.run(req).await;
-    if response.status() != StatusCode::UNAUTHORIZED {
+    if response.status().is_success() {
         rate.give_back(&client);
     }
     response

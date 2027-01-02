@@ -85,7 +85,9 @@ impl Fake {
                 "iss": own.get().unwrap(), "aud": "mimicway", "sub": "s-1", "nonce": heard.nonce,
                 "iat": now(), "exp": now() + 120, "preferred_username": "alice",
             });
-            let signed = signer.sign(&merged(truth, &lies.id_token));
+            let of_the_code = serde_json::from_str(&heard.token_form["code"]).unwrap_or_default();
+            let claims = merged(merged(truth, &lies.id_token), &of_the_code);
+            let signed = signer.sign(&claims);
             let id_token = lies.raw_id_token.clone().unwrap_or(signed);
             let answer = match &lies.token_error {
                 Some((status, error)) => (*status, Json(error.clone())),
@@ -129,6 +131,11 @@ impl Fake {
 
     pub(crate) fn client(&self, more: &[(&str, &str)]) -> OpenIdClient {
         OpenIdClient::open(self.settings(more), &temp_data_dir("openid")).unwrap()
+    }
+
+    /// A code whose ID token says this besides, for sign-ins that are under way at the same time.
+    pub(crate) fn code_for(claims: &Value) -> String {
+        claims.to_string()
     }
 
     pub(crate) fn lie(&self, lies: Lies) {

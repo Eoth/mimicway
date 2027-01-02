@@ -26,8 +26,9 @@ helm.sh/chart: {{ printf "%s-%s" .Chart.Name .Chart.Version | replace "+" "_" }}
 {{- define "mimicway.signIn" -}}
 {{- $openid := .Values.auth.openid -}}
 {{- $keycloak := .Values.auth.keycloak -}}
-{{- $redirect := or $openid.issuer $openid.clientId $openid.redirectUri -}}
-{{- $password := or $keycloak.url $keycloak.realm $keycloak.clientId -}}
+{{- $restricted := or $openid.signInGroups $openid.adminGroups $openid.existingSecret $openid.caConfigMap -}}
+{{- $redirect := or $openid.issuer $openid.clientId $openid.redirectUri $restricted -}}
+{{- $password := or $keycloak.url $keycloak.realm $keycloak.clientId $keycloak.issuer -}}
 {{- if and $redirect $password -}}
 {{- fail "auth.openid and auth.keycloak are both set: keep one of the two ways to sign in" -}}
 {{- else if $redirect -}}
